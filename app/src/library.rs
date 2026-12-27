@@ -465,8 +465,22 @@ impl Staged {
     }
 }
 
+pub fn checked_root(socket: &Path) -> Option<PathBuf> {
+    let mut path = match socket.canonicalize() {
+        Ok(path) => path,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !socket.is_symlink() => std::path::absolute(socket).ok()?,
+        Err(_) => return None,
+    };
+    if !path.ends_with("run/pour.sock") {
+        return None;
+    }
+    path.pop();
+    path.pop();
+    Some(path)
+}
+
 pub fn root(socket: &Path) -> PathBuf {
-    socket.parent().filter(|dir| dir.ends_with("run")).and_then(Path::parent).map(Path::to_owned).unwrap_or_else(home)
+    checked_root(socket).unwrap_or_else(|| socket.to_owned())
 }
 
 pub fn blob(socket: &Path, hash: &str, mime: &str) -> Option<PathBuf> {
@@ -532,6 +546,13 @@ fn sized_thumbnail(root: &Path, owner: &str, hash: &str, large: bool) -> Option<
     })
 }
 
+fn discovery_thumbnail(root: &Path, owner: &str, hash: &str) -> Option<Pixels> {
+    let path = root.join("discover").join(owner).join("thumbs").join(format!("{hash}.png"));
+    let data = read_json(&path, 8_000_000, "").ok()?;
+    let (w, h, bytes) = rune::image::png_rgba_bytes_srgb(&data)?;
+    Some(Pixels::from_rgba(w, h, bytes))
+}
+
 fn read_boards(root: &Path, mut v: Value, local: bool) -> Option<Vec<Board>> {
     let mut boards: Vec<Board> = serde_json::from_value(v["boards"].take()).ok()?;
 
@@ -541,13 +562,18 @@ fn read_boards(root: &Path, mut v: Value, local: bool) -> Option<Vec<Board>> {
         if local && b.smart() {
             continue;
         }
-        if b.items.is_empty() {
-            for url in b.thumbnails.iter().take(6) {
+        if b.items.is_empty() && !b.thumbnails.is_empty() && valid_slug(&b.owner) {
+            for url in b.thumbnails.iter().take(3) {
                 let hash = url.rsplit('/').next().unwrap_or_default().trim_end_matches(".png");
                 if hash.len() != 64 || !hash.bytes().all(|c| c.is_ascii_hexdigit()) {
                     continue;
                 }
+                let pixels = discovery_thumbnail(root, &b.owner, hash);
+                let (width, height) = pixels.as_ref().map(Pixels::size).unwrap_or_default();
                 b.items.push(Item {
+                    pixels,
+                    width,
+                    height,
                     id: hash[..16].into(),
                     hash: hash.into(),
                     title: b.title.clone(),
@@ -557,6 +583,7 @@ fn read_boards(root: &Path, mut v: Value, local: bool) -> Option<Vec<Board>> {
                     ..Default::default()
                 });
             }
+            continue;
         }
         for item in &mut b.items {
             if item.kind == "note" {
@@ -568,9 +595,6 @@ fn read_boards(root: &Path, mut v: Value, local: bool) -> Option<Vec<Board>> {
             {
                 (item.width, item.height) = pixels.size();
             }
-        }
-        if !b.thumbnails.is_empty() && b.items.iter().any(|i| i.pixels.is_some()) {
-            b.items.retain(|it| it.kind == "note" || it.pixels.is_some());
         }
     }
     Some(boards)
@@ -587,15 +611,40 @@ pub fn load(socket: &Path) -> Option<(Vec<Board>, Vec<Board>)> {
     Some((local, network))
 }
 
-pub fn discover(socket: &Path, managed: bool) -> Option<Vec<Board>> {
+pub fn discover(socket: &Path, cached: bool, mut show: impl FnMut(Vec<Board>, bool)) -> Option<Vec<Board>> {
     let root = root(socket);
-    let args = &["discover", "--cache"];
-    let listings = if managed { crate::share::cli(&root, args) } else { request(socket, args) }?;
-    let mut boards = read_boards(&root, listings, false)?;
-    for board in &mut boards {
-        board.listed = true;
+    let fetch = |args: &[&str]| {
+        let mut boards = read_boards(&root, remote_command(socket, args).ok()?, false)?;
+        for board in &mut boards {
+            board.listed = true;
+        }
+        Some(boards)
+    };
+    if cached && let Some(boards) = fetch(&["discover", "--status"]) {
+        show(boards, true);
     }
-    Some(boards)
+    let mut boards = fetch(&["discover"])?;
+    show(boards.clone(), false);
+    std::thread::scope(|scope| {
+        let cache = scope.spawn(|| fetch(&["discover", "--cache"]));
+        while !cache.is_finished() {
+            std::thread::sleep(Duration::from_millis(120));
+            let mut changed = false;
+            for board in &mut boards {
+                for item in board.items.iter_mut().take(3).filter(|it| it.pixels.is_none()) {
+                    if let Some(pixels) = discovery_thumbnail(&root, &board.owner, &item.hash) {
+                        (item.width, item.height) = pixels.size();
+                        item.pixels = Some(pixels);
+                        changed = true;
+                    }
+                }
+            }
+            if changed {
+                show(boards.clone(), false);
+            }
+        }
+        cache.join().ok().flatten()
+    })
 }
 
 pub fn remote_command(socket: &Path, args: &[&str]) -> Result<Value, String> {

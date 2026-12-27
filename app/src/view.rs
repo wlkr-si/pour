@@ -1143,14 +1143,13 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, h: f32, now: i64) -> El {
     }
     let mut actions = row().w_full().gap(24.).center_y();
     if p.remote {
+        let disabled = s.busy || s.transfer.is_some() || (board.listed && s.offline);
         let saved = s.already_saved(p.b, p.i);
         let name = if saved { "Saved" } else { "Repour" };
-        let mut buttons = row()
-            .center_y()
-            .gap(20.)
-            .child(button(k, "repour-item", name, !saved, move |s, _| s.repour(p.b, Some(p.i))).disabled(saved || s.busy || s.transfer.is_some()));
+        let mut buttons =
+            row().center_y().gap(20.).child(button(k, "repour-item", name, !saved, move |s, _| s.repour(p.b, Some(p.i))).disabled(saved || disabled));
         if !board.following {
-            buttons = buttons.child(link(k, "follow-creator", "Follow", true, move |s, _| s.follow(p.b)).disabled(s.busy || s.transfer.is_some()));
+            buttons = buttons.child(link(k, "follow-creator", "Follow", true, move |s, _| s.follow(p.b)).disabled(disabled));
         }
         contents = contents.child(buttons);
     }

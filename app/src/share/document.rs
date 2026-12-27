@@ -1,9 +1,9 @@
-use super::{Drawer, Export, copy_path, export_path, theme_picker};
+use super::{Drawer, Export, copy_path, destination, export_path, theme_picker};
 use crate::{
     Pour,
     brand::*,
     library,
-    view::{button, link, radio},
+    view::{button, radio},
 };
 use rune::{El, col, row};
 use std::{io::Read, path::Path};
@@ -232,22 +232,9 @@ impl Kind {
                 None => return panel,
                 Some(Err(error)) => label(error, "body", k.danger).role("alert"),
                 Some(Ok(receipt)) => {
-                    let copy = copy_path(s, k, now, self.copy_key(), title, &receipt.file);
-                    let file = receipt.file.clone();
-                    let reveal = link(
-                        k,
-                        format!("reveal-{prefix}"),
-                        if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in folder" },
-                        true,
-                        move |s, tx| {
-                            if tx.reveal_path(Path::new(&file)).is_err()
-                                && let Some(drawer) = s.share.as_mut()
-                            {
-                                drawer.error = Some("Couldn’t show the file. Copy its path to open it.");
-                                tx.scroll_into_view("share-error");
-                            }
-                        },
-                    );
+                    let shown = destination::shown(s, Path::new(&receipt.file)).display().to_string();
+                    let copy = copy_path(s, k, now, self.copy_key(), title, &shown);
+                    let actions = destination::actions(s, k, prefix, Path::new(&receipt.file), busy);
                     return panel.child(
                         col()
                             .key(self.result_key())
@@ -256,8 +243,8 @@ impl Kind {
                             .child(
                                 row().w_full().center_y().justify_between().child(label(&receipt.summary, "label", k.ink).role("status")).child(copy),
                             )
-                            .child(reveal.justify_start())
-                            .child(label(&receipt.file, "code", k.soft).wrap().max_w(width)),
+                            .child(label(&shown, "code", k.soft).wrap().max_w(width))
+                            .child(actions),
                     );
                 }
             }

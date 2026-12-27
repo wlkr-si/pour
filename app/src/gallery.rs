@@ -423,7 +423,10 @@ pub fn explore(s: &Pour, k: Theme, w: f32, h: f32, reduced: bool) -> El {
     let explorer = s.explorer();
     let community = s.page == 3;
     let key = if community { "discover-stream" } else { "wall-scroll" };
-    let outer = el().size(w, h);
+    let mut outer = el().size(w, h);
+    if community && !s.following && s.discovering && !s.offline {
+        outer = outer.label("Loading community previews");
+    }
     let visible = canvas_width(s, w);
     let outer = if visible <= 0. { outer.inert() } else { outer };
     let available = if visible <= 0. { w } else { visible };
@@ -447,7 +450,13 @@ pub fn explore(s: &Pour, k: Theme, w: f32, h: f32, reduced: bool) -> El {
     let cam = explorer.camera;
     let aspect = |i| {
         let p = s.entry(i);
-        if community { s.group(p).items.get(p.i).map_or(0.86, |it| 0.50 + 0.28 * it.aspect().min(1.8)) } else { s.item(p).aspect() }
+        if !community {
+            s.item(p).aspect()
+        } else if s.group(p).listed {
+            0.78
+        } else {
+            s.group(p).items.get(p.i).map_or(0.86, |it| 0.50 + 0.28 * it.aspect().min(1.8))
+        }
     };
     let cards = cam.cards([w, h], [w, h], s.length(), community, aspect);
     let mut canvas = el()
@@ -551,6 +560,7 @@ fn palette(colors: &[Swatch], k: Theme, w: f32, h: f32) -> El {
 fn social(s: &Pour, k: Theme, cover: &Cover, w: f32) -> El {
     let b = cover.board;
     let board = &s.network[b];
+    let disabled = s.busy || s.transfer.is_some() || (board.listed && s.offline);
     let suffix = if b == 0 { String::new() } else { format!("-{}-{}", board.owner, board.slug) };
     let pannable = |control: El| if s.discover.list { control } else { control.click_slop(6.).on_drag(drag) };
     let mut head = row().size(w, 32.).center_y().justify_between().gap(8.).child(label(&board.title, "heading", k.ink).truncate().min_w(0.));
@@ -563,7 +573,7 @@ fn social(s: &Pour, k: Theme, cover: &Cover, w: f32) -> El {
                 }
             })
             .h(32.)
-            .disabled(saved || s.busy || s.transfer.is_some()),
+            .disabled(saved || disabled),
         ));
     }
     let handle = format!("@{}", board.owner.trim_start_matches('@'));
@@ -578,7 +588,7 @@ fn social(s: &Pour, k: Theme, cover: &Cover, w: f32) -> El {
                 }
             })
             .h(32.)
-            .disabled(s.busy || s.transfer.is_some())
+            .disabled(disabled)
             .child(label("Follow", "label", k.ink)),
         )
     };

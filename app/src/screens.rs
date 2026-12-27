@@ -359,7 +359,7 @@ pub fn discover(s: &Pour, k: Theme, width: f32, height: f32, reduced: bool) -> E
         page = page.child(crate::peers::view(s, k, width, g.margin));
         available -= crate::peers::HEIGHT;
     }
-    if !s.following && !s.covers().is_empty() && (s.offline || s.discovering) {
+    if !s.following && !s.covers().is_empty() && s.offline {
         let mut status = row().h(40.).gap(16.).px(g.margin).center_y();
         if s.discovering {
             status = status.child(label("Refreshing community boards…", "body", k.soft).role("status"));

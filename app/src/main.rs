@@ -281,6 +281,7 @@ impl Pour {
         let selected = self.bulk.as_ref().map(|ps| ps.iter().map(|&p| (self.group(p).slug.clone(), self.item(p).id.clone())).collect::<Vec<_>>());
         self.commands = None;
         self.share = None;
+        self.export = None;
         self.boards = boards;
         self.refresh_network(network, true);
         self.board = slug.as_ref().and_then(|slug| self.boards.iter().position(|b| &b.slug == slug));
@@ -355,12 +356,15 @@ impl Pour {
     }
 
     fn refresh_network(&mut self, boards: Vec<Board>, following: bool) {
-        let inspecting = !following && self.selection.is_some_and(|p| p.remote);
+        let inspecting = self.selection.filter(|p| p.remote && !following).map(|p| {
+            let board = self.group(p);
+            (board.owner.clone(), board.slug.clone(), board.node_url.clone(), self.item(p).id.clone())
+        });
         let mut positions = std::collections::HashMap::new();
         let mut slots = Vec::with_capacity(self.network.len());
         for board in self.network.drain(..) {
             positions.insert((board.owner.clone(), board.slug.clone()), slots.len());
-            slots.push((inspecting || board.following != following).then_some(board));
+            slots.push((board.following != following).then_some(board));
         }
         for board in boards {
             let i = *positions.entry((board.owner.clone(), board.slug.clone())).or_insert_with(|| {
@@ -372,6 +376,18 @@ impl Pour {
             }
         }
         self.network.extend(slots.into_iter().flatten());
+        if let Some((owner, slug, origin, id)) = inspecting {
+            self.selection = self.network.iter().enumerate().find_map(|(b, board)| {
+                if board.owner != owner || board.slug != slug || board.node_url != origin {
+                    return None;
+                }
+                board.items.iter().position(|item| item.id == id).map(|i| Pick { b, i, remote: true })
+            });
+            if self.selection.is_none() {
+                self.share = None;
+                self.close_preview();
+            }
+        }
         self.covers.take();
         self.discover.invalidate();
     }
@@ -381,9 +397,16 @@ impl Pour {
             return;
         }
         self.discovering = true;
-        let (handle, socket, managed) = (self.handle.clone(), self.socket.clone(), self.managed);
+        let (handle, socket) = (self.handle.clone(), self.socket.clone());
+        let cached = !self.network.iter().any(|board| board.listed);
         std::thread::spawn(move || {
-            let listings = library::discover(&socket, managed);
+            let listings = library::discover(&socket, cached, |boards, stale| {
+                handle.update(move |s, tx| {
+                    s.offline = stale;
+                    s.refresh_network(boards, false);
+                    tx.instant();
+                });
+            });
             handle.update(move |s, tx| {
                 s.discovering = false;
                 s.offline = listings.is_none();

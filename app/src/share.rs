@@ -13,7 +13,9 @@ use std::{
     process::Command,
 };
 
+mod destination;
 mod document;
+mod publish;
 use document::Kind;
 
 pub fn theme_picker(k: Theme, prefix: &str, title: &str, dark: bool, busy: bool, set: impl Fn(&mut Pour, bool) + Copy + 'static) -> El {
@@ -35,12 +37,15 @@ pub fn theme_picker(k: Theme, prefix: &str, title: &str, dark: bool, busy: bool,
 pub struct Drawer {
     pub board: Option<usize>,
     profile: Profile,
+    publish: publish::State,
     related: Vec<Related>,
     working: Option<&'static str>,
     started: i64,
     bundle: Option<PathBuf>,
     sheet: Option<PathBuf>,
     poster: Option<PathBuf>,
+    destination: Option<destination::Editor>,
+    saved: std::collections::HashMap<PathBuf, PathBuf>,
     guide: Option<PathBuf>,
     html: document::State,
     slideshow: document::State,
@@ -192,9 +197,10 @@ pub fn cli_result(root: &Path, args: &[&str]) -> Result<serde_json::Value, Strin
     Ok(reply)
 }
 
-fn site(root: &Path, now: i64) -> Option<PathBuf> {
+fn site(socket: &Path, now: i64) -> Option<PathBuf> {
+    let root = library::checked_root(socket)?;
     let path = root.join("exports").join(format!("site-{now}"));
-    let reply = cli(root, &["export", "--static", path.to_str()?])?;
+    let reply = cli(&root, &["export", "--static", path.to_str()?])?;
     (reply["boards"].is_array() && path.join("index.html").is_file()).then_some(path)
 }
 
@@ -424,8 +430,9 @@ impl Pour {
 
     pub fn open_share(&mut self, trigger: &str) {
         trigger.clone_into(&mut self.layer_trigger);
-        let board = self.active_board();
-        let profile = if let Some(p) = self.selection.filter(|p| p.remote) {
+        let selected_remote = self.selection.filter(|p| p.remote);
+        let board = if selected_remote.is_none() { self.active_board() } else { None };
+        let profile = if let Some(p) = selected_remote {
             let remote = self.group(p);
             Profile { handle: remote.owner.clone(), node_url: remote.node_url.clone(), ..Default::default() }
         } else if self.demo {
@@ -436,7 +443,7 @@ impl Pour {
         self.message.clear();
         self.undo = None;
         self.share = Some(Drawer { board, profile, ..Default::default() });
-        let Some(b) = board.filter(|_| !self.selection.is_some_and(|p| p.remote)) else { return };
+        let Some(b) = board else { return };
         if self.demo {
             self.related_ready(b, None);
             return;
@@ -586,20 +593,20 @@ impl Pour {
                     }
                     Some(Output::Bundle(path)) => {
                         drawer.bundle = Some(path);
-                        tx.scroll_into_view("btn-copy-bundle-path");
+                        tx.scroll_into_view("bundle-result");
                     }
                     Some(Output::Sheet(path)) if format == Export::Poster => {
                         drawer.poster = Some(path);
-                        tx.scroll_into_view("btn-copy-poster-path");
+                        tx.scroll_into_view("poster-result");
                     }
                     Some(Output::Sheet(path)) if matches!(format, Export::Guide { .. }) => {
                         drawer.guide = Some(path);
-                        tx.scroll_into_view("btn-copy-styleguide-path");
+                        tx.scroll_into_view("styleguide-result");
                         tx.focus("btn-copy-styleguide-path", true);
                     }
                     Some(Output::Sheet(path)) => {
                         drawer.sheet = Some(path);
-                        tx.scroll_into_view("btn-copy-sheet-path");
+                        tx.scroll_into_view("sheet-result");
                     }
                     None if format == Export::Vault => {
                         drawer.error = Some("Couldn’t export the vault. Check the originals and update the Pour CLI for Markdown support.");
@@ -633,13 +640,14 @@ impl Pour {
         self.busy = true;
         self.export = None;
         self.message.clear();
-        let (handle, root, now) = (self.handle.clone(), library::root(&self.socket), tx.unix_ms());
+        let (handle, socket, now) = (self.handle.clone(), self.socket.clone(), tx.unix_ms());
         std::thread::spawn(move || {
-            let result = site(&root, now);
+            let result = site(&socket, now);
             handle.update(move |s, tx| {
                 s.busy = false;
                 s.message = if result.is_some() { "Static site exported" } else { "Couldn’t export the site" }.into();
                 s.export = result;
+                tx.scroll_into_view(if s.export.is_some() { "site-result" } else { "share-status" });
                 tx.instant();
             });
         });
@@ -747,6 +755,10 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
         });
     }
     if let Some(board) = board {
+        let local = !s.demo && remote.is_none() && !board.smart();
+        if local && let Some(review) = publish::review(s, drawer, k, inside, h) {
+            return panel.child(review);
+        }
         let mut summary = col().w(inside).gap(12.);
         let pictures = board.cover_indices().take(3).collect::<Vec<_>>();
         if !pictures.is_empty() {
@@ -779,6 +791,9 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
                     .child(label(visibility, "caption", k.soft)),
             ),
         );
+        if local {
+            panel = panel.child(publish::controls(s, drawer, board, k, inside, now));
+        }
     }
     let mut links = col().w(inside).gap(8.);
     let busy = drawer.working.is_some() || s.busy || s.portfolio.working;
@@ -858,6 +873,14 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
         panel = panel.child(related);
     }
     tools = tools.child(link(k, "btn-library-taste", "Library taste", true, |s, _| s.open_taste("btn-share")).justify_start().disabled(busy));
+    let receipt = |prefix, key, title, path: &Path| {
+        let shown = destination::shown(s, path);
+        col()
+            .w(inside)
+            .key(format!("{prefix}-result"))
+            .child(copy_button(s, k, now, key, title, shown.display().to_string(), true))
+            .child(destination::actions(s, k, prefix, path, busy))
+    };
     if s.page == 2
         && let Some((b, flow)) = s.current_flow()
     {
@@ -868,7 +891,7 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
                 .disabled(busy || flow.steps.is_empty() || s.flow_source(b, flow).smart()),
         );
         if let Some(path) = &drawer.poster {
-            tools = tools.child(copy_button(s, k, now, "btn-copy-poster-path", "poster path", path.display().to_string(), true));
+            tools = tools.child(receipt("poster", "btn-copy-poster-path", "poster path", path));
         }
     }
     if remote.is_none()
@@ -900,13 +923,13 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
             link(k, "btn-export-sheet", name, true, |s, tx| s.export_board("btn-export-sheet", Export::Sheet, tx)).justify_start().disabled(busy),
         );
         if let Some(path) = &drawer.sheet {
-            tools = tools.child(copy_button(s, k, now, "btn-copy-sheet-path", "PNG path", path.display().to_string(), true));
+            tools = tools.child(receipt("sheet", "btn-copy-sheet-path", "PNG path", path));
         }
     }
     if remote.is_none() && board.is_some_and(|b| b.items.iter().any(|it| it.kind == "styleguide")) {
         tools = tools.child(guide_button(k, "btn-export-styleguide", busy, drawer.working == Some("btn-export-styleguide")));
         if let Some(path) = &drawer.guide {
-            tools = tools.child(copy_button(s, k, now, "btn-copy-styleguide-path", "style guide path", path.display().to_string(), true));
+            tools = tools.child(receipt("styleguide", "btn-copy-styleguide-path", "style guide path", path));
         }
     }
     if remote.is_none() && board.is_some_and(|b| !b.smart()) {
@@ -918,7 +941,8 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
         );
         if let Some((path, count)) = &drawer.vault {
             let unit = if *count == 1 { "asset" } else { "assets" };
-            let path = path.display().to_string();
+            let actions = destination::actions(s, k, "vault", path, busy);
+            let path = destination::shown(s, path).display().to_string();
             let line = label(&path, "code", k.ink).max_w(inside).wrap();
             let count = label(format!("Exported {count} {unit}"), "body", k.soft).key("vault-assets").role("status");
             let key = "btn-copy-vault-path";
@@ -930,7 +954,8 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
                 .pb(12.)
                 .gap(8.)
                 .child(line)
-                .child(row().w_full().center_y().justify_between().child(count).child(copy));
+                .child(row().w_full().center_y().justify_between().child(count).child(copy))
+                .child(actions);
             tools = tools.child(result);
         }
         let bundle = if drawer.working == Some("btn-export-bundle") { "Exporting…" } else { "Export .pourpack bundle" };
@@ -940,7 +965,7 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
                 .disabled(busy),
         );
         if let Some(path) = &drawer.bundle {
-            tools = tools.child(copy_button(s, k, now, "btn-copy-bundle-path", "bundle path", path.display().to_string(), true));
+            tools = tools.child(receipt("bundle", "btn-copy-bundle-path", "bundle path", path));
         }
         if board.is_some_and(|b| !b.items.is_empty()) {
             let mut formats = row().key("token-formats").label("Copy tokens").w_full().justify_between().center_y();
@@ -978,12 +1003,11 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
             tools = tools.child(label("Copy tokens", "body", k.soft).mt(12.)).child(formats);
         }
     }
-    if !s.demo && s.boards.iter().any(|b| b.visibility == "public") {
-        tools = tools.child(
-            link(k, "btn-export-static", "Export all public boards as a static site", true, Pour::export_site).justify_start().disabled(s.busy),
-        );
+    if remote.is_none() && !s.demo && s.boards.iter().any(|b| b.visibility == "public") {
+        tools = tools
+            .child(link(k, "btn-export-static", "Export all public boards as a static site", true, Pour::export_site).justify_start().disabled(busy));
         if let Some(path) = &s.export {
-            tools = tools.child(copy_button(s, k, now, "btn-copy-export-path", "export path", path.display().to_string(), true));
+            tools = tools.child(receipt("site", "btn-copy-export-path", "export path", path));
         }
     }
     tools = tools.child(link(k, "btn-refresh-discover", "Refresh Discover", false, |s, _| s.refresh_discover()).justify_start().disabled(s.busy));
