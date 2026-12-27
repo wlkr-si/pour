@@ -53,6 +53,7 @@ priv fn backup_metadata(mut data: Backup, path: str, bytes: [u8]) fails { Proble
                 data.boards += 1
             },
             "design.md" => { let _ = backup_text(bytes)? },
+            ".pour-references" => check_hash(backup_text(bytes)?)?,
             "styleguide.json" => { let _ = std.json.decode<Vec<pour.Item>>(backup_text(bytes)?) ?? { fail refused("Invalid board styles") } },
             _ => fail refused("Unexpected board file"),
         }
@@ -120,7 +121,7 @@ priv fn backup_collect(root: str) -> Backup needs { std.sys.Fs } fails { Problem
         let base = "boards/${b.slug}"
         require_dir("$root/$base")?
         backup_disk(mut data,root,"$base/board.json","")?
-        for name in ["styleguide.json","design.md"] {
+        for name in ["styleguide.json","design.md",".pour-references"] {
             if present("$root/$base/$name",false)? { backup_disk(mut data,root,"$base/$name","")? }
         }
         for name in ["flows","snapshots"] {

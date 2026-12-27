@@ -19,7 +19,7 @@ pub fn main() -> u8 {
                 _ => pour.engine.run(pour.engine.home(), a)?,
             }
         } catch {
-            pour.engine.Problem { code, message, .. } => return report(pour.engine.Problem { code, message }),
+            pour.engine.Problem { code, message, changed } => return report(pour.engine.Problem { code, message, changed }),
             std.sys.IoError { kind, path } => {
                 if kind is .WouldBlock { return report(pour.engine.refused("Library is busy")) }
                 return report(pour.engine.failed("I/O error at $path"))

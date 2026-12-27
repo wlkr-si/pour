@@ -1,6 +1,6 @@
 namespace pour.engine
 
-pub bundle World = { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Net, std.sys.Unix, std.sys.Stdio, std.sys.Random, std.sys.Poll, std.sys.Dns }
+pub bundle World = { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Net, std.sys.Unix, std.sys.Stdio, std.sys.Random, std.sys.Poll, std.sys.Dns, std.tasks.Tasks }
 
 @derive(std.Json)
 pub struct Problem { pub code: str, pub message: str, pub changed: bool = false }
@@ -85,6 +85,10 @@ pub fn parse(argv: Vec<str>) -> Args fails { Problem } {
             "--json" => a.json = true,
             "--dry-run" => a.dry = true,
             "--yes" => a.yes = true,
+            "--require-private" => {
+                if !["save","note","styleguide","import","repour","clip-url","copy","move"].any({ cmd => cmd == a.word(0) }) { fail usage("Unknown option $v") }
+                a.opts.insert(v.clone(),"true")
+            },
             "--public" => a.opts.insert("--public","true"),
             "--cache" => a.opts.insert("--cache","true"),
             "--with-sheets" => a.opts.insert("--with-sheets","true"),

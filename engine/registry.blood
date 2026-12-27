@@ -52,7 +52,9 @@ priv struct Account {
 }
 
 priv fn account(dir: str, name: str) -> Account needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
-    let record = read("$dir/${handle_name(name)?}.json")?
+    let path = "$dir/${handle_name(name)?}.json"
+    if !std.sys.Fs.exists(path)? { fail missing("No such handle on this registry") }
+    let record = std.sys.Fs.read_text(path) ?? { fail failed("Cannot read registry record") }
     std.json.decode<Account>(record) ?? { fail failed("Damaged registry record") }
 }
 
@@ -69,7 +71,7 @@ priv fn index_board(m: pour.NodeManifest, b: pour.Board, mut credits: Vec<str>) 
     }
     for item in b.items {
         check_hash(item.hash)?
-        if item.source is .Some(src) && src.handle != m.handle { credits.push("${base_url(src.node_url)?}/${valid(src.board_slug)?}") }
+        if item.source is .Some(src) && src.handle != m.handle { credits.push("${credit_base(src)?}/${valid(src.board_slug)?}") }
         if !l.kinds.contains(item.kind) { l.kinds.push(item.kind.clone()) }
         if item.id != b.cover_item_id && (item.kind == "save" || item.kind == "note") && l.thumbnails.len() < 6 { l.thumbnails.push("${m.node_url}/thumbs/${item.hash}") }
         for tag in item.tags { if !l.tags.contains(tag) && l.tags.len() < 256 { l.tags.push(tag.clone()) } }
@@ -85,7 +87,7 @@ priv fn index_board(m: pour.NodeManifest, b: pour.Board, mut credits: Vec<str>) 
     l
 }
 
-priv fn verify(node: Claim, mut acc: Account) needs { World } fails { Problem, std.sys.IoError } {
+priv fn verify(node: Claim, mut acc: Account) needs { World } fails { Problem } {
     let started = std.sys.Clock.now()
     let url = base_url(node.node_url)?
     let local = clerk_key()?.is_empty()
@@ -200,7 +202,7 @@ priv fn discover(dir: str, req: http.Request) -> http.Response needs { std.sys.F
 
 priv fn registry_request(root: str, path: str, req: http.Request, limits: std.sync.Mutex<RateBook>, proxy: bool) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
     let dir = "$root/registry"
-    let check = req.method() is .Get && path == "/api/handles/check"
+    let check = req.method() is .Get && path == "/api/handles/check" && !req.query().is_empty()
     let write = req.method() is .Post && (path == "/api/handles/claim" || path == "/api/handles/verify" || path == "/api/handles/refresh")
     if check || write {
         let op = std.path.file_name(path) ?? ""
@@ -212,26 +214,48 @@ priv fn registry_request(root: str, path: str, req: http.Request, limits: std.sy
         }
     }
     if !(req.method() is .Get) { fail missing("Unknown endpoint") }
+    if path == "/og.png" {
+        let profile = pour.NodeManifest { handle:"",display_name:"WLKR.SI",node_url:"" }
+        return http.Response.bytes(200,card_png(root,profile,[],true)?).with_content_type("image/png").with_header("Cache-Control","public, max-age=86400")
+    }
     for name in ["mark.svg","styles/pour.css","pour.js","claim.js","discover.js"] { if path == "/$name" { return asset(name)? } }
     if path.starts_with("/u/") || path.starts_with("/@") {
         let name = if path.starts_with("/@") { path[2..path.len()].clone() } else { path[3..path.len()].clone() }
         let profile: Option<Account> = try account(dir,name.split("/")[0])
-        if profile is .Some(acc) && acc.profile.verified {
-            return http.Response.text(200,social(web("claim.html")?,Share { origin:acc.profile.node_url.clone(),title:"@${acc.profile.handle}" })).with_content_type("text/html; charset=utf-8")
-        }
-        return asset("claim.html")?
+        let html = web("claim.html")?
+        let heading = "<title>Claim your handle · Pour</title>"
+        let page = if profile is .Some(acc) {
+            let label = "@${acc.profile.handle}"
+            let body = html.replace(heading,"<title>${escape(label)} · Pour</title>")
+            if acc.profile.verified {
+                let origin = base_url(env("POUR_PUBLIC_ORIGIN")) ?? ""
+                let prefix = "/nodes/${acc.profile.handle}"
+                if !origin.is_empty() && acc.profile.node_url == "$origin$prefix" {
+                    social(body,Share { origin,prefix,title:label })
+                } else { social(body,Share { origin:acc.profile.node_url.clone(),title:label }) }
+            } else {
+                let reserved = body.replace("</head>","  <meta property=\"og:description\" content=\"This profile has been reserved on Pour.\">\n</head>")
+                let origin = base_url(env("POUR_PUBLIC_ORIGIN")) ?? ""
+                if origin.is_empty() {
+                    reserved.replace("</head>","  <meta property=\"og:title\" content=\"${escape(label)}\">\n</head>")
+                } else { social(reserved,Share { origin,title:label }) }
+            }
+        } else { html.replace(heading,"<title>Profile not found · Pour</title>") }
+        return http.Response.text(200,page).with_content_type("text/html; charset=utf-8")
     }
     if path == "/" || path == "/claim" || path == "/claim/" { return asset("claim.html")? }
     if path == "/discover" { return asset("discover.html")? }
     if path == "/api/config" { return http.Response.text(200,"{\"clerk_publishable_key\":${std.json.encode(clerk_key()?)}}").with_content_type("application/json") }
     if path == "/api/discover" { return discover(dir,req)? }
-    if path == "/api/handles/check" {
+    if check {
         let name = query(req,"name")?
+        let taken = false
         let reason = try {
             let key = handle_name(name)?
-            if std.sys.Fs.exists("$dir/$key.json")? { "That handle is taken." } else { "" }
+            taken = std.sys.Fs.exists("$dir/$key.json")?
+            if taken { "That handle is taken." } else { "" }
         } catch { Problem { message,.. } => message, _ => ? }
-        return http.Response.text(200,"{\"handle\":${std.json.encode(name)},\"available\":${reason.is_empty()},\"reason\":${std.json.encode(reason)}}").with_content_type("application/json").with_header("Cache-Control","no-store")
+        return http.Response.text(200,"{\"handle\":${std.json.encode(name)},\"available\":${reason.is_empty()},\"taken\":$taken,\"reason\":${std.json.encode(reason)}}").with_content_type("application/json").with_header("Cache-Control","no-store")
     }
     if path.starts_with("/api/handles/") { return http.Response.json(200,account(dir,path[13..path.len()].clone())?.profile) }
     fail missing("Unknown registry endpoint")
@@ -240,34 +264,72 @@ priv fn registry_request(root: str, path: str, req: http.Request, limits: std.sy
 @derive(std.Json)
 priv struct Feed { boards: Vec<Listing> }
 
+priv fn discovery_dir(root: str, handle: str, create: bool) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let dir = "$root/discover/$handle/thumbs"
+    if create && !present(root,true)? { std.sys.Fs.make_dir_all(backup_parent(root))? }
+    for path in [root.clone(),"$root/discover","$root/discover/$handle",dir.clone()] {
+        if !present(path,true)? && create { std.sys.Fs.create_dir_mode(path,448)? }
+    }
+    dir
+}
+
+priv fn cache_listings(root: str, listings: Vec<Listing>, local: bool, dry: bool, until: u64) -> bool needs { World } fails { Problem, std.sys.IoError } {
+    let jobs: Vec<Preview> = []
+    let seen: Set<str> = Set.new()
+    for rank in 0..3u64 {
+        for b in listings {
+            if jobs.len() >= 24 { break }
+            let .Some(link) = b.thumbnails.get_cloned(rank) else { continue }
+            let hash = std.path.file_name(link) ?? ""
+            if !seen.insert("${b.handle}/$hash") { continue }
+            let dir = discovery_dir(root,b.handle,false)?
+            if present("$dir/$hash.png",false)? { continue }
+            jobs.push(Preview { url:b.node_url.clone(),hash,handle:b.handle.clone() })
+        }
+    }
+    if dry { return !jobs.is_empty() }
+    let changed = false
+    let results = preview_batch(jobs,local,8_000_000,until)
+    for i in 0..results.len() {
+        let .Ok(bytes) = results[i] else { continue }
+        if !valid_png(bytes) { continue }
+        let dir = discovery_dir(root,jobs[i].handle,true)?
+        put_bytes("$dir/${jobs[i].hash}.png",bytes)?
+        changed = true
+    }
+    changed
+}
+
 pub fn discover_command(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
-    let url = "${base_url(a.opt("registry",registry_url()?))?}/api/discover?"
+    let registry = registry_url(a)?
+    let local = loopback(registry)
+    let until = std.sys.Clock.now()+12_000_000_000
+    let path = "/api/discover?"
     for key in ["tag","color","kind","sort","q"] {
         let value = if key == "q" { a.word(1) } else { a.get(key) }
         if value.is_empty() { continue }
-        url.push("$key=")
-        std.enc.push_percent(mut url,value,.Component)
-        url.push("&")
+        path.push("$key=")
+        std.enc.push_percent(mut path,value,.Component)
+        path.push("&")
     }
-    let data = remote_text(url)?
+    let data = node_request(registry,path,true)?
     let feed = std.json.decode<Feed>(data) ?? { fail failed("Invalid discovery response") }
-    let changed = false
-    if a.opts.contains("--cache") {
-        for b in feed.boards {
-            let dir = "$root/discover/${handle_name(b.handle)?}/thumbs"
-            let .Some(link) = b.thumbnails.get_cloned(0) else { continue }
+    for b in mut feed.boards {
+        b.handle = handle_name(b.handle)?
+        let _ = valid(b.slug)?
+        b.node_url = registered_base(b.node_url,b.handle,registry)?
+        let _ = node_endpoint(peer_origin(b.node_url)?,local)?
+        let links: Vec<str> = []
+        let originals = std.mem.take(mut b.thumbnails)
+        for link in originals {
             let hash = std.path.file_name(link) ?? ""
-            check_hash(hash)?
-            if link != "${base_url(b.node_url)?}/thumbs/$hash" || std.sys.Fs.exists("$dir/$hash.png")? { continue }
-            changed = true
-            if !a.dry {
-                let bytes = fetch(link,8_000_000) ?? { continue }
-                if image.probe(bytes,image.Caps { max_pixels:8_000_000 }).is_none() { continue }
-                std.sys.Fs.make_dir_all(dir)?
-                put_bytes("$dir/$hash.png",bytes)?
-            }
+            if (try check_hash(hash)).is_err() || link != "${b.node_url}/thumbs/$hash" || links.contains(link) { continue }
+            links.push(link.clone())
+            if links.len() == 6 { break }
         }
+        b.thumbnails = links
     }
+    let changed = a.opts.contains("--cache") && cache_listings(root,feed.boards,local,a.dry,until)?
     reply(changed,a.dry,"boards",std.json.encode(feed.boards))
 }
 

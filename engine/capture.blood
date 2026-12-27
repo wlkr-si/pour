@@ -16,7 +16,7 @@ priv fn persist_capture(root: str, b: pour.Board, before: u64, flow: str) needs 
 
 priv fn store_capture(root: str, a: Args, shot: Capture, png: [u8]) -> str needs { World } fails { Problem, std.sys.IoError } {
     if !a.dry && std.sys.Fs.exists("$root/.dirty")? { rebuild(root)? }
-    let b = board(root,a.get("board"))?
+    let b = capture_destination(root,a)?
     let before = b.items.len()
     let slug = a.get("flow")
     let opts = Args { words:["save",a.word(1)],dry:a.dry }
@@ -87,10 +87,15 @@ priv fn store_crawl(root: str, a: Args, result: Crawl) -> str needs { World } fa
     "{\"changed\":$changed,\"dry_run\":${a.dry},\"flow\":${std.json.encode(flow)},\"styleguide\":${std.json.encode(guide.item)}}"
 }
 
+priv fn capture_destination(root: str, a: Args) -> pour.Board needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if a.opts.contains("--require-private") { return destination_board(root,a,"board")? }
+    board(root,a.get("board"))?
+}
+
 priv fn clip_url(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
     let url = a.word(1)
     if !http_url(url) || url.len() > 8192 || url.contains("\\") { fail usage("Use an HTTP or HTTPS page URL") }
-    let _ = board(root,a.get("board"))?
+    let _ = capture_destination(root,a)?
     if a.opts.contains("--flow") { let _ = valid(a.get("flow"))? }
     let program = std.sys.Fs.resolve(std.sys.Process.self_path()?)?
     let base = std.path.parent(std.path.parent(program) ?? ".") ?? "."

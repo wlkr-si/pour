@@ -174,11 +174,11 @@ priv fn card_png(root: str, m: pour.NodeManifest, list: Vec<pour.Board>, profile
     image.png_encode(card) ?? { fail failed("Cannot encode social card") }
 }
 
-priv struct Share { origin: str, slug: str = "", title: str }
+priv struct Share { origin: str, prefix: str = "", slug: str = "", title: str }
 
 priv fn social(html: str, share: Share) -> str {
     let slug = share.slug.clone()
-    let path = if slug.is_empty() { "/og.png" } else { "/b/$slug/og.png" }
+    let path = if slug.is_empty() { "${share.prefix}/og.png" } else { "/b/$slug/og.png" }
     let base = base_url(share.origin) ?? ""
     html.replace("</head>","  <meta property=\"og:image\" content=\"${escape(base)}$path\">\n  <meta property=\"og:title\" content=\"${escape(share.title)}\">\n  <meta name=\"twitter:card\" content=\"summary_large_image\">\n</head>")
 }

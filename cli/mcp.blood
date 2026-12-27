@@ -24,7 +24,7 @@ priv fn invoke(id: str, params: std.json.Value) -> str needs { pour.engine.World
             let value = pour.engine.run(pour.engine.home(),a)?
             tool_reply(id,compact(name,value,a)?,false)
         } catch {
-            pour.engine.Problem { code,message,.. } => tool_reply(id,std.json.encode(pour.engine.Problem { code,message }),true),
+            pour.engine.Problem { code,message,changed } => tool_reply(id,std.json.encode(pour.engine.Problem { code,message,changed }),true),
             std.sys.IoError { kind,.. } => {
                 let error = if kind is .WouldBlock { pour.engine.refused("Library is busy") } else { pour.engine.failed("Library I/O failed") }
                 tool_reply(id,std.json.encode(error),true)

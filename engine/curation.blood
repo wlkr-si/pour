@@ -146,8 +146,8 @@ priv fn check_item_trash(root: str, into: str, id: str) needs { std.sys.Fs } fai
 }
 
 priv fn copy_item(root: str, a: Args) -> str needs { std.sys.Fs, std.sys.Clock } fails { Problem, std.sys.IoError } {
-    if a.words.len() != 2 || a.yes || !a.steps.is_empty() || a.opts.keys_view().any({ key => key != "--from" && key != "--to" && key != "--section" }) {
-        fail usage("Use copy ID --from BOARD --to BOARD [--section NAME]")
+    if a.words.len() != 2 || a.yes || !a.steps.is_empty() || a.opts.keys_view().any({ key => key != "--from" && key != "--to" && key != "--section" && key != "--require-private" }) {
+        fail usage("Use copy ID --from BOARD --to BOARD [--section NAME] [--require-private]")
     }
     let id = valid(a.word(1))?
     let src = editable(root,a.get("from"))?
@@ -155,6 +155,7 @@ priv fn copy_item(root: str, a: Args) -> str needs { std.sys.Fs, std.sys.Clock }
         if it.id == id { break it.clone() }
     } else { fail missing("Item does not exist on this board") }
     let dst = editable(root,a.get("to"))?
+    check_destination(dst,a)?
     if dst.items.any({ it => it.id == id }) { return reply(false,a.dry,"id",std.json.encode(id)) }
     check_item_trash(root,dst.slug,id)?
     if !present(blob(root,item)?,false)? { fail missing("Missing original for $id") }
@@ -175,6 +176,7 @@ priv fn move_item(root: str, a: Args) -> str needs { std.sys.Fs, std.sys.Clock }
     let index = src.items.len()
     for i in 0..src.items.len() { if src.items[i].id == id { index = i } }
     if src.slug == into {
+        check_destination(src,a)?
         if index == src.items.len() { fail missing("Item does not exist") }
         let changed = a.opts.contains("--section") && src.items[index].section != a.get("section")
         if changed && !a.dry {
@@ -185,6 +187,7 @@ priv fn move_item(root: str, a: Args) -> str needs { std.sys.Fs, std.sys.Clock }
         return reply(changed,a.dry,"id",std.json.encode(id))
     }
     let dst = editable(root,into)?
+    check_destination(dst,a)?
     let exists = dst.items.any({ it => it.id == id })
     if index == src.items.len() {
         if exists { return reply(false,a.dry,"id",std.json.encode(id)) }

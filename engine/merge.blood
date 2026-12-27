@@ -34,10 +34,11 @@ priv fn combine_flow(mut b: pour.Board, incoming: pour.Flow, mut info: Applied) 
     let original = f.slug.clone()
     for old in b.flows {
         if old.title != f.title || old.steps.len() != f.steps.len() { continue }
-        if !alternate_name(original,old.slug) && !alternate_name(old.slug,original) { continue }
+        if old.slug != original && !alternate_name(original,old.slug) && !alternate_name(old.slug,original) { continue }
         let variant = old.clone()
         variant.slug = original.clone()
         variant.id = f.id.clone()
+        if variant.source_digest.is_empty() { variant.source_digest = f.source_digest.clone() }
         if std.json.encode(variant) == std.json.encode(f) { return }
     }
     let n: u64 = 0
@@ -77,15 +78,15 @@ priv fn combine(mut b: pour.Board, incoming: pour.Board, mut info: Applied) fail
     validate_board(b)?
 }
 
-priv fn install_new(root: str, b: pour.Board, design: Option<str>) needs { World } fails { Problem, std.sys.IoError } {
+priv fn install_board_files(root: str, b: pour.Board, design: Option<str>, group: str) needs { World } fails { Problem, std.sys.IoError } {
     let stage = "$root/boards/.incoming-${random_id()?}"
     std.sys.Fs.create_dir_mode(stage,448)?
     errdefer { std.sys.Fs.remove_tree(stage) ?? () }
     write_board_files(stage,b)?
     if design is .Some(text) { put("$stage/design.md",text)? }
+    if !group.is_empty() { std.sys.Fs.write_durable("$stage/.pour-references",pour.digest(group),.Ordered)? }
     put("$root/.dirty",b.slug)?
     std.sys.Fs.rename(stage,"$root/boards/${b.slug}")?
-    refresh(root,b.slug)?
 }
 
 priv fn prepare_assets(root: str, data: Transfer) -> Vec<u64> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
@@ -157,7 +158,10 @@ priv fn apply_board(root: str, data: Transfer, slug: str, merge: bool, dry: bool
         std.sys.Fs.make_dir_all(std.path.parent(path) ?? ".")?
         put_bytes(path,data.payloads[idx])?
     }
-    if !exists { install_new(root,b,design)? }
+    if !exists {
+        install_board_files(root,b,design,"")?
+        refresh(root,b.slug)?
+    }
     else {
         if design is .Some(text) { put("$dir/design.md",text)? }
         if updated { persist(root,b)? }

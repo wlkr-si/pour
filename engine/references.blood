@@ -1,0 +1,155 @@
+namespace pour.engine
+
+@derive(std.Json)
+priv struct SavedLink {
+    handle: str
+    node_url: str
+    board_slug: str
+    kind: str
+    item_id: Option<str> = .None
+    hash: str = ""
+}
+
+@derive(std.Json)
+priv struct SavedBoard { id: str, title: str, references: Vec<SavedLink> }
+
+@derive(std.Json)
+priv struct SavedFile { format: str, version: u64, boards: Vec<SavedBoard> }
+
+@derive(std.Json)
+priv struct ReferenceCounts { title: str, slug: str, references: u64, saved: u64 = 0, failed: u64 = 0 }
+
+@derive(std.Json)
+priv struct ReferenceError { board: str, index: u64, code: str, message: str }
+
+@derive(std.Json)
+priv struct ReferenceReceipt {
+    changed: bool = false
+    dry_run: bool
+    boards: Vec<ReferenceCounts> = []
+    references: u64 = 0
+    saved: u64 = 0
+    failed: u64 = 0
+    errors: Vec<ReferenceError> = []
+    reindex: bool = false
+}
+
+priv fn validate_link(link: SavedLink, registry: str) fails { Problem } {
+    let handle = handle_name(link.handle) ?? { fail refused("Invalid creator handle") }
+    if handle != link.handle || !pour.slug(link.board_slug) { fail refused("Invalid creator or board slug") }
+    if link.node_url.is_empty() || link.node_url.len() > 300 || (registered_base(link.node_url,handle,registry) ?? "") != link.node_url { fail refused("Invalid creator origin") }
+    let _ = node_endpoint(peer_origin(link.node_url)?,true)?
+    if link.kind == "board" {
+        if link.item_id.is_some() || !link.hash.is_empty() { fail refused("A board link cannot select an item") }
+        return
+    }
+    let id = link.item_id ?? ""
+    if !["save","note","styleguide"].any({ kind => kind == link.kind }) || id.len() != 16 || !std.enc.is_lower_hex(id) {
+        fail refused("Expected a save, note or style guide with a 16-digit hexadecimal item ID")
+    }
+    check_hash(link.hash)?
+}
+
+priv fn reference_slug(id: str) -> str { "saved-${pour.short(pour.digest(id))}" }
+
+priv fn reference_plan(file: SavedFile, dry: bool, registry: str) -> ReferenceReceipt fails { Problem } {
+    if file.format != "pour-references" || file.version != 1 { fail refused("Choose a version 1 export from Pour Saved") }
+    if file.boards.len() > 128 { fail refused("Import at most 128 boards at once") }
+    let plan = ReferenceReceipt { dry_run:dry }
+    for group in file.boards {
+        if group.id.is_empty() || group.id.len() > 128 || group.title.trim().is_empty() || group.title.len() > 320 { fail refused("Invalid Saved board ID or title") }
+        for c in group.id.chars() {
+            if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '-' || c == '_') { fail refused("Invalid Saved board ID") }
+        }
+        for c in group.title.chars() { if c < 32 || (c >= 127 && c <= 159) { fail refused("Invalid Saved board title") } }
+        let slug = reference_slug(group.id)
+        if plan.boards.any({ old => old.slug == slug }) { fail refused("Duplicate Saved board ID") }
+        plan.references += group.references.len()
+        if plan.references > 512 { fail refused("Import at most 512 references at once") }
+        for link in group.references { validate_link(link,registry)? }
+        plan.boards.push(ReferenceCounts { title:group.title.clone(),slug,references:group.references.len() })
+    }
+    plan
+}
+
+priv fn saved_location(root: str, id: str) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let identity = pour.digest(id)
+    let found: str = ""
+    for area in ["boards","trash"] {
+        let base = "$root/$area"
+        require_dir(base)?
+        for entry in std.sys.Fs.list(base)? {
+            if !(entry.kind is .Dir) { continue }
+            let slug = if area == "boards" { entry.name.clone() } else { std.text.strip_prefix(entry.name,"board-") ?? "" }
+            if !pour.slug(slug) { continue }
+            let marker = "$base/${entry.name}/.pour-references"
+            if !present(marker,false)? || source_text(marker,64)? != identity { continue }
+            if !found.is_empty() { fail refused("Several boards have this Saved identity") }
+            found = slug
+        }
+    }
+    if found.is_empty() { reference_slug(id) } else { found }
+}
+
+priv fn reference_board(root: str, id: str, title: str) -> pour.Board needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let slug = saved_location(root,id)?
+    if present("$root/trash/board-$slug",true)? { fail refused("Restore the Saved board from trash first") }
+    let dir = "$root/boards/$slug"
+    if !present(dir,true)? { return pour.Board { slug:slug.clone(),title:title.clone(),visibility:"private" } }
+    if (source_text("$dir/.pour-references",64) ?? "") != pour.digest(id) { fail refused("An unrelated board already uses this name") }
+    let b = editable(root,slug)?
+    if b.visibility != "private" { fail refused("The Saved board is no longer private") }
+    b
+}
+
+priv fn import_link(root: str, a: Args, group: SavedBoard, link: SavedLink, mut budget: RepourBudget) -> (bool,u64,str) needs { World } fails { Problem, std.sys.IoError } {
+    check_repour_time(budget)?
+    let b = reference_board(root,group.id,group.title)?
+    if loopback(link.node_url) && !loopback(registry_url(a)?) { fail refused("A local creator requires a local registry") }
+    if resolve(link.handle,a)? != link.node_url { fail refused("Creator origin no longer matches the verified registry entry") }
+    let before = b.items.len()
+    let changed = copy_peer(root,a,mut b,link,group.id,mut budget)?
+    (changed,b.items.len()-before,b.slug)
+}
+
+priv fn import_references(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let path = a.word(1)
+    if a.words.len() != 2 || path.trim().is_empty() || path.contains("\0") || http_url(path) || a.yes || !a.steps.is_empty() || a.opts.keys_view().any({ k => k != "--from" && k != "--registry" }) {
+        fail usage("Use import FILE.json --from pour [--registry URL] [--dry-run]")
+    }
+    if !present(path,false)? { fail missing("Saved export not found") }
+    let raw = source_text(path,4_000_000) ?? { fail refused("Choose a regular UTF-8 file up to 4 MB") }
+    let file = std.json.decode<SavedFile>(raw) ?? { fail refused("Invalid Pour Saved export") }
+    let result = reference_plan(file,a.dry,registry_url(a)?)?
+    if a.dry || result.references == 0 { return std.json.encode(result) }
+    if !present("$root/pour.json",false)? { fail missing("Run pour init first") }
+    let _ = node_endpoint(registry_url(a)?,true)?
+    let budget = RepourBudget { until:std.sys.Clock.now()+180_000_000_000,bytes:PACK_LIMIT,files:512 }
+    for i in 0..file.boards.len() {
+        let group = file.boards[i].clone()
+        let slug = saved_location(root,group.id) ?? reference_slug(group.id)
+        result.boards[i].slug = slug.clone()
+        for index in 0..group.references.len() {
+            let error = try {
+                let (changed,saved,actual) = import_link(root,a,group,group.references[index],mut budget)?
+                result.boards[i].slug = actual
+                result.saved += saved
+                result.boards[i].saved += saved
+                if changed { result.changed = true }
+                continue
+            } catch {
+                Problem { code,message,changed } => {
+                    if changed { fail Problem { code,message,changed:true } }
+                    ReferenceError { board:slug.clone(),index,code,message }
+                },
+                std.sys.IoError { kind:.WouldBlock,.. } => ReferenceError { board:slug.clone(),index,code:"busy",message:"Library is busy. Retry to finish." },
+                std.sys.IoError { .. } => ReferenceError { board:slug.clone(),index,code:"failed",message:"Could not store this reference" },
+            }
+            result.errors.push(error)
+            result.boards[i].failed += 1
+        }
+    }
+    result.failed = result.errors.len()
+    result.reindex = budget.reindex
+    std.json.encode(result)
+}

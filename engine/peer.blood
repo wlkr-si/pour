@@ -6,6 +6,23 @@ pub fn base_url(value: str) -> str fails { Problem } {
     url
 }
 
+priv fn peer_origin(url: str) -> str fails { Problem } {
+    let parts = url.split("/")
+    if parts.len() == 5 && parts[3] == "nodes" && handle_name(parts[4])? == parts[4] {
+        return base_url(std.text.join(parts.slice(0,3),"/"))?
+    }
+    base_url(url)?
+}
+
+priv fn registered_base(url: str, handle: str, registry: str) -> str fails { Problem } {
+    if url == "$registry/nodes/$handle" && handle_name(handle)? == handle { return url.clone() }
+    base_url(url)?
+}
+
+priv fn credit_base(source: pour.Source) -> str fails { Problem } {
+    registered_base(source.node_url,source.handle,peer_origin(source.node_url)?)?
+}
+
 priv const MIRROR_FILE_LIMIT: u64 = 32_000_000
 
 priv fn node_endpoint(origin: str, local: bool) -> http.Url fails { Problem } {
@@ -18,16 +35,20 @@ priv fn node_endpoint(origin: str, local: bool) -> http.Url fails { Problem } {
     target
 }
 
-priv fn node_bytes(url: str, path: str, local: bool, limit: u64) -> Vec<u8> needs { World } fails { Problem, std.sys.IoError } {
+priv fn node_bytes(url: str, path: str, local: bool, limit: u64) -> Vec<u8> needs { World } fails { Problem } {
+    let timeout: u64 = if path.starts_with("/thumbs/") { 15 } else if limit <= 8_000_000 { 8 } else { 25 }
+    download(url,path,local,limit,timeout)?
+}
+
+priv fn download(url: str, path: str, local: bool, limit: u64, timeout: u64) -> Vec<u8> needs { std.sys.Dns, std.sys.Process } fails { Problem } {
     if limit == 0 { fail refused("Peer cache limit reached") }
-    let origin = base_url(url)?
+    let origin = peer_origin(url)?
     let target = node_endpoint(origin,local)?
-    let timeout: u64 = if limit <= 8_000_000 { 8 } else { 25 }
-    let args: Vec<str> = ["-q","--noproxy","*","--globoff","--silent","--fail","--proto","=http,https","--max-time","$timeout","--max-filesize","$limit","--write-out","%{http_code}"]
+    let args: Vec<str> = ["-q","--noproxy","*","--globoff","--silent","--fail","--proto","=http,https","--connect-timeout","5","--max-time","$timeout","--max-filesize","$limit","--write-out","%{http_code}"]
     if local && loopback(origin) {
         args.append_move(["--resolve","${target.host}:${target.port}:127.0.0.1"])
     } else {
-        let addresses = std.sys.Dns.resolve(target.host) ?? { fail refused("Cannot resolve node") }
+        let addresses = std.sys.Dns.resolve(target.host) ?? { fail Problem { code:"unreachable",message:"Cannot resolve ${target.host}. Check your connection or the hostname." } }
         let ip: str = ""
         for address in addresses {
             if http.parse_ip(address).is_some() && !http.is_private(address) && !address.contains(":") { ip = address.clone() }
@@ -35,44 +56,56 @@ priv fn node_bytes(url: str, path: str, local: bool, limit: u64) -> Vec<u8> need
         if ip.is_empty() { fail refused("No public IPv4 address for this node") }
         args.append_move(["--resolve","${target.host}:443:$ip"])
     }
-    args.append_move(["--","$origin$path"])
-    let out = std.sys.run_bytes(std.sys.Command { program: "curl",args,cwd:"",stdout:.Capture,stderr:.Null,timeout_ns:(timeout+2)*1_000_000_000 },limit+3)?
-    if out.stdout.len() < 3 || out.truncated || !(out.status is .Code { code } && code == 0) { fail refused("Cannot read node document") }
+    let base = if url.starts_with("$origin/nodes/") { url.clone() } else { origin.clone() }
+    args.append_move(["--","$base$path"])
+    let out = std.sys.run_bytes(std.sys.Command { program: "curl",args,cwd:"",stdout:.Capture,stderr:.Null,timeout_ns:(timeout+2)*1_000_000_000 },limit+3) ?? { fail failed("Cannot run curl to reach ${target.host}") }
+    if out.truncated || out.status is .Code { code:63 } { fail refused("Response from ${target.host} exceeds the byte limit") }
+    if out.status is .Code { code:28 } { fail Problem { code:"timeout",message:"${target.host} took too long to respond. Try again." } }
+    if out.status is .Code { code:60 } { fail refused("Cannot verify the HTTPS certificate for ${target.host}") }
+    if out.stdout.len() < 3 || !(out.status is .Code { code } && (code == 0 || code == 22)) {
+        fail Problem { code:"unreachable",message:"Cannot reach ${target.host}. Check your connection and try again." }
+    }
     let n = out.stdout.len()-3
-    if out.stdout[n] != '2' || out.stdout[n+1] != '0' || out.stdout[n+2] != '0' { fail refused("Expected HTTP 200 from node") }
+    let status = std.text.from_utf8_slice(out.stdout.view_of()[n..n+3]) ?? ""
+    if status == "404" { fail missing(if path.starts_with("/api/handles/") { "No such handle on this registry" } else { "No such public resource on ${target.host}" }) }
+    if status == "429" { fail Problem { code:"rate-limited",message:"${target.host} is rate limiting requests. Try again later." } }
+    if status != "200" || !(out.status is .Code { code:0 }) { fail refused("Expected HTTP 200 from ${target.host}, received $status") }
     for _i in 0..3u64 { let _ = out.stdout.pop() ?? 0 }
     out.stdout
 }
 
-pub fn registry_url() -> str needs { std.sys.Env } fails { Problem } {
-    base_url(std.sys.Env.var("POUR_REGISTRY") ?? "http://127.0.0.1:4191")?
-}
-
-pub fn remote_text(url: str) -> str needs { World } fails { Problem, std.sys.IoError } {
-    let data = fetch(url,8_000_000)?
-    std.text.from_utf8(data) ?? { fail refused("Expected a UTF-8 document") }
+priv fn registry_url(a: Args) -> str needs { std.sys.Env } fails { Problem } {
+    base_url(a.opt("registry",std.sys.Env.var("POUR_REGISTRY") ?? "https://pour.sh"))?
 }
 
 @derive(std.Json)
-priv struct Resolution { node_url: str, verified: bool = false }
+priv struct Resolution { node_url: str, verified: bool = false, handle: str = "" }
 
-priv fn resolve(name: str) -> str needs { World } fails { Problem, std.sys.IoError } {
+priv fn resolve(name: str, a: Args) -> str needs { World } fails { Problem } {
     if domain(name) { return "https://$name" }
     let slug = valid(name)?
-    let registry = registry_url()?
+    let registry = registry_url(a)?
     let raw = node_request(registry,"/api/handles/$slug",true)?
     let entry = std.json.decode<Resolution>(raw) ?? { fail refused("Bad registry response") }
-    if !entry.verified { fail refused("Node is not verified") }
-    let url = base_url(entry.node_url)?
+    if !entry.verified || (!entry.handle.is_empty() && entry.handle != slug) { fail refused("Node is not verified for this handle") }
+    let url = registered_base(entry.node_url,slug,registry)?
+    if url != peer_origin(url)? && entry.handle != slug { fail refused("Expected a verified creator on this registry") }
     if !loopback(registry) && loopback(url) { fail refused("A public registry cannot select a local node") }
     url
 }
 
-pub fn remote_manifest(url: str) -> pour.NodeManifest needs { World } fails { Problem, std.sys.IoError } {
+priv fn checked_peer(url: str, handle: str, a: Args) -> str needs { World } fails { Problem } {
+    if (try base_url(url)) is .Ok(origin) { return origin }
+    if registered_base(url,handle,registry_url(a)?)? != resolve(handle,a)? { fail refused("This registry no longer hosts that creator") }
+    url.clone()
+}
+
+pub fn remote_manifest(url: str) -> pour.NodeManifest needs { World } fails { Problem } {
     let raw = node_request(url,"/.well-known/pour.json",true)?
     let _ = std.json.Cursor.new(raw).field("protocol") ?? { fail refused("Missing protocol version") }
     let _ = std.json.Cursor.new(raw).field("boards") ?? { fail refused("Missing board list") }
     let m = std.json.decode<pour.NodeManifest>(raw) ?? { fail refused("Invalid node manifest") }
+    if url != peer_origin(url)? && (m.node_url != url || !url.ends_with("/nodes/${m.handle}")) { fail refused("Hosted creator identity changed") }
     if m.protocol != 1 || m.boards.len() > 512 || m.boards.any({ s => !pour.slug(s) }) { fail refused("Invalid node protocol or board list") }
     if !m.handle.is_empty() && !pour.slug(m.handle) && m.handle != domain_alias(url) { fail refused("Invalid node handle") }
     let names: Set<str> = Set.new()
@@ -81,7 +114,7 @@ pub fn remote_manifest(url: str) -> pour.NodeManifest needs { World } fails { Pr
     m
 }
 
-pub fn remote_board(url: str, slug: str) -> pour.Board needs { World } fails { Problem, std.sys.IoError } {
+pub fn remote_board(url: str, slug: str) -> pour.Board needs { World } fails { Problem } {
     let raw = node_request(url,"/boards/${valid(slug)?}/board.json",true)?
     let _ = std.json.Cursor.new(raw).field("items") ?? { fail refused("Missing items array") }
     let b = std.json.decode<pour.Board>(raw) ?? { fail refused("Invalid board manifest") }
@@ -143,6 +176,25 @@ priv fn valid_thumb(data: [u8], it: pour.Item) -> bool {
     (it.thumb_sha256.is_empty() || pour.digest(data) == it.thumb_sha256) && valid_png(data)
 }
 
+priv const PREVIEW_BATCH: u64 = 8
+
+priv struct Preview {
+    url: str
+    hash: str
+    handle: str = ""
+}
+
+priv fn preview_batch(batch: [Preview], local: bool, limit: u64, until: u64) -> Vec<Result<Vec<u8>,Problem>> needs { World } {
+    std.tasks.par_map_dynamic(batch,1) { p =>
+        let clock = std.sys.Clock.now()
+        let timeout = if until == 0 { 15u64 } else if clock < until { (until-clock)/1_000_000_000 } else { 0u64 }
+        if timeout == 0 { .Err(Problem { code:"timeout",message:"Preview time limit reached" }) }
+        else { try download(p.url,"/thumbs/${p.hash}",local,limit,timeout) }
+    }
+}
+
+priv struct PeerMedia { suffix: str, digest: str }
+
 priv struct Download {
     dir: str
     stage: str
@@ -153,15 +205,38 @@ priv struct Download {
     changed: bool
     previews: u64 = 0
     originals: u64 = 0
-    seen: Map<str,str> = Map.new()
+    seen: Map<str,PeerMedia> = Map.new()
+    pending: Vec<Preview> = []
+    discovered: str = ""
+}
+
+priv fn flush_previews(mut job: Download) needs { World } fails { Problem, std.sys.IoError } {
+    if job.pending.is_empty() { return }
+    let results = preview_batch(job.pending,true,std.num.min(8_000_000u64,PACK_LIMIT-job.previews),0)
+    for i in 0..results.len() {
+        let p = job.pending[i].clone()
+        let data = match results[i] { .Ok(bytes) => bytes, .Err(problem) => fail problem.clone() }
+        if data.len() > PACK_LIMIT-job.previews { fail refused("Peer previews exceed 256 MB") }
+        let digest = pour.digest(data)
+        let media = job.seen.lookup(p.hash) ?? { fail failed("Missing preview metadata") }
+        if (!media.digest.is_empty() && digest != media.digest) || !valid_png(data) { fail refused("Invalid thumbnail for ${p.hash}") }
+        media.digest = digest
+        job.seen.insert(p.hash.clone(),media)
+        job.previews += data.len()
+        if !job.dry { put_bytes("${job.stage}/thumbs/${p.hash}.png",data)? }
+    }
+    job.pending.clear()
 }
 
 priv fn cache_media(mut job: Download, it: pour.Item) needs { World } fails { Problem, std.sys.IoError } {
     check_hash(it.hash)?
     let suffix = extension(it.mime)?
     if job.seen.lookup(it.hash) is .Some(previous) {
-        if !previous.starts_with("$suffix/") || (!it.thumb_sha256.is_empty() && previous != "$suffix/${it.thumb_sha256}") {
+        if previous.suffix != suffix || (!it.thumb_sha256.is_empty() && !previous.digest.is_empty() && previous.digest != it.thumb_sha256) {
             fail refused("Conflicting media metadata")
+        }
+        if previous.digest.is_empty() && !it.thumb_sha256.is_empty() {
+            job.seen.insert(it.hash.clone(),PeerMedia { suffix,digest:it.thumb_sha256.clone() })
         }
         return
     }
@@ -182,18 +257,25 @@ priv fn cache_media(mut job: Download, it: pour.Item) needs { World } fails { Pr
         if !job.dry { put_bytes("${job.stage}/blobs/$name",data)? }
     }
     if it.kind == "styleguide" {
-        job.seen.insert(it.hash.clone(),"$suffix/")
+        job.seen.insert(it.hash.clone(),PeerMedia { suffix,digest:"" })
         return
     }
     let path = "${job.dir}/thumbs/${it.hash}.png"
     let limit = std.num.min(8_000_000u64,PACK_LIMIT-job.previews)
     let data: Vec<u8> = if present(path,false)? { disk_bytes(path,limit) ?? [] } else { [] }
     if !valid_thumb(data,it) {
-        data = node_bytes(job.url,"/thumbs/${it.hash}",true,limit)?
-        if !valid_thumb(data,it) { fail refused("Invalid thumbnail for ${it.hash}") }
         job.changed = true
+        if !job.discovered.is_empty() && !it.thumb_sha256.is_empty() {
+            data = disk_bytes("${job.discovered}/${it.hash}.png",limit) ?? []
+        }
+        if !valid_thumb(data,it) {
+            job.seen.insert(it.hash.clone(),PeerMedia { suffix,digest:it.thumb_sha256.clone() })
+            job.pending.push(Preview { url:job.url.clone(),hash:it.hash.clone() })
+            if job.pending.len() == PREVIEW_BATCH { flush_previews(mut job)? }
+            return
+        }
     }
-    job.seen.insert(it.hash.clone(),"$suffix/${pour.digest(data)}")
+    job.seen.insert(it.hash.clone(),PeerMedia { suffix,digest:pour.digest(data) })
     job.previews += data.len()
     if !job.dry { put_bytes("${job.stage}/thumbs/${it.hash}.png",data)? }
 }
@@ -221,6 +303,8 @@ priv fn sync_node(root: str, m: pour.NodeManifest, handle: str, a: Args) -> bool
         if state.mirror { std.sys.Fs.create_dir("$stage/blobs")? }
     }
     let job = Download { dir:dir.clone(),stage:stage.clone(),url:m.node_url.clone(),mirror:state.mirror,refresh,dry:a.dry,changed }
+    let discovered = "$root/discover/$handle"
+    if present("$root/discover",true)? && present(discovered,true)? && present("$discovered/thumbs",true)? { job.discovered = "$discovered/thumbs" }
     let metadata = raw.len()
     for slug in m.boards {
         let b = remote_board(m.node_url,slug)?
@@ -232,6 +316,7 @@ priv fn sync_node(root: str, m: pour.NodeManifest, handle: str, a: Args) -> bool
         if !a.dry { put("$stage/boards/$slug.json",json)? }
         for it in b.items { cache_media(mut job,it)? }
     }
+    flush_previews(mut job)?
     if !a.dry {
         state.synced_at = now()
         state.last_error = ""
@@ -267,10 +352,15 @@ priv fn peers(root: str) -> Vec<str> needs { std.sys.Fs } fails { Problem, std.s
     names
 }
 
-priv fn peer_target(value: str) -> (str,str) needs { World } fails { Problem, std.sys.IoError } {
+priv fn peer_target(a: Args) -> (str,str) needs { World } fails { Problem } {
+    let value = a.word(1)
+    if a.word(0) == "follow" && a.opts.contains("--handle") {
+        let handle = handle_name(a.get("handle"))?
+        return (checked_peer(value,handle,a)?,handle)
+    }
     if !value.starts_with("@") { return (base_url(value)?,"") }
     let name = follow_name(value[1..value.len()].clone())?
-    (resolve(name)?,name)
+    (resolve(name,a)?,name)
 }
 
 priv fn follow_peer(root: str, url: str, expected: str, a: Args) -> (str,bool) needs { World } fails { Problem, std.sys.IoError } {
@@ -291,7 +381,7 @@ priv fn sync_peers(root: str, a: Args) -> str needs { World } fails { Problem, s
     if a.word(0) == "starter-pack" { return follow_starter_pack(root,a)? }
     if a.word(0) == "follow" {
         if a.words.len() != 2 { fail usage("Use follow URL or follow @handle") }
-        let (url,expected) = peer_target(a.word(1))?
+        let (url,expected) = peer_target(a)?
         let (handle,changed) = follow_peer(root,url,expected,a)?
         return reply(changed,a.dry,"handle",std.json.encode(handle))
     }
@@ -302,7 +392,7 @@ priv fn sync_peers(root: str, a: Args) -> str needs { World } fails { Problem, s
         let dir = "$root/following/$name"
         let before = errors.len()
         let changed = try {
-            let m = remote_manifest(base_url(cached(dir)?.node_url)?)?
+            let m = remote_manifest(checked_peer(cached(dir)?.node_url,name,a)?)?
             let _ = peer_handle(m,name)?
             sync_node(root,m,name,a)?
         } catch {
@@ -468,63 +558,231 @@ priv fn following(root: str, a: Args) -> str needs { std.sys.Fs } fails { Proble
     reply(false,false,"boards",std.json.encode(list))
 }
 
+priv fn rollback_repour(root: str, stage: str, slug: str, before: u64, linked: Vec<str>) needs { std.sys.Fs } {
+    if std.sys.Fs.exists("$root/boards/$slug/board.json") ?? true {
+        let current = board(root,slug) ?? { return }
+        if current.items.len() != before { return }
+    }
+    for path in linked {
+        let src = std.sys.Fs.lstat("$stage/$path") ?? { continue }
+        let dst = std.sys.Fs.lstat("$root/$path") ?? { continue }
+        if src.file_id().is_some() && src.file_id() == dst.file_id() { std.sys.Fs.remove("$root/$path") ?? () }
+    }
+}
+
+priv fn commit_repour(root: str, stage: str, mut b: pour.Board, before: u64, group: str) -> bool needs { World } fails { Problem, std.sys.IoError } {
+    validate_local(b)?
+    require_dir("$root/blobs")?
+    require_dir("$root/thumbs")?
+    let linked: Vec<str> = []
+    errdefer { rollback_repour(root,stage,b.slug,before,linked) }
+    for i in before..b.items.len() {
+        let it = b.items[i].clone()
+        let shard = "$root/blobs/${it.hash[0..2]}"
+        if !present(shard,true)? { std.sys.Fs.create_dir_mode(shard,448)? }
+        let paths: Vec<str> = [blob(".",it)?]
+        if it.kind != "styleguide" { paths.append_move(["thumbs/${it.hash}_400.png","thumbs/${it.hash}_960.png"]) }
+        for path in paths {
+            let dest = "$root/$path"
+            if present(dest,false)? {
+                if path.starts_with("thumbs/") {
+                    let size = if path.ends_with("_400.png") { 400u64 } else { 960u64 }
+                    if !valid_preview(dest,it,size) { fail refused("Conflicting local thumbnail for ${it.hash}") }
+                    if size == 400 { b.items[i].thumb_sha256 = pour.digest(disk_bytes(dest,PART_LIMIT)?) }
+                } else if pour.digest(disk_bytes(dest,PART_LIMIT)?) != it.hash { fail refused("Conflicting local original for ${it.hash}") }
+                continue
+            }
+            std.sys.Fs.link_os(std.path.OsPath.from_str("$stage/$path"),std.path.OsPath.from_str(dest))?
+            linked.push(path.clone())
+        }
+    }
+    let live = "$root/boards/${b.slug}"
+    if present(live,true)? {
+        let next = "$stage/board"
+        std.sys.Fs.create_dir_mode(next,std.sys.Fs.lstat(live)?.mode.to_u32() & 511)?
+        stage_boards(live,next,0)?
+        write_board_files(next,b)?
+        std.sys.Fs.sync_dir_os(std.path.OsPath.from_str("$next/flows"))?
+        std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(next))?
+        std.sys.Fs.write_durable("$root/.dirty",b.slug,.Ordered)?
+        errdefer { std.sys.Fs.remove("$root/.dirty") ?? () }
+        std.sys.Fs.exchange(next,live)?
+    } else { install_board_files(root,b,.None,group)? }
+    let refreshed: Option<()> = try {
+        std.sys.Fs.sync_dir_os(std.path.OsPath.from_str("$root/boards"))?
+        refresh(root,b.slug)?
+    }
+    if refreshed.is_some() { return false }
+    if group.is_empty() { fail Problem { code:"failed",message:"Board saved. Run pour reindex to refresh SQLite.",changed:true } }
+    true
+}
+
 pub fn repour(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
-    let reference = a.word(1)
+    if a.words.len() != 2 || !a.steps.is_empty() || a.yes || a.opts.keys_view().any({ k => k != "--into" && k != "--registry" && k != "--require-private" && k != "--handle" }) {
+        fail usage("Use repour @handle/board[/id] [--into BOARD] [--require-private] [--registry URL]")
+    }
+    let fields = a.word(1).split("?")
+    let reference = fields[0].clone()
+    if reference.ends_with("/") { reference = reference[0..reference.len()-1].clone() }
     let parts = reference.split("/")
     let url: str = ""
     let offset: u64 = 1
     let handle: str = ""
     if reference.starts_with("@") {
         handle = follow_name(parts[0][1..parts[0].len()].clone())?
-        let dir = "$root/following/$handle"
-        url = if std.sys.Fs.exists(dir)? { base_url(cached(dir)?.node_url)? } else { resolve(handle)? }
     } else {
-        if parts.len() < 5 || parts[3] != "b" { fail usage("Use @handle/board[/id] or https://host/b/board[/id]") }
-        url = base_url(std.text.join(parts.slice(0,3),"/"))?
-        offset = 4
+        let hosted = parts.len() >= 7 && parts[3] == "nodes" && a.opts.contains("--handle")
+        offset = if hosted { 6 } else { 4 }
+        if parts.len() <= offset || parts[offset-1] != "b" { fail usage("Use @handle/board[/id] or https://host/b/board[/id]") }
+        url = std.text.join(parts.slice(0,offset-1),"/")
+        if !hosted { url = base_url(url)? }
     }
     if parts.len() < offset+1 || parts.len() > offset+2 { fail usage("Name a board or item") }
     let slug = valid(parts[offset])?
     let id = parts.get_cloned(offset+1) ?? ""
-    let b = board(root,a.get("into"))?
+    if fields.len() > 1 {
+        if fields.len() != 2 || reference.starts_with("@") || parts.len() != offset+1 || !fields[1].starts_with("item=") {
+            fail usage("Use a board URL with a single ?item=ID or /ID")
+        }
+        id = fields[1][5..fields[1].len()].clone()
+    }
+    if (fields.len() > 1 || parts.len() == offset+2) && (id.len() != 16 || !std.enc.is_lower_hex(id)) {
+        fail usage("Use one 16-character lowercase hexadecimal item ID")
+    }
+    let b = destination_board(root,a,"into")?
+    if a.opts.contains("--handle") {
+        if url.is_empty() { fail usage("Use --handle with a direct board URL") }
+        handle = handle_name(a.get("handle"))?
+        url = checked_peer(url,handle,a)?
+    } else if !handle.is_empty() {
+        require_dir("$root/following")?
+        let dir = "$root/following/$handle"
+        url = if !a.opts.contains("--registry") && present(dir,true)? { checked_peer(cached(dir)?.node_url,handle,a)? } else { resolve(handle,a)? }
+    }
+    let link = SavedLink { handle,node_url:url,board_slug:slug,item_id:.Some(id),kind:"" }
+    let budget = RepourBudget {}
+    let changed = copy_peer(root,a,mut b,link,"",mut budget)?
+    reply(changed,a.dry,"board",std.json.encode(b))
+}
+
+@derive(Copy)
+priv struct RepourBudget {
+    until: u64 = 0
+    bytes: u64 = std.u64.MAX
+    files: u64 = std.u64.MAX
+    reindex: bool = false
+}
+
+priv fn check_repour_time(budget: RepourBudget) needs { std.sys.Clock } fails { Problem } {
+    if budget.until != 0 && std.sys.Clock.now() >= budget.until { fail Problem { code:"timeout",message:"Import time limit reached. Save individual links from large boards." } }
+}
+
+priv fn finish_repour(root: str, a: Args, proposed: pour.Board, stage: str, before: u64, prior: str, group: str, event: Activity) -> (pour.Board,bool) needs { World } fails { Problem, std.sys.IoError } {
+    std.sys.Fs.with_lock("$root/.lock",.ExclusiveNonBlocking,|| -> (pour.Board,bool) {
+        if std.sys.Fs.exists("$root/.dirty")? { rebuild(root)? }
+        let current = if group.is_empty() { destination_board(root,a,"into")? }
+            else { reference_board(root,group,proposed.title)? }
+        if fingerprint(current) != prior { fail refused("Destination changed during download. Refresh and try again.") }
+        let b = proposed.clone()
+        for i in before..b.items.len() {
+            if present("$root/trash/items/${b.slug}/${b.items[i].id}.json",false)? { fail refused("Restore or purge this item first") }
+        }
+        let reindex = commit_repour(root,stage,mut b,before,group)?
+        activity(root,event.clone())
+        (b,reindex)
+    })?
+}
+
+priv fn upstream_credit(item: pour.Item, local: bool) -> Option<pour.Source> fails { Problem } {
+    let credit = item.original_source.clone() ?? item.source.clone() ?? { return .None }
+    let url = peer_origin(credit_base(credit)?)?
+    let _ = node_endpoint(url,local)?
+    if (!pour.slug(credit.handle) && credit.handle != domain_alias(url)) || credit.handle.is_empty() || !pour.slug(credit.board_slug) || credit.item_id.len() != 16 || !std.enc.is_lower_hex(credit.item_id) {
+        fail refused("Invalid upstream credit")
+    }
+    .Some(credit)
+}
+
+priv fn copy_peer(root: str, a: Args, mut b: pour.Board, link: SavedLink, group: str, mut budget: RepourBudget) -> bool needs { World } fails { Problem, std.sys.IoError } {
+    let dry = a.dry
+    let prior = fingerprint(b)
+    let url = link.node_url.clone()
+    let slug = link.board_slug.clone()
+    let id = link.item_id.clone() ?? ""
+    check_repour_time(budget)?
     let m = remote_manifest(url)?
-    if domain(handle) && domain_alias(url) != handle { fail refused("Expected the named HTTPS origin") }
-    if (!domain(handle) && !handle.is_empty() && !handle.starts_with("node-") && m.handle != handle) || !m.boards.contains(slug) { fail refused("Board or handle is not published by this node") }
+    let owner = peer_handle(m,link.handle)?
+    if !m.boards.contains(slug) { fail missing("No such public board on this node") }
+    check_repour_time(budget)?
     let remote = remote_board(url,slug)?
+    if !group.is_empty() && remote.items.is_empty() { fail missing("This public board has no saves to copy") }
+    if !group.is_empty() && id.is_empty() && remote.items.len() > 512 { fail refused("Choose individual saves from boards with over 512 items") }
+    let before = b.items.len()
+    let stage = "$root/run/.repour-${random_id()?}"
+    if !dry {
+        require_dir("$root/run")?
+        std.sys.Fs.create_dir_mode(stage,448)?
+    }
+    defer { if !dry { std.sys.Fs.remove_tree(stage) ?? () } }
+    if !dry {
+        std.sys.Fs.create_dir_mode("$stage/thumbs",448)?
+        std.sys.Fs.create_dir_mode("$stage/run",448)?
+    }
     let matched = false
     let changed = false
     for item in remote.items {
         if !id.is_empty() && item.id != id { continue }
+        if !link.hash.is_empty() && (link.hash != item.hash || link.kind != item.kind) { fail refused("Saved item no longer matches the public original") }
         matched = true
         if b.items.any({ it => it.hash == item.hash }) { continue }
-        let data = node_bytes(url,"/blobs/${item.hash}",true,PART_LIMIT)?
+        check_repour_time(budget)?
+        if budget.files == 0 || budget.bytes == 0 { fail refused("Import download limit reached. Save individual links from large boards.") }
+        budget.files -= 1
+        let data = node_bytes(url,"/blobs/${item.hash}",true,std.num.min(PART_LIMIT,budget.bytes)) catch {
+            Problem { code,message,.. } => {
+                if !group.is_empty() && id.is_empty() && (code == "timeout" || message.contains("byte limit")) {
+                    fail Problem { code,message:"$message. Save individual links from large boards." }
+                }
+                fail Problem { code,message }
+            },
+        }
+        budget.bytes -= data.len()
         if pour.digest(data) != item.hash { fail refused("Blob did not match its published hash") }
-        let source = pour.Source { handle: if domain(handle) { handle.clone() } else { m.handle.clone() }, node_url: url.clone(), board_slug: slug.clone(), item_id: item.id.clone() }
-        let opts = Args { dry: a.dry }
+        let source = pour.Source { handle:owner.clone(), node_url: url.clone(), board_slug: slug.clone(), item_id: item.id.clone() }
+        let opts = Args { dry }
         opts.opts.insert("--title",item.title.clone())
+        opts.opts.insert("--caption",item.caption.clone())
         opts.opts.insert("--source-url",item.source_url.clone())
         opts.opts.insert("--tags",std.text.join(item.tags,","))
         opts.opts.insert("--note",item.note.clone())
         opts.opts.insert("--author",item.author.clone())
         opts.opts.insert("--section",item.section.clone())
         opts.opts.insert("--kind",item.kind.clone())
-        let _ = ingest(root,mut b,opts,data,.Some(source))?
+        let index = b.items.len()
+        let _ = stage_item_at(root,stage,mut b,opts,data,.Some(source))?
+        b.items[index].original_source = upstream_credit(item,loopback(url))?
         changed = true
     }
     if !id.is_empty() && !matched { fail missing("No such remote item") }
     if id.is_empty() {
+        let merged = Applied { slug:b.slug.clone() }
         for f in remote.flows {
-            if b.flows.any({ old => old.slug == f.slug }) { continue }
-            if f.steps.any({ step => !remote.items.any({ it => it.id == step.item_id }) }) { fail refused("Flow references an unknown screen") }
             let copy = f.clone()
+            let source: Vec<str> = [owner.clone(),url.clone(),slug.clone(),f.slug.clone()]
+            copy.source_digest = pour.digest(std.json.encode(source))
+            if b.flows.any({ local => local.source_digest == copy.source_digest }) { continue }
             copy.id = "${b.slug}-${f.slug}"
-            b.flows.push(copy)
-            changed = true
+            combine_flow(mut b,copy,mut merged)?
         }
-        if changed && !a.dry { persist(root,b)? }
+        if merged.added_flows > 0 { changed = true }
     }
-    if changed && !a.dry { activity(root,Activity { action:"repour",board:b.slug.clone(),target:if id.is_empty() { slug } else { id },detail:remote.slug.clone() }) }
-    reply(changed,a.dry,"board",std.json.encode(b))
+    if changed && !dry {
+        let event = Activity { action:"repour",board:b.slug.clone(),target:if id.is_empty() { slug } else { id },detail:remote.slug.clone() }
+        let (committed,reindex) = finish_repour(root,a,b,stage,before,prior,group,event)?
+        b = committed
+        if reindex { budget.reindex = true }
+    }
+    changed
 }
 
 priv fn comparison_board(root: str, ref: str) -> pour.Board needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
@@ -709,10 +967,9 @@ priv fn audit_public(mut audit: NodeAudit, m: pour.NodeManifest) needs { World }
 priv fn verify_node(a: Args) -> str needs { World } fails { Problem } {
     if a.words.len() != 2 { fail usage("Use verify-node URL or verify-node @handle") }
     let audit = NodeAudit {}
-    let (url,expected) = try { peer_target(a.word(1))? } catch {
+    let (url,expected) = try { peer_target(a)? } catch {
         Problem { code:"usage",message,.. } => fail usage(message),
         Problem { message,.. } => { audit.issues.push(message); return std.json.encode(audit) },
-        std.sys.IoError { .. } => { audit.issues.push("Unable to resolve node"); return std.json.encode(audit) },
     }
     let m = remote_manifest(url) ?? {
         audit.issues.push("/.well-known/pour.json is missing, inaccessible or invalid")

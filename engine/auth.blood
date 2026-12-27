@@ -60,7 +60,7 @@ pub fn identity(req: http.Request) -> str needs { World } fails { Problem, std.s
     id
 }
 
-pub fn node_request(url: str, path: str, local: bool) -> str needs { World } fails { Problem, std.sys.IoError } {
+pub fn node_request(url: str, path: str, local: bool) -> str needs { World } fails { Problem } {
     let data = node_bytes(url,path,local,8_000_000)?
     std.text.from_utf8(data) ?? { fail refused("Expected JSON text from node") }
 }
@@ -82,16 +82,20 @@ priv fn session(root: str, registry: str) -> str needs { World } fails { Problem
 pub struct Claim { pub handle: str, pub node_url: str = "" }
 
 pub fn claim_command(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
-    let registry = base_url(a.opt("registry",registry_url()?))?
+    let explicit = a.opts.contains("--registry") || std.sys.Env.var("POUR_REGISTRY").is_some()
+    let registry = if explicit { registry_url(a)? } else { "http://127.0.0.1:4191" }
     let op = if a.word(0) == "registry" { "refresh" } else { a.word(0) }
     let node = config(root)?
     let handle = handle_name(if op == "refresh" { a.opt("handle",node.handle) } else { a.word(1) })?
     let url = if op == "refresh" { "" } else { a.opt("node-url",node.node_url) }
     if !url.is_empty() { let _ = base_url(url)? }
     if a.dry { return reply(true,true,"handle",std.json.encode(handle)) }
+    if !explicit && !env("POUR_SESSION").is_empty() { fail refused("Set POUR_REGISTRY before sending a session") }
     let token = session(root,registry)?
     let body = std.json.encode(Claim { handle, node_url:url })
-    let args: Vec<str> = ["-q","--silent","--globoff","--max-time","16","--max-filesize","8000000","--header","@-","--header","Content-Type: application/json","--write-out","\n%{http_code}","--data-binary",body,"--","$registry/api/handles/$op"]
+    let args: Vec<str> = ["-q","--silent","--globoff","--max-time","16","--max-filesize","8000000","--header","@-","--header","Content-Type: application/json","--write-out","\n%{http_code}","--data-binary",body]
+    if loopback(registry) { args.append_move(["--noproxy","*"]) }
+    args.append_move(["--","$registry/api/handles/$op"])
     let response = pipe("curl",args,"Authorization: Bearer $token\n")?
     let lines = response.lines()
     if lines.len() < 2 { fail failed("No registry status") }

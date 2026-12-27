@@ -303,8 +303,8 @@ priv fn import_styleguide(root: str, a: Args) -> str needs { World } fails { Pro
     let css = a.opts.contains("--css")
     let mode = if css { "css" } else { "tokens" }
     let path = a.get(mode)
-    if css == a.opts.contains("--tokens") || a.words.len() != 1 || !a.steps.is_empty() || a.yes || a.opts.keys_view().any({ k => k != "--css" && k != "--tokens" && k != "--board" && k != "--title" && k != "--section" && k != "--tags" }) {
-        fail usage("Use import --css FILE.css or import --tokens FILE.json with --board SLUG [--title TEXT] [--tags CSV] [--section NAME]")
+    if css == a.opts.contains("--tokens") || a.words.len() != 1 || !a.steps.is_empty() || a.yes || a.opts.keys_view().any({ k => k != "--css" && k != "--tokens" && k != "--board" && k != "--title" && k != "--section" && k != "--tags" && k != "--require-private" }) {
+        fail usage("Use import --css FILE.css or import --tokens FILE.json with --board SLUG [--require-private] [--title TEXT] [--tags CSV] [--section NAME]")
     }
     let suffix = if css { ".css" } else { ".json" }
     if http_url(path) || path.contains("\0") || !std.text.ascii_lower_str(path).ends_with(suffix) { fail usage("Choose a local $suffix file") }
@@ -314,6 +314,7 @@ priv fn import_styleguide(root: str, a: Args) -> str needs { World } fails { Pro
         if std.sys.Fs.exists("$root/trash/board-$slug")? { fail refused("Restore or purge the old board first") }
         pour.Board { slug:slug.clone(),title:slug.clone(),visibility:"local" }
     }
+    check_destination(b,a)?
     if !present(path,false)? { fail missing("Import file not found") }
     let raw = source_text(path,4_000_000) ?? { fail refused("Choose a regular UTF-8 file up to 4 MB without links") }
     let text = std.text.strip_prefix(raw,std.text.from_scalar(0xfeff)) ?? raw.clone()
@@ -334,7 +335,9 @@ priv fn import_styleguide(root: str, a: Args) -> str needs { World } fails { Pro
 }
 
 priv fn import_board(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    if a.get("from") == "pour" { return import_references(root,a)? }
     if style_import(a) { return import_styleguide(root,a)? }
+    if a.opts.contains("--require-private") { fail usage("Use --require-private with --css or --tokens") }
     let slug = valid(a.get("board"))?
     let feed = a.get("from") == "feed"
     let offline = feed || a.get("from") == "arena" || a.get("from") == "markdown"
@@ -560,10 +563,10 @@ priv struct ListError { path: str, code: str, message: str }
 
 priv fn save_list(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
     let file = a.get("from-list")
-    if a.words.len() != 1 || file.trim().is_empty() || a.yes || !a.steps.is_empty() || a.opts.keys_view().any({ k => k != "--from-list" && k != "--board" && k != "--tags" && k != "--section" }) {
-        fail usage("Use save --from-list FILE --board SLUG [--tags CSV] [--section NAME]")
+    if a.words.len() != 1 || file.trim().is_empty() || a.yes || !a.steps.is_empty() || a.opts.keys_view().any({ k => k != "--from-list" && k != "--board" && k != "--tags" && k != "--section" && k != "--require-private" }) {
+        fail usage("Use save --from-list FILE [--board SLUG] [--require-private] [--tags CSV] [--section NAME]")
     }
-    let b = editable(root,a.get("board"))?
+    let b = destination_board(root,a,"board")?
     if !present(file,false)? { fail missing("No file list at $file") }
     let raw = source_text(file,4_000_000) ?? { fail refused("Use a UTF-8 file list up to 4 MB") }
     let paths: Vec<str> = []

@@ -293,7 +293,6 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
         "claim" | "verify" => claim_command(root,a)?,
         "following" => following(root,a)?,
         "starter-pack" => create_starter_pack(root,a)?,
-        "repour" => repour(root,a)?,
         "bundle" => bundle_command(root,a)?,
         "merge" => merge_library(root,a)?,
         "import" => import_board(root,a)?,
@@ -371,6 +370,7 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
     if a.word(0) == "font" { return font_command(a)? }
     if root.is_empty() || root == "/" { fail refused("Choose a private library directory") }
     let cmd = a.word(0)
+    if cmd == "import" && a.get("from") == "pour" { return import_board(root,a)? }
     if cmd == "backup" && a.word(1) != "create" { return backup_read(a)? }
     if cmd == "palette" && !a.opts.contains("--all") && !a.opts.contains("--cvd") && (!pour.slug(a.word(1)) || (!std.sys.Fs.exists("$root/boards/${a.word(1)}/board.json")? && std.sys.Fs.exists(a.word(1))?)) {
         return palette_command(root,a,true)?
@@ -402,7 +402,13 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
         std.sys.Fs.create_dir_mode(root, 448)?
     }
     if !std.sys.Fs.exists(root)? { fail missing("Run pour init first") }
+    if cmd == "repour" || (cmd == "save" && !a.dry && !a.opts.contains("--from-list") && http_url(a.word(1))) {
+        if !present("$root/pour.json",false)? { fail missing("Run pour init first") }
+        if cmd == "repour" { return repour(root,a)? }
+        return save_remote(root,a)?
+    }
     if cmd == "follow" || cmd == "sync" || (cmd == "starter-pack" && a.word(1) == "follow") {
+        if !present("$root/pour.json",false)? { fail missing("Run pour init first") }
         require_dir("$root/following")?
         require_dir("$root/run")?
         if a.dry { return sync_peers(root,a)? }

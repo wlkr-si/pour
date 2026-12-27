@@ -18,7 +18,7 @@ Each entry in `describe.commands` contains `name`, `request`, `flags` and `mutat
 | Exit | JSON `code` or result |
 | --- | --- |
 | `0` | Success |
-| `1` | `failed` or an otherwise unmapped error code |
+| `1` | `failed`, `timeout`, `unreachable` or an otherwise unmapped error code |
 | `2` | `usage` |
 | `3` | `not-found` |
 | `4` | `refused`, `busy` or `rate-limited` |
@@ -51,17 +51,18 @@ pour pin BOARD ITEM_ID --x NUMBER --y NUMBER
 ## Saving and ingesting
 
 ```text
-pour save FILE_OR_URL --board SLUG [--title TEXT] [--tags CSV] [--source-url URL] [--kind styleguide] [--section NAME] [--caption TEXT]
-pour save --from-list FILE --board SLUG [--tags CSV] [--section NAME] [--dry-run]
-pour note TEXT --board SLUG [--author TEXT] [--tags CSV] [--source-url URL] [--section NAME] [--caption TEXT]
-pour styleguide FILE_OR_URL --board SLUG [--title TEXT] [--tags CSV] [--source-url URL] [--caption TEXT]
+pour save FILE_OR_URL [--board SLUG] [--require-private] [--title TEXT] [--tags CSV] [--source-url URL] [--kind styleguide] [--section NAME] [--caption TEXT]
+pour save --from-list FILE [--board SLUG] [--require-private] [--tags CSV] [--section NAME] [--dry-run]
+pour note TEXT --board SLUG [--require-private] [--author TEXT] [--tags CSV] [--source-url URL] [--section NAME] [--caption TEXT]
+pour styleguide FILE_OR_URL --board SLUG [--require-private] [--title TEXT] [--tags CSV] [--source-url URL] [--caption TEXT]
 pour annotate BOARD ITEM_ID (TEXT | --clear) [--dry-run]
 pour watch DIR --board SLUG [--tags CSV] [--section NAME] [--once] [--timeout SEC]
-pour clip-url URL --board SLUG [--flow SLUG] [--styleguide] [--title TEXT] [--tags CSV] [--section NAME] [--headless]
+pour clip-url URL --board SLUG [--require-private] [--flow SLUG] [--styleguide] [--title TEXT] [--tags CSV] [--section NAME] [--headless]
 pour crawl URL --board SLUG --flow SLUG [--routes PATH_CSV] [--pages NUMBER] [--mobile]
+pour import PATH --from pour [--registry URL] [--dry-run]
 pour import PATH --from folder|eagle|bookmarks|arena|markdown|feed --board SLUG [--dry-run]
-pour import --css FILE.css --board SLUG [--title TEXT] [--tags CSV] [--section NAME] [--dry-run]
-pour import --tokens FILE.json --board SLUG [--title TEXT] [--tags CSV] [--section NAME] [--dry-run]
+pour import --css FILE.css --board SLUG [--require-private] [--title TEXT] [--tags CSV] [--section NAME] [--dry-run]
+pour import --tokens FILE.json --board SLUG [--require-private] [--title TEXT] [--tags CSV] [--section NAME] [--dry-run]
 pour flow create BOARD SLUG [--app NAME] [--app-name NAME] [--title TEXT] [--tags CSV]
 pour flow add-step BOARD SLUG [ITEM_ID] [--item ID] [--screen-name TEXT] [--name TEXT] [--caption TEXT] [--interaction TEXT]
 pour flow edit-step BOARD SLUG --index N [--item ID] [--screen-name NAME] [--caption TEXT]
@@ -69,13 +70,25 @@ pour flow move-step BOARD SLUG --index N --to M [--item ID]
 pour flow show BOARD SLUG
 ```
 
+Omit `--board` on `save` or `--into` on `repour` to use Inbox. The first successful write creates a private `inbox` board. A dry run leaves it uncreated. If Inbox is public, unlisted, smart or in the trash, the implicit save is refused. Other destinations must already exist. An explicit public destination can make additions visible immediately.
+
+Use `--require-private` on `save`, `save --from-list`, `note`, `styleguide`, `import --css`, `import --tokens`, `clip-url`, `repour`, `copy` or `move` for an action presented as private. Pour checks the destination under the write lock and requires a private or local regular board. For `copy` and `move`, the check applies to `--to`. A board that has become public or unlisted is refused. With this flag, `clip-url` can omit `--board` to use Inbox.
+
 `save`, `note` and `styleguide` return `item`. `watch` emits a `ready` event with `directory` and `board`, then per-file events with `file` and either `result` or `problem`. The `done` event includes `changed`, `dry_run`, `saved`, `duplicates` and `errors`.
 
-`save --from-list` reads up to 500 local paths from a UTF-8 file, one per line. Blank lines are skipped. Use absolute paths or paths relative to the working directory. The destination must be an existing regular board. `--tags` and `--section` apply to new saves in the batch. The response includes `changed`, `dry_run`, the counts `saved`, `unchanged` and `failed`, plus `items` (`path`, `id`, `changed`) and `errors` (`path`, `code`, `message`). Check `failed` and `errors` even on exit 0, since the command continues after individual file failures. Duplicate saves on the destination board count as `unchanged`.
+`save --from-list` reads up to 500 local paths from a UTF-8 file, one per line. Blank lines are skipped. Use absolute paths or paths relative to the working directory. Use Inbox or an existing regular board. `--tags` and `--section` apply to new saves in the batch. The response includes `changed`, `dry_run`, the counts `saved`, `unchanged` and `failed`, plus `items` (`path`, `id`, `changed`) and `errors` (`path`, `code`, `message`). Check `failed` and `errors` even on exit 0, since the command continues after individual file failures. Duplicate saves on the destination board count as `unchanged`.
 
 `annotate` records why a reference is on a regular board. Pass one quoted caption of 1–2048 bytes with some non-whitespace text and no leading `--`, or pass `--clear` to remove it. The response includes `changed`, `dry_run` and `item`. Repeating the same caption or clearing an empty caption gives `changed: false`. Captions are searchable, appear in compiled `DESIGN.md` files and are public in published board manifests. For an item shown on a smart board, annotate it on its original board.
 
-`clip-url` uses headless Chromium and returns `item`, `styleguide` and `flow`. `crawl` captures up to 12 same-origin screens and returns the ordered `flow` and merged `styleguide`. `import` returns `board`, `imported` and `duplicates`. `arena`, `markdown` and `feed` consume local exports and any bundled images offline. `feed` accepts Atom or RSS.
+`clip-url` uses headless Chromium and returns `item`, `styleguide` and `flow`. `crawl` captures up to 12 same-origin screens and returns the ordered `flow` and merged `styleguide`. Folder and migration imports return `board`, `imported` and `duplicates`. `arena`, `markdown` and `feed` consume local exports and any bundled images offline. `feed` accepts Atom or RSS.
+
+Preview a browser Saved export with `pour import pour-references.json --from pour --dry-run --json`. This reads only the selected file, even without an initialized library. It checks the version 1 format and lists board names, destination slugs and link counts. Preview never contacts a registry or creator. Empty collections create no boards. If a registry hosts creators under `/nodes/<handle>`, use that registry's origin for both preview and import.
+
+After confirmation, omit `--dry-run`. Pour resolves each creator through the configured registry and requires the same verified origin. An item link selects only its original ID and hash. A board link copies its current public saves and flows. Each new private board gets its Saved title and a dedicated slug. A private marker travels with the board through renames, trash, restore and library backups. Preview shows the proposed slug. Apply returns the current local slug. Pour refuses unrelated, trashed, smart or nonprivate destinations. It preserves source attribution, skips exact duplicates and leaves Following and publishing unchanged. If two different sources use the same flow slug, both flows are kept with distinct local names. Reimporting the same source flow keeps your local edits.
+
+Inspect `references`, `saved` and `failed` in the result and on each entry in `boards`. These count requested links, newly saved items and unsuccessful links, respectively. One board link can add several saves. Preview reports zero saved and failed. Check `errors` even on exit 0 for the destination `board`, zero-based link `index`, `code` and `message`. Completed links remain saved if another fails. Retry the export after correcting a failed link. If `reindex` is true, the saves are on disk and `pour reindex` will refresh search.
+
+The export limit is 4 MB, 128 boards and 512 links. A run allows 512 original downloads and 256 MB of originals, up to 128 MB per file. Pour stops starting requests after three minutes. Each whole-board link must fit in one run. Save individual links from larger boards.
 
 `import --css` reads CSS declarations, including `:root` variables and Tailwind v4 `@theme` blocks. `import --tokens` reads a W3C Design Tokens Community Group (DTCG) JSON object up to 16 levels deep. Each takes a regular local UTF-8 file up to 4 MB and saves the supported token values as one style guide. The file must contain a supported color or font family. Pour refuses malformed input with `code: "refused"` and exit 4.
 
@@ -181,8 +194,8 @@ pour tag add BOARD ID,... --tags CSV
 pour tag remove BOARD ID,... --tags CSV
 pour section list [--board SLUG]
 pour section rename OLD NEW [--board SLUG]
-pour move ID --from BOARD --to BOARD [--section NAME]
-pour copy ID --from BOARD --to BOARD [--section NAME] [--dry-run]
+pour move ID --from BOARD --to BOARD [--require-private] [--section NAME]
+pour copy ID --from BOARD --to BOARD [--require-private] [--section NAME] [--dry-run]
 pour trash list [--board SLUG]
 pour board delete SLUG
 pour board restore SLUG
@@ -283,13 +296,13 @@ The response includes `changed`, `dry_run`, `directory`, `boards` (an array of s
 ```text
 pour serve [--port NUMBER] [--public]
 pour export --static DIRECTORY [--strip-exif] [--with-sheets]
-pour follow HANDLE_DOMAIN_OR_URL [--mirror]
+pour follow HANDLE_DOMAIN_OR_URL [--mirror] [--registry URL] [--handle NAME]
 pour starter-pack create --out FILE.json --title TEXT [--description TEXT] [--handles CSV] [--replace] [--dry-run]
 pour starter-pack follow FILE.json [--mirror] [--dry-run]
 pour following [--status]
 pour sync [--mirror]
-pour verify-node HANDLE_DOMAIN_OR_URL
-pour repour BOARD_OR_ITEM_REF --into BOARD
+pour verify-node HANDLE_DOMAIN_OR_URL [--registry URL]
+pour repour BOARD_OR_ITEM_REF [--into BOARD] [--require-private] [--registry URL] [--handle NAME]
 pour registry serve [--port NUMBER] [--public]
 pour registry refresh [--all] [--handle NAME] [--registry URL]
 pour claim HANDLE [--node-url URL] [--registry URL]
@@ -299,13 +312,17 @@ pour discover [QUERY] [--registry URL] [--color #rrggbb] [--tag TAG] [--kind sav
 
 The node and registry listen on loopback by default, on ports 4190 and 4191 respectively. `--public` binds on all interfaces where allowed. The node serves light 1600 × 900 Taste Cards at `/taste.png` for the public library and `/b/SLUG/taste.png` for each public board. Static export writes a public site and supports EXIF stripping. `--with-sheets` includes the same Taste Cards and a contact sheet per public board. See the [HTTP protocol](protocol.md) for published artifacts and registry routes.
 
-`follow` caches public boards and previews. `sync` refreshes them, and `--mirror` also keeps verified original media offline. `following` returns `boards`, or `peers` with `--status`. `verify-node` audits a live node. `repour` copies a public board or item into a local board with attribution.
+Discovery and handle lookups use `https://pour.sh` by default. Set `POUR_REGISTRY` for another registry, or pass `--registry URL` to override it for one command. Without either override, `claim`, `verify` and single-handle `registry refresh` use the local development registry at `http://127.0.0.1:4191`. Pour refuses to send `POUR_SESSION` to an implicit destination. Direct node origins and domain aliases skip registry lookup.
+
+For a trusted creator URL, `follow ORIGIN --handle NAME` and `repour BOARD_OR_ITEM_URL --handle NAME` check the handle reported by that node. Direct root origins work without the registry. Use an `@handle` and `--registry URL` to require a fresh registry lookup. For a creator hosted at `REGISTRY/nodes/NAME`, use `@NAME` or pair the URL with `--handle NAME`. Pour checks that the configured registry still lists that exact address as verified.
+
+`follow` caches public boards and previews. `sync` refreshes them, and `--mirror` also keeps verified original media offline. `following` returns `boards`, or `peers` with `--status`. `verify-node` audits a live node. `repour @handle/board[/item]` copies a public board or item into a local board. You can also paste `https://host/b/board/?item=ID` or `https://host/b/board/ID`. The item ID is 16 lowercase hexadecimal characters. A malformed or ambiguous selection is refused. Repour uses a followed origin when available unless you specify `--registry`. Inspect `board.items[].source` for the handle, origin, board slug and original item ID. A repour of a repour also retains the earliest reported credit in `original_source`. Duplicate files keep their local metadata. Offline, read cached boards with `following` and use `board show` for copies already saved.
 
 `starter-pack create` writes a [Starter Pack](protocol.md#starter-pack) using 1–50 cached followed peers. Supply `--handles @atelier,@mono` to select peers, or omit it to include all followed peers. The response includes `changed`, `dry_run`, `file`, `nodes` and `bytes`. Overwriting an existing pack requires `--replace`.
 
 `starter-pack follow` attempts each peer and returns `followed`, `already_following`, `failed` and per-peer `errors` with `handle`, `code` and `message`, alongside `changed` and `dry_run`. Inspect `failed` even when the command exits successfully. Reachable peers can be cached when others fail. Use `--mirror` to include original media. Dry runs still contact the nodes.
 
-`claim` obtains a `claim_token`. Publish the challenge with `init --claim-token` before calling `verify`. Keep the registry session credentials private. `registry refresh` updates a verified listing. `--all` refreshes verified accounts from the registry's own state directory and returns `refreshed` and `skipped`. `discover` returns `boards` and can cache its results locally with `--cache`. See [Self-hosting](self-hosting.md) for production setup.
+`claim` obtains a `claim_token`. Publish the challenge with `init --claim-token` before calling `verify`. Keep the registry session credentials private. `registry refresh` updates a verified listing. `--all` refreshes verified accounts from the registry's own state directory and returns `refreshed` and `skipped`. `discover` returns `boards`. Add `--cache` to fetch up to three previews per board, prioritizing covers. Each pass attempts up to 24 missing previews within a time budget. Unavailable previews do not hide listings. See [Self-hosting](self-hosting.md) for production setup.
 
 ## Posters and packs
 
@@ -362,7 +379,7 @@ Open a new connection for each request. Send one UTF-8 JSON object with a newlin
 
 The reply is one newline-terminated JSON object with the command's result, such as `{"events":[]}`, or a problem with `code`, `message` and `changed`. The daemon limits requests to 64,000,000 bytes and uses a three-second read timeout. `pour stop` sends the literal `{"args":["stop"]}` frame and receives `{"running":false,"changed":true}`.
 
-Supported command groups are `status`, `history`, `trash list`, `profile`, `snapshot`, `sheet`, `deck`, `portfolio`, `diff`, `board` (including `board edit`), `dedupe`, `doctor`, `tag`, `section`, `palette`, `palette-diff`, `theme`, `contrast`, `harmony`, `cluster`, `related`, `stats`, `digest`, `facets`, `audit`, `verify-node`, `move`, `copy`, `bundle create`, `color`, `font`, `sample`, `import --css`, `import --tokens`, `starter-pack`, `export BOARD --slideshow`, `export --tokens`, `export --single-file`, `export --pdf`, `export --svg`, `save`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search` (including `search --save-smart`), `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. The aliases accept the same arguments as the following forms.
+Supported command groups are `version`, `status`, `history`, `trash list`, `profile`, `snapshot`, `sheet`, `deck`, `portfolio`, `diff`, `board` (including `board edit`), `dedupe`, `doctor`, `tag`, `section`, `palette`, `palette-diff`, `theme`, `contrast`, `harmony`, `cluster`, `related`, `stats`, `digest`, `facets`, `audit`, `verify-node`, `move`, `copy`, `bundle create`, `color`, `font`, `sample`, `import --from pour`, `import --css`, `import --tokens`, `starter-pack`, `export BOARD --slideshow`, `export --tokens`, `export --single-file`, `export --pdf`, `export --svg`, `save`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search` (including `search --save-smart`), `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. The aliases accept the same arguments as the following forms.
 
 | Socket alias | Command |
 | --- | --- |
@@ -409,7 +426,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `gro
 | `list_boards` | — | `board` | List counts and smart filters, or supply board for the resolved contents. |
 | `edit_board` | `board` | `title`, `description`, `tags`, `rename`, `dry_run` | Edit a regular or smart board. Rename its slug with snapshots, item trash and profile pins. Empty description or comma-separated tags clear those fields. |
 | `export_markdown_vault` | `out` | `board`, `dry_run` | Export one regular board or all regular boards including private originals into a new or empty directory. Preview with dry_run. |
-| `save_from_list` | `path`, `board` | `tags`, `section`, `dry_run` | Ingest up to 500 local file paths from a UTF-8 text file. Report duplicates and errors per file. |
+| `save_from_list` | `path` | `board`, `tags`, `section`, `dry_run` | Ingest up to 500 local file paths from a UTF-8 text file. Report duplicates and errors per file. |
 | `create_smart_board` | `board` | `query`, `color`, `mood`, `tag`, `kind`, `section`, `orientation`, `camera`, `min_width`, `title`, `description`, `dry_run` | Save a private live search across regular boards. |
 | `dedupe` | — | `board`, `threshold` | Group visual duplicates by dHash (0–64, default 6) and palette. |
 | `create_backup` | `out` | `replace`, `dry_run` | Write a private .pourbackup archive of the library, including history and snapshots. Preview before replacing a file. |
@@ -451,7 +468,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `gro
 | `search_visual` | — | `query`, `item_id`, `board`, `tag`, `kind`, `section`, `mood`, `sort` | Find local references by text or a similar item_id. Filter by board, tag or kind (save, note, flow, styleguide), mood or section. |
 | `search_by_color` | `color` | `board`, `tag`, `kind`, `section`, `mood`, `sort` | Find local references closest to all comma-separated hex colors in OkLab. |
 | `get_flow` | `board`, `slug` | — | Read a board's ordered screen IDs, names, captions and interactions. |
-| `save_item` | `source`, `board` | `title`, `caption`, `source_url`, `tags`, `kind`, `section`, `dry_run` | Save a trusted file path or HTTP(S) URL into a board. Use comma-separated tags and optional kind styleguide. |
+| `save_item` | `source` | `board`, `title`, `caption`, `source_url`, `tags`, `kind`, `section`, `dry_run` | Save a trusted file path or HTTP(S) URL into a board. Use comma-separated tags and optional kind styleguide. |
 | `crawl_flow` | `url`, `board`, `flow` | `routes`, `pages`, `mobile`, `dry_run` | Capture up to 12 same-origin screens and a merged style guide. Use comma-separated paths for routes. |
 | `diff_boards` | `board_a`, `board_b` | `out`, `theme`, `replace`, `dry_run` | Compare local or cached @handle/board references. Supply out for a 2400px PNG poster in light or dark. |
 | `clip_url` | `url`, `board` | `title`, `tags`, `section`, `flow`, `styleguide`, `headless`, `dry_run` | Capture a public page with isolated headless Chromium. Optionally extract computed styles or append a flow step. |
@@ -459,11 +476,11 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `gro
 | `board_cover` | `board`, `item_id` | `dry_run` | Select a picture or note as a board cover. |
 | `create_starter_pack` | `out`, `title` | `description`, `handles`, `replace`, `dry_run` | Export 1–50 followed peers to a shareable JSON file. Optionally select comma-separated handles. Review the list before sharing. |
 | `follow_starter_pack` | `path` | `mirror`, `dry_run` | Follow peers in a local Starter Pack and report individual failures. Dry runs also contact nodes. Enable mirror for verified originals. |
-| `follow_node` | `node` | `mirror`, `dry_run` | Cache public boards from a URL or @handle. Enable mirror to retain verified originals offline. |
+| `follow_node` | `node` | `registry`, `mirror`, `dry_run` | Cache public boards from a URL or @handle. Enable mirror to retain verified originals offline. |
 | `sync_peers` | — | `mirror`, `dry_run` | Refresh followed boards. Enable mirror to download and verify all originals. |
 | `following_status` | — | — | Read peer sync times, errors and offline media counts. |
-| `verify_node` | `node` | — | Audit a live node or @handle including public boards, feed, PNG and sampled media. |
-| `repour` | `ref`, `into` | `dry_run` | Copy a public @handle/board[/item] or board URL into a local board with attribution. |
+| `verify_node` | `node` | `registry` | Audit a live node or @handle including public boards, feed, PNG and sampled media. |
+| `repour` | `ref` | `into`, `registry`, `dry_run` | Copy a public @handle/board[/item] or board URL into a local board with attribution. |
 | `compile_design_md` | — | `board`, `all`, `out`, `replace`, `dry_run` | Compile DESIGN.md, tokens and references. Pass board as a slug or comma-separated slugs, or set all for non-empty regular boards. Use dry_run to preview. |
 | `status` | — | — | Inspect this library, item counts, daemon and window state. |
 
@@ -478,7 +495,7 @@ The history, harmony, cluster, related, stats, facets, color inspection, image s
 | Variable | Purpose |
 | --- | --- |
 | `POUR_HOME` | Selects the library root. Defaults to `$HOME/.pour`. Set the same root for the CLI, daemon and MCP server. Use a separate root for registry state. |
-| `POUR_REGISTRY` | Sets the registry base URL. Defaults to `http://127.0.0.1:4191`. With Clerk, set the canonical HTTPS registry origin. |
+| `POUR_REGISTRY` | Sets the registry origin. Reads default to `https://pour.sh` and writes to `http://127.0.0.1:4191`. For Clerk writes, explicitly set the canonical HTTPS origin and provide a session. |
 | `POUR_TRUST_PROXY` | Set to `1` on a loopback registry behind a trusted reverse proxy that controls the last `X-Forwarded-For` address. This mode refuses `--public`. |
 | `POUR_CHROMIUM` | Overrides the Chromium or Chrome executable used for headless capture. |
 | `POUR_JOBS` | Sets build parallelism for repository tooling. `tools/check` defaults to four jobs and forwards the value to Blood and Cargo Clippy. |

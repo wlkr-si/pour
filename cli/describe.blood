@@ -35,15 +35,15 @@ priv fn describe() -> str {
         command("board delete","SLUG","",true),
         command("board restore","SLUG","",true),
         command("board purge","SLUG","--yes",true),
-        command("save","","--from-list FILE --board SLUG [--tags CSV] [--section NAME]",true),
-        command("save","FILE_OR_URL","--board SLUG [--caption TEXT] [--title TEXT] [--tags CSV] [--source-url URL] [--kind styleguide] [--section NAME]",true),
+        command("save","","--from-list FILE [--board SLUG] [--tags CSV] [--section NAME] [--require-private]",true),
+        command("save","FILE_OR_URL","[--board SLUG] [--caption TEXT] [--title TEXT] [--tags CSV] [--source-url URL] [--kind styleguide] [--section NAME] [--require-private]",true),
         command("annotate","BOARD ITEM_ID","[TEXT | --clear]",true),
         command("watch","DIR","--board SLUG [--tags CSV] [--section NAME] [--once] [--timeout SEC]",true),
         command("crawl","URL","--board SLUG --flow SLUG [--routes PATH_CSV] [--pages NUMBER] [--mobile]",true),
         command("diff","BOARD_A BOARD_B","[--out FILE.png] [--theme dark|light] [--replace]",true),
-        command("clip-url","URL","--board SLUG [--flow SLUG] [--styleguide] [--title TEXT] [--tags CSV] [--section NAME] [--headless]",true),
-        command("note","TEXT","--board SLUG [--caption TEXT] [--author TEXT] [--tags CSV] [--source-url URL] [--section NAME]",true),
-        command("styleguide","FILE_OR_URL","--board SLUG [--caption TEXT] [--title TEXT] [--tags CSV] [--source-url URL]",true),
+        command("clip-url","URL","--board SLUG [--flow SLUG] [--styleguide] [--title TEXT] [--tags CSV] [--section NAME] [--headless] [--require-private]",true),
+        command("note","TEXT","--board SLUG [--caption TEXT] [--author TEXT] [--tags CSV] [--source-url URL] [--section NAME] [--require-private]",true),
+        command("styleguide","FILE_OR_URL","--board SLUG [--caption TEXT] [--title TEXT] [--tags CSV] [--source-url URL] [--require-private]",true),
         command("styleguide sheet","BOARD","--out FILE.png [--theme dark|light] [--replace]",true),
         command("flow create","BOARD SLUG","[--app NAME] [--app-name NAME] [--title TEXT] [--tags CSV]",true),
         command("flow add-step","BOARD SLUG [ITEM_ID]","[--item ID] [--screen-name TEXT] [--name TEXT] [--caption TEXT] [--interaction TEXT]",true),
@@ -60,8 +60,8 @@ priv fn describe() -> str {
         command("section rename","OLD NEW","[--board SLUG]",true),
         command("tag add","BOARD ID,...","--tags CSV",true),
         command("tag remove","BOARD ID,...","--tags CSV",true),
-        command("copy","ID","--from BOARD --to BOARD [--section NAME]",true),
-        command("move","ID","--from BOARD --to BOARD [--section NAME]",true),
+        command("copy","ID","--from BOARD --to BOARD [--section NAME] [--require-private]",true),
+        command("move","ID","--from BOARD --to BOARD [--section NAME] [--require-private]",true),
         command("search","[QUERY]","[--board SLUG] [--color HEX_CSV] [--tag TAG] [--kind save|note|flow|styleguide] [--section NAME] [--mood warm|cool|dark|light|vivid|muted] [--orientation portrait|landscape|square] [--camera TEXT] [--min-width N] [--limit N] [--sort recent|lightness|hue]",false),
         command("search","[QUERY]","--save-smart SLUG [--title TEXT] [--color HEX_CSV] [--tag TAG] [--kind save|note|flow|styleguide] [--section NAME] [--mood warm|cool|dark|light|vivid|muted] [--orientation portrait|landscape|square] [--camera TEXT] [--min-width N]",true),
         command("similar","ITEM_ID","[--board SLUG] [--tag TAG]",false),
@@ -73,9 +73,10 @@ priv fn describe() -> str {
         command("bundle create","BOARD","--out FILE.pourpack [-o FILE.pourpack] [--replace]",true),
         command("bundle import","FILE.pourpack","[--into SLUG]",true),
         command("merge","DIRECTORY","[--board SLUG]",true),
-        command("import","","--css FILE.css --board SLUG [--title TEXT] [--tags CSV] [--section NAME]",true),
-        command("import","","--tokens FILE.json --board SLUG [--title TEXT] [--tags CSV] [--section NAME]",true),
+        command("import","","--css FILE.css --board SLUG [--title TEXT] [--tags CSV] [--section NAME] [--require-private]",true),
+        command("import","","--tokens FILE.json --board SLUG [--title TEXT] [--tags CSV] [--section NAME] [--require-private]",true),
         command("import","PATH","--from folder|eagle|bookmarks|arena|markdown|feed --board SLUG",true),
+        command("import","PATH","--from pour [--registry URL]",true),
         command("audit","BOARD","[--dry-run]",false),
         command("font","FILE.ttf|FILE.otf","[--out FILE.png] [--theme dark|light] [--replace]",true),
         command("color","COLOR","",false),
@@ -103,11 +104,11 @@ priv fn describe() -> str {
         command("palette-diff","BOARD_A BOARD_B","[--out FILE.png [--theme dark|light] [--replace]]",true),
         command("starter-pack create","","--out FILE.json --title TEXT [--description TEXT] [--handles CSV] [--replace]",true),
         command("starter-pack follow","FILE.json","[--mirror]",true),
-        command("follow","HANDLE_DOMAIN_OR_URL","[--mirror]",true),
+        command("follow","HANDLE_DOMAIN_OR_URL","[--mirror] [--registry URL] [--handle NAME]",true),
         command("following","","[--status]",false),
         command("sync","","[--mirror]",true),
-        command("verify-node","HANDLE_DOMAIN_OR_URL","",false),
-        command("repour","BOARD_OR_ITEM_REF","--into BOARD",true),
+        command("verify-node","HANDLE_DOMAIN_OR_URL","[--registry URL]",false),
+        command("repour","BOARD_OR_ITEM_REF","[--into BOARD] [--require-private] [--registry URL] [--handle NAME]",true),
         command("registry serve","","[--port NUMBER] [--public]",true),
         command("registry refresh","","[--all] [--handle NAME] [--registry URL]",true),
         command("claim","HANDLE","[--node-url URL] [--registry URL]",true),
@@ -141,7 +142,7 @@ priv fn describe() -> str {
         list.push(command("item $op","ITEM_ID",flags,true))
     }
     let errors = """
-{"failed":1,"usage":2,"not-found":3,"refused":4,"busy":4,"rate-limited":4,"not-running":5}
+{"failed":1,"timeout":1,"unreachable":1,"usage":2,"not-found":3,"refused":4,"busy":4,"rate-limited":4,"not-running":5}
 """
     "{\"name\":\"pour\",\"version\":\"${pour.VERSION}\",\"commands\":${std.json.encode(list)},\"pages\":[\"wall\",\"pinboard\",\"flows\",\"discover\"],\"socket_aliases\":{\"tag_items\":\"tag\",\"list_tags\":\"tag list\",\"rename_tag\":\"tag rename\",\"list_sections\":\"section list\",\"rename_section\":\"section rename\",\"edit_board\":\"board edit\",\"move_item\":\"move\",\"copy_save\":\"copy\"},\"request\":{\"args\":[\"board\",\"show\",\"SLUG\"]},\"error\":{\"code\":\"string\",\"message\":\"string\",\"changed\":false},\"error_codes\":${errors.trim()},\"exit_codes\":{\"0\":\"ok\",\"1\":\"failed\",\"2\":\"usage\",\"3\":\"not-found\",\"4\":\"refused or busy\",\"5\":\"not-running\"},\"mcp\":${tool_list()}}"
 }

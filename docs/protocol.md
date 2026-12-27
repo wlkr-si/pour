@@ -91,6 +91,7 @@ JSON text is UTF-8. `string[]` is an array of strings, `number` is a floating-po
 | `phash` | `uint64`, default `0`. Perceptual fingerprint. |
 | `styleguide` | Nullable `StyleGuide`, default `null`. Only style guide items carry an object. |
 | `source` | Nullable attribution object, default `null`. A repour records four strings, `handle`, `node_url`, `board_slug` and `item_id`. |
+| `original_source` | Optional attribution with the same four fields as `source`. When copying a repour, `source` names the immediate creator and `original_source` retains the earliest credit supplied by the public board. Pour never follows this credit to fetch media. |
 | `created_at` | `uint64`, default `0` |
 
 | MIME type | File extension in caches and bundles |
@@ -116,6 +117,7 @@ JSON text is UTF-8. `string[]` is an array of strings, `number` is a floating-po
 | Flow | `app_name` | String, default `""` |
 | Flow | `tags` | `string[]`, default `[]` |
 | Flow | `steps` | `Step[]`, default `[]`. Order is the sequence of screens. |
+| Flow | `source_digest` | Optional SHA-256 of the compact JSON array containing the verified creator handle, node base URL, board slug and flow slug. Repour computes this from the current source and ignores any incoming digest. Retries preserve local edits. |
 | Step (`FlowStep` in code) | `item_id` | String referencing a `save` item on the board |
 | Step | `caption`, `interaction`, `screen_name` | Strings, default `""` |
 
@@ -151,7 +153,7 @@ The registry stores handle reservations, profile and board metadata, and URLs fo
 
 | Method and path | Request | HTTP 200 response |
 | --- | --- | --- |
-| `GET /api/handles/check` | Query parameter `name`, optional Bearer | `handle` (input string), `available` (boolean), `reason` (string, empty when available). Invalid, reserved and taken names return `available: false` with a reason. |
+| `GET /api/handles/check?name=<handle>` | Query parameter `name`, optional Bearer | `handle` (input string), `available` (boolean), `taken` (true for an existing reservation), `reason` (string, empty when available). Invalid and reserved names have both flags false. Without a query this path looks up the profile for `@check`. |
 | `POST /api/handles/claim` | Bearer and JSON `{"handle":"example"}` | `handle`, `claim_token` (64 lowercase hex characters), `changed` and `verified`. A repeat by the owning account returns the existing challenge. The optional `node_url` field does not set the listing URL on claim. |
 | `POST /api/handles/verify` | Bearer and JSON with `handle` and `node_url` | Verified registry profile, with `changed` indicating whether reindexing changed the account record |
 | `POST /api/handles/refresh` | Bearer and JSON with `handle`. An optional nonempty `node_url` must match the stored origin. | Updated verified registry profile |
@@ -160,6 +162,7 @@ The registry stores handle reservations, profile and board metadata, and URLs fo
 | `GET /api/config` | None | `{"clerk_publishable_key":"..."}`. The value is empty in development mode. |
 | `GET /`, `/claim`, `/claim/` | None | HTML handle claim page |
 | `GET /@<handle>`, `/u/<handle>` | Handle in the path | HTML claim and profile viewer. For a verified handle, share metadata uses its node origin and profile card. An unknown handle still serves the claim page with HTTP 200. |
+| `GET /og.png` | None | 1200 × 630 PNG share card for the registry. Reserved profiles link to this image when `POUR_PUBLIC_ORIGIN` is set. |
 | `GET /discover` | None | HTML discovery page |
 
 The registry uses same-origin API requests. It omits `Access-Control-Allow-Origin` and `Access-Control-Allow-Credentials` and sets `X-Content-Type-Options: nosniff` on application responses. Successful handle availability checks, claims, verifications and refreshes carry `Cache-Control: no-store`.
@@ -181,6 +184,8 @@ Check and write operations have separate rate buckets per endpoint. The client b
 `pour follow @handle` resolves a verified registry profile. `pour follow @gallery.example` opens `https://gallery.example` directly. A domain alias is a lowercase dotted DNS hostname of up to 253 characters, with labels of up to 63 characters, internal hyphens allowed and no underscores. Its last label must contain a letter and the full name must not parse as an IP address. Registry listings provide `domain_alias` for verified HTTPS origins that have this form without an explicit port. Clients can also follow an origin directly. For a direct origin whose manifest has no handle, Pour uses `node-` followed by the first 16 hexadecimal characters of the SHA-256 of the origin string.
 
 The reference fetcher accepts public HTTPS on port 443 with a public IPv4 DNS result and permits HTTP loopback for local peer development. It fetches the requested path on that origin, requires HTTP 200 and does not follow redirects. Registry ownership fetches permit loopback only in development mode. A public registry cannot direct a resolving client to a loopback peer.
+
+A registry can host a node at its own origin followed by exactly `/nodes/<handle>`. The verified registry profile and the node manifest must both identify that handle and the same full base URL. Append node paths to this base, including `/.well-known/pour.json` and `/og.png`. Direct origins and ownership verification still require a root URL.
 
 The peer reader accepts at most 512 unique board slugs per manifest and 10,000 items per board. It fetches JSON documents up to 8,000,000 bytes each. It validates public board slugs, item IDs and hashes, allowed media types, cover references and flow step references. A sync accepts up to 128,000,000 bytes of re-encoded metadata and up to 50,000 unique media hashes per peer. It keeps validated previews as `thumbs/<hash>.png` under `$POUR_HOME/following/<handle>/`, alongside `manifest.json`, `boards/<slug>.json` and `peer.json`. Previews must decode as PNGs within an 8,000,000-pixel cap. Each preview is limited to 8,000,000 bytes and the preview cache is limited to 256,000,000 bytes per peer. The client verifies `thumb_sha256` when present.
 
@@ -237,7 +242,7 @@ A version 1 bundle carries one regular board in a single-disk ZIP archive. The r
 | Manifest order | Required members |
 | --- | --- |
 | 1 | `board.json`, UTF-8 board JSON |
-| 2 | `flows/<flow-slug>.json` for each embedded flow, in board order. The bytes must exactly match the reference encoder's compact Flow JSON in schema order (`id`, `slug`, `title`, `app_name`, `tags`, `steps`). Step fields are encoded in order `item_id`, `caption`, `interaction`, `screen_name`. Include the default fields. |
+| 2 | `flows/<flow-slug>.json` for each embedded flow, in board order. The bytes must exactly match the reference encoder's compact Flow JSON in schema order (`id`, `slug`, `title`, `app_name`, `tags`, `steps`, then `source_digest` when nonempty). Step fields are encoded in order `item_id`, `caption`, `interaction`, `screen_name`. Include the default fields. |
 | 3 | Optional `design.md`, UTF-8 |
 | 4 | For each item in board order, `blobs/<first-two-hash-characters>/<hash>.<ext>`, then `thumbs/<hash>_400.png` and `thumbs/<hash>_960.png` in that order. Omit both previews for a style guide. |
 
