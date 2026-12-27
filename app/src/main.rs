@@ -121,6 +121,7 @@ struct Pour {
     note_section: TextEdit,
     dialog: Option<Dialog>,
     web_import: Option<references::Review>,
+    intake: Option<curate::intake::Review>,
     draft_targets: Option<DraftTargets>,
     capture: Option<Result<(), String>>,
     layer_trigger: String,
@@ -220,6 +221,7 @@ impl Pour {
             note_section: TextEdit::new(""),
             dialog: None,
             web_import: None,
+            intake: None,
             draft_targets: None,
             capture: None,
             layer_trigger: String::new(),
@@ -343,7 +345,9 @@ impl Pour {
                             if s.message.is_empty() {
                                 s.message = "Reconnected. Check your draft before submitting.".into();
                             }
-                            if dialog == Dialog::Save {
+                            if s.intake.is_some() {
+                                tx.focus("cancel-draft", false);
+                            } else if dialog == Dialog::Save {
                                 tx.focus("save-source", false);
                             }
                         } else if recovered {
@@ -444,6 +448,7 @@ impl Pour {
         self.studio = None;
         self.share = None;
         self.dialog = None;
+        self.intake = None;
         self.show_boards = false;
         self.scrolled = false;
         self.searching = false;
@@ -480,6 +485,7 @@ impl Pour {
             self.message = "Smart boards are read-only. Choose an original board.".into();
             return;
         }
+        self.intake = None;
         self.draft_targets = if matches!(dialog, Dialog::Note | Dialog::Save | Dialog::Batch | Dialog::Tokens) && !self.demo {
             let target = |board: Option<usize>| {
                 board.map_or_else(|| ("inbox".into(), true), |i| (self.boards[i].slug.clone(), self.boards[i].private_destination()))
@@ -538,6 +544,7 @@ impl Pour {
                 return;
             }
             self.web_import = None;
+            self.intake = None;
             self.dialog = None;
             self.message.clear();
         }
@@ -1240,6 +1247,7 @@ impl Pour {
 
 fn shortcuts(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
     if s.startup_error.is_some()
+        || s.pictures.flows.review.is_some()
         || tx.text_focused()
         || s.audit.is_some()
         || s.studio.is_some()
@@ -1287,6 +1295,8 @@ fn keys(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
     match e.key {
         Key::Command('w') => tx.close_window(),
         _ if s.startup_error.is_some() => return false,
+        Key::Escape if s.pictures.flows.review.is_some() => s.close_public_flow(tx),
+        _ if s.pictures.flows.review.is_some() => return false,
         Key::Escape if s.audit.is_some() => s.audit = None,
         _ if s.audit.is_some() => return false,
         Key::Escape if s.shortcuts.is_some() => s.shortcuts = None,
@@ -1386,7 +1396,11 @@ fn main() {
         fonts: FONTS,
         families: ("Geist", "Geist Mono"),
         on_key: Some(keys),
-        setup: Some(|s, waker| s.pictures.request.set_waker(waker)),
+        setup: Some(|s, waker| {
+            s.pictures.flows.previews.set_waker(waker.clone());
+            s.pictures.flows.request.set_waker(waker.clone());
+            s.pictures.request.set_waker(waker);
+        }),
         poll: Some(|s, now, tx| s.poll_pictures(tx) || s.finish_transfer(tx) || s.poll_promotion(tx) || gallery::poll(s, now, tx)),
         scenes: &[("wall", |s| s.go(0)), ("pinboard", |s| s.go(1)), ("flows", |s| s.go(2)), ("discover", |s| s.go(3))],
         ..AppSpec::without_init("Pour", (1280., 800.), view::view)

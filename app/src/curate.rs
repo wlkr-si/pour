@@ -7,6 +7,8 @@ use crate::{
 use rune::{El, Key, ScrollSpec, TextEdit, Tx, col, el, row, text_input};
 use std::{collections::BTreeMap, path::PathBuf};
 
+pub mod intake;
+
 pub enum Undo {
     Demo(Vec<Board>),
     Live(Vec<(String, String)>),
@@ -640,6 +642,21 @@ impl Pour {
 
     pub fn choose_file(&mut self, tx: &mut Tx) {
         let mode = self.dialog;
+        if mode == Some(Dialog::Save) && !self.demo {
+            let options = rune::FileDialogOptions { title: "Save to Pour".into(), ..Default::default() }.confirm_label("Review");
+            tx.open_files(options, move |s: &mut Self, result, tx| {
+                if s.dialog != mode || s.busy || s.intake.is_some() {
+                    return;
+                }
+                match result {
+                    Ok(Some(paths)) => s.review_files(&paths, tx),
+                    Ok(None) => (),
+                    Err(_) => s.message = "Couldn’t open the file picker. Drop files on the Wall instead.".into(),
+                }
+                tx.instant();
+            });
+            return;
+        }
         let options = if mode == Some(Dialog::WebImport) {
             rune::FileDialogOptions { title: "Import from web".into(), ..Default::default() }
                 .filter("Pour references", &["json"])
@@ -653,7 +670,7 @@ impl Pour {
             }
             match result {
                 Ok(Some(path)) => {
-                    if mode == Some(Dialog::WebImport) || (mode == Some(Dialog::Save) && !s.demo && crate::references::is_export(&path)) {
+                    if mode == Some(Dialog::WebImport) {
                         s.import_file(&path);
                     } else {
                         s.draft = TextEdit::new(path.to_string_lossy().as_ref());

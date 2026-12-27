@@ -12,6 +12,30 @@ pub struct Editor {
     original: Step,
 }
 
+fn screen_name(title: &str) -> String {
+    if title.starts_with("--") { format!("Screen {title}") } else { title.to_owned() }
+}
+
+#[derive(Clone)]
+pub struct NewFlow {
+    board: String,
+    slug: String,
+    title: String,
+    screens: Vec<String>,
+    private: bool,
+}
+
+impl NewFlow {
+    pub fn new(board: String, first: &str, screens: Vec<String>, private: bool, now: i64) -> Self {
+        let title = format!("{} flow", screen_name(first).chars().take(48).collect::<String>());
+        Self { board, slug: format!("flow-{now}"), title, screens, private }
+    }
+
+    pub fn count(&self) -> usize {
+        self.screens.len()
+    }
+}
+
 impl Pour {
     fn flows(&self) -> impl Iterator<Item = (usize, &Flow)> {
         self.boards.iter().enumerate().flat_map(|(b, board)| board.flows.iter().map(move |f| (b, f)))
@@ -85,74 +109,74 @@ impl Pour {
         if self.busy {
             return;
         }
+        if picks.iter().any(|&p| p.remote || self.group(p).smart() || self.item(p).original.is_some()) {
+            self.message = "Choose screens from their original local boards.".into();
+            return;
+        }
         if picks.iter().any(|&p| self.item(p).kind != "save") {
             self.message = "Choose only screens for a flow".into();
             return;
         }
         let b = picks[0].b;
         let mixed = picks.iter().any(|p| p.b != b);
-        let title = format!("{} flow", self.item(picks[0]).title.chars().take(48).collect::<String>());
-        let slug = format!("flow-{}", tx.unix_ms());
-        let board = if mixed && !self.demo { slug.clone() } else { self.boards[b].slug.clone() };
-        let steps: Vec<_> = picks
-            .iter()
-            .map(|&p| {
-                let it = self.item(p);
-                Step { item_id: it.id.clone(), screen_name: it.title.clone(), ..Default::default() }
-            })
-            .collect();
-        if steps.windows(2).any(|pair| pair[0] == pair[1]) {
-            self.message = "Choose distinct screens for adjacent steps".into();
-            return;
-        }
+        let private = mixed || self.boards[b].private_destination();
+        let screens = if mixed { vec![] } else { picks.iter().map(|&p| self.item(p).id.clone()).collect() };
+        let mut draft = NewFlow::new(self.boards[b].slug.clone(), &self.item(picks[0]).title, screens, private, tx.unix_ms());
         if self.demo {
-            self.boards[b].flows.push(Flow { id: slug.clone(), slug: slug.clone(), title, steps, ..Default::default() });
+            let steps: Vec<_> = picks
+                .iter()
+                .map(|&p| {
+                    let it = self.item(p);
+                    Step { item_id: it.id.clone(), screen_name: it.title.clone(), ..Default::default() }
+                })
+                .collect();
+            if steps.windows(2).any(|pair| pair[0] == pair[1]) {
+                self.message = "Choose distinct screens for adjacent steps".into();
+                return;
+            }
+            self.boards[b].flows.push(Flow { id: draft.slug.clone(), slug: draft.slug.clone(), title: draft.title, steps, ..Default::default() });
             crate::smart::resolve(&mut self.boards, true);
-            self.show_flow(&board, &slug, tx);
+            self.show_flow(&draft.board, &draft.slug, tx);
             return;
         }
-        let pictures: Vec<_> = if mixed { picks.iter().map(|&p| self.item(p).clone()).collect() } else { vec![] };
+        let sources = if mixed {
+            draft.board.clone_from(&draft.slug);
+            picks.iter().map(|&p| (self.group(p).slug.clone(), self.item(p).id.clone())).collect()
+        } else {
+            vec![]
+        };
+        self.create_flow(draft, sources);
+    }
+
+    pub fn create_flow(&mut self, draft: NewFlow, sources: Vec<(String, String)>) {
+        let NewFlow { board, slug, title, mut screens, private } = draft;
         self.update_library(
             move |socket| {
-                if mixed {
+                if !sources.is_empty() {
                     let created = library::call(socket, &["board", "create", &board, "--title", &title])?;
                     if created["changed"] != true {
                         return Err("Choose a new board for these screens".into());
                     }
-                    for item in pictures {
-                        let path = library::blob(socket, &item.hash, &item.mime).ok_or("Original unavailable")?;
-                        let path = path.to_str().ok_or("Invalid file path")?;
-                        let reply = library::call(
-                            socket,
-                            &[
-                                "save",
-                                path,
-                                "--board",
-                                &board,
-                                "--title",
-                                &item.title,
-                                "--source-url",
-                                &item.source_url,
-                                "--tags",
-                                &item.tags.join(","),
-                                "--section",
-                                &item.section,
-                            ],
-                        )?;
-                        if reply["item"]["id"] != item.id {
-                            return Err("Couldn’t verify a copied screen".into());
+                    for (from, id) in sources {
+                        let reply = library::call(socket, &["copy", &id, "--from", &from, "--to", &board, "--require-private"])?;
+                        let error = "Couldn’t verify a copied screen. Check the new board.";
+                        if reply["dry_run"] != false || reply["id"] != id || !reply["changed"].is_boolean() {
+                            return Err(error.into());
                         }
+                        let copied = reply.get("destination_id").unwrap_or(&reply["id"]).as_str().filter(|v| !v.is_empty()).ok_or(error)?;
+                        screens.push(copied.to_owned());
                     }
                 }
-                let created = library::call(socket, &["flow", "create", &board, &slug, "--title", &title])?;
-                if created["changed"] != true {
-                    return Err("This flow already exists".into());
+                let ids = screens.join(",");
+                let mut args = vec!["flow", "create", &board, &slug, "--title", &title, "--screens", &ids];
+                if private {
+                    args.push("--require-private");
                 }
-                for (i, step) in steps.iter().enumerate() {
-                    let result = library::call(socket, &["flow", "add-step", &board, &slug, &step.item_id, "--screen-name", &step.screen_name]);
-                    if !result.is_ok_and(|v| v["changed"] == true) {
-                        return Err(format!("Created flow with {i} of {} screens", steps.len()));
-                    }
+                let created = library::call(socket, &args)?;
+                let error = "Couldn’t confirm the complete flow. Check the board before retrying.";
+                let flow: Flow = serde_json::from_value(created["flow"].clone()).map_err(|_| error)?;
+                if created["dry_run"] != false || flow.slug != slug || !flow.steps.iter().map(|step| &step.item_id).eq(&screens) {
+                    return Err(error.into());
                 }
                 Ok((board, slug))
             },
@@ -182,7 +206,7 @@ impl Pour {
     pub fn add_step(&mut self, i: usize, tx: &mut Tx) {
         let Some((b, _)) = self.current_flow() else { return };
         let item = &self.boards[b].items[i];
-        self.modify_step(Edit::Append(Step { item_id: item.id.clone(), screen_name: item.title.clone(), ..Default::default() }), tx);
+        self.modify_step(Edit::Append(Step { item_id: item.id.clone(), screen_name: screen_name(&item.title), ..Default::default() }), tx);
     }
 
     fn modify_step(&mut self, edit: Edit, tx: &mut Tx) {
@@ -212,6 +236,9 @@ impl Pour {
                 i = steps.len();
                 args[1] = "add-step".into();
                 args.extend([step.item_id.clone(), "--screen-name".into(), step.screen_name.clone()]);
+                if self.boards[b].private_destination() {
+                    args.push("--require-private".into());
+                }
                 steps.push(step);
             }
             other => {

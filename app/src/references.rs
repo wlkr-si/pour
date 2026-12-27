@@ -18,6 +18,16 @@ struct Board {
     references: usize,
     saved: usize,
     failed: usize,
+    #[serde(default)]
+    flows: Vec<ImportedFlow>,
+}
+
+#[derive(Deserialize)]
+struct ImportedFlow {
+    handle: String,
+    flow_slug: String,
+    local_slug: String,
+    step_count: usize,
 }
 
 #[derive(Deserialize)]
@@ -196,6 +206,17 @@ fn links(count: usize) -> String {
     if count == 1 { "1 link".into() } else { format!("{count} links") }
 }
 
+fn references(count: usize, flows: usize) -> String {
+    if flows == 0 {
+        return links(count);
+    }
+    let mut text = if flows == 1 { "1 flow".into() } else { format!("{flows} flows") };
+    if count > flows {
+        text.push_str(&format!(" and {}", links(count - flows)));
+    }
+    text
+}
+
 fn totals(saved: usize, failed: usize) -> String {
     let mut text = if saved == 0 { "No new saves".into() } else { format!("{saved} saved") };
     if failed > 0 {
@@ -211,7 +232,8 @@ fn results(s: &Pour, k: Theme, report: &Report, height: f32) -> El {
         "No links in this export".into()
     } else {
         let count = report.boards.len();
-        format!("{} in {count} {}", links(report.references), if count == 1 { "board" } else { "boards" })
+        let summary = references(report.references, report.boards.iter().map(|b| b.flows.len()).sum());
+        format!("{summary} in {count} {}", if count == 1 { "board" } else { "boards" })
     };
     let mut content = col().w_full().gap(12.).child(label(summary, "heading", k.ink).key("import-counts").role("status"));
     if report.dry_run && report.references > 0 {
@@ -237,7 +259,7 @@ fn results(s: &Pour, k: Theme, report: &Report, height: f32) -> El {
     }
     let mut list = col().key("import-boards").w_full().max_h((height - 350.).clamp(132., 320.)).scroll(ScrollSpec::default());
     for board in &report.boards {
-        let counts = if report.dry_run { links(board.references) } else { totals(board.saved, board.failed) };
+        let counts = if report.dry_run { references(board.references, board.flows.len()) } else { totals(board.saved, board.failed) };
         let mut line = row().w_full().gap(12.).center_y().justify_between().min_h(44.).border_sides([1., 0., 0., 0.], k.line);
         let index = s.boards.iter().position(|b| b.slug == board.slug && b.private_destination() && board.failed < board.references);
         if let Some(i) = index.filter(|_| !report.dry_run) {
@@ -258,6 +280,37 @@ fn results(s: &Pour, k: Theme, report: &Report, height: f32) -> El {
             line = line.child(label(&board.title, "label", k.ink).min_w(0.).truncate());
         }
         list = list.child(line.child(label(counts, "body", if board.failed > 0 { k.danger } else { k.soft })));
+        let mut opened = std::collections::HashSet::new();
+        for flow in &board.flows {
+            let local = index.filter(|_| !report.dry_run).and_then(|i| s.boards[i].flows.iter().find(|f| f.slug == flow.local_slug));
+            if local.is_some() && !opened.insert(&flow.local_slug) {
+                continue;
+            }
+            let title = local.map(|f| &f.title).filter(|t| !t.is_empty()).unwrap_or(&flow.flow_slug);
+            let mut detail = format!("{title}  ·  @{}", flow.handle);
+            match flow.step_count {
+                0 => {}
+                1 => detail.push_str("  ·  1 step"),
+                n => detail.push_str(&format!("  ·  {n} steps")),
+            }
+            let mut entry = row().w_full().gap(12.).center_y().pb(8.).child(label(detail, "body", k.soft).min_w(0.).grow(1.).wrap());
+            if let Some(f) = local {
+                let (dest, slug) = (board.slug.clone(), f.slug.clone());
+                entry = entry.child(
+                    link(k, format!("import-open-flow-{dest}-{slug}"), "Open this flow", true, move |s, tx| {
+                        let Some(i) = s.flow_index(&dest, &slug) else { return };
+                        s.close_dialog();
+                        s.go(2);
+                        s.flow = i;
+                        tx.scroll_to_instant("flow-strip", 0., 0.);
+                        tx.scroll_to_instant("flow-jumps", 0., 0.);
+                        tx.scroll_into_view(format!("flow-{dest}-{slug}"));
+                    })
+                    .disabled(s.busy),
+                );
+            }
+            list = list.child(entry);
+        }
         for error in report.errors.iter().filter(|e| e.board == board.slug) {
             list = list.child(label(format!("Link {} · {}", error.index + 1, error.message), "body", k.danger).max_w(452.).wrap().pb(12.));
         }

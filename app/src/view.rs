@@ -230,6 +230,9 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
     if s.choosing_draft_board() || matches!(d, Dialog::AddStep | Dialog::Move | Dialog::Copy) {
         return curate::picker(s, k, d, h);
     }
+    if let Some(review) = &s.intake {
+        return review.view(s, k, h);
+    }
     let save = matches!(d, Dialog::Save | Dialog::Batch | Dialog::Tokens);
     let batch = d == Dialog::Batch;
     let tokens = d == Dialog::Tokens;
@@ -295,7 +298,7 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
     if save {
         let mut modes = row().gap(24.).role("tablist").label("Save mode");
         for (mode, key, name, field_key) in [
-            (Dialog::Save, "save-single", "Single", "save-source"),
+            (Dialog::Save, "save-single", if s.demo { "Single" } else { "Files or URL" }, "save-source"),
             (Dialog::Batch, "save-batch", "Batch list", "save-list-path"),
             (Dialog::Tokens, "save-tokens", "Tokens", "save-tokens-path"),
         ] {
@@ -314,12 +317,13 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
             }
             modes = modes.child(tab);
         }
+        let choose = if d == Dialog::Save && !s.demo { "Choose files…" } else { "Choose file…" };
         let source = row()
             .w_full()
             .center_y()
             .justify_between()
             .child(label(placeholder, "caption", k.soft))
-            .child(link(k, "save-choose-file", "Choose file…", true, Pour::choose_file).disabled(s.busy));
+            .child(link(k, "save-choose-file", choose, true, Pour::choose_file).disabled(s.busy));
         form = form.child(modes).child(col().w_full().child(source).child(field));
     } else if promote {
         let slug = text_input(&s.promotion.slug, font("code"))
@@ -823,9 +827,9 @@ fn welcome(s: &Pour, k: Theme, width: f32, height: f32, margin: f32) -> El {
     if first {
         actions = actions.child(button(k, "btn-new-board", "Create a board", true, |s, _| s.open_dialog(Dialog::Board, "btn-new-board")));
     }
-    actions = actions.child(button(k, "btn-new-save", "Save an image", !first, |s, _| s.open_dialog(Dialog::Save, "btn-new-save")));
+    actions = actions.child(button(k, "btn-new-save", "Save images", !first, |s, _| s.open_dialog(Dialog::Save, "btn-new-save")));
     let intro =
-        if first { "Drop an image here or make a board. Your library stays on this device." } else { "Drop an image here or choose one to save." };
+        if first { "Drop images here or make a board. Your library stays on this device." } else { "Drop images here or choose files to save." };
     let words = col()
         .w(copy)
         .gap(16.)
@@ -1158,6 +1162,13 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, h: f32, now: i64) -> El {
             buttons = buttons.child(link(k, "follow-creator", "Follow", true, move |s, _| s.follow(p.b)).disabled(disabled));
         }
         contents = contents.child(buttons);
+        if !s.demo && board.has_public_flows() {
+            contents = contents.child(
+                link(k, "inspect-board-flows", "View board flows", true, move |s, _| s.open_public_flow(p.b, "inspect-board-flows"))
+                    .justify_start()
+                    .disabled(disabled),
+            );
+        }
     }
     actions = actions
         .child(link(k, "btn-similar", "Find similar", true, move |s, tx| {
@@ -1316,25 +1327,7 @@ fn workspace(s: &Pour, k: Theme, cx: &Cx<Pour>) -> El {
         body = body.child(drawer(s, k, p, dw, h - top, cx.unix_ms()).absolute(w - dw, top));
     }
     if s.page == 0 && !s.demo && s.dialog.is_none() && s.bulk.is_none() && s.studio.is_none() && s.share.is_none() && s.commands.is_none() {
-        body = body.on_drop_files(|s: &mut Pour, files, tx| {
-            if s.busy || s.dialog.is_some() {
-                return;
-            }
-            if let [path] = files {
-                if crate::references::is_export(path) {
-                    s.import_file(path);
-                } else if s.read_only() {
-                    s.message = "Smart boards are read-only. Choose an original board.".into();
-                } else {
-                    s.open_dialog(Dialog::Save, "btn-new-save");
-                    s.draft = TextEdit::new(path.to_string_lossy().as_ref());
-                    tx.focus("submit-draft", true);
-                }
-            } else {
-                s.message = "Drop one file at a time.".into();
-            }
-            tx.instant();
-        });
+        body = body.key("wall-drop").on_drop_files(Pour::review_files);
     }
     root = root.child(bar(s, k, cx, g)).child(body);
     if s.scrolled {
@@ -1343,7 +1336,9 @@ fn workspace(s: &Pour, k: Theme, cx: &Cx<Pour>) -> El {
     if let Some(picks) = &s.bulk {
         root = root.child(curate::bar(s, k, height, picks));
     }
-    if let Some(trigger) = &s.shortcuts {
+    if let Some(review) = &s.pictures.flows.review {
+        root = root.child(crate::discovery::flows::view(s, review, k, w, height));
+    } else if let Some(trigger) = &s.shortcuts {
         root = root.child(commands::shortcuts(trigger, k, w, height));
     } else if let Some(studio) = &s.studio {
         root = root.child(crate::studio::view(s, studio, k, cx));

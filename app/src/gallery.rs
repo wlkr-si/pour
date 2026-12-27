@@ -727,8 +727,20 @@ fn social(s: &Pour, k: Theme, cover: &Cover, w: f32) -> El {
             .child(label("Follow", "label", k.ink)),
         )
     };
-    let by = row().size(w, 32.).center_y().gap(8.).justify_between().child(label(handle, "body", k.soft).min_w(0.).truncate()).child(follow);
-    col().size(w, 64.).child(head).child(by)
+    let mut by = row().size(w, 32.).center_y().gap(12.).child(label(handle, "body", k.soft).min_w(0.).grow(1.).truncate());
+    if !s.demo && board.has_public_flows() {
+        let key = format!("board-flows-{}-{}", board.owner, board.slug);
+        by = by.child(pannable(
+            link(k, key.clone(), if board.flow_count.max(board.flows.len()) == 1 { "Flow" } else { "Flows" }, true, move |s, tx| {
+                if s.discover.clicked(tx) {
+                    s.open_public_flow(b, &key);
+                }
+            })
+            .h(32.)
+            .disabled(disabled),
+        ));
+    }
+    col().size(w, 64.).child(head).child(by.child(follow))
 }
 
 fn collage(s: &Pour, k: Theme, card: Card, viewport: [f32; 2]) -> El {

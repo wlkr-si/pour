@@ -1,3 +1,5 @@
+pub mod flows;
+
 use crate::{
     Pick, Pour,
     brand::*,
@@ -20,6 +22,7 @@ pub struct Search {
     pub request: Latest<Result<Matches, &'static str>>,
     pub results: Option<Matches>,
     pub explorer: Explorer,
+    pub flows: flows::Browser,
     error: Option<&'static str>,
     pub revision: u64,
     open_first: bool,
@@ -100,6 +103,7 @@ impl Search {
 
     fn reset(&mut self) {
         self.request.cancel();
+        self.flows.close();
         self.open_first = false;
         self.cache_passes = 0;
         self.revision += 1;
@@ -152,6 +156,9 @@ impl Search {
 
 impl Pour {
     pub fn poll_pictures(&mut self, tx: &mut Tx) -> bool {
+        if self.pictures.flows.poll(&self.socket, tx) {
+            return true;
+        }
         if !self.pictures.poll(&self.socket, tx) {
             return false;
         }

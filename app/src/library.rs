@@ -171,6 +171,7 @@ pub struct Board {
     pub thumbnails: Vec<String>,
     pub thumbnail_ids: Vec<String>,
     pub item_count: usize,
+    pub flow_count: usize,
     pub tags: Vec<String>,
     pub node_url: String,
     pub cover_item_id: String,
@@ -183,6 +184,10 @@ pub struct Board {
 }
 
 impl Board {
+    pub fn has_public_flows(&self) -> bool {
+        !self.node_url.is_empty() && (self.flow_count > 0 || !self.flows.is_empty())
+    }
+
     pub fn listed_origin(&self) -> Option<&str> {
         (self.listed && !self.node_url.is_empty()).then_some(self.node_url.as_str())
     }
@@ -437,7 +442,7 @@ fn exchange(socket: &Path, args: &[&str]) -> Option<Value> {
     let mut stream = UnixStream::connect(socket).ok()?;
     let timeout = Some(Duration::from_secs(match args.first().copied().unwrap_or_default() {
         "discover" if args.contains(&"--items") => 25,
-        "starter-pack" | "follow" | "repour" | "sync" | "discover" => 300,
+        "starter-pack" | "public-flows" | "follow" | "repour" | "sync" | "discover" => 300,
         "save" if args.get(1) == Some(&"--from-list") => 300,
         "import" if args.windows(2).any(|pair| pair == ["--from", "pour"]) => 300,
         "save" => 60,
