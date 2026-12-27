@@ -323,6 +323,74 @@ dialog {
 }
 
 dialog::backdrop { background: var(--over-picture-scrim) }
+:root:has(#board-palette[open]) { overflow: hidden }
+#board-palette { width: min(1184px, 94vw); padding: 24px 32px; overscroll-behavior: contain }
+.palette-head { justify-content: start; gap: 8px 16px }
+.palette-head h2 { font: 500 28px/32px var(--sans); letter-spacing: -.7px }
+.palette-head span { flex: 1; min-width: 0; text-overflow: ellipsis; white-space: nowrap; overflow: hidden }
+.palette-head button { margin-right: -12px }
+#board-palette > p { margin-top: 8px }
+.color-sheet {
+  display: grid;
+  grid-template-columns: repeat(var(--samples), minmax(0, 1fr));
+  row-gap: 24px;
+  margin-block: 24px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.sample-color {
+  width: 100%;
+  padding: 0 0 4px;
+  border-radius: 0;
+  font: 400 12px/16px var(--mono);
+}
+.sample-color::before {
+  display: block;
+  content: "";
+  height: clamp(112px, 18svh, 184px);
+  background: var(--color);
+  outline: 1px solid var(--over-picture-edge);
+  outline-offset: -1px;
+  margin-bottom: 12px;
+}
+.sample-color:focus-visible { position: relative; z-index: 1 }
+.color-sheet figcaption { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacing: -.16px }
+.color-sheet dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  width: 64px;
+  margin: 20px auto;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: left;
+}
+.color-sheet dd { margin: 0; text-align: right }
+.contrast { display: grid; justify-items: center; gap: 2px; margin-bottom: 16px }
+.contrast > :first-child { display: flex; gap: 6px; align-items: center }
+.contrast > :first-child::before { content: ""; width: 8px; height: 8px; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--color) }
+.contrast > :nth-child(2) { font-size: 16px; line-height: 24px; font-weight: 500 }
+.color-sheet figure > button:last-child { padding-inline: 8px }
+.palette-actions { border-top: 1px solid var(--line-hairline); padding-top: 16px }
+.palette-actions > button { min-width: 160px; background: var(--surface-page); border: 1px solid var(--line-strong) }
+.palette-command { display: flex; gap: 8px; align-items: center; min-width: 0 }
+.palette-command code { overflow-wrap: anywhere }
+.palette-command button { min-width: 80px }
+@media (max-width: 1039px) {
+  .color-sheet { grid-template-columns: repeat(min(var(--samples), 4), minmax(0, 1fr)) }
+  .sample-color::before { height: 96px }
+  .palette-head { position: sticky; top: 0; z-index: 2; background: var(--surface-raised); padding-block: 8px }
+  #board-palette { padding: 0 16px 16px }
+}
+@media (max-width: 599px) {
+  .color-sheet { grid-template-columns: repeat(min(var(--samples), 2), minmax(0, 1fr)); margin-block: 16px }
+  .palette-head { gap: 8px }
+  .palette-head h2 { font-size: 24px }
+  .color-sheet dl { margin-block: 12px }
+  .contrast { margin-bottom: 12px }
+  .palette-actions > button { width: 100% }
+  .palette-command { width: 100%; justify-content: space-between }
+}
 :root:has(#presentation[open]) { overflow: hidden }
 #presentation[open] {
   display: grid;
@@ -564,6 +632,26 @@ footer > a { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacin
 #sections { flex-wrap: nowrap; gap: 4px }
 #sections button { border-radius: 99px; padding-inline: 12px; color: var(--text-secondary) }
 #sections button:is(:hover, [aria-pressed=true]) { color: var(--text-primary) }
+.gallery #filters.board-tools { flex-wrap: wrap; overflow: visible; gap: 0 16px }
+.gallery #filters.board-tools > .actions { flex-wrap: wrap; max-width: 100%; row-gap: 0 }
+.board-tools #sections { flex-wrap: wrap; max-width: 100% }
+.board-tools #sections button { max-width: 100%; white-space: normal; border-radius: 6px }
+.board-filters { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 0 40px; min-width: 0 }
+.board-filters .actions { gap: 0 20px; max-width: 100% }
+.board-filters .actions[aria-label="Kind"] { gap: 0 12px }
+.gallery #filters .board-filters button {
+  padding: 0;
+  color: var(--text-secondary);
+  border-radius: 0;
+  white-space: normal;
+  background: transparent;
+  text-align: left;
+}
+.gallery #filters .board-filters button:is(:hover, [aria-pressed=true]) { color: var(--text-primary) }
+.board-filters button[aria-pressed=true] { text-decoration: underline; text-underline-offset: 6px }
+.gallery #filters .board-filters :focus-visible { outline-offset: 3px }
+.board-tools #hues { max-width: 100% }
+.gallery #filters.board-tools .palette { flex-wrap: wrap }
 #hues { flex: none }
 #reset { margin-top: 16px; align-self: start }
 .field { position: relative; flex: 1 0 360px; min-width: 0; isolation: isolate }
@@ -663,6 +751,21 @@ footer > a { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacin
   .gallery .intro .actions { width: 100%; justify-content: space-between; gap: 8px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none }
   .gallery .intro button { padding-inline: 4px }
   .gallery .intro .primary { padding-inline: 10px }
+  .gallery:has(.board-tools) .intro .actions { gap: 0; flex-wrap: wrap; overflow: visible }
+  .gallery #filters.row.board-tools { gap: 0 8px }
+  .gallery #filters.board-tools > .actions { overflow: visible; display: contents }
+  .board-tools #count { display: none }
+  .board-tools #mood { padding-inline: 0 }
+  .gallery #filters.board-tools #summary > [data-key="clear-filters"] { order: 1; padding-inline: 6px }
+  .board-tools #sections { order: 2; width: 100% }
+  .board-tools #sections button { padding-inline: 6px }
+  .board-filters { gap: 0 16px; order: 3 }
+  .board-filters .actions { gap: 0 16px }
+  .board-filters .actions[aria-label="Kind"] { width: 100%; justify-content: space-between; gap: 0 }
+  .gallery #filters.board-tools #hues { width: auto; flex: 1 0 auto; overflow: visible }
+  .gallery #filters.board-tools #hues:has(.hex) { order: 1; width: 100% }
+  .gallery #filters.board-tools .swatch { flex: 1 }
+  .gallery #filters.board-tools .hex { margin-left: auto; padding-inline: 8px }
   .gallery #filters { padding-bottom: 12px }
   .gallery #filters.row { flex-wrap: wrap; gap: 0 }
   .gallery #filters.row > .actions { width: 100%; overflow-x: auto; scrollbar-width: none }

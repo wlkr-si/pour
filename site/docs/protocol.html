@@ -39,7 +39,7 @@
         <dt><code>/boards/&lt;slug&gt;/board.json</code></dt>
         <dd>Each board lists images, notes, flows, tags, palette swatches, file hashes and attribution. If the node lists the slug in <code>design_boards</code>, a <code>design.md</code> file sits beside the board manifest.</dd>
         <dt><code>/blobs/&lt;sha256&gt;</code></dt>
-        <dd>The published file. Its address is the SHA-256 digest of its bytes. Previews live at <code>/thumbs/&lt;sha256&gt;</code>.</dd>
+        <dd>The published file. Its address is the SHA-256 digest of its bytes. PNG previews use the same address under <code>/thumbs/</code>. The optional <code>thumb_sha256</code> field in a board item gives the digest of the preview itself.</dd>
         <dt><code>/b/&lt;slug&gt;/</code></dt>
         <dd>The board in a browser. The domain root lists published boards.</dd>
         <dt><code>/og.png</code> and <code>/b/&lt;slug&gt;/og.png</code></dt>
@@ -91,6 +91,12 @@ pour bundle import studio.pourpack --into studio-copy</code></pre>
       <p>Serve the updated node or export and upload it again. The registry reads the challenge from your domain when you verify.</p>
       <pre id="verify-handle"><code>pour verify @gallery</code></pre>
       <p>The registry indexes public metadata and links. Images come from your host. Keep private boards out of the exported directory and serve only the export, never your library folder.</p>
+      <h2 id="verify-node">Check a public node</h2>
+      <p>After publishing or uploading a static export, use <code>pour verify-node</code> with the site’s origin or handle. This read-only check is separate from claiming a handle with <code>pour verify</code>.</p>
+      <pre id="audit-node"><code>pour verify-node https://art.example --json
+pour verify-node @gallery --json</code></pre>
+      <p>Read <code>ok</code> and <code>issues</code> in the result. Pour checks the manifest, public boards, Atom feed and social preview. It samples up to eight distinct originals, checks their SHA-256 digests and decodes the corresponding PNG previews where applicable.</p>
+      <p>Compare <code>checked_thumb_hashes</code> with <code>checked_thumbs</code>. Older manifests can omit preview digests, so a successful check may include previews that Pour could only decode. A sample does not cover every file on a large node.</p>
       <h2 id="refresh">Refresh a public listing</h2>
       <p>After updating your public boards, make sure the updated manifest is live. Use the same registry session to refresh the listing for the handle in your local library. Use <code>--handle NAME</code> to select a different handle you manage.</p>
       <pre id="refresh-listing"><code>pour registry refresh --json</code></pre>
@@ -101,6 +107,15 @@ pour bundle import studio.pourpack --into studio-copy</code></pre>
 pour sync
 pour following --json</code></pre>
       <pre id="follow-domain"><code>pour follow @art.example</code></pre>
+      <h3 id="mirror">Keep originals offline</h3>
+      <p>In v0.7, add <code>--mirror</code> to keep the public originals alongside cached boards and previews. Use a handle, a public HTTPS origin or an explicit loopback URL for local testing.</p>
+      <pre id="mirror-peer"><code>pour follow @gallery --mirror
+pour following --status --json</code></pre>
+      <p>Pour checks each original against its SHA-256 address before saving it. A mirror allows up to 32 MB per file and 256 MB of originals per peer. If a refresh fails, the previous copy stays available.</p>
+      <p>Run <code>pour sync</code> to update existing mirrors and refresh ordinary follows. To enable mirroring for <strong>every</strong> followed node and download the originals again, run this command.</p>
+      <pre id="mirror-all"><code>pour sync --mirror</code></pre>
+      <p>Read <code>peers</code> in the status report. Each entry shows whether <code>mirror</code> is enabled, the number of <code>mirrored_blobs</code>, their total <code>mirrored_bytes</code>, the last successful <code>synced_at</code> time and any <code>last_error</code>.</p>
+      <h3>Copy a save into your own board</h3>
       <p>Use <a href="/docs/agents.html#diff"><code>pour diff</code></a> to compare a local board with a followed board before copying anything.</p>
       <p>Repour copies a board’s originals into your library and records their source. To save just one image, append its item ID to the board reference.</p>
       <pre id="repour"><code>pour board create inbox

@@ -59,6 +59,13 @@ pour board show studio</code></pre>
       <pre id="save-note"><code>pour note "Make each line earn its place." --board studio --section Typography --json</code></pre>
       <p>Use the item ID from the note or any picture on the board as its cover.</p>
       <pre id="choose-cover"><code>pour board cover studio "$ITEM_ID"</code></pre>
+      <h2 id="taxonomy">Organize tags and sections</h2>
+      <p>A save can have several tags and one section. In v0.7, list them by the number of saves that use each name. Preview a rename before applying it.</p>
+      <pre id="organize-studio"><code>pour tag list --board studio
+pour section list --board studio
+pour tag rename print poster --board studio --dry-run
+pour section rename Typography Lettering --board studio --dry-run</code></pre>
+      <p>Remove <code>--dry-run</code> to apply a rename. Keep <code>--board studio</code> to change just this board. Without it, Pour updates matching saves across all regular boards. <a href="#smart-boards">Smart board</a> rules keep their original names.</p>
       <h2 id="search">Find a save</h2>
       <p>Ranked fuzzy search tolerates small typos. Each word can match a different field, including the title, tags, note, author, section, font or camera. Try a subject and a tag together.</p>
       <pre id="search-photo"><code>pour search "blue glass" --kind save --orientation portrait
@@ -68,6 +75,11 @@ pour search --camera "Leica Q3" --limit 12</code></pre>
       <p>Pour compares palette swatches in OkLab. Search by hex or pass comma-separated hex values to match each color. The dominant swatch determines mood. Available moods are <code>warm</code>, <code>cool</code>, <code>dark</code>, <code>light</code>, <code>vivid</code> and <code>muted</code>. Sort by <code>recent</code>, <code>lightness</code> or <code>hue</code>.</p>
       <pre id="search-color"><code>pour search --color '#dc1f3a,#f7f5f2' --kind save
 pour search --board studio --mood warm --sort hue</code></pre>
+      <h3 id="palette">Make a palette card</h3>
+      <p>Use a board slug or the path to a local image. Pour combines similar colors in OkLab and arranges the swatches from dark to light. Each one shows its mood, lightness, chroma, hue and contrast against Paper and Obsidian.</p>
+      <pre id="palette-card"><code>pour palette studio --out card.png
+pour palette poster.png --count 8 --theme dark --out poster-colors.png</code></pre>
+      <p>The 1600 × 900 card defaults to five swatches. Add <code>--count 8</code> for up to eight, as in the public board viewer. Omit <code>--out</code> to inspect the colors without writing a PNG. For a stylesheet or a contrast report, try a <a href="/docs/agents.html#recipes">built-in recipe</a>.</p>
       <h2 id="smart-boards">Keep a search as a smart board</h2>
       <p>This board shows pictures tagged <code>print</code> across your library. Open it again after tagging a new print and the picture appears automatically.</p>
       <pre id="smart-prints"><code>pour board create prints --smart --tag print --kind save
@@ -77,6 +89,9 @@ pour board show prints --json</code></pre>
       <p>Press <kbd>⌘K</kbd> on Mac to find a command. Use <strong>+ Save</strong> for a file or URL. On the Wall, use the minimap to jump across the canvas and <strong>Compare</strong> to see two saves side by side.</p>
       <p>Choose <strong>Select</strong> to tag or move several saves together, or turn selected screens into a flow. In <strong>Flows</strong>, reorder screens and edit their names and captions. Open <strong>Share</strong> to export a bundle or <a href="/docs/agents.html#tokens">copy design tokens</a>.</p>
       <p>In Rune’s command menu, choose <strong>+ Smart board</strong> to save a set of rules. Use <strong>Find duplicates</strong> to review similar saves side by side, <strong>Diff two boards</strong> to compare their pictures and palettes, or <strong>Library health</strong> to check files, previews and the index.</p>
+      <h3 id="studios">Rune’s Taxonomy and Palette studios</h3>
+      <p>Choose <strong>Manage tags &amp; sections</strong> in the command menu. Select a name to see its saves, or choose <strong>Rename</strong> and enter a new name. <strong>Preview rename</strong> shows how many saves and boards will change. Review the counts before choosing <strong>Confirm rename</strong>.</p>
+      <p>Open a board and choose <strong>Palette studio</strong>. Select a swatch to copy its hex code or choose <strong>Export palette PNG</strong> for a card you can share.</p>
       <h2 id="sheet">Make a contact sheet</h2>
       <p>Turn a board’s pictures and notes into one 2400-pixel-wide PNG poster. Choose three, four or five columns. Add <code>--palette</code> to include a strip of colors with their hex codes.</p>
       <pre id="sheet-poster"><code>pour sheet studio --out studio.png --cols 4 --theme light --palette</code></pre>
@@ -120,6 +135,8 @@ pour snapshot restore studio first-cut --dry-run</code></pre>
       <pre id="serve-board"><code>pour board publish studio
 pour serve --port 4190</code></pre>
       <p>Open <code>http://127.0.0.1:4190/b/studio/</code> in a browser. The board’s social preview is at <code>/b/studio/og.png</code>. The node’s preview is at <code>/og.png</code>. Stop the server with Control-C.</p>
+      <p>On a mixed board, choose <strong>Images</strong>, <strong>Notes</strong> or <strong>Guides</strong>. Select a tag to narrow the results. The canvas and Grid share the same filters. Choose <strong>Clear</strong> or press <kbd>Escape</kbd> to see the whole board again.</p>
+      <p>Open <strong>Palette</strong> to compare up to eight colors across the whole board. Click a hex code to copy it or choose <strong>Copy CSS variables</strong> for the full set. <strong>Filter board</strong> finds saves with that color. The <a href="#palette">palette command</a> runs in a local library containing the board.</p>
       <p>Choose <strong>Export</strong> → <strong>Links and commands</strong> to open the moodboard at <code>/b/studio/sheet.png</code> or copy the <a href="/docs/protocol.html#oembed">oEmbed URL</a> for a site that accepts rich previews.</p>
       <p>Open a picture and press <kbd>←</kbd> or <kbd>→</kbd> to browse the filtered board. Click a swatch to copy its hex value, then choose <strong>Filter by color</strong> to find related saves. Open a style guide to see its type scale, corner radii and spacing.</p>
       <p>Choose <strong>Flows</strong>, then <strong>Present</strong> beside a flow title. Press <kbd>→</kbd> or <kbd>Space</kbd> to advance, <kbd>←</kbd> to go back and <kbd>Escape</kbd> to return to the strip. You can also <a href="/docs/protocol.html#embed">embed a board or flow</a> on another page.</p>
@@ -129,6 +146,7 @@ pour serve --port 4190</code></pre>
       <p>Add <code>--with-sheets</code> to include a moodboard PNG for each public board.</p>
       <p>This removes EXIF from exported JPEGs and hides camera details in board manifests. <a href="/docs/protocol.html#exif">Check other file formats for location data</a> before sharing.</p>
       <p>The <a href="https://github.com/wlkr-si/pour/blob/main/docs/self-hosting.md">self-hosting guide</a> covers release installation, a Linux service, GitHub Pages and Cloudflare Pages.</p>
+      <p>Once the files are live, <a href="/docs/protocol.html#verify-node">check the public node</a>. To keep a copy of another creator’s originals, <a href="/docs/protocol.html#mirror">mirror their node</a>.</p>
       <p>For an offline handoff, <a href="/docs/protocol.html#bundle">create a .pourpack file</a> instead.</p>
       <p><a href="/docs/protocol.html">Connect your domain and handle →</a></p>
     </article>
