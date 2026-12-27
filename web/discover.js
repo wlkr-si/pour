@@ -3,29 +3,7 @@ let boards = [], hues = [], active = "", tag = ""
 function card(board) {
   const handle = board.handle.replace(/^@/, "")
   const article = el("article", "tile community")
-  const anchor = link(http(board.node_url).replace(/\/$/, "") + "/b/" + encodeURIComponent(board.slug) + "/", "")
-  anchor.dataset.key = "board-" + handle + "-" + board.slug
-  const preview = el("div", "board-cover")
-  const palette = colors(board.palette).slice(0, 5)
-  const urls = (board.thumbnails || []).map(http).filter(Boolean).slice(0, 3)
-  if (urls.length) {
-    preview.classList.add("images-" + urls.length)
-    for (const url of urls) preview.append(pic(url, ""))
-  } else if (palette.length) {
-    for (const color of palette) {
-      const band = el("div")
-      band.style.backgroundColor = color
-      preview.append(band)
-    }
-  } else preview.append(el("span", "unavailable", "Open board ↗"))
-  const strip = el("div", "band")
-  for (const color of palette) {
-    const swatch = el("span")
-    swatch.style.backgroundColor = color
-    swatch.title = color
-    strip.append(swatch)
-  }
-  anchor.append(preview, strip, el("h2", "", board.title))
+  const anchor = listingLink(board, board.node_url, handle + "-" + board.slug)
   const info = el("div", "credit")
   const profile = link("/u/" + handle, "Self-hosted by @" + handle, "muted")
   profile.dataset.key = "profile-" + handle
@@ -75,3 +53,18 @@ request("/api/discover").then(data => {
   hues = selection(boards.flatMap(board => board.palette || []))
   render()
 }).catch(error => $("state").textContent = error.message)
+
+quickJump(add => {
+  const handles = new Set()
+  for (const board of boards) {
+    const handle = board.handle.replace(/^@/, "")
+    const url = http(board.node_url).replace(/\/$/, "") + "/b/" + board.slug + "/"
+    add("Board", board.title + " · @" + handle, "board-" + handle + "-" + board.slug, () => location.assign(url), board.tags?.join(" "))
+    handles.add(handle)
+  }
+  for (const handle of handles) {
+    add("Action", "Follow @" + handle, "follow-" + handle, () => copy("pour follow @" + handle, "Pour command copied"))
+  }
+  for (const button of $("tags").children) add("Tag", button.textContent, button.dataset.key, () => button.click())
+  add("Action", "Clear filters", "reset", () => $("reset").click())
+})

@@ -165,24 +165,55 @@ $("verify").onsubmit = async event => {
     $("verify-node").disabled = false
   }
 }
+function profileBoard(board, node, single) {
+  const article = el("article", "community")
+  const anchor = listingLink(board, node, board.slug, single ? 5 : 3)
+  const info = el("div", "credit")
+  const count = (n, label) => n + " " + label + (n === 1 ? "" : "s")
+  const command = "pour repour @" + handle + "/" + board.slug + " --into inbox"
+  const repour = action("Repour", () => copy(command, "Repour command copied"), "", "repour-" + board.slug)
+  repour.title = "Copy " + command
+  info.append(el("span", "muted", count(board.item_count, "save") + " · " + count(board.flow_count, "flow")), repour)
+  article.append(anchor, info)
+  return article
+}
 async function showProfile() {
   handle = profileName
   view("profile")
-  printCard(handle)
-  $("name").textContent = "@" + handle
+  $("print").hidden = true
+  $("name").append(el("span", "muted", "pour.sh/"), "@" + handle)
   document.title = "@" + handle + " · Pour"
   const actions = $("profile-actions")
   try {
     const data = await request("/api/handles/" + encodeURIComponent(handle))
+    const node = http(data.node_url)
     $("verified").textContent = data.verified ? "Verified node" : "Handle reserved"
-    $("bio").textContent = data.bio || data.display_name || ""
-    if (data.verified && http(data.node_url)) {
-      actions.append(link(http(data.node_url), "View boards ↗", "primary"), action("Follow in Pour", () => copy("pour follow @" + handle, "Pour command copied"), "", "follow"))
+    $("bio").textContent = data.bio || ""
+    if (data.verified && node) {
+      const host = data.domain_alias || new URL(node).host
+      const home = link(node, "Self-hosted at " + host)
+      home.dataset.key = "profile-node"
+      $("verified").replaceChildren(data.display_name ? data.display_name + " · " : "", "Verified · ", home)
+      const command = "pour follow @" + handle
+      const follow = action("Follow in Pour", () => copy(command, "Follow command copied"), "primary", "follow")
+      follow.title = "Copy " + command
+      follow.setAttribute("aria-description", follow.title)
+      actions.append(follow)
+      const boards = (data.boards || []).filter(board => /^[a-z0-9_-]+$/.test(board.slug))
+      if (boards.length) {
+        $("profile").parentElement.className = "portfolio"
+        $("profile-boards").replaceChildren(...boards.map(board => profileBoard(board, node, boards.length === 1)))
+        $("profile-boards").hidden = false
+      }
     }
     actions.append(action("Copy profile link", share, "", "share-profile"))
   } catch (error) {
     $("bio").textContent = error.message
     actions.append(link("/", "Claim a handle", "primary"))
+  }
+  if ($("profile-boards").hidden) {
+    printCard(handle)
+    $("print").hidden = false
   }
 }
 if (profileName) showProfile()

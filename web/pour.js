@@ -142,6 +142,32 @@ function selection(list, limit = 12) {
   }
   return chosen
 }
+function listingLink(board, node, key, limit = 3) {
+  const anchor = link(http(node).replace(/\/$/, "") + "/b/" + encodeURIComponent(board.slug) + "/", "")
+  anchor.dataset.key = "board-" + key
+  const preview = el("div", "board-cover")
+  const palette = selection(board.palette, 5)
+  const urls = (board.thumbnails || []).map(http).filter(Boolean).slice(0, limit)
+  if (urls.length) {
+    preview.classList.add("images-" + urls.length)
+    for (const url of urls) preview.append(pic(url, ""))
+  } else if (palette.length) {
+    for (const color of palette) {
+      const band = el("div")
+      band.style.backgroundColor = color
+      preview.append(band)
+    }
+  } else preview.append(el("span", "unavailable", "Open board ↗"))
+  const strip = el("div", "band")
+  for (const color of palette) {
+    const swatch = el("span")
+    swatch.style.backgroundColor = color
+    swatch.title = color
+    strip.append(swatch)
+  }
+  anchor.append(preview, strip, el("h2", "", board.title || board.slug))
+  return anchor
+}
 const root = document.documentElement
 try { root.dataset.theme = localStorage.getItem("pour-theme") || "" } catch {}
 $("theme").onclick = () => {
@@ -228,7 +254,70 @@ function spatialWall(stage, makeCard, labelHeight = 0) {
   const center = action("Center", () => moveTo(origin), "", "center")
   const toggle = action("", () => setGrid(!grid), "", "grid")
   hud.append(minus, level, plus, center, toggle)
-  field.prepend(hud)
+  const map = action("", event => {
+    if (!event.detail) moveTo(origin)
+  }, "minimap", "minimap")
+  map.setAttribute("aria-label", "Canvas minimap. Arrow keys to pan, Enter to center")
+  const drawing = el("canvas")
+  drawing.width = 272
+  drawing.height = 176
+  const viewport = el("span")
+  map.append(drawing, viewport)
+  field.prepend(hud, map)
+  const narrow = matchMedia("(max-width: 639px)")
+  const dark = matchMedia("(prefers-color-scheme: dark)")
+  const offsetY = cx => (cx * 487) % size - (compact ? 0 : 1.5 * labelHeight)
+  let atlas, tracking
+
+  function paintMap(halfW, halfH) {
+    if (narrow.matches) return
+    const {x, y} = camera
+    const scale = Math.min(28 / size, 40 / halfW, 26 / halfH)
+    if (!atlas || tracking == null && (atlas.scale !== scale || Math.abs(x-atlas.x)*scale > 68 || Math.abs(y-atlas.y)*scale > 44)) {
+      const cx = Math.round(x / size), cy = Math.round(y / size)
+      atlas = {x:cx*size, y:cy*size, scale}
+      const ctx = drawing.getContext("2d")
+      ctx.setTransform(2, 0, 0, 2, 136, 88)
+      ctx.clearRect(-68, -44, 136, 88)
+      ctx.fillStyle = getComputedStyle(map).getPropertyValue("--line-strong")
+      const cols = Math.ceil(68 / (size*scale) + .5)
+      const rows = Math.ceil(44 / (size*scale) + 1.5)
+      for (let i = cx-cols; i <= cx+cols; i++) {
+        for (let j = cy-rows; j <= cy+rows; j++) {
+          const cards = chunks.get(i + "," + j) || masonry(items, i, j, size, labelHeight, compact)
+          for (const card of cards) {
+            const left = ((i-cx-.5)*size + card.x)*scale
+            const top = ((j-cy-.5)*size + offsetY(i) + card.y)*scale
+            ctx.fillRect(left, top, card.width*scale, (card.height-labelHeight)*scale)
+          }
+        }
+      }
+    }
+    viewport.style.width = 2 * halfW * atlas.scale + "px"
+    viewport.style.height = 2 * halfH * atlas.scale + "px"
+    viewport.style.transform = `translate(${(x-atlas.x-halfW)*atlas.scale}px,${(y-atlas.y-halfH)*atlas.scale}px)`
+  }
+
+  function teleport(event) {
+    const box = drawing.getBoundingClientRect()
+    const dx = Math.max(-68, Math.min(68, event.clientX - box.left - box.width/2))
+    const dy = Math.max(-44, Math.min(44, event.clientY - box.top - box.height/2))
+    moveTo({x:atlas.x + dx/atlas.scale, y:atlas.y + dy/atlas.scale, zoom:camera.zoom}, 160, true)
+  }
+  map.onpointerdown = event => {
+    if (event.button || !event.isPrimary || !atlas) return
+    tracking = event.pointerId
+    map.setPointerCapture(tracking)
+    teleport(event)
+  }
+  map.onpointermove = event => {
+    if (tracking === event.pointerId) teleport(event)
+  }
+  map.onlostpointercapture = () => tracking = null
+  for (const query of [narrow, dark]) query.addEventListener("change", () => {
+    atlas = null
+    resize()
+  })
 
   function paint() {
     const {x, y, zoom} = camera
@@ -243,7 +332,7 @@ function spatialWall(stage, makeCard, labelHeight = 0) {
     const visible = new Set()
     const activeChunks = new Set()
     for (let cx = chunkAt(left-pad); cx <= chunkAt(right+pad); cx++) {
-      const offset = (cx * 487) % size - (compact ? 0 : 1.5 * labelHeight)
+      const offset = offsetY(cx)
       for (let cy = chunkAt(top-pad-offset); cy <= chunkAt(bottom+pad-offset); cy++) {
         const key = cx + "," + cy
         activeChunks.add(key)
@@ -284,6 +373,7 @@ function spatialWall(stage, makeCard, labelHeight = 0) {
       }
     }
     for (const key of chunks.keys()) if (!activeChunks.has(key)) chunks.delete(key)
+    paintMap(halfW, halfH)
     stage.dataset.visibleCards = mounted.size
     stage.dataset.totalChunks = chunks.size
     stage.dataset.cameraX = x.toFixed(3)
@@ -332,9 +422,9 @@ function spatialWall(stage, makeCard, labelHeight = 0) {
     if (travel || glide) draw()
   }
 
-  function moveTo(to, duration = 200) {
+  function moveTo(to, duration = 200, teleport = false) {
     stop()
-    if (motion.matches || Math.hypot(to.x - camera.x, to.y - camera.y) > size * 2) Object.assign(camera, to)
+    if (motion.matches || !teleport && Math.hypot(to.x - camera.x, to.y - camera.y) > size * 2) Object.assign(camera, to)
     else travel = {from:{...camera}, to, start:performance.now(), duration}
     draw()
   }
@@ -367,6 +457,7 @@ function spatialWall(stage, makeCard, labelHeight = 0) {
     pointers.clear()
     stage.classList.remove("dragging")
     grid = enabled
+    atlas = tracking = null
     field.hidden = !items.length
     field.classList.toggle("grid", grid)
     stage.classList.toggle("spatial", !grid)
@@ -511,4 +602,124 @@ function spatialWall(stage, makeCard, labelHeight = 0) {
     setGrid(grid)
     if (refresh && !motion.matches) stage.animate({opacity:[.4, 1]}, {duration:160, easing:"ease-out"})
   }
+}
+
+function quickJump(entries) {
+  const dialog = el("dialog")
+  dialog.id = "quick-jump"
+  dialog.setAttribute("aria-label", "Quick jump")
+  const field = el("input")
+  field.id = field.dataset.key = "jump-search"
+  field.placeholder = "Jump to…"
+  field.autocomplete = "off"
+  field.spellcheck = false
+  field.setAttribute("role", "combobox")
+  field.setAttribute("aria-label", "Search destinations and actions")
+  field.setAttribute("aria-autocomplete", "list")
+  field.setAttribute("aria-controls", "jump-results")
+  field.setAttribute("aria-expanded", "true")
+  const results = el("div")
+  results.id = "jump-results"
+  results.setAttribute("role", "listbox")
+  const close = action("Close", () => dialog.close(), "", "close-jump")
+  const bar = el("div", "row")
+  bar.append(field, close)
+  dialog.append(bar, results)
+  document.body.append(dialog)
+  let choices, filtered, index
+
+  function select(next) {
+    if (!filtered.length) return
+    results.children[index]?.setAttribute("aria-selected", "false")
+    index = (next + filtered.length) % filtered.length
+    while (index >= results.childElementCount) appendRows()
+    const option = results.children[index]
+    option.setAttribute("aria-selected", "true")
+    field.setAttribute("aria-activedescendant", option.id)
+    option.scrollIntoView({block:"nearest"})
+  }
+  function choose(i) {
+    if (!filtered[i]) return
+    dialog.close()
+    $("inspector")?.close()
+    filtered[i].run()
+  }
+  function search() {
+    const query = field.value.toLowerCase().trim()
+    const words = query.split(/\s+/)
+    filtered = choices.filter(entry => words.every(word => entry.search.includes(word)))
+    if (query) {
+      const rank = entry => entry.name === query ? 0 : entry.name.startsWith(query) ? 1 : entry.name.includes(query) ? 2 : 3
+      filtered.sort((a, b) => rank(a) - rank(b))
+    }
+    results.replaceChildren()
+    field.removeAttribute("aria-activedescendant")
+    index = 0
+    if (filtered.length) {
+      appendRows()
+      select(0)
+    } else results.append(el("p", "muted", "No matches"))
+  }
+  function appendRows() {
+    const start = results.childElementCount
+    const end = Math.min(start + 50, filtered.length)
+    for (let i = start; i < end; i++) {
+      const {label, kind, key} = filtered[i]
+      const row = el("div", "jump-option")
+      row.id = "jump-" + i
+      row.dataset.key = "jump-" + key
+      row.setAttribute("role", "option")
+      row.append(el("span", "", label), el("span", "meta", kind))
+      row.onclick = () => choose(i)
+      results.append(row)
+    }
+  }
+  results.onscroll = () => {
+    if (results.scrollHeight - results.scrollTop - results.clientHeight < 120) appendRows()
+  }
+  function open() {
+    const wall = $("wall").parentElement
+    choices = []
+    const add = (kind, label, key, run, extra = "") => {
+      choices.push({kind, label, key, run, name:label.toLowerCase(), search:[label, kind, extra].join(" ").toLowerCase()})
+    }
+    if (!wall.hidden) {
+      const grid = wall.classList.contains("grid")
+      if (!grid) add("Action", "Center", "center", () => wall.querySelector('[data-key="center"]').click())
+      add("Action", grid ? "Canvas" : "Grid", "grid", () => wall.querySelector('[data-key="grid"]').click(), "Grid Canvas")
+    }
+    entries(add)
+    for (const option of $("mood").options) {
+      add("Mood", option.text, "mood-" + (option.value || "all"), () => {
+        $("mood").value = option.value
+        $("mood").dispatchEvent(new Event("change"))
+      })
+    }
+    field.value = ""
+    dialog.showModal()
+    field.focus()
+    search()
+  }
+  $("jump").onclick = open
+  field.oninput = search
+  field.onkeydown = event => {
+    if (event.isComposing) return
+    if (event.key === "ArrowDown") select(index + 1)
+    else if (event.key === "ArrowUp") select(index - 1)
+    else if (event.key === "Enter") choose(index)
+    else return
+    event.preventDefault()
+  }
+  dialog.onclick = event => {
+    if (event.target === dialog) dialog.close()
+  }
+  document.addEventListener("keydown", event => {
+    if (event.defaultPrevented || event.isComposing || event.altKey) return
+    const chord = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k"
+    const slash = event.key === "/" && !event.ctrlKey && !event.metaKey && !event.target.closest("input,textarea,select,[contenteditable]")
+    if (!chord && !slash) return
+    event.preventDefault()
+    if (!dialog.open) open()
+    else field.focus()
+  })
 }

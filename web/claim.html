@@ -44,11 +44,14 @@
     <button id="share">Copy profile link</button>
   </section>
   <section id="profile" hidden>
-    <p class="meta" id="verified"></p>
-    <h1 id="name"></h1>
-    <p class="lead" id="bio"></p>
+    <div class="identity">
+      <p class="meta" id="verified"></p>
+      <h1 id="name"></h1>
+      <p class="lead" id="bio"></p>
+    </div>
     <div class="actions" id="profile-actions"></div>
   </section>
+  <section id="profile-boards" aria-label="Public boards" hidden></section>
   <figure id="print">
     <canvas id="art" width="880" height="980" aria-hidden="true"></canvas>
     <figcaption><strong id="printed">@yourname</strong><span id="permalink">pour.sh/@yourname</span></figcaption>

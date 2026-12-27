@@ -4,7 +4,7 @@ const boardLink = board => "/b/" + encodeURIComponent(board.slug) + "/"
 const paletteFor = item => [...(item.palette || []), ...(item.styleguide?.colors || [])]
 const boardColors = board => board.items.flatMap(paletteFor)
 const boardRef = (board, item) => (handle || location.origin + "/b") + "/" + board.slug + (item ? "/" + item.id : "")
-let handle, boards, activeColor = "", activeSection = ""
+let handle, boards = [], nodeBoards = [], activeColor = "", activeSection = ""
 function command(reference, into = "") {
   const local = !handle && reference.startsWith(location.origin + "/b/") && /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)?$/.test(reference.slice(location.origin.length + 3))
   if (!local && !/^@[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+){0,2}$/.test(reference)) return notice("Invalid Pour reference")
@@ -42,6 +42,51 @@ function media(item, large = false) {
   if (item.width && item.height) image.style.aspectRatio = item.width + " / " + item.height
   return image
 }
+function closestSave(board, current) {
+  const palette = item => colors(paletteFor(item)).slice(0, 5).map(lab)
+  const source = palette(current)
+  const distance = (from, to) => from.reduce((sum, [l, a, b]) =>
+    sum + Math.min(...to.map(([x, y, z]) => Math.hypot(l-x, a-y, b-z))), 0) / from.length
+  const start = board.items.indexOf(current)
+  let best, score = Infinity
+  for (let i = 1; i < board.items.length; i++) {
+    const other = board.items[(start+i) % board.items.length]
+    if (other.kind !== "save" || other.styleguide) continue
+    best ||= other
+    if (!source.length) break
+    const target = palette(other)
+    if (!target.length) continue
+    const delta = distance(source, target) + distance(target, source)
+    if (delta < score) {
+      best = other
+      score = delta
+    }
+  }
+  return best
+}
+function compare(board, current, step) {
+  const match = closestSave(board, current)
+  const back = action("Back", () => {
+    inspect(board, current, step)
+    $("detail").querySelector('[data-key="compare"]').focus()
+  }, "", "back-to-save")
+  const bar = el("div", "compare-bar")
+  bar.append(back, el("h2", "", board.title))
+  const pair = [current, match].map(item => {
+    const figure = el("figure")
+    figure.dataset.key = "compare-" + item.id
+    const title = el("h2", "", item.title || item.id)
+    const size = item.width && item.height ? item.width + " × " + item.height : ""
+    const palette = paletteBar(colors(paletteFor(item)).slice(0, 5))
+    for (const swatch of palette.children) swatch.textContent = swatch.title.slice(-6).toLowerCase()
+    figure.append(media(item, true), title, el("p", "meta", size), palette)
+    return figure
+  })
+  $("detail").classList.add("compare")
+  $("detail").replaceChildren(bar, ...pair)
+  $("inspector").scrollTop = 0
+  back.focus()
+}
 function inspect(board, item, step) {
   const aside = el("aside")
   const note = item.kind === "note"
@@ -60,11 +105,19 @@ function inspect(board, item, step) {
   const origin = item.source
   if (origin?.handle && origin.board_slug && http(origin.node_url)) aside.append(link(new URL(boardLink({slug:origin.board_slug}), origin.node_url), "From @" + origin.handle))
   aside.append(action("Repour", () => command(boardRef(board, item), "inbox"), "primary", "repour-item"))
+  if (item.kind === "save" && !item.styleguide && board.items.some(other => other !== item && other.kind === "save" && !other.styleguide)) {
+    aside.append(action("Compare", () => compare(board, item, step), "", "compare"))
+  }
   if (note) aside.append(action("Copy quote", () => copy(item.note || item.title, "Quote copied"), "", "copy-quote"))
+  $("detail").classList.remove("compare")
   $("detail").replaceChildren(media(item, true), aside)
-  $("inspector").showModal()
+  if (!$("inspector").open) $("inspector").showModal()
+  $("inspector").scrollTop = 0
 }
 $("close").onclick = () => $("inspector").close()
+$("inspector").onclose = () => {
+  if (!$("inspector").open) $("detail").replaceChildren()
+}
 $("inspector").onclick = event => {
   if (event.target === $("inspector")) $("inspector").close()
 }
@@ -182,7 +235,8 @@ async function loadNode() {
   const node = await request("/.well-known/pour.json")
   const name = (node.handle || "").replace(/^@/, "")
   handle = name ? "@" + name : ""
-  const slugs = slug ? [slug] : (node.boards || []).map(board => board.slug || board)
+  nodeBoards = (node.boards || []).map(board => board.slug || board).filter(name => /^[a-z0-9_-]+$/.test(name))
+  const slugs = slug ? [slug] : nodeBoards
   const results = await Promise.allSettled(slugs.map(async key => {
     if (!/^[a-z0-9_-]+$/.test(key)) throw new Error("Invalid board address")
     return request(pathFor({slug:key}) + "/board.json")
@@ -210,3 +264,28 @@ async function loadNode() {
   render()
 }
 loadNode().catch(error => $("state").textContent = error.message)
+
+quickJump(add => {
+  const follow = document.querySelector('[data-key="follow"]')
+  if (follow) add("Action", "Follow " + (handle || location.host), "follow", () => follow.click())
+  for (const board of boards) {
+    add("Action", "Copy DESIGN.md" + (slug ? "" : " · " + board.title), "design-" + board.slug, () => design(board))
+  }
+  for (const name of nodeBoards) {
+    const board = boards.find(board => board.slug === name)
+    add("Board", board?.title || name.replaceAll("-", " "), "board-" + name, () => location.assign(boardLink({slug:name})), name)
+  }
+  for (const button of $("sections").children) {
+    add("Section", button.textContent, button.dataset.key, () => {
+      activeSection = button.value
+      activeColor = mood.value = ""
+      render()
+    })
+  }
+  for (const board of boards) {
+    for (const item of board.items) {
+      add(slug ? "Save" : board.title, item.title || item.id, "save-" + board.slug + "-" + item.id,
+        () => inspect(board, item), [item.section, item.note, ...item.tags || []].join(" "))
+    }
+  }
+})
