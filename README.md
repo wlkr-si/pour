@@ -120,7 +120,9 @@ pour window show wall
 pour window tree --json
 pour window press search-input
 pour window type Welcome
-pour window key escape
+pour window wait Welcome
+pour window key backspace
+pour window press close-search
 pour window press tab-flows
 pour window wait Flows
 pour window scroll 120
