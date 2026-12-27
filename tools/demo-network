@@ -4,7 +4,8 @@ set -euo pipefail
 usage() {
   printf '%s\n' 'Usage: tools/demo-network [--seed-only] [pour-binary [scratch-directory]]' \
     'Defaults: $POUR_BIN or ./build/pour, with a fresh run under /tmp/pour-demo-net.' \
-    'Requires bash, python3, jq, and curl. --seed-only prepares the libraries and runs visual search.'
+    'Requires bash, Python 3, jq, and curl. Full runs also require Node.js 22+ and Chromium.' \
+    '--seed-only prepares the libraries and runs visual search.'
 }
 
 die() {
@@ -41,8 +42,8 @@ printf 'demo-network: proof files are in %s\n' "$run" >&2
 pids=()
 cleanup() {
   local pid
-  for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
-  for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
+  for pid in ${pids[@]+"${pids[@]}"}; do kill "$pid" 2>/dev/null || true; done
+  for pid in ${pids[@]+"${pids[@]}"}; do wait "$pid" 2>/dev/null || true; done
 }
 trap cleanup EXIT
 trap 'exit 129' HUP
@@ -52,23 +53,26 @@ trap 'exit 143' TERM
 unset CLERK_PUBLISHABLE_KEY CLERK_SECRET_KEY CLERK_JWKS_URL POUR_SESSION
 export NO_PROXY=127.0.0.1,localhost
 export no_proxy="$NO_PROXY"
+export TMPDIR="$run"
 
 ports=$(python3 - <<'PY'
 from contextlib import ExitStack
 import socket
 
 with ExitStack() as stack:
-    sockets = [stack.enter_context(socket.socket()) for _ in range(3)]
+    sockets = [stack.enter_context(socket.socket()) for _ in range(4)]
     for server in sockets:
         server.bind(("127.0.0.1", 0))
     print(*(server.getsockname()[1] for server in sockets))
 PY
 )
-read -r registry_port atelier_port mono_port <<< "$ports"
+read -r registry_port atelier_port mono_port capture_port <<< "$ports"
 export POUR_REGISTRY="http://127.0.0.1:$registry_port"
-export POUR_WEB="$root/web"
+export POUR_WEB="${POUR_WEB:-$root/web}"
+export POUR_CAPTURE_ADAPTER="${POUR_CAPTURE_ADAPTER:-$root/engine/capture.mjs}"
 atelier_url="http://127.0.0.1:$atelier_port"
 mono_url="http://127.0.0.1:$mono_port"
+capture_url="http://127.0.0.1:$capture_port"
 
 command_name() {
   case "$1" in
@@ -206,23 +210,31 @@ http_get() {
   curl -q --noproxy '*' --fail --silent --show-error --connect-timeout 1 --max-time 5 "$@"
 }
 
+wait_http() {
+  local url=$1 pid=$2 logfile=$3 attempt
+  for ((attempt = 0; attempt < 50; attempt++)); do
+    kill -0 "$pid" 2>/dev/null || die "Server stopped before answering at $url. See $logfile."
+    if http_get "$url" > /dev/null 2>&1; then return; fi
+    sleep .1
+  done
+  die "Server did not answer at $url. See $logfile."
+}
+
 start_server() {
-  local library=$1 url=$2 path=$3 logfile pid attempt status
+  local library=$1 url=$2 path=$3 logfile
   shift 3
   logfile="$run/logs/$library-server.log"
   POUR_HOME="$run/$library" "$binary" "$@" --json > "$logfile" 2>&1 &
-  pid=$!
-  pids+=("$pid")
-  for ((attempt = 0; attempt < 50; attempt++)); do
-    if ! kill -0 "$pid" 2>/dev/null; then
-      status=0
-      wait "$pid" || status=$?
-      describe_failure "$(command_name "$@")" "$status" "$(cat "$logfile")"
-    fi
-    if http_get "$url$path" > /dev/null 2>&1; then return; fi
-    sleep .1
+  server_pid=$!
+  pids+=("$server_pid")
+  wait_http "$url$path" "$server_pid" "$logfile"
+}
+
+forget_pid() {
+  local index
+  for index in "${!pids[@]}"; do
+    if [ "${pids[index]}" = "$1" ]; then unset 'pids[index]'; return; fi
   done
-  die "$(command_name "$@") did not answer at $url$path. See $logfile."
 }
 
 claim_node() {
@@ -245,17 +257,153 @@ prove_node() {
     --arg handle "$library" --arg url "$url" --slurpfile profile "$demo/nodes/$library.json"
 }
 
+prove_cards_and_feed() {
+  local board=$1 note='Color & texture < light' note_id
+  pour atelier note "$note" --author 'Atelier' --board "$board" > "$run/note.json"
+  require_json '.changed and (.item | .kind == "note" and .author == "Atelier" and .note == $note)' \
+    'The note did not retain its text and author' "$run/note.json" --arg note "$note"
+  note_id=$(jq -er '.item.id' "$run/note.json")
+  pour atelier board cover "$board" "$note_id" > "$run/cover.json"
+  require_json '.changed and .board.cover_item_id == $note' 'The note was not set as cover' "$run/cover.json" --arg note "$note_id"
+  http_get "$atelier_url/boards/$board/board.json" > "$run/atelier-updated-board.json"
+  require_json '.cover_item_id == $note and any(.items[]; .id == $note and .kind == "note")' \
+    'The public board did not expose its note cover' "$run/atelier-updated-board.json" --arg note "$note_id"
+  pour atelier search --board "$board" --kind save --mood warm > "$run/mood.json"
+  require_json '([.results[].item.title] | contains(["Kiln Signal"]) and (index("Blue Hour") == null))' \
+    'Warm mood search did not distinguish vermilion from cobalt' "$run/mood.json"
+
+  local path file mime
+  for path in /og.png "/b/$board/og.png"; do
+    file="$run/profile-og.png"
+    if [ "$path" != /og.png ]; then file="$run/board-og.png"; fi
+    mime=$(http_get -o "$file" -w '%{content_type}' "$atelier_url$path")
+    [ "$mime" = image/png ] || die "$path did not serve image/png."
+  done
+  mime=$(http_get -o "$run/feed.xml" -w '%{content_type}' "$atelier_url/feed.xml")
+  case "$mime" in application/atom+xml*) ;; *) die '/feed.xml did not serve Atom XML.' ;; esac
+  python3 - "$run" "$atelier_url" "$board" "$note_id" "$note" <<'PY'
+from pathlib import Path
+import struct
+import sys
+import xml.etree.ElementTree as ET
+import zlib
+
+run = Path(sys.argv[1])
+url, board, note_id, note = sys.argv[2:]
+for name in ("profile-og.png", "board-og.png"):
+    raw = (run / name).read_bytes()
+    assert raw[:8] == b"\x89PNG\r\n\x1a\n", name
+    assert raw[8:24] == struct.pack(">I4sII", 13, b"IHDR", 1200, 630), name
+    pos, pixels = 8, bytearray()
+    while pos + 12 <= len(raw):
+        size, kind = struct.unpack_from(">I4s", raw, pos)
+        end = pos + 8 + size
+        assert end + 4 <= len(raw), name
+        assert zlib.crc32(raw[pos + 4:end]) == struct.unpack_from(">I", raw, end)[0], name
+        if kind == b"IDAT":
+            pixels.extend(raw[pos + 8:end])
+        pos = end + 4
+        if kind == b"IEND":
+            break
+    assert kind == b"IEND" and pos == len(raw) and zlib.decompress(pixels), name
+
+ns = {"a": "http://www.w3.org/2005/Atom"}
+feed = ET.parse(run / "feed.xml").getroot()
+assert feed.tag == "{http://www.w3.org/2005/Atom}feed"
+assert feed.findtext("a:id", namespaces=ns) == url + "/feed.xml"
+entries = {entry.findtext("a:id", namespaces=ns): entry for entry in feed.findall("a:entry", ns)}
+assert entries[f"{url}/feed.xml#{board}"].find("a:link", ns).get("href") == f"{url}/b/{board}/"
+assert entries[f"{url}/feed.xml#{board}/{note_id}"].findtext("a:summary", namespaces=ns) == note
+PY
+}
+
+prove_ingest() {
+  local board=drop-folder drop="$run/drop" log="$run/watch.jsonl" page="$run/capture-page"
+  local watch_pid attempt fixture="$demo/assets/editorial-objects/blue-hour.png"
+  pour atelier board create "$board" >/dev/null
+  mkdir "$drop" "$page"
+  cp "$fixture" "$drop/.first.png"
+  cp "$fixture" "$drop/.second.png"
+  POUR_HOME="$run/atelier" "$binary" watch "$drop" --board "$board" --timeout 3 --json > "$log" 2>"$run/logs/watch.stderr" &
+  watch_pid=$!
+  pids+=("$watch_pid")
+  for ((attempt = 0; attempt < 50; attempt++)); do
+    if jq -es 'any(.[]; .event == "ready")' "$log" >/dev/null 2>&1; then break; fi
+    kill -0 "$watch_pid" 2>/dev/null || die "Watch stopped before it was ready. See $log."
+    sleep .1
+  done
+  [ "$attempt" -lt 50 ] || die "Watch did not become ready. See $log."
+  mv "$drop/.first.png" "$drop/first.png"
+  mv "$drop/.second.png" "$drop/second.png"
+  wait "$watch_pid" || die "Watch failed. See $log."
+  forget_pid "$watch_pid"
+  jq -s '.' "$log" > "$run/watch.json"
+  require_json '[.[].event] == ["ready","saved","duplicate","done"] and (.[-1] | .saved == 1 and .duplicates == 1 and .errors == 0)' \
+    'Watch did not save one drop and skip its duplicate' "$run/watch.json"
+  pour atelier board show "$board" > "$run/drop-board.json"
+  require_json '(.board.items | map(.id)) == [$watch[0][1].result.item.id]' \
+    'The drop folder did not produce exactly one stored item' "$run/drop-board.json" --slurpfile watch "$run/watch.json"
+
+  printf '%s\n' '<!doctype html><html lang="en"><meta charset="utf-8"><title>Pour Capture Fixture</title><body style="background:#eeeae1;color:#161513"><h1>Local capture</h1></body></html>' > "$page/index.html"
+  python3 -m http.server "$capture_port" --bind 127.0.0.1 --directory "$page" > "$run/logs/capture-server.log" 2>&1 &
+  pids+=("$!")
+  wait_http "$capture_url/" "$!" "$run/logs/capture-server.log"
+  pour atelier clip-url "$capture_url/" --board "$board" --styleguide > "$run/clip-url.json"
+  require_json '.changed and (.item | .title == "Pour Capture Fixture" and .source_url == $url and .mime == "image/png" and .width == 1440 and .height == 960) and (.styleguide.styleguide.colors | index("#eeeae1") != null)' \
+    'URL capture did not save the local screenshot and its styles' "$run/clip-url.json" --arg url "$capture_url/"
+  pour atelier board show "$board" > "$run/capture-board.json"
+  require_json 'any(.board.items[]; .id == $clip[0].item.id) and any(.board.items[]; .id == $clip[0].styleguide.id)' \
+    'The screenshot and style guide were not stored on the board' "$run/capture-board.json" --slurpfile clip "$run/clip-url.json"
+}
+
+prove_registry_refresh() {
+  local mono_pid=$1 editorial=$2 target=$3 status attempt
+  printf 'Authorization: Bearer %s\n' "$(cat "$run/mono/run/registry-session")" |
+    http_get -H @- -H 'Content-Type: application/json' --data-binary '{"handle":"mono"}' \
+      "$POUR_REGISTRY/api/handles/refresh" > "$run/refresh-post.json"
+  require_json '.verified and .changed and any(.boards[]; .slug == $board and .item_count == 1)' \
+    'POST refresh did not index the newly published repour board' "$run/refresh-post.json" --arg board "$target"
+  http_get "$POUR_REGISTRY/api/handles/mono" > "$run/mono-cached-before.json"
+  kill "$mono_pid"
+  wait "$mono_pid" 2>/dev/null || true
+  forget_pid "$mono_pid"
+  if http_get "$mono_url/.well-known/pour.json" >/dev/null 2>&1; then die '@mono should be offline for the batch refresh.'; fi
+  pour registry registry refresh --all > "$run/refresh-all.json"
+  require_json '.changed and .refreshed == ["atelier"] and .skipped == ["mono"]' \
+    'Batch refresh did not update the online node and skip the offline node' "$run/refresh-all.json"
+  http_get "$POUR_REGISTRY/api/handles/mono" > "$run/mono-cached-after.json"
+  cmp -s "$run/mono-cached-before.json" "$run/mono-cached-after.json" || die 'Batch refresh changed the offline node listing.'
+  pour atelier discover > "$run/discover-refreshed.json"
+  require_json 'any(.boards[]; .handle == "atelier" and .slug == $editorial and .repours == 1 and .thumbnails[0] == $thumb and (.kinds | index("note") != null)) and any(.boards[]; .handle == "mono" and .slug == $target)' \
+    'Discovery lost the offline listing or missed the online note cover and repour count' "$run/discover-refreshed.json" \
+    --arg editorial "$editorial" --arg target "$target" --arg thumb "$atelier_url/thumbs/$(jq -er '.item.hash' "$run/note.json")"
+
+  for ((attempt = 0; attempt < 100; attempt++)); do
+    status=$(curl -q --noproxy '*' --silent --show-error --max-time 5 -D "$run/rate-limit.headers" \
+      -o "$run/rate-limit.json" -w '%{http_code}' "$POUR_REGISTRY/api/handles/check?name=atelier")
+    if [ "$status" = 429 ]; then break; fi
+    [ "$status" = 200 ] || die "Handle check returned unexpected HTTP $status."
+  done
+  [ "$status" = 429 ] || die 'The registry never rate-limited handle checks.'
+  require_json '.code == "rate-limited"' 'The 429 response misses the rate-limited error code' "$run/rate-limit.json"
+  grep -qi '^retry-after: [1-9][0-9]*' "$run/rate-limit.headers" || die 'The 429 response misses Retry-After.'
+}
+
 prove_network() {
   local editorial="editorial-objects" design_board="mono-design-system" target_board="material-references"
-  local source_id hash remote="$run/remote-board.json" exported="$run/static"
+  local source_id hash mono_pid remote="$run/remote-board.json" exported="$run/static"
   pour registry init >/dev/null
   start_server registry "$POUR_REGISTRY" / registry serve --port "$registry_port"
   claim_node atelier "$atelier_url"
   claim_node mono "$mono_url"
   start_server atelier "$atelier_url" /.well-known/pour.json serve --port "$atelier_port"
   start_server mono "$mono_url" /.well-known/pour.json serve --port "$mono_port"
+  mono_pid=$server_pid
   prove_node atelier "$atelier_url"
   prove_node mono "$mono_url"
+  pour mono discover > "$run/discover.json"
+  require_json '(.boards | map(.handle) | unique) == ["atelier","mono"]' \
+    'Discovery did not list both verified nodes' "$run/discover.json"
 
   http_get "$atelier_url/boards/$editorial/board.json" > "$remote" || die 'Cannot fetch the live editorial board.'
   source_id=$(jq -er '.color["#2349DC"].id' "$run/visual.json")
@@ -299,14 +447,26 @@ prove_network() {
   [ -s "$exported/thumbs/$hash" ] && [ -s "$exported/index.html" ] \
     || die 'The static export is missing a thumbnail or HTML viewer.'
 
+  prove_cards_and_feed "$editorial"
+  prove_registry_refresh "$mono_pid" "$editorial" "$target_board"
+  prove_ingest
+  pour atelier status > "$run/atelier-status.json"
   pour mono status > "$run/mono-status.json"
   jq -n --arg registry "$POUR_REGISTRY" --arg atelier "$atelier_url" --arg mono "$mono_url" \
-    --arg bundle "$exported" --arg hash "$hash" --arg item "$source_id" --arg target "$target_board" '{
+    --arg bundle "$exported" --arg hash "$hash" --arg item "$source_id" --arg target "$target_board" \
+    --slurpfile cover "$run/cover.json" --slurpfile clip "$run/clip-url.json" --slurpfile batch "$run/refresh-all.json" '{
       registry: $registry,
       verified: {"@atelier": $atelier, "@mono": $mono},
       follow: {follower: "@mono", handle: "@atelier", cached_board: "editorial-objects"},
       repour: {from: "@atelier", into: ("@mono/" + $target), source_item: $item, hash: $hash, identical_blob: true},
-      static_export: {handle: "@mono", path: $bundle, public_boards: 3}
+      static_export: {handle: "@mono", path: $bundle, public_boards: 3},
+      cards: {profile: "/og.png", board: "/b/editorial-objects/og.png", width: 1200, height: 630, cover: $cover[0].board.cover_item_id},
+      mood: "warm",
+      feed: "/feed.xml",
+      watch: {saved: 1, duplicates: 1},
+      clip_url: ($clip[0].item | {title, width, height}),
+      refresh: {post: true, batch: $batch[0], offline_cached: true},
+      rate_limit_status: 429
     }' > "$run/network.json"
 }
 

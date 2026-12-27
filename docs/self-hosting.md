@@ -24,15 +24,16 @@ pour serve --port 4190
 On a Linux host with systemd and Caddy, run the following commands from a Pour source checkout matching the installed release. Copy your library to the host first if it lives elsewhere. For the first install, seed systemd's state directory from that library.
 
 ```sh
-sudo install -m 0755 "$HOME/.local/bin/pour" /usr/local/bin/pour
 sudo install -d -m 0755 /usr/local/share/pour
-sudo cp -R "$HOME/.local/pour/current/web" /usr/local/share/pour/
+sudo cp -R "$HOME/.local/pour/current/." /usr/local/share/pour/
 sudo install -d -m 0700 /var/lib/private /var/lib/private/pour-node
 sudo cp -R "${POUR_HOME:-$HOME/.pour}/." /var/lib/private/pour-node/
 sudo install -m 0644 deploy/systemd/pour-node.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now pour-node
 ```
+
+Keep `web/` and `engine/` at the same level as `bin/`. The executable resolves these paths from its own location. Restart the service after copying a newer release.
 
 Add the creator block from [the Caddyfile](../deploy/Caddyfile) to your Caddy configuration and replace `node.example.com` with your hostname. Point its DNS at the server and allow inbound TCP 80 and 443 for Caddy. Reload Caddy. Pour listens on loopback, and Caddy handles HTTPS and immutable media caching.
 
@@ -62,12 +63,10 @@ pour follow https://node.example.com
 
 The registry resolves handles and indexes verified creator nodes. Keep its state separate from creator libraries. Use a production Clerk instance for the registry origin and enable your preferred sign-in providers.
 
-Install `pour` and its `web/` assets as above. With Node.js 22 or newer available on the system PATH, install the Clerk adapter from the matching source checkout and the registry service.
+Copy the installed release to `/usr/local/share/pour/` as above. With Node.js 22 or newer on the service PATH, install the locked dependencies for the bundled Clerk adapter.
 
 ```sh
-sudo install -d -m 0755 /usr/local/share/pour/clerk
-sudo install -m 0644 engine/clerk/verify.mjs engine/clerk/package.json engine/clerk/package-lock.json /usr/local/share/pour/clerk/
-sudo npm --prefix /usr/local/share/pour/clerk ci --omit=dev --ignore-scripts
+sudo npm --prefix /usr/local/share/pour/engine/clerk ci --omit=dev --ignore-scripts
 sudo install -d -m 0700 /etc/pour
 sudoedit /etc/pour/registry.env
 ```
@@ -91,6 +90,10 @@ sudo systemctl enable --now pour-registry
 
 Add the registry block from [the Caddyfile](../deploy/Caddyfile). If you use your own hostname, change both the Caddy site address and `POUR_REGISTRY`, and configure Clerk for that origin. Validate and reload Caddy as above. Check `/api/config` for the Clerk publishable key and `/install` for the CLI installer. The service requires the Clerk settings before startup. Back up its state directory separately from the environment file.
 
+The service starts `pour registry serve --port 4191` on `127.0.0.1:4191` with `POUR_TRUST_PROXY=1`. Keep Caddy as the public entry point. Caddy replaces any incoming `X-Forwarded-For` value with the direct client's address using `header_up X-Forwarded-For {remote_host}`. Pour groups rate limits by that address. Keep the backend port private and leave `--public` off.
+
+Pour uses `engine/clerk/verify.mjs` from the installed release. If you keep the adapter elsewhere, set `POUR_CLERK_ADAPTER` in `/etc/pour/registry.env` to the script's absolute path and install its locked dependencies beside it.
+
 To register a creator node, claim its handle on the registry, then set the issued token in the creator library and publish the updated manifest.
 
 ```sh
@@ -99,6 +102,16 @@ pour init --handle gallery --node-url https://node.example.com --claim-token REP
 
 For a static node, export and deploy again. For a systemd node, update the service's state library. Submit the node URL for verification in the registry.
 
+After publishing changes on a verified node, run `pour registry refresh` with `POUR_REGISTRY` set to the registry's HTTPS origin and `POUR_SESSION` supplied in the environment. Registry operators can run `POUR_HOME=/var/lib/pour-registry /usr/local/share/pour/bin/pour registry refresh --all` with access to the registry state and its Clerk environment. Offline nodes keep their last verified listing.
+
+## Capture webpages
+
+`pour clip-url` uses Node.js 22 or newer and a local Chrome or Chromium executable. The default adapter is `engine/capture.mjs` from the installed release. Set `POUR_CAPTURE_ADAPTER` to an absolute script path to use a different adapter, or `POUR_CHROMIUM` to point the bundled adapter at a specific browser executable.
+
 ## Release assets
 
-Publish `pour-macos-arm64.tar.gz`, `pour-linux-x86_64.tar.gz` and `pour-linux-arm64.tar.gz` on the same [GitHub release](https://github.com/wlkr-si/pour/releases), with a `SHA256SUMS.txt` generated from those exact archives. Each archive has `bin/pour` and `web/` at its root. Package Linux from the contents of `build/Pour/`. For the macOS CLI archive, use the signed helper from `build/Pour.app/Contents/Helpers/pour` as `bin/pour`, with `Contents/Resources/web` as `web/`. Distribute the desktop app separately.
+On each supported host, run `tools/release-archive --version v0.2.0` from a checkout of the release source. Python 3 is required. The command defaults to `build/release/` and builds the CLI in a temporary directory. Use `--out DIR` to choose another output directory or set `POUR_BIN` to package an existing executable, such as a signed macOS helper. Use the same release tag on all hosts.
+
+The builder writes `pour-<version>-<host>.tar.gz` for `macos-arm64`, `linux-x86_64` or `linux-arm64`, and writes `SHA256SUMS.txt` for the archives of that version already in the output directory. For a combined manifest, put the other two host archives in the final host's output directory before building its archive. Upload all three archives and that manifest to one [GitHub release](https://github.com/wlkr-si/pour/releases). Publish the desktop app separately.
+
+Each archive contains `bin/pour`, `web/`, `engine/capture.mjs`, `engine/clerk/` and the license. Archive order, timestamps, ownership and permissions are normalized so identical input files yield identical bytes. The installer chooses the archive for the current host from the manifest, verifies its SHA-256 and checks the layout before switching the active release. Set `POUR_RELEASE_URL` to a directory on an HTTPS mirror or to a loopback HTTP origin for a local installer check.

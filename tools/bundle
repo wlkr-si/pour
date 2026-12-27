@@ -34,6 +34,14 @@ if [ ! -x "$build/pour" ]; then
 fi
 
 window=app/target/release/Pour
+copy_assets() {
+  local destination=$1
+  mkdir -p "$destination/engine/clerk"
+  cp -R web "$destination/web"
+  install -m 644 engine/capture.mjs "$destination/engine/"
+  install -m 644 engine/clerk/{verify.mjs,package.json,package-lock.json} "$destination/engine/clerk/"
+}
+
 case "$(uname -s)" in
   Linux)
     name=Pour
@@ -43,7 +51,7 @@ case "$(uname -s)" in
     if ! "$core" && [ -x "$window" ]; then
       install -m 755 "$window" "$app/bin/pour-window"
     fi
-    cp -R web "$app/web"
+    copy_assets "$app"
     cp LICENSE "$app/"
     ;;
   Darwin)
@@ -52,8 +60,9 @@ case "$(uname -s)" in
     contents="$app/Contents"
     mkdir -p "$contents/MacOS" "$contents/Helpers" "$contents/Resources"
     install -m 755 "$build/pour" "$contents/Helpers/pour"
-    cp -R web "$contents/Resources/web"
+    copy_assets "$contents/Resources"
     ln -s Resources/web "$contents/web"
+    ln -s Resources/engine "$contents/engine"
     cp LICENSE "$contents/Resources/"
     install -m 644 brand/icon/pour.icns "$contents/Resources/Pour.icns"
     if ! "$core" && [ -x "$window" ]; then

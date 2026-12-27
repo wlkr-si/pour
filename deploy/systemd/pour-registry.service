@@ -9,11 +9,10 @@ DynamicUser=true
 StateDirectory=pour-registry
 StateDirectoryMode=0700
 Environment=POUR_HOME=/var/lib/pour-registry
-Environment=POUR_WEB=/usr/local/share/pour/web
-Environment=POUR_CLERK_ADAPTER=/usr/local/share/pour/clerk/verify.mjs
+Environment=POUR_TRUST_PROXY=1
 EnvironmentFile=/etc/pour/registry.env
 ExecStartPre=/bin/sh -ec 'test -n "$$CLERK_PUBLISHABLE_KEY" && test -n "$$CLERK_SECRET_KEY" && test -n "$$CLERK_JWKS_URL" && test -n "$$POUR_REGISTRY"'
-ExecStart=/usr/local/bin/pour registry serve --port 4191
+ExecStart=/usr/local/share/pour/bin/pour registry serve --port 4191
 Restart=on-failure
 NoNewPrivileges=true
 ProtectSystem=strict

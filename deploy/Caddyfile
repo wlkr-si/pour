@@ -16,6 +16,8 @@ pour.sh {
 	}
 
 	handle {
-		reverse_proxy 127.0.0.1:4191
+		reverse_proxy 127.0.0.1:4191 {
+			header_up X-Forwarded-For {remote_host}
+		}
 	}
 }

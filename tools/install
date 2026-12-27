@@ -17,12 +17,14 @@ case "$(uname -s)" in
   Darwin)
     name=Pour.app
     app_dir=${POUR_APP_DIR:-/Applications}
+    assets=Contents
     helper=Contents/Helpers/pour
     move_link=(-fh)
     ;;
   Linux)
     name=Pour
     app_dir=${POUR_APP_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}}
+    assets=.
     helper=bin/pour
     move_link=(-fT)
     ;;
@@ -75,6 +77,12 @@ if [ "$name" = Pour.app ]; then
 else
   cp -R "$build/$name" "$stage/$name"
 fi
+for path in web/node.html engine/capture.mjs engine/clerk/verify.mjs engine/clerk/package.json engine/clerk/package-lock.json; do
+  if [ ! -f "$stage/$name/$assets/$path" ]; then
+    printf 'Bundle is missing %s.\n' "$path" >&2
+    exit 1
+  fi
+done
 ln -s "$target/$helper" "$link_stage/pour"
 if [ -e "$target" ] || [ -L "$target" ]; then
   mv "$target" "$stage/previous"

@@ -14,12 +14,20 @@ replace() {
 }
 
 download() {
-  curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-    --retry 2 --connect-timeout 15 --output "$2" "$1"
+  case "$url" in
+    http://*)
+      curl -q --noproxy '*' --fail --silent --show-error --proto '=http' --connect-timeout 5 --output "$2" "$1"
+      ;;
+    https://*)
+      curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+        --retry 2 --connect-timeout 15 --output "$2" "$1"
+      ;;
+  esac
 }
 
 main() {
   umask 022
+  export LC_ALL=C
   os=$(uname -s)
   arch=$(uname -m)
   case "$os:$arch" in
@@ -38,7 +46,18 @@ main() {
   else
     url="$releases/latest/download"
   fi
-  asset="pour-$platform.tar.gz"
+  if [ -n "${POUR_RELEASE_URL:-}" ]; then
+    url=${POUR_RELEASE_URL%/}
+    case "$url" in
+      https://?*) ;;
+      http://127.0.0.1:*)
+        case "${url#http://127.0.0.1:}" in
+          ''|*[!0-9]*) fail 'Use a loopback origin with a numeric port for an HTTP release URL.' ;;
+        esac
+        ;;
+      *) fail 'Use HTTPS or a loopback HTTP origin for POUR_RELEASE_URL.' ;;
+    esac
+  fi
   prefix="${HOME:?Set HOME before installing}/.local/pour"
   bin="$HOME/.local/bin"
   mkdir -p "$prefix/releases" "$bin"
@@ -52,16 +71,20 @@ main() {
   link_stage=
   trap 'rm -rf "$stage"; if [ -n "$link_stage" ]; then rm -rf "$link_stage"; fi' 0
   trap 'exit 1' HUP INT TERM
-  download "$url/$asset" "$stage/$asset"
   download "$url/SHA256SUMS.txt" "$stage/SHA256SUMS.txt"
-  expected=$(awk -v asset="$asset" '
+  entry=$(awk -v platform="$platform" -v version="${POUR_VERSION:-}" '
     { name = $2; sub(/^\*/, "", name) }
-    name == asset && length($1) == 64 && $1 !~ /[^[:xdigit:]]/ {
-      print tolower($1)
+    (version == "" && name ~ ("^pour-[A-Za-z0-9][A-Za-z0-9._-]*-" platform "\\.tar\\.gz$") ||
+      version != "" && name == ("pour-" version "-" platform ".tar.gz")) &&
+      length($1) == 64 && $1 !~ /[^[:xdigit:]]/ {
+      print tolower($1), name
       matches++
     }
     END { if (matches != 1) exit 1 }
-  ' "$stage/SHA256SUMS.txt") || fail "Expected one SHA-256 checksum for $asset."
+  ' "$stage/SHA256SUMS.txt") || fail "Expected one SHA-256 checksum for $platform in this release."
+  expected=${entry%% *}
+  asset=${entry#* }
+  download "$url/$asset" "$stage/$asset"
   if command -v sha256sum >/dev/null 2>&1; then
     actual=$(sha256sum "$stage/$asset")
   elif command -v shasum >/dev/null 2>&1; then
@@ -73,9 +96,10 @@ main() {
 
   mkdir "$stage/payload"
   tar -xzf "$stage/$asset" -C "$stage/payload"
-  if [ ! -x "$stage/payload/bin/pour" ] || [ ! -f "$stage/payload/web/node.html" ]; then
-    fail "Invalid release layout in $asset. Expected bin/pour and web/node.html."
-  fi
+  [ -x "$stage/payload/bin/pour" ] || fail "Missing executable bin/pour in $asset."
+  for path in web/node.html engine/capture.mjs engine/clerk/verify.mjs engine/clerk/package.json engine/clerk/package-lock.json; do
+    [ -f "$stage/payload/$path" ] || fail "Missing $path in $asset."
+  done
 
   release="releases/${stage##*.}"
   mv "$stage/payload" "$prefix/$release"

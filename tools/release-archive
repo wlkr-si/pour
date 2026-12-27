@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+
+usage() {
+  printf '%s\n' 'Usage: tools/release-archive [--out DIR] [--version RELEASE_TAG]' \
+    'Defaults: build/release and the CLI version. Set POUR_BIN to package an existing executable.'
+}
+
+fail() {
+  printf 'release-archive: %s\n' "$*" >&2
+  exit 1
+}
+
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+out="$root/build/release"
+version=${POUR_VERSION:-}
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --out|--version)
+      [ "$#" -ge 2 ] && [ -n "$2" ] && [[ "$2" != --* ]] || { usage >&2; exit 2; }
+      if [ "$1" = --out ]; then out=$2; else version=$2; fi
+      shift 2
+      ;;
+    --help|-h) usage; exit ;;
+    *) usage >&2; exit 2 ;;
+  esac
+done
+
+case "$(uname -s):$(uname -m)" in
+  Darwin:arm64) host=macos-arm64 ;;
+  Linux:x86_64|Linux:amd64) host=linux-x86_64 ;;
+  Linux:aarch64|Linux:arm64) host=linux-arm64 ;;
+  *) fail 'Use Apple silicon macOS or x86-64 or ARM64 Linux.' ;;
+esac
+
+command -v python3 >/dev/null || fail 'Install Python 3.'
+bin=${POUR_BIN:-}
+case "$bin" in ''|/*) ;; *) bin="$PWD/$bin" ;; esac
+mkdir -p "$out"
+out=$(cd "$out" && pwd -P)
+stage=$(mktemp -d "$out/.release.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
+trap 'exit 1' HUP INT TERM
+if [ -z "$bin" ]; then
+  bin="$stage/pour"
+  (cd "$root" && BLOOD_JOBS="${POUR_JOBS:-4}" blood build pour.cli.main --opt 3 -o "$bin")
+fi
+[ -f "$bin" ] && [ -x "$bin" ] || fail 'Set POUR_BIN to an executable file.'
+if [ -z "$version" ]; then
+  version=$("$bin" --version --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["version"])')
+fi
+case "$version" in
+  ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) fail 'The version must be a release tag.' ;;
+esac
+
+python3 - "$root" "$bin" "$out" "$stage" "$version" "$host" <<'PY'
+import gzip
+import hashlib
+import sys
+import tarfile
+from pathlib import Path
+
+root, binary, out, stage = map(Path, sys.argv[1:5])
+version, host = sys.argv[5:]
+hosts = ["linux-arm64", "linux-x86_64", "macos-arm64"]
+name = f"pour-{version}-{host}.tar.gz"
+files = {
+    "LICENSE": root / "LICENSE",
+    "bin/pour": binary,
+    **{path.relative_to(root).as_posix(): path for path in (root / "web").rglob("*") if path.is_file()},
+}
+for asset in ("capture.mjs", "clerk/verify.mjs", "clerk/package.json", "clerk/package-lock.json"):
+    files[f"engine/{asset}"] = root / "engine" / asset
+if "web/node.html" not in files:
+    sys.exit("release-archive: Missing web/node.html.")
+directories = {parent.as_posix() for path in files for parent in Path(path).parents} - {"."}
+
+with (stage / name).open("wb") as output:
+    with gzip.GzipFile(filename="", mode="wb", fileobj=output, mtime=0) as compressed:
+        with tarfile.open(fileobj=compressed, mode="w", format=tarfile.USTAR_FORMAT) as tar:
+            for path in sorted(directories | files.keys()):
+                entry = tarfile.TarInfo(path)
+                if path in directories:
+                    entry.type = tarfile.DIRTYPE
+                    entry.mode = 0o755
+                    tar.addfile(entry)
+                else:
+                    entry.mode = 0o755 if path == "bin/pour" else 0o644
+                    with files[path].open("rb") as source:
+                        entry.size = files[path].stat().st_size
+                        tar.addfile(entry, source)
+
+with (stage / "SHA256SUMS.txt").open("w", encoding="ascii") as sums:
+    for platform in hosts:
+        asset = f"pour-{version}-{platform}.tar.gz"
+        path = stage / asset if platform == host else out / asset
+        if path.is_file():
+            digest = hashlib.sha256()
+            with path.open("rb") as source:
+                for block in iter(lambda: source.read(1024 * 1024), b""):
+                    digest.update(block)
+            sums.write(f"{digest.hexdigest()}  {asset}\n")
+
+(stage / name).replace(out / name)
+(stage / "SHA256SUMS.txt").replace(out / "SHA256SUMS.txt")
+print(out / name)
+print(out / "SHA256SUMS.txt")
+PY

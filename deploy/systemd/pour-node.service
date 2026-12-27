@@ -8,8 +8,7 @@ DynamicUser=true
 StateDirectory=pour-node
 StateDirectoryMode=0700
 Environment=POUR_HOME=/var/lib/pour-node
-Environment=POUR_WEB=/usr/local/share/pour/web
-ExecStart=/usr/local/bin/pour serve --port 4190
+ExecStart=/usr/local/share/pour/bin/pour serve --port 4190
 Restart=on-failure
 NoNewPrivileges=true
 ProtectSystem=strict
