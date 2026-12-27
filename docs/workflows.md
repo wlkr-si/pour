@@ -292,3 +292,24 @@ pour export --pdf print-lookbook --out "$work/lookbook-light.pdf" --theme light 
 pour export --pdf print-lookbook --out "$work/lookbook-light.pdf" --theme light --json
 pour export --pdf print-lookbook --out "$work/lookbook-dark.pdf" --theme dark --json
 ```
+
+## 11. Social Carousel Deck & Facets
+
+Tag the references for a carousel and use facets to see which tags, sections and orientations you have. Save the chosen filter as a smart board so you can check the selection before export.
+
+```sh
+pour board create social-carousel --title "Social carousel" --visibility private
+pour save examples/demo/assets/editorial-objects/blue-hour.png --board social-carousel --tags carousel --section Objects
+pour save examples/demo/assets/editorial-objects/chalk-cast.png --board social-carousel --tags carousel --section Objects
+pour facets --json | jq '{tags, orientations}'
+pour facets social-carousel --json | jq '{sections, tags}'
+pour board create carousel-picks --title "Carousel picks" --smart --tag carousel
+pour facets carousel-picks --json | jq '{items, kinds, sections}'
+```
+
+Preview the numbered portrait slides, then render them into a new folder. Review the PNGs before posting since the deck can include private saves and notes. Use `--format square` or `--format landscape` for a different size, and `--replace` to regenerate Pour slides in an existing folder.
+
+```sh
+pour deck carousel-picks --out "$work/carousel slides" --format portrait --theme light --dry-run --json
+pour deck carousel-picks --out "$work/carousel slides" --format portrait --theme light --json
+```

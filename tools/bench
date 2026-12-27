@@ -231,6 +231,18 @@ require(audit["board"] == "gallery" and not audit["changed"] and 0 <= audit["sco
         "Unexpected gallery audit report")
 print(f"Board audit median {seconds * 1000:.3f} ms ({len(items)} saves)")
 
+samples = []
+for _ in range(10):
+    seconds, report = run("facets", "--json")
+    require(not report["changed"] and not report["dry_run"] and report["boards"] == 1 and
+            report["items"] == len(items) and report["flows"] == 0 and
+            report["kinds"] == [dict(value="save", count=len(items))] and
+            report["orientations"] == [dict(value="landscape", count=len(items))] and
+            report["visibility"] == [dict(value="private", count=1)],
+            "Unexpected library facets")
+    samples.append(seconds)
+print(f"Library facets median {median(samples) * 1000:.3f} ms ({len(items)} saves)")
+
 stats = run("stats", "--json")[1]
 require(stats["counts"]["boards"] == 1 and stats["counts"]["saves"] == len(items) and len(stats["palette"]) == 6,
         "Unexpected Taste Card source analytics")
@@ -305,6 +317,23 @@ seconds, report = run("flow", "sheet", "sample", "study", "--out", "storyboard.p
 require(report["width"] == 2400 and report["items"] == len(screens) and report["palette"], "Unexpected storyboard report")
 check_png("storyboard.png", 2400, report["height"])
 print(f"Storyboard render {seconds * 1000:.3f} ms (2400 × {report['height']}, {report['items']} annotated steps)")
+
+slides = ["01-cover.png", "02-palette.png", *(f"{n:02}-saves.png" for n in range(3, 9)),
+          "09-flow.png", "10-colophon.png"]
+for theme in ("dark", "light"):
+    samples = []
+    for i in range(10):
+        path = Path(f"deck-{theme}-{i}")
+        seconds, report = run("deck", "sample", "--out", str(path), "--format", "portrait", "--theme", theme, "--json")
+        require(report == dict(changed=True, dry_run=False, board="sample", dir=str(path), format="portrait",
+                               theme=theme, width=1080, height=1350, slides=slides) and
+                sorted(slide.name for slide in path.iterdir()) == slides,
+                f"Unexpected {theme} deck export")
+        for slide in slides:
+            check_png(path / slide, 1080, 1350)
+        samples.append(seconds)
+    print(f"Portrait deck {theme} export median {median(samples) * 1000:.3f} ms "
+          f"(1080 × 1350, {len(slides)} slides, {len(sample)} saves, 1 flow)")
 
 for theme in ("dark", "light"):
     samples = []

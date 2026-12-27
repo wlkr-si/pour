@@ -1984,6 +1984,104 @@ prove_v17() {
   cmp -s "$run/lookbook-light.pdf" "$path" || die 'Replacement does not match the light PDF export.'
 }
 
+prove_deck() {
+  local board=mobile-onboarding-flow format width height out preview receipt slide status=0
+  local files
+  for format in portrait square landscape; do
+    case "$format" in
+      portrait) width=1080; height=1350 ;;
+      square) width=1080; height=1080 ;;
+      landscape) width=1600; height=900 ;;
+    esac
+    out="$run/deck $format"
+    preview="$run/deck-$format-preview.json"
+    receipt="$run/deck-$format.json"
+    pour mono deck "$board" --out "$out" --format "$format" --dry-run > "$preview"
+    require_json '.changed and .dry_run and .board == $board and .dir == $out and .theme == "dark" and
+      .format == $format and .width == $width and .height == $height and
+      (.slides | length) <= 10 and .slides[:2] == ["01-cover.png", "02-palette.png"] and
+      (.slides[-2] | endswith("-flow.png")) and (.slides[-1] | endswith("-colophon.png")) and
+      (.slides[2:-2] | length > 0 and all(.[]; endswith("-saves.png"))) and
+      (.slides | to_entries | all((if .key < 9 then "0\(.key + 1)" else "10" end) as $n |
+        .value | startswith($n + "-")))' \
+      "The $format deck dry-run did not report the expected slides" "$preview" --arg board "$board" \
+      --arg out "$out" --arg format "$format" --argjson width "$width" --argjson height "$height"
+    [ ! -e "$out" ] || die "The $format deck dry-run wrote to the destination."
+    pour mono deck "$board" --out "$out" --format "$format" > "$receipt"
+    require_json '. == ($preview[0] + {dry_run:false})' \
+      "The $format deck differs from its dry-run" "$receipt" --slurpfile preview "$preview"
+    files=("$out"/*.png)
+    [ "${#files[@]}" -eq "$(jq -er '.slides | length' "$receipt")" ] || die "Unexpected PNG count in $out."
+    while IFS= read -r slide; do
+      require_png "$out/$slide" "$width" "$height"
+    done < <(jq -r '.slides[]' "$receipt")
+  done
+
+  out="$run/deck portrait"
+  printf 'Keep these review notes.\n' > "$run/review.txt"
+  cp "$run/review.txt" "$out/review.txt"
+  POUR_HOME="$run/mono" "$binary" deck "$board" --out "$out" --format square --json \
+    > "$run/deck-refused.json" 2> "$run/logs/deck-refused.stderr" || status=$?
+  [ "$status" -eq 4 ] || die "Export to a non-empty deck directory returned $status instead of 4."
+  require_json '.code == "refused" and .changed == false and (.message | contains("--replace"))' \
+    'Deck export did not explain the non-empty directory refusal' "$run/deck-refused.json"
+  while IFS= read -r slide; do
+    require_png "$out/$slide" 1080 1350
+  done < <(jq -r '.slides[]' "$run/deck-portrait.json")
+  cmp -s "$run/review.txt" "$out/review.txt" || die 'The refused deck export changed the review notes.'
+
+  pour mono deck "$board" --out "$out" --format square --replace > "$run/deck-replaced.json"
+  require_json '. == ($square[0] + {dir:$out})' 'Deck export did not report the square replacement' \
+    "$run/deck-replaced.json" --slurpfile square "$run/deck-square.json" --arg out "$out"
+  while IFS= read -r slide; do
+    cmp -s "$run/deck square/$slide" "$out/$slide" || die "Replacement does not match square slide $slide."
+  done < <(jq -r '.slides[]' "$run/deck-replaced.json")
+  cmp -s "$run/review.txt" "$out/review.txt" || die 'Deck replacement changed the review notes.'
+}
+
+prove_facets() {
+  local library=facets board=facet-studies assets="$demo/assets/editorial-objects"
+  pour "$library" init >/dev/null
+  pour "$library" board create "$board" >/dev/null
+  pour "$library" board create facet-outtakes --visibility public >/dev/null
+  pour "$library" save "$assets/blue-hour.png" --board "$board" --section studies \
+    --tags picked,warm --source-url https://archive.example/blue >/dev/null
+  pour "$library" save "$assets/chalk-cast.png" --board "$board" --section studies \
+    --tags picked,neutral --source-url https://gallery.example/chalk >/dev/null
+  pour "$library" save "$demo/migrations/camera-study.jpg" --board "$board" --section details \
+    --tags picked,warm --source-url https://archive.example/camera >/dev/null
+  pour "$library" note "Compare the finishes." --board "$board" --section details --tags neutral >/dev/null
+  pour "$library" flow create "$board" study --tags neutral >/dev/null
+  pour "$library" save "$assets/kiln-signal.png" --board facet-outtakes --section details \
+    --tags picked,neutral --source-url https://gallery.example/kiln >/dev/null
+  pour "$library" board create facet-picks --smart --tag picked >/dev/null
+
+  pour "$library" facets > "$run/facets-library.json"
+  pour "$library" facets "$board" > "$run/facets-regular.json"
+  pour "$library" facets facet-picks > "$run/facets-smart.json"
+  require_json '
+    def facets($pairs): $pairs | map({value: .[0], count: .[1]});
+    def relevant:
+      {changed, dry_run, boards, items, flows, kinds, sections, tags, domains, orientations, visibility};
+    def report($boards; $items; $flows; $kinds; $sections; $tags; $domains; $orientations):
+      {changed:false, dry_run:false, boards:$boards, items:$items, flows:$flows,
+        kinds:facets($kinds), sections:facets($sections), tags:facets($tags), domains:facets($domains),
+        orientations:facets($orientations), visibility:facets([["private",2],["public",1]])};
+    relevant == report(3; 5; 1; [["save",4],["flow",1],["note",1]]; [["details",3],["studies",2]];
+      [["neutral",4],["picked",4],["warm",2]]; [["archive.example",2],["gallery.example",2]]; [["portrait",3],["landscape",2]]) and
+    ($regular[0] | relevant) == report(1; 4; 1; [["save",3],["flow",1],["note",1]]; [["details",2],["studies",2]];
+      [["neutral",3],["picked",3],["warm",2]]; [["archive.example",2],["gallery.example",1]]; [["landscape",2],["portrait",2]]) and
+    ($smart[0] | relevant) == report(1; 4; 0; [["save",4]]; [["details",2],["studies",2]];
+      [["picked",4],["neutral",2],["warm",2]]; [["archive.example",2],["gallery.example",2]]; [["portrait",3],["landscape",1]])' \
+    'Facet rows or ordering differ between the library, regular board and smart board' "$run/facets-library.json" \
+    --slurpfile regular "$run/facets-regular.json" --slurpfile smart "$run/facets-smart.json"
+}
+
+prove_v18() {
+  prove_deck
+  prove_facets
+}
+
 prove_milestone() {
   local issue=$1 proof=$2 requirement name flag
   shift 2
@@ -2077,16 +2175,17 @@ else
   printf 'demo-network: verifying #81 WCAG contrast matrices and print lookbooks\n' >&2
   prove_v17
   printf '{"status":"passed"}\n' > "$run/issue-81.json"
+  prove_milestone 84 prove_v18 'deck:--format' facets
   jq -n --slurpfile diff "$run/issue-13.json" --slurpfile migration "$run/issue-14.json" \
     --slurpfile portability "$run/issue-15.json" --slurpfile curation "$run/issue-18.json" \
     --slurpfile v05 "$run/issue-24.json" --slurpfile v06 "$run/issue-28.json" --slurpfile recipes "$run/issue-32.json" \
     --slurpfile v07 "$run/issue-33.json" --slurpfile v08 "$run/issue-38.json" --slurpfile v09 "$run/issue-42.json" \
     --slurpfile v10 "$run/issue-46.json" --slurpfile v11 "$run/issue-50.json" --slurpfile v12 "$run/issue-55.json" \
     --slurpfile v13 "$run/issue-60.json" --slurpfile v14 "$run/issue-71.json" --slurpfile v15 "$run/issue-74.json" \
-    --slurpfile v16 "$run/issue-78.json" --slurpfile v17 "$run/issue-81.json" \
+    --slurpfile v16 "$run/issue-78.json" --slurpfile v17 "$run/issue-81.json" --slurpfile v18 "$run/issue-84.json" \
     '{"13": $diff[0], "14": $migration[0], "15": $portability[0], "18": $curation[0], "24": $v05[0],
       "28": $v06[0], "32": $recipes[0], "33": $v07[0], "38": $v08[0], "42": $v09[0], "46": $v10[0], "50": $v11[0],
-      "55": $v12[0], "60": $v13[0], "71": $v14[0], "74": $v15[0], "78": $v16[0], "81": $v17[0]}' > "$run/milestones.json"
+      "55": $v12[0], "60": $v13[0], "71": $v14[0], "74": $v15[0], "78": $v16[0], "81": $v17[0], "84": $v18[0]}' > "$run/milestones.json"
 fi
 pour atelier status > "$run/atelier-status.json"
 pour mono status > "$run/mono-status.json"
