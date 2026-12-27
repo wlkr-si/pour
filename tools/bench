@@ -1,0 +1,212 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ $# -gt 1 || ( $# -eq 1 && $1 != --rune ) ]]; then
+  echo "Usage: tools/bench [--rune]" >&2
+  exit 2
+fi
+umask 077
+root=$(cd "$(dirname "$0")/.." && pwd)
+scratch=$(mktemp -d /tmp/pour-bench.XXXXXXXX)
+trap 'rm -rf "$scratch"' EXIT
+trap 'exit 1' HUP INT TERM
+source_bin=${POUR_BIN:-"$root/build/pour"}
+cp "$source_bin" "$scratch/pour"
+cmp -s "$source_bin" "$scratch/pour" || { echo "CLI changed during copy. Retry after the build." >&2; exit 1; }
+chmod 700 "$scratch/pour"
+cp -R "$root/web" "$scratch/web"
+cd "$scratch"
+export HOME="$scratch" TMPDIR="$scratch" POUR_WEB="$scratch/web"
+desktop="$root/app/target/release/Pour"
+if [[ ${1:-} == --rune ]]; then
+  cp "$desktop" ./rune
+  cmp -s "$desktop" ./rune || { echo "Rune changed during copy. Retry after the build." >&2; exit 1; }
+  desktop=./rune
+fi
+python3 -u - "$desktop" "$@" <<'PY'
+import json
+import os
+import random
+import signal
+import socket
+import sqlite3
+import struct
+import subprocess
+import sys
+import zlib
+from math import ceil
+from pathlib import Path
+from statistics import median
+from time import perf_counter, sleep
+
+
+def chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+def generate():
+    rng = random.Random(21)
+    header = chunk(b"IHDR", struct.pack(">IIBBBBB", 480, 360, 8, 2, 0, 0, 0))
+    Path("images").mkdir()
+    Path("subset").mkdir()
+    for i in range(500):
+        rows = []
+        for _ in range(9):
+            row = b"".join(rng.getrandbits(24).to_bytes(3, "big") * 40 for _ in range(12))
+            rows.append((b"\0" + row) * 40)
+        data = chunk(b"IDAT", zlib.compress(b"".join(rows)))
+        file = Path(f"images/{i:03}.png")
+        file.write_bytes(b"\x89PNG\r\n\x1a\n" + header + data + chunk(b"IEND", b""))
+        if i < 50:
+            os.link(file, Path("subset") / file.name)
+
+
+def run(*args, home="library", repeats=1):
+    env = dict(os.environ, POUR_HOME=str(Path.cwd() / home))
+    command = ["./pour", *args]
+    samples = []
+    for _ in range(repeats):
+        start = perf_counter()
+        proc = subprocess.run(command, env=env, stdout=subprocess.PIPE)
+        samples.append(perf_counter() - start)
+        if proc.returncode:
+            sys.exit(f"{' '.join(command)} failed ({proc.returncode}) {proc.stdout.decode()}")
+    return median(samples), json.loads(proc.stdout)
+
+
+def require(condition, message):
+    if not condition:
+        sys.exit(message)
+
+
+def check_library(home, slug, count):
+    root = Path(home)
+    items = run("board", "show", slug, "--json", home=home)[1]["board"]["items"]
+    hashes = {item["hash"] for item in items}
+    require(len(items) == len(hashes) == count, "Unexpected board size")
+    require(all(len(item["palette"]) == 5 and 0 <= item["phash"] < 2**64 for item in items), "Incomplete visual metadata")
+    for digest in hashes:
+        for width in (400, 960):
+            with (root / "thumbs" / f"{digest}_{width}.png").open("rb") as image:
+                require(image.read(24)[16:] == struct.pack(">II", width, width * 3 // 4), "Unexpected preview size")
+    with sqlite3.connect(f"file:{root}/index.sqlite?mode=ro", uri=True) as db:
+        indexed = db.execute("SELECT hash FROM items WHERE board = ?", (slug,))
+        require({row[0] for row in indexed} == hashes, "Incomplete SQLite index")
+    return items
+
+
+def spatial():
+    home = Path.cwd() / "spatial"
+    daemon = home / "run/pour.sock"
+    inspector = home / "run/bench.sock"
+    run("init", home=home)
+    run("board", "create", "wall", home=home)
+    run("save", "images/000.png", "--board", "wall", home=home)
+    path = home / "boards/wall/board.json"
+    board = json.loads(path.read_bytes())
+    seed = board["items"][0]
+    for i in range(1, 4096):
+        board["items"].append(dict(seed, id=f"{i:016x}", hash=f"{i:016x}" + "0" * 48,
+                                   title=f"Study {i}", height=240 + i * 37 % 481))
+    path.write_text(json.dumps(board))
+    run("reindex", home=home)
+
+    def rpc(method, **params):
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(10)
+            client.connect(str(inspector))
+            request = dict(jsonrpc="2.0", id=1, method=method, params=params)
+            client.sendall(json.dumps(request).encode() + b"\n")
+            with client.makefile("rb") as stream:
+                reply = json.loads(stream.readline())
+            require("result" in reply, reply.get("error"))
+            return reply["result"]
+
+    def camera():
+        elements = rpc("tree")["tree"]["elements"]
+        label = next((e.get("label", "") for e in elements if e.get("key") == "spatial-canvas"), "")
+        require("4096 results" in label, "Expected 4096 Rune results")
+        return label.split("camera ")[-1]
+
+    def start(command, address):
+        child = subprocess.Popen(command, env=dict(os.environ, POUR_HOME=str(home), RUNE_OPEN_INACTIVE="1"),
+                                 stdout=subprocess.DEVNULL)
+        children.append(child)
+        for _ in range(400):
+            require(child.poll() is None, f"{command[0]} exited before startup")
+            if address.is_socket():
+                return
+            sleep(0.025)
+        sys.exit(f"Timed out starting {command[0]}")
+
+    children = []
+    try:
+        start(["./pour", "daemon"], daemon)
+        start(["./rune", "--realtime", "--socket", str(daemon), "--inspect-socket", str(inspector),
+               "--page", "wall", "--theme", "dark", "--size", "1280x800", "--scale", "1"], inspector)
+        origin = camera()
+        event = dict(type="wheel", x=550, y=330, dx=-15, dy=10)
+        samples = []
+        for _ in range(120):
+            before = perf_counter()
+            result = rpc("input", events=[event], awaitFrame=True)
+            samples.append(1000 * (perf_counter() - before))
+            require(result.get("presented"), f"Rune did not present a frame {result}")
+        require(camera() != origin, "Rune camera did not move")
+        p95 = sorted(samples)[ceil(0.95 * len(samples)) - 1]
+        print(f"Rune 4096 offscreen pan p50 {median(samples):.3f} ms, p95 {p95:.3f} ms")
+    finally:
+        for child in reversed(children):
+            if child.poll() is None:
+                child.terminate()
+                try:
+                    child.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
+
+
+for sig in (signal.SIGHUP, signal.SIGTERM):
+    signal.signal(sig, lambda number, frame: sys.exit(128 + number))
+
+desktop = Path(sys.argv[1])
+print("CLI bytes", Path("pour").stat().st_size)
+print("Rune bytes", desktop.stat().st_size if desktop.is_file() else "unavailable")
+seconds, version = run("--version", repeats=15)
+print(f"Pour {version['version']} --version median {seconds * 1000:.3f} ms")
+run("init")
+seconds, status = run("status", "--json", repeats=15)
+require(status["initialized"] and status["items"] == 0, "Expected an empty library")
+print(f"status --json median {seconds * 1000:.3f} ms")
+generate()
+run("board", "create", "gallery")
+print("Importing 500 PNGs")
+seconds, report = run("import", "images", "--from", "folder", "--board", "gallery", "--json")
+require(report["imported"] == 500, "Incomplete import")
+items = check_library("library", "gallery", 500)
+print(f"Import {seconds:.3f} s, {500 / seconds:.2f} images/s")
+for query in [("search", "--color", "#dc1f3a"), ("search", "--mood", "warm"),
+              ("similar", items[0]["id"]), ("board", "show", "gallery")]:
+    seconds, result = run(*query, "--json", repeats=10)
+    hits = result["board"]["items"] if "board" in result else result["results"]
+    require(hits, "Empty query result")
+    print(f"{' '.join(query)} --json median {seconds * 1000:.3f} ms ({len(hits)} results)")
+
+run("board", "create", "sample")
+run("import", "subset", "--from", "folder", "--board", "sample")
+sample = check_library("library", "sample", 50)
+seconds, report = run("bundle", "create", "sample", "--out", "./sample.pourpack", "--json")
+print(f"Bundle create {seconds * 1000:.3f} ms ({report['bytes']} bytes)")
+run("init", home="target")
+seconds, report = run("bundle", "import", "./sample.pourpack", "--json", home="target")
+require(check_library("target", "sample", 50) == sample, "Bundle round trip changed items")
+print(f"Bundle import {seconds * 1000:.3f} ms")
+run("board", "publish", "sample", home="target")
+seconds, report = run("export", "--static", "site", "--json", home="target")
+require(report["boards"] == ["sample"], "Unexpected exported boards")
+for directory in ("blobs", "thumbs"):
+    require({p.name for p in Path("site", directory).iterdir()} == {item["hash"] for item in sample},
+            "Incomplete static export")
+print(f"Static export {seconds * 1000:.3f} ms")
+if "--rune" in sys.argv[2:]:
+    spatial()
+PY

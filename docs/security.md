@@ -1,0 +1,57 @@
+# Security and deployment
+
+Pour trusts the local OS account and the clients it authorizes. Treat downloaded boards, media, page content and archives as untrusted inputs. A public node serves selected library content. The registry holds handle reservations and discovery metadata. Run these services under separate identities with separate state directories.
+
+The local proof records from 2026-12-26 show refusals for altered originals and previews, traversal paths, links, extra members and missing members. The registry returned 429 with retry delays for both client and subject limits. The benchmark also restored a 50-item board into an empty library. Live Clerk sign-in, TLS termination and public deployment remain unverified here.
+
+## Protect the local library
+
+- `pour init` creates the library and its initial subdirectories with mode `0700`. Check ownership and permissions when reusing or restoring existing directories. Keep the library outside web roots and shared writable folders. Use encrypted storage and protect backups.
+- The daemon’s `run/pour.sock` and Rune’s Unix inspector sockets use `0600`. They grant control to processes running as the owner. Keep them local. Give stdio MCP access only to trusted clients that may read files and change the library.
+- `pour serve` defaults to loopback on port 4190. Clipper routes are disabled with `--public`. On loopback they check the Host and allow absent, loopback or Chromium extension origins. Requests other than preflight require a bearer token. The server generates 32 random bytes, creates `clipper.token` with mode `0600`, and checks for a regular file, private permissions and 64 lowercase hexadecimal characters.
+- The [Manifest V3 extension](../clipper/manifest.json) uses `activeTab`, `contextMenus`, `scripting` and `storage`, with host permission for HTTP on 127.0.0.1. Its [service worker](../clipper/background.js) restricts local storage to `TRUSTED_CONTEXTS`, sends the token to the configured loopback port, omits cookies and rejects redirects on API calls. Keep the browser profile private. Review screenshots, page URLs and selected text before publishing.
+
+See [initialization](../engine/lib.blood), [daemon](../engine/daemon.blood), [clipper API](../engine/clipper.blood) and [HTTP routing](../engine/node.blood).
+
+## Import, merge and recovery
+
+A [Pour bundle](../engine/bundle.blood) is a ZIP containing originals, previews and potentially sensitive notes, source URLs and design text. SHA-256 checks integrity. Anyone creating an archive can generate its manifest, so confirm its source separately.
+
+1. The reader accepts regular members and rejects absolute paths, traversal markers, backslashes, colons and paths over 256 bytes. Limits include 8,192 entries, 264 MB of archive bytes, 256 MB inflated and 128 MB per member. The manifest, board and optional design text have 4, 16 and 8 MB limits respectively.
+2. Pour derives the expected files from the board, validates item identities, supported media types, flow references and preview format and width, then compares the complete version-1 manifest, sizes and SHA-256 digests. Each original must match its content address. The engine reads expected members directly and never expands arbitrary ZIP paths into the library.
+3. [Installation and merge](../engine/merge.blood) check directory and file types with `lstat`, use bounded no-follow reads for transfer files and check existing original blobs against their hashes. New boards start private. Pour writes missing assets first, stages new board files in a private directory, then renames the directory into place and refreshes SQLite. An ordinary import refuses a different existing board.
+4. Preview a merge with `pour merge OTHER_LIBRARY --dry-run --json`. Existing boards retain their visibility, local item edits and design text. Review a public destination before merging because additions can become public immediately. Multi-board merges preflight the set and apply one board at a time. Existing boards use individual atomic file writes. An interruption can leave completed boards or extra media behind. Back up first and use `pour reindex` to rebuild the derived index if needed.
+
+[Delete and restore](../engine/library.blood) use trash records. Restore related screen deletions in reverse order. Pour checks for intervening flow changes. Purging trash requires `--yes` and can leave shared originals and previews on disk. Purge removes recovery records and does not guarantee garbage collection or secure erasure. Account separately for retained media, exports, caches and backups when planning deletion.
+
+## Publish deliberately
+
+The [node and static exporter](../engine/node.blood) include only public boards. Private and unlisted boards stay local. Review originals, metadata, flow captions and any `design.md` before publishing. A later visibility change cannot recall copies or flush a year of immutable media caching.
+
+The server escapes text in fallback HTML. The [viewer](../web/pour.js) builds text with `textContent`, filters palette values and provides an HTTP(S) URL helper that excludes embedded credentials. Dynamic responses set `X-Content-Type-Options: nosniff`. Original blobs receive `Content-Security-Policy: sandbox; default-src 'none'`. This policy is scoped to blobs. Keep uploaded media separate from the registry’s sign-in origin.
+
+Static export writes a `_headers` file. Check that the host actually sends both headers for `/blobs/*` and serves extensionless `/thumbs/*` as `image/png`. Configure equivalent rules on hosts that ignore this file. On the **public node** proxy, explicitly exclude `/api/*` before forwarding to a loopback server. A catch-all proxy can forward requests to the local clipper handler even though the handler still checks Host, origin and credentials. Apply this exclusion only to the node. The registry needs its own API routes.
+
+## Production registry checklist
+
+- [ ] Install Node 22 or newer and the locked adapter dependencies with `npm ci --prefix engine/clerk --ignore-scripts`. Protect the service environment file with owner-only permissions. Set `CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` for the same instance. Point `CLERK_JWKS_URL` at its HTTPS frontend JWKS endpoint and `POUR_REGISTRY` at the registry’s canonical HTTPS origin. Keep the secret key server-side and session tokens out of logs.
+- [ ] Confirm the browser receives only the publishable key from `/api/config`. With all three Clerk variables empty, [authentication](../engine/auth.blood) uses development identities on loopback. Partial configuration is refused. A reverse proxy can expose a loopback listener, so retain the [registry unit’s](../deploy/systemd/pour-registry.service) startup checks and never proxy development auth.
+- [ ] Verify sign-in and revocation in the intended Clerk instance. The [Node adapter](../engine/clerk/verify.mjs) reads the bearer token from stdin, selects an RSA signing key from the configured HTTPS JWKS, uses Clerk’s SDK for RS256 verification with the registry origin, checks issuer and session claims, and confirms an active session for the same user. The registry binds each reservation to that subject.
+- [ ] Terminate public TLS at a maintained reverse proxy. Keep both upstreams on loopback. Enable `POUR_TRUST_PROXY=1` only where the trusted proxy controls the final client address. The [Caddy example](../deploy/Caddyfile) overwrites `X-Forwarded-For` with `{remote_host}` on the registry route. Confirm this represents the intended client if another proxy is upstream. Pour refuses trusted proxy mode with `--public`.
+- [ ] Retain separate systemd state directories, `DynamicUser`, `StateDirectoryMode=0700`, `UMask=0077`, `NoNewPrivileges`, strict filesystem protection, protected homes, private temporary directories and private devices. Verify the [node unit](../deploy/systemd/pour-node.service) serves only the intended public library.
+- [ ] Keep edge limits in addition to Pour’s in-memory buckets. Exercise claim, verify and refresh on a controlled node before opening registration. Blood’s `std.crypto` and `pkg/tls` are pre-alpha. Keep identity verification in Clerk and TLS termination outside Blood. Review runtime and dependency updates before deployment.
+
+### Registry fetches and rate limits
+
+[Ownership verification](../engine/registry.blood) matches protocol, handle, origin and the public challenge in `/.well-known/pour.json`. The challenge demonstrates publication at that node. Account actions still require the owner’s session. Refresh rechecks the original verified origin. Changing origins requires verification.
+
+For production indexing, [node requests](../engine/auth.blood) require HTTPS on port 443, select a public IPv4 address and pin it for that curl request. They disable proxies, do not follow redirects and cap each document at 8 MB. Verification accepts at most 100 public boards and 32 MB of board metadata. Restrict service egress as a second layer. Local [save and follow downloads](../engine/media.blood) use a separate HTTP(S) fetcher with size, time and redirect limits. Use trusted destinations for local operations. [Repour](../engine/peer.blood) checks the original against its advertised SHA-256.
+
+[Rate limits](../engine/limits.blood) apply per operation. The client bucket runs before authentication. Authenticated checks and all writes also consume a subject token.
+
+| Route under `/api/handles/` | Client burst | Client refill | Subject burst | Subject refill |
+| --- | ---: | ---: | ---: | ---: |
+| `check` | 30 | 1 per 0.5 s | 20 | 1 per 0.5 s |
+| `claim`, `verify`, `refresh` individually | 12 | 1 per 5 s | 6 | 1 per 10 s |
+
+With proxy trust enabled, the final parsed `X-Forwarded-For` address identifies the client. Direct connections and missing or invalid addresses share a fallback bucket. A refusal returns HTTP 429 with `Retry-After` in seconds and `Cache-Control: no-store`. Each process holds its own counters and restarting clears them.

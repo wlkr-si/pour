@@ -1,4 +1,7 @@
 node.example.com {
+	handle /api/* {
+		respond 404
+	}
 	@media path /blobs/* /thumbs/*
 	header @media {
 		Cache-Control "public, max-age=31536000, immutable"
