@@ -827,8 +827,17 @@ footer > a { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacin
 .discover #state:not(:empty) { margin: 64px auto 8px; text-align: center }
 .discover #state a { color: var(--text-primary); font-weight: 500; display: inline-block; padding-block: 12px }
 .discover #reset { align-self: center; margin: 8px 0 }
-.discover .field:not(.grid) { background: var(--surface-sunken); flex-basis: max(360px, 55svh) }
-.discover .hud { border-radius: 10px }
+:root:not([data-embed=true]) .field:not(.grid) { flex-basis: max(400px, 64svh) }
+#browse-tools:has(.hud) { flex-wrap: wrap }
+:is(#browse-tools, #node-view) .hud { position: static; border: 0; background: none; padding: 0; border-radius: 6px }
+#browse-tools .hud button { margin: 0 }
+:is(#browse-tools, .node-page.node-board #node-view) .hud button.minimap { padding: 0; margin-right: 8px }
+@media (max-width: 1080px) {
+  .hud button.minimap { display: none }
+}
+@media (max-width: 680px) {
+  :is(#browse-tools, #node-view) .hud { order: 2; flex-basis: 100%; justify-content: center }
+}
 .feed-info { margin-bottom: 20px }
 .feed-info p { max-width: 52ch }
 .discover .back { color: var(--text-secondary) }
@@ -1050,7 +1059,7 @@ button.picture-link:not(:disabled):is(:hover, :active) { background: transparent
   align-items: center;
   padding: 4px;
   border: 1px solid var(--line-strong);
-  border-radius: 99px;
+  border-radius: 10px;
   background: var(--surface-raised);
 }
 .hud button { min-width: var(--control-height); padding-inline: 12px; border-radius: inherit }
@@ -1078,6 +1087,12 @@ button.picture-link:not(:disabled):is(:hover, :active) { background: transparent
   .related { padding-top: 32px }
   .related > h2 { margin-bottom: 16px; font-size: 24px }
   .related-boards { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}
+.wall.reading { position: relative; columns: auto }
+.wall.reading > .tile {
+  position: absolute;
+  width: calc((100% + var(--gap)) / var(--columns) - var(--gap));
+  margin: 0;
 }
 .spatial {
   position: absolute;
@@ -1340,19 +1355,18 @@ button.picture-link:not(:disabled):is(:hover, :active) { background: transparent
 #profile-boards a:hover { text-decoration: none }
 #profile-boards a:hover h2 { text-decoration: underline; text-underline-offset: 3px }
 
-.minimap {
-  position: absolute;
-  z-index: 1;
-  left: var(--margin);
-  bottom: max(24px, env(safe-area-inset-bottom));
+.hud button.minimap {
+  position: relative;
+  flex: none;
   overflow: hidden;
   padding: 0;
+  margin-right: 8px;
   border: 1px solid var(--line-strong);
   background: var(--surface-raised);
   touch-action: none;
   cursor: crosshair;
 }
-.minimap canvas { display: block; width: 136px; height: 88px }
+.minimap canvas { display: block; width: 56px; height: 36px }
 .minimap span {
   position: absolute;
   inset: 50% auto auto 50%;
@@ -1446,7 +1460,6 @@ button.picture-link:not(:disabled):is(:hover, :active) { background: transparent
   #detail .specimen-sheet .swatch::before { height: 48px }
   .type-scale > div { grid-template-columns: minmax(0, 1fr) auto; gap: 4px }
   .type-scale > div > :nth-child(2) { grid-row: 2; grid-column: 1 / -1 }
-  .minimap { display: none }
   .portfolio #profile { margin: 0 0 32px; gap: 16px }
   #name { font-size: clamp(24px, 8.5vw, 44px) }
   #detail.compare { gap: 8px 12px; padding: 12px 12px 20px; grid-template-rows: auto min(42svh, 62vw) auto auto auto }

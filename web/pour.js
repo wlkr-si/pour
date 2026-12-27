@@ -225,72 +225,61 @@ if ($("theme")) $("theme").onclick = () => {
   try { localStorage.setItem("pour-theme", root.dataset.theme) } catch {}
 }
 
-function neighborhood(x, y) {
-  const r = Math.max(Math.abs(x), Math.abs(y))
-  if (!r) return 0
-  const edge = y === -r ? r + x : x === r ? 3*r + y : y === r ? 5*r - x : 7*r - y
-  return (2*r - 1) ** 2 + edge
-}
-
-function masonry(items, cx, cy, size, labelHeight, compact) {
-  const number = neighborhood(cx, cy)
-  const seed = Math.imul(number, 2654435761) >>> 0
-  const gap = 32
-  const count = compact ? (labelHeight ? 8 : 9) : (labelHeight ? 13 : 16)
-  const cards = Array.from({length:count}, (_, i) => {
-    const slot = (i + seed % count) % count
-    const index = (number * count + slot) % items.length
-    const item = items[index]
-    const ratio = item.width > 0 && item.height > 0 ? item.width / item.height : [1.32, .84, 1.64, 1, 1.18][(index + seed) % 5]
-    return {index, ratio:Math.min(2.2, Math.max(.5, ratio))}
-  })
-  const hero = compact ? (labelHeight ? 336 : 272) : Math.round(400 + Math.min(1.6, cards[0].ratio) * 80)
-  const side = compact ? (size - hero - 3*gap) / 2 : 284 + seed % 49
-  const free = size - hero - side - (compact ? 3 : 4) * gap
-  const study = Math.round(free * (.46 + (seed % 7) / 100))
-  const widths = compact ? [side, hero, free] : [side, hero, study, free - study]
-  const lanes = widths.map(width => ({width, fill:0, cards:[]}))
-  const primary = lanes[1]
-  const wings = lanes.filter(lane => lane !== primary)
-  const order = [primary, ...wings]
-  cards.forEach((card, i) => {
-    const remaining = 3 - primary.cards.length
-    const available = remaining ? lanes : wings
-    const shortest = available.reduce((a, b) => a.fill <= b.fill ? a : b)
-    const lane = order[i] || (cards.length - i === remaining ? primary : shortest)
-    card.width = lane.width
-    card.height = Math.max(132, Math.min(556, lane.width / card.ratio))
-    lane.fill += card.height + gap + labelHeight
-    if (lane.cards.length % 2) lane.cards.unshift(card)
-    else lane.cards.push(card)
-  })
-  if (seed & 1) lanes.reverse()
-  let x = gap / 2
-  for (const lane of lanes) {
-    const fixed = lane.cards.length * (gap + labelHeight)
-    const scale = (size - fixed) / (lane.fill - fixed)
-    let y = gap / 2
-    for (const card of lane.cards) {
-      card.x = x
-      card.y = Math.round(y)
-      y += card.height * scale + labelHeight + gap
-      card.height = Math.round(y) - gap - card.y
+function masonry(items, width, margin, labelHeight) {
+  const gap = width < 900 ? 20 : 32
+  const room = width - margin * 2
+  const count = Math.min(items.length, Math.max(1, Math.floor((room + gap) / (labelHeight ? 308 : 278))))
+  const span = Math.min(Math.max(room, labelHeight ? 300 : 220), count * 520 + (count - 1) * gap)
+  const unit = (span - gap * (count - 1)) / count
+  const extra = count === 1 ? 0 : Math.min(unit * (count === 2 ? .15 : .34), (unit - (labelHeight ? 276 : 200)) * (count - 1))
+  const lanes = []
+  const bands = Math.max(1, Math.round(Math.sqrt(items.length * 1.8) / count))
+  const perBand = Math.ceil(items.length / bands)
+  let top = 0, bottom = 0
+  for (let band = 0; band < bands; band++) {
+    const offset = band % 2 ? (band + 1) / 2 : -band / 2
+    let x = (width - span) / 2 + (span + gap) * offset
+    const group = []
+    for (let i = 0; i < count; i++) {
+      const wide = i === Math.floor((count - 1) / 2)
+      const w = unit + (wide ? extra : -extra / (count - 1))
+      group.push({x, width:w, top:0, bottom:0, cards:[]})
+      x += w + gap
     }
-    x += lane.width + gap
+    const start = band * perBand
+    const end = Math.min(start + perBand, items.length)
+    for (let index = start; index < end; index++) {
+      const item = items[index]
+      const ratio = item.width > 0 && item.height > 0 ? item.width / item.height : [1.28, 1.42, 1.1, 1.5, 1.22][index % 5]
+      const above = bands > 1 && index - start >= count && (index - start) % 2 === 0
+      const lane = group.reduce((a, b) => (above ? a.top >= b.top : a.bottom <= b.bottom) ? a : b)
+      const height = Math.round(Math.min(680, lane.width / Math.min(2.2, Math.max(.56, ratio)))) + labelHeight
+      const y = above ? lane.top - gap - height : lane.bottom
+      lane.cards.push({index, x:lane.x, y, width:lane.width, height})
+      if (above) lane.top = y
+      else lane.bottom = y + height + gap
+      top = Math.min(top, y)
+      bottom = Math.max(bottom, y + height)
+    }
+    for (const lane of group) {
+      lane.cards.sort((a, b) => a.y - b.y)
+      lanes.push(lane)
+    }
   }
-  return cards
+  return {lanes, top, bottom}
 }
 
-function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, startInGrid = false, finite = false, toggleHost} = {}) {
+function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, startInGrid = false, toggleHost} = {}) {
   const field = stage.parentElement
   const plane = el("div", "plane")
   const motion = matchMedia("(prefers-reduced-motion: reduce)")
   stage.style.setProperty("--label-height", labelHeight + "px")
   const mounted = new Map()
-  const chunks = new Map()
+  const narrow = matchMedia("(max-width: 680px)")
   const origin = {x:0, y:0, zoom:1}
   const camera = {...origin}
-  let items = [], grid = !canvasOnly && (motion.matches || startInGrid), compact, size, width, height
+  const preferGrid = () => !canvasOnly && (startInGrid || motion.matches || narrow.matches)
+  let items = [], grid = preferGrid(), width, height
   let frame = 0, travel, glide
   const hud = el("div", "hud")
   hud.setAttribute("role", "group")
@@ -300,8 +289,12 @@ function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, star
   const plus = action("+", () => zoomBy(1.25), "", "zoom-in")
   minus.setAttribute("aria-label", "Zoom out")
   plus.setAttribute("aria-label", "Zoom in")
-  const center = action("Center", () => moveTo(origin), "", "center")
+  const center = action("Recenter", () => moveTo(origin), "", "center")
   const toggle = action("", () => setGrid(!grid), "", "grid")
+  center.setAttribute("aria-keyshortcuts", "0")
+  minus.setAttribute("aria-keyshortcuts", "-")
+  plus.setAttribute("aria-keyshortcuts", "+")
+  toggle.setAttribute("aria-controls", stage.id)
   hud.append(minus, level, plus, center, toggle)
   const map = action("", event => {
     if (!event.detail) moveTo(origin)
@@ -312,58 +305,43 @@ function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, star
   drawing.height = 176
   const viewport = el("span")
   map.append(drawing, viewport)
-  if (!canvasOnly) field.prepend(hud, map)
-  if (toggleHost) {
-    toggle.hidden = true
-    toggleHost.append(toggle)
+  if (!canvasOnly) {
+    hud.prepend(map)
+    if (toggleHost) toggleHost.append(hud, toggle)
+    else field.prepend(hud)
   }
-  const narrow = matchMedia("(max-width: 639px)")
   const dark = matchMedia("(prefers-color-scheme: dark)")
-  const offsetY = cx => finite ? 0 : (cx * 487) % size - (compact ? 0 : 1.5 * labelHeight)
-  let atlas, tracking, columns, rows
-  function layout(cx, cy) {
-    if (!finite) return masonry(items, cx, cy, size, labelHeight, compact)
-    const col = cx + Math.floor(columns/2)
-    const row = cy + Math.floor(rows/2)
-    const index = row * columns + col
-    if (col < 0 || col >= columns || row < 0 || index >= items.length) return []
-    return [{index, width:size-24, height:size-24, x:12, y:12}]
-  }
-
+  let atlas, tracking, layout
   function paintMap(halfW, halfH) {
-    if (canvasOnly || narrow.matches) return
-    const {x, y} = camera
-    const scale = Math.min(28 / size, 40 / halfW, 26 / halfH)
-    if (!atlas || tracking == null && (atlas.scale !== scale || Math.abs(x-atlas.x)*scale > 68 || Math.abs(y-atlas.y)*scale > 44)) {
-      const cx = Math.round(x / size), cy = Math.round(y / size)
-      atlas = {x:cx*size, y:cy*size, scale}
+    if (canvasOnly || !drawing.clientWidth) return
+    const {lanes, top, bottom} = layout
+    if (!atlas) {
+      const left = Math.min(...lanes.map(lane => lane.x))
+      const right = Math.max(...lanes.map(lane => lane.x + lane.width))
+      const scale = Math.min(124 / Math.max(width, right-left), 76 / Math.max(height, bottom-top))
+      atlas = {x:(left+right)/2, y:(top+bottom)/2, scale}
       const ctx = drawing.getContext("2d")
       ctx.setTransform(2, 0, 0, 2, 136, 88)
       ctx.clearRect(-68, -44, 136, 88)
       ctx.fillStyle = getComputedStyle(map).getPropertyValue("--line-strong")
-      const cols = Math.ceil(68 / (size*scale) + .5)
-      const rows = Math.ceil(44 / (size*scale) + 1.5)
-      for (let i = cx-cols; i <= cx+cols; i++) {
-        for (let j = cy-rows; j <= cy+rows; j++) {
-          const cards = chunks.get(i + "," + j) || layout(i, j)
-          for (const card of cards) {
-            const left = ((i-cx-.5)*size + card.x)*scale
-            const top = ((j-cy-.5)*size + offsetY(i) + card.y)*scale
-            ctx.fillRect(left, top, card.width*scale, (card.height-labelHeight)*scale)
-          }
+      for (const lane of lanes) {
+        for (const card of lane.cards) {
+          ctx.fillRect((card.x-atlas.x)*scale, (card.y-atlas.y)*scale, card.width*scale, (card.height-labelHeight)*scale)
         }
       }
     }
-    viewport.style.width = 2 * halfW * atlas.scale + "px"
-    viewport.style.height = 2 * halfH * atlas.scale + "px"
-    viewport.style.transform = `translate(${(x-atlas.x-halfW)*atlas.scale}px,${(y-atlas.y-halfH)*atlas.scale}px)`
+    const sx = atlas.scale * drawing.clientWidth / 136
+    const sy = atlas.scale * drawing.clientHeight / 88
+    viewport.style.width = 2 * halfW * sx + "px"
+    viewport.style.height = 2 * halfH * sy + "px"
+    viewport.style.transform = `translate(${(camera.x+width/2-atlas.x-halfW)*sx}px,${(camera.y+height/2-atlas.y-halfH)*sy}px)`
   }
 
   function teleport(event) {
     const box = drawing.getBoundingClientRect()
-    const dx = Math.max(-68, Math.min(68, event.clientX - box.left - box.width/2))
-    const dy = Math.max(-44, Math.min(44, event.clientY - box.top - box.height/2))
-    moveTo({x:atlas.x + dx/atlas.scale, y:atlas.y + dy/atlas.scale, zoom:camera.zoom}, 160, true)
+    const dx = Math.max(-.5, Math.min(.5, (event.clientX-box.left)/box.width - .5))
+    const dy = Math.max(-.5, Math.min(.5, (event.clientY-box.top)/box.height - .5))
+    moveTo({x:atlas.x + dx*136/atlas.scale - width/2, y:atlas.y + dy*88/atlas.scale - height/2, zoom:camera.zoom}, 160)
   }
   map.onpointerdown = event => {
     if (event.button || !event.isPrimary || !atlas) return
@@ -375,73 +353,59 @@ function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, star
     if (tracking === event.pointerId) teleport(event)
   }
   map.onlostpointercapture = () => tracking = null
-  for (const query of [narrow, dark]) query.addEventListener("change", () => {
+  dark.addEventListener("change", () => {
     atlas = null
     resize()
   })
 
   function paint() {
-    if (finite) {
-      const clamp = (value, count) => Math.max(-(Math.floor(count/2)+.25)*size, Math.min((Math.floor((count-1)/2)+.25)*size, value))
-      camera.x = clamp(camera.x, columns)
-      camera.y = clamp(camera.y, rows)
-    }
     const {x, y, zoom} = camera
     const halfW = width / (2 * zoom)
     const halfH = height / (2 * zoom)
-    const pad = 280
-    const left = x - halfW, right = x + halfW
-    const top = y - halfH, bottom = y + halfH
-    const chunkAt = value => Math.floor(value / size + .5)
-    const baseX = chunkAt(x) * size, baseY = chunkAt(y) * size
-    plane.style.transform = `translate3d(${width/2 + (baseX-x)*zoom}px,${height/2 + (baseY-y)*zoom}px,0) scale(${zoom})`
+    const pad = 160 / zoom
+    const left = x + width/2 - halfW, right = left + 2*halfW
+    const top = y + height/2 - halfH, bottom = top + 2*halfH
+    plane.style.transform = `translate3d(${-left*zoom}px,${-top*zoom}px,0) scale(${zoom})`
     const visible = new Set()
-    const activeChunks = new Set()
-    for (let cx = chunkAt(left-pad); cx <= chunkAt(right+pad); cx++) {
-      const offset = offsetY(cx)
-      for (let cy = chunkAt(top-pad-offset); cy <= chunkAt(bottom+pad-offset); cy++) {
-        const key = cx + "," + cy
-        activeChunks.add(key)
-        if (!chunks.has(key)) chunks.set(key, layout(cx, cy))
-        for (const card of chunks.get(key)) {
-          const px = (cx - .5) * size + card.x
-          const py = (cy - .5) * size + offset + card.y
-          const endX = px + card.width, endY = py + card.height
-          if (px > right+pad || endX < left-pad || py > bottom+pad || endY < top-pad) continue
-          visible.add(card)
-          let node = mounted.get(card)
-          if (!node) {
-            node = makeCard(items[card.index])
-            for (const image of node.querySelectorAll("img")) image.loading = "eager"
-            node.dataset.chunk = key
-            node.dataset.index = card.index
-            node.style.width = card.width + "px"
-            node.style.height = card.height + "px"
-            mounted.set(card, node)
-            plane.append(node)
-          }
-          if (card.baseX !== baseX || card.baseY !== baseY) {
-            node.style.left = px - baseX + "px"
-            node.style.top = py - baseY + "px"
-            card.baseX = baseX
-            card.baseY = baseY
-          }
-          const hidden = px >= right || endX <= left || py >= bottom || endY <= top
-          if (node.inert !== hidden) node.inert = hidden
+    let columns = 0
+    for (const lane of layout.lanes) {
+      if (lane.x > right+pad || lane.x + lane.width < left-pad) continue
+      const {cards} = lane
+      let lo = 0, hi = cards.length
+      while (lo < hi) {
+        const mid = (lo+hi) >>> 1
+        if (cards[mid].y + cards[mid].height < top-pad) lo = mid + 1
+        else hi = mid
+      }
+      if (lo < cards.length && cards[lo].y <= bottom+pad) columns++
+      for (let i = lo; i < cards.length && cards[i].y <= bottom+pad; i++) {
+        const card = cards[i]
+        visible.add(card)
+        let node = mounted.get(card)
+        if (!node) {
+          node = makeCard(items[card.index])
+          for (const image of node.querySelectorAll("img")) image.loading = "eager"
+          node.dataset.index = card.index
+          node.style.width = card.width + "px"
+          node.style.height = card.height + "px"
+          node.style.left = card.x + "px"
+          node.style.top = card.y + "px"
+          mounted.set(card, node)
+          plane.append(node)
         }
+        const hidden = card.x >= right || card.x + card.width <= left || card.y >= bottom || card.y + card.height <= top
+        if (node.inert !== hidden) node.inert = hidden
       }
     }
     for (const [card, node] of mounted) {
       if (!visible.has(card)) {
         node.remove()
         mounted.delete(card)
-        delete card.baseX
       }
     }
-    for (const key of chunks.keys()) if (!activeChunks.has(key)) chunks.delete(key)
     paintMap(halfW, halfH)
     stage.dataset.visibleCards = mounted.size
-    stage.dataset.totalChunks = chunks.size
+    stage.dataset.totalChunks = columns
     stage.dataset.cameraX = x.toFixed(3)
     stage.dataset.cameraY = y.toFixed(3)
     stage.dataset.zoom = zoom.toFixed(4)
@@ -488,9 +452,9 @@ function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, star
     if (travel || glide) draw()
   }
 
-  function moveTo(to, duration = 200, teleport = false) {
+  function moveTo(to, duration = 200) {
     stop()
-    if (motion.matches || !teleport && Math.hypot(to.x - camera.x, to.y - camera.y) > size * 2) Object.assign(camera, to)
+    if (motion.matches || Math.hypot(to.x - camera.x, to.y - camera.y) > Math.max(width, height) * 2) Object.assign(camera, to)
     else travel = {from:{...camera}, to, start:performance.now(), duration}
     draw()
   }
@@ -504,30 +468,44 @@ function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, star
 
   function resize() {
     if (grid || field.hidden) return
-    width = stage.clientWidth
-    height = stage.clientHeight
-    if (compact !== (width < 600) || finite && !size) {
-      compact = width < 600
-      size = compact ? (labelHeight ? 1040 : 800) : 1408
-      if (finite) {
-        size = compact ? Math.max(288, Math.min(336, width)) : 400
-        columns = Math.ceil(Math.sqrt(items.length))
-        rows = Math.ceil(items.length / columns)
-        origin.x = columns % 2 ? 0 : -size/2
-        origin.y = rows % 2 ? 0 : -size/2
-        Object.assign(camera, origin)
-      }
-      stage.dataset.chunkSize = size
+    if (!layout || width !== stage.clientWidth) {
+      stop()
+      width = stage.clientWidth
+      const margin = parseFloat(getComputedStyle(stage).getPropertyValue("--margin")) || 0
+      layout = masonry(items, width, margin, labelHeight)
       plane.replaceChildren()
       mounted.clear()
-      chunks.clear()
+      Object.assign(camera, origin)
+      atlas = null
     }
+    if (height !== stage.clientHeight) atlas = null
+    height = stage.clientHeight
     paint()
   }
   new ResizeObserver(resize).observe(stage)
 
+  function arrangeGrid() {
+    const style = getComputedStyle(stage)
+    const gap = parseFloat(style.columnGap)
+    const columns = Number(style.getPropertyValue("--columns"))
+    const stride = (stage.clientWidth + gap) / columns
+    const heights = Array(columns).fill(0)
+    const cards = [...stage.children]
+    const sizes = cards.map(card => card.getBoundingClientRect().height)
+    cards.forEach((card, index) => {
+      const shortest = Math.min(...heights)
+      const column = heights.findIndex(height => height <= shortest + 1)
+      card.style.left = column * stride + "px"
+      card.style.top = heights[column] + "px"
+      heights[column] += sizes[index] + gap
+    })
+    stage.style.height = Math.max(...heights) - gap + "px"
+  }
+  const reading = new ResizeObserver(arrangeGrid)
+
   function setGrid(enabled) {
     stop()
+    reading.disconnect()
     pointers.clear()
     stage.classList.remove("dragging")
     grid = enabled
@@ -535,26 +513,40 @@ function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, star
     field.hidden = !items.length
     if (toggleHost) {
       toggle.hidden = field.hidden
-      hud.hidden = grid
+      hud.hidden = field.hidden || grid
     }
     field.classList.toggle("grid", grid)
     stage.classList.toggle("spatial", !grid)
+    stage.classList.toggle("reading", grid && !labelHeight)
+    stage.style.removeProperty("height")
     toggle.textContent = grid ? "Canvas" : "Grid"
     for (const control of [minus, level, plus, center]) control.hidden = grid
     plane.replaceChildren()
-    chunks.clear()
+    layout = null
+    map.hidden = grid
     mounted.clear()
     stage.replaceChildren()
     if (grid || !items.length) {
       for (const item of items) stage.append(makeCard(item))
+      if (!labelHeight && items.length) {
+        for (const card of stage.children) reading.observe(card)
+        arrangeGrid()
+      }
       stage.dataset.visibleCards = items.length
       stage.dataset.totalChunks = 0
+      delete stage.dataset.cameraX
+      delete stage.dataset.cameraY
+      delete stage.dataset.zoom
     } else {
       stage.append(plane)
       resize()
     }
   }
-  if (!canvasOnly) motion.addEventListener("change", () => setGrid(motion.matches))
+  if (!canvasOnly) {
+    const selectView = () => setGrid(preferGrid())
+    motion.addEventListener("change", selectView)
+    narrow.addEventListener("change", selectView)
+  }
 
   const pointers = new Map()
   let dragged = false, previous, velocity
@@ -635,14 +627,24 @@ function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, star
   })
   stage.addEventListener("wheel", event => {
     if (grid) return
-    event.preventDefault()
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1
+    let dy = event.deltaY * unit / camera.zoom
+    if (!event.ctrlKey && !event.shiftKey && !event.deltaX) {
+      const centerY = camera.y + height/2
+      const half = height / (2*camera.zoom)
+      const rect = stage.getBoundingClientRect()
+      if (event.deltaY < 0 && (centerY - half <= layout.top || rect.top < 0) ||
+          event.deltaY > 0 && (centerY + half >= layout.bottom || rect.top >= innerHeight / 2)) return
+      dy = dy > 0 ? Math.min(dy, layout.bottom - centerY - half + 24) : Math.max(dy, layout.top - centerY + half)
+    }
+    event.preventDefault()
     if (event.ctrlKey) {
       zoomBy(Math.exp(-event.deltaY * unit * .004), ...relative(event.clientX, event.clientY), 120)
     } else {
       stop()
-      camera.x += event.deltaX * unit / camera.zoom
-      camera.y += event.deltaY * unit / camera.zoom
+      const horizontal = event.shiftKey && !event.deltaX
+      camera.x += (horizontal ? event.deltaY : event.deltaX) * unit / camera.zoom
+      if (!horizontal) camera.y += dy
       draw()
     }
   }, {passive:false})
@@ -651,11 +653,10 @@ function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, star
     if (grid || pointers.size || !event.target.matches(":focus-visible")) return
     const box = event.target.getBoundingClientRect()
     const view = stage.getBoundingClientRect()
-    if (view.bottom < window.innerHeight) window.scrollBy(0, view.bottom - window.innerHeight)
-    const insetX = Math.min(64, box.width)
-    const insetY = Math.min(64, box.height)
+    const insetX = Math.min(view.width - 12, box.width)
+    const insetY = Math.min(view.height - 12, box.height)
     const dx = Math.min(0, box.right - view.left - insetX) + Math.max(0, box.left - view.right + insetX)
-    const dy = Math.min(0, box.bottom - view.top - insetY) + Math.max(0, box.top - view.bottom + insetY + 80)
+    const dy = Math.min(0, box.bottom - view.top - insetY) + Math.max(0, box.top - view.bottom + insetY)
     if (dx || dy) moveTo({x:camera.x + dx/camera.zoom, y:camera.y + dy/camera.zoom, zoom:camera.zoom})
   })
   document.addEventListener("keydown", event => {
@@ -676,7 +677,6 @@ function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, star
   return next => {
     const refresh = items.length && next.length
     items = next
-    if (finite) size = 0
     Object.assign(camera, origin)
     setGrid(grid)
     if (refresh && !motion.matches) stage.animate({opacity:[.4, 1]}, {duration:160, easing:"ease-out"})

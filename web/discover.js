@@ -48,7 +48,7 @@ function card(board) {
   article.append(anchor, info)
   return article
 }
-const showWall = spatialWall($("wall"), card, 88, {startInGrid:true, finite:true, toggleHost:$("browse-tools")})
+const showWall = spatialWall($("wall"), card, 88, {toggleHost:$("browse-tools")})
 const mood = moodSelector(render)
 mood.hidden = true
 $("moods").before(mood)

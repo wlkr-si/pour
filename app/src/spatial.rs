@@ -1,8 +1,6 @@
 const GAP: f32 = 32.;
-const OVERSCAN: f64 = 260.;
-const PER_BAND: usize = 9;
-const PER_TILE: usize = 3 * PER_BAND;
-const CENTER_OUT: [usize; PER_TILE] = [13, 4, 22, 2, 24, 12, 14, 26, 23, 1, 0, 11, 15, 3, 20, 7, 19, 6, 17, 9, 8, 18, 5, 21, 16, 25, 10];
+const OVERSCAN: f64 = 168.;
+const BLOCK: usize = 5;
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct Camera {
@@ -31,41 +29,67 @@ impl Camera {
         self.zoom = next;
     }
 
-    pub fn cards(self, size: [f32; 2], count: usize, community: bool, aspect: impl Fn(usize) -> f32) -> Vec<Card> {
+    pub fn cards(self, size: [f32; 2], viewport: [f32; 2], count: usize, community: bool, aspect: impl Fn(usize) -> f32) -> Vec<Card> {
         let mut cards = Vec::new();
         if count == 0 {
             return cards;
         }
-        let side = if community { 1920. } else { 1584. };
-        let half = size.map(|v| v * 0.5);
-        let [rx, ry] = half.map(|v| f64::from(v / self.zoom) + OVERSCAN);
-        let tile = |v: f64| (v / side + 0.5).floor() as i64;
-        for cy in tile(self.y - ry)..=tile(self.y + ry) {
-            let y = (cy as f64 * side - self.y) as f32;
-            for cx in tile(self.x - rx)..=tile(self.x + rx) {
-                let x = (cx as f64 * side - self.x) as f32;
-                let n = spiral(cx, cy);
-                for (slot, r) in chunk(n, side as f32, count, &aspect).into_iter().enumerate() {
-                    let left = x + r.x + GAP / 2.;
-                    let top = y + r.y + GAP / 2.;
-                    let w = r.w - GAP;
-                    let h = r.h - GAP;
-                    if left >= rx as f32 || top >= ry as f32 || left + w <= -rx as f32 || top + h <= -ry as f32 {
-                        continue;
+        let [cx, cy] = size.map(|v| v * 0.5);
+        let [rx, ry] = size.map(|v| f64::from(v * 0.5 / self.zoom) + OVERSCAN);
+        let mut place = |card: Card| {
+            let x = f64::from(card.x) - self.x;
+            let y = f64::from(card.y) - self.y;
+            if x < rx && x + f64::from(card.w) > -rx && y < ry && y + f64::from(card.h) > -ry {
+                cards.push(Card { x: cx + x as f32 * self.zoom, y: cy + y as f32 * self.zoom, w: card.w * self.zoom, h: card.h * self.zoom, ..card });
+            }
+        };
+        if count <= 12 {
+            collection(viewport, count, community, aspect, place);
+        } else {
+            let columns = (1.55 * count as f32).sqrt() as usize | 1;
+            let unit = if community { 324. } else { 264. };
+            let middle = columns / 2;
+            let column = |x: f64| (middle as f64 + x / f64::from(unit)).clamp(0., columns as f64) as usize;
+            let first = column(self.x - rx).saturating_sub(1);
+            let last = column(self.x + rx).saturating_add(1).min(columns - 1);
+            for col in first..=last {
+                let offset = col as i32 - middle as i32;
+                let edge = |i: i32| (i as f32 + [-0.70, -0.30, -0.44, -0.52][i.rem_euclid(4) as usize]) * unit;
+                let x = edge(offset) + GAP * 0.5;
+                let w = edge(offset + 1) - x - GAP * 0.5;
+                if f64::from(x) >= self.x + rx || f64::from(x + w) <= self.x - rx {
+                    continue;
+                }
+                let index = center_out(col, columns);
+                let rows = (count - index).div_ceil(columns);
+                let stride = 0.6 * unit + 0.52 * (w + GAP);
+                let height = rows as f32 * stride;
+                let top = -height * 0.5 + ((offset * 3 + 3).rem_euclid(7) - 3) as f32 * stride * 0.08;
+                let row = |y: f64| ((y - f64::from(top)) / f64::from(stride)).clamp(0., rows as f64) as usize;
+                let first = row(self.y - ry) / BLOCK;
+                let last = row(self.y + ry) / BLOCK;
+                for block in first..=last {
+                    let start = block * BLOCK;
+                    let end = (start + BLOCK).min(rows);
+                    let mut group = [Card::default(); BLOCK];
+                    let mut sum = 0.;
+                    for r in start..end {
+                        let item = center_out(r, rows) * columns + index;
+                        let h = aspect(item).clamp(0.58, 1.85) * w + if community { 68. } else { 0. };
+                        group[r - start] = Card { item, x, y: 0., w, h };
+                        sum += h;
                     }
-                    cards.push(Card {
-                        item: r.item,
-                        location: (cx, cy, slot),
-                        x: half[0] + left * self.zoom,
-                        y: half[1] + top * self.zoom,
-                        w: w * self.zoom,
-                        h: h * self.zoom,
-                    });
+                    let mut y = top + start as f32 * stride + GAP * 0.5;
+                    for mut card in group.into_iter().take(end - start) {
+                        card.h *= (end - start) as f32 * (stride - GAP) / sum;
+                        card.y = y;
+                        y += card.h + GAP;
+                        place(card);
+                    }
                 }
             }
         }
-        let distance = |r: &Card| (r.x + r.w / 2. - half[0]).powi(2) + (r.y + r.h / 2. - half[1]).powi(2);
-        cards.sort_unstable_by(|a, b| distance(a).total_cmp(&distance(b)));
+        cards.sort_unstable_by_key(|card| card.item);
         cards
     }
 }
@@ -73,97 +97,80 @@ impl Camera {
 #[derive(Clone, Copy, Default)]
 pub struct Card {
     pub item: usize,
-    pub location: (i64, i64, usize),
     pub x: f32,
     pub y: f32,
     pub w: f32,
     pub h: f32,
 }
 
-fn spiral(x: i64, y: i64) -> u64 {
-    let radius = x.unsigned_abs().max(y.unsigned_abs());
-    if radius == 0 {
-        return 0;
-    }
-    let r = radius as i128;
-    let (x, y) = (x as i128, y as i128);
-    let edge = if x == r {
-        r - y
-    } else if y == -r {
-        3 * r - x
-    } else if x == -r {
-        5 * r + y
+fn center_out(i: usize, len: usize) -> usize {
+    let mid = len / 2;
+    if i < mid { (mid - i) * 2 - 1 } else { (i - mid) * 2 }
+}
+
+fn collection([width, height]: [f32; 2], count: usize, community: bool, aspect: impl Fn(usize) -> f32, mut place: impl FnMut(Card)) {
+    let capacity = if community {
+        if width >= 1080. {
+            4
+        } else if width >= 900. {
+            3
+        } else {
+            2
+        }
+    } else if width >= 1140. {
+        5
+    } else if width >= 900. {
+        4
     } else {
-        7 * r + x
+        3
     };
-    ((2 * r - 1) as u64).wrapping_pow(2).wrapping_add((edge % (8 * r)) as u64)
-}
-
-fn hash(mut n: u64) -> u64 {
-    n = (n ^ (n >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-    n = (n ^ (n >> 27)).wrapping_mul(0x94d049bb133111eb);
-    n ^ (n >> 31)
-}
-
-fn chunk(n: u64, side: f32, count: usize, aspect: &impl Fn(usize) -> f32) -> [Card; PER_TILE] {
-    let seed = hash(n);
-    let mix = |i: usize| hash(seed.wrapping_add(i as u64 + 1));
-    let fraction = |i| (mix(i) % 1000) as f32 * 0.001;
-    let unit = side / 6.;
-    let mut slots = [Card::default(); PER_TILE];
-    let mut order: [usize; PER_TILE] = std::array::from_fn(|i| i);
-    if n == 0 {
-        order = CENTER_OUT;
-    } else {
-        for i in (1..PER_TILE).rev() {
-            order.swap(i, mix(i) as usize % (i + 1));
-        }
+    let columns = capacity.min(match count {
+        1..=3 => count,
+        4..=6 => 3,
+        7..=8 => 4,
+        _ => 5,
+    });
+    let mut weights = [1.; 5];
+    if count >= 3 {
+        weights[columns / 2] = if columns == 2 {
+            1.18
+        } else if columns == count {
+            1.28
+        } else {
+            1.48
+        };
     }
-    for (i, slot) in order.into_iter().enumerate() {
-        slots[slot].item = (n.wrapping_mul(PER_TILE as u64).wrapping_add(i as u64) % count as u64) as usize;
+    let max_width = match count {
+        1 => 604.,
+        2 => 480.,
+        _ => 396.,
+    };
+    let unit = ((width - (columns + 1) as f32 * GAP) / weights[..columns].iter().sum::<f32>()).clamp(1., max_width);
+    let mut cards = Vec::with_capacity(count);
+    let mut bottoms = [0.0_f32; 5];
+    let limit = (height - if community { 138. } else { 128. }).max(216.);
+    for item in 0..count {
+        let column = (0..columns).min_by(|a, b| bottoms[*a].total_cmp(&bottoms[*b])).unwrap();
+        let ratio = aspect(item).clamp(0.25, 4.);
+        let cell = unit * weights[column];
+        let (w, h) = if community {
+            (cell, (cell * ratio + 68.).clamp(216., limit))
+        } else {
+            let w = cell.min(limit / ratio);
+            (w, w * ratio)
+        };
+        let y = bottoms[column];
+        bottoms[column] += h + GAP;
+        cards.push((column, Card { item, x: 0., y, w, h }));
     }
-    let cuts = [-3., -1.14 + fraction(30) * 0.28, 0.86 + fraction(31) * 0.28, 3.].map(|v| v * unit);
-    for band in 0..3 {
-        let left = cuts[band];
-        let width = cuts[band + 1] - left;
-        let start = band * PER_BAND;
-        let before = if n == 0 { [0, 2, 4][band] } else { (mix(32 + band) % 3) as usize * 2 };
-        let hero = start + before * 2;
-        let photo = &mut slots[hero];
-        let ratio = (aspect(photo.item) * (0.84 + 0.24 * fraction(hero))).clamp(0.61, 1.18);
-        let height = width
-            * match before {
-                0 => ratio.min(0.94),
-                4 => ratio.max(1.09),
-                _ => ratio,
-            };
-        let top = -side / 2. + (side - height) * before as f32 / 4.;
-        (photo.x, photo.y, photo.w, photo.h) = (left, top, width, height);
-        for (first, rows, y, extent) in [(start, before, -side / 2., top + side / 2.), (hero + 1, 4 - before, top + height, side / 2. - top - height)]
-        {
-            if rows == 0 {
-                continue;
-            }
-            let split = width * if n == 0 && band != 1 { 0.50 } else { 0.44 + 0.12 * fraction(first + 40) };
-            for (lane, (x, w)) in [(left, split), (left + split, width - split)].into_iter().enumerate() {
-                let mut sum = 0.;
-                for row in 0..rows {
-                    let index = first + row * 2 + lane;
-                    let slot = &mut slots[index];
-                    slot.h = aspect(slot.item).clamp(0.7, 1.65) * (0.78 + 0.44 * fraction(index));
-                    sum += slot.h;
-                }
-                let mut at = y;
-                for row in 0..rows {
-                    let slot = &mut slots[first + row * 2 + lane];
-                    slot.x = x;
-                    slot.y = at;
-                    slot.w = w;
-                    slot.h *= extent / sum;
-                    at += slot.h;
-                }
-            }
-        }
+    let mut widths = [0.0_f32; 5];
+    for (column, card) in &cards {
+        widths[*column] = widths[*column].max(card.w);
     }
-    slots
+    let total = widths.iter().sum::<f32>() + (columns - 1) as f32 * GAP;
+    for (column, mut card) in cards {
+        card.x = -total * 0.5 + widths[..column].iter().sum::<f32>() + column as f32 * GAP + (widths[column] - card.w) * 0.5;
+        card.y -= ((bottoms[column] - GAP) * 0.5 + if community { 44. } else { 24. }).min(height * 0.5 - 24.);
+        place(card);
+    }
 }

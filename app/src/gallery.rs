@@ -17,13 +17,14 @@ pub struct Explorer {
     dragged: bool,
     list: bool,
     row: usize,
-    hovered: Option<(i64, i64, usize)>,
-    focused: Option<(i64, i64, usize)>,
+    hovered: Option<Pick>,
+    focused: Option<Pick>,
 }
 
 struct Map {
     camera: Camera,
     count: usize,
+    viewport: [f32; 2],
     dark: bool,
     pixels: rune::Pixels,
 }
@@ -60,6 +61,8 @@ pub fn poll(s: &mut Pour, now: f64, tx: &mut Tx) -> bool {
 impl Explorer {
     pub fn center(&mut self) {
         self.map.take();
+        self.hovered = None;
+        self.focused = None;
         self.travel = None;
         self.camera.x = 0.;
         self.camera.y = 0.;
@@ -371,8 +374,8 @@ fn minimap(s: &Pour, k: Theme, [w, h]: [f32; 2], aspect: impl Fn(usize) -> f32, 
     let map = Camera { x: anchor(cam.x, W), y: anchor(cam.y, H), zoom: scale };
     let mut cache = s.explorer().map.borrow_mut();
     let count = s.length();
-    if cache.as_ref().is_none_or(|c| c.camera != map || c.count != count || c.dark != k.dark) {
-        let cards = map.cards([W, H], count, s.page == 3, aspect);
+    if cache.as_ref().is_none_or(|c| c.camera != map || c.count != count || c.viewport != [w, h] || c.dark != k.dark) {
+        let cards = map.cards([W, H], [w, h], count, s.page == 3, aspect);
         let color = |c: rune::Color| c.premul_srgb(1.).map(|v| (v * 255.).round() as u8);
         let mut data = color(k.raised).repeat((4. * W * H) as usize);
         let ink = color(k.selected);
@@ -386,7 +389,7 @@ fn minimap(s: &Pour, k: Theme, [w, h]: [f32; 2], aspect: impl Fn(usize) -> f32, 
             }
         }
         let pixels = rune::Pixels::from_rgba((W * 2.) as u32, (H * 2.) as u32, data);
-        *cache = Some(Map { camera: map, count, dark: k.dark, pixels });
+        *cache = Some(Map { camera: map, count, viewport: [w, h], dark: k.dark, pixels });
     }
     let vw = w * scale / cam.zoom;
     let vh = h * scale / cam.zoom;
@@ -440,9 +443,9 @@ pub fn explore(s: &Pour, k: Theme, w: f32, h: f32, reduced: bool) -> El {
     let cam = explorer.camera;
     let aspect = |i| {
         let p = s.entry(i);
-        if community { s.group(p).items.get(p.i).map_or(0.86, |it| 0.68 + 0.42 * it.aspect().min(1.8)) } else { s.item(p).aspect() }
+        if community { s.group(p).items.get(p.i).map_or(0.86, |it| 0.50 + 0.28 * it.aspect().min(1.8)) } else { s.item(p).aspect() }
     };
-    let cards = cam.cards([w, h], s.length(), community, aspect);
+    let cards = cam.cards([w, h], [w, h], s.length(), community, aspect);
     let mut canvas = el()
         .key("spatial-canvas")
         .label(format!("{} cards rendered · {} results · camera {:.1}, {:.1} · {:.1}% zoom", cards.len(), s.length(), cam.x, cam.y, cam.zoom * 100.))
@@ -475,11 +478,8 @@ pub fn explore(s: &Pour, k: Theme, w: f32, h: f32, reduced: bool) -> El {
             true
         });
     let caption = w >= shared("wall", "captionFrom") && cam.zoom >= 0.8;
-    let mut seen = HashSet::with_capacity(cards.len());
     for card in cards {
-        let (x, y, i) = card.location;
-        let suffix = if seen.insert(card.item) { String::new() } else { format!("-at-{x}-{y}-{i}") };
-        let tile = if community { collage(s, k, card, &suffix, viewport) } else { save(s, k, card, &suffix, caption) };
+        let tile = if community { collage(s, k, card, viewport) } else { save(s, k, card, caption) };
         let outside = outside_canvas(viewport, card.x, card.y, card.w, card.h);
         let tile = if outside { tile.inert() } else { tile };
         canvas = canvas.child(tile.absolute(card.x, card.y));
@@ -491,37 +491,36 @@ pub fn explore(s: &Pour, k: Theme, w: f32, h: f32, reduced: bool) -> El {
     outer
 }
 
-fn save(s: &Pour, k: Theme, card: Card, suffix: &str, caption: bool) -> El {
+fn save(s: &Pour, k: Theme, card: Card, caption: bool) -> El {
     let Card { item: index, w, h, .. } = card;
     let p = s.saves()[index];
     let item = s.item(p);
-    let order = if suffix.is_empty() { s.ordinal(p) } else { None };
-    let selected = order.is_some() || (s.selection == Some(p) && suffix.is_empty());
+    let order = s.ordinal(p);
+    let selected = order.is_some() || s.selection == Some(p);
     let photo = image(item, w, h, k);
     let frame = if caption || order.is_some() { el().size(w, h).child(photo) } else { photo };
-    let mut tile = target(frame, format!("save-{}{suffix}", s.key(p)), picture_name(item), p).a11y_selected(selected);
+    let mut tile = target(frame, format!("save-{}", s.key(p)), picture_name(item), p).a11y_selected(selected);
     if let Some(n) = order {
         tile = marked(tile, k, n);
     } else if selected {
         tile = tile.outline(2., 3., k.focus);
     }
-    let loc = card.location;
     if caption {
         tile = tile
             .on_hover_change(move |s: &mut Pour, active, tx| {
-                if active || s.wall.hovered == Some(loc) {
-                    s.wall.hovered = active.then_some(loc);
+                if active || s.wall.hovered == Some(p) {
+                    s.wall.hovered = active.then_some(p);
                 }
                 tx.instant();
             })
             .on_focus_change(move |s: &mut Pour, active, tx| {
-                if active || s.wall.focused == Some(loc) {
-                    s.wall.focused = (active && tx.focus_visible()).then_some(loc);
+                if active || s.wall.focused == Some(p) {
+                    s.wall.focused = (active && tx.focus_visible()).then_some(p);
                 }
                 tx.instant();
             });
     }
-    if caption && order.is_none() && (s.wall.hovered == Some(loc) || s.wall.focused == Some(loc)) {
+    if caption && order.is_none() && (s.wall.hovered == Some(p) || s.wall.focused == Some(p)) {
         let dots = item.palette.iter().take(5).fold(row().gap(4.), |r, c| r.child(el().size(8., 8.).radius(4.).fill(rgb(&c.hex)).border(1., k.edge)));
         tile = tile.child(
             row()
@@ -545,7 +544,7 @@ fn palette(colors: &[Swatch], k: Theme, w: f32, h: f32) -> El {
     strip
 }
 
-fn social(s: &Pour, k: Theme, cover: &Cover, copy: &str, w: f32) -> El {
+fn social(s: &Pour, k: Theme, cover: &Cover, w: f32) -> El {
     let b = cover.board;
     let board = &s.network[b];
     let suffix = if b == 0 { String::new() } else { format!("-{}-{}", board.owner, board.slug) };
@@ -554,13 +553,13 @@ fn social(s: &Pour, k: Theme, cover: &Cover, copy: &str, w: f32) -> El {
     if !board.items.is_empty() || !board.following {
         let saved = cover.saved;
         head = head.child(pannable(
-            link(k, format!("btn-repour{suffix}{copy}"), if saved { "Saved" } else { "Repour" }, !saved, move |s, tx| {
+            link(k, format!("btn-repour{suffix}"), if saved { "Saved" } else { "Repour" }, !saved, move |s, tx| {
                 if s.discover.clicked(tx) {
                     s.repour(b, None);
                 }
             })
             .h(32.)
-            .disabled(saved),
+            .disabled(saved || s.busy || s.transfer.is_some()),
         ));
     }
     let handle = format!("@{}", board.owner.trim_start_matches('@'));
@@ -569,12 +568,13 @@ fn social(s: &Pour, k: Theme, cover: &Cover, copy: &str, w: f32) -> El {
     } else {
         let key = if cover.first_follow { "btn-follow".to_string() } else { format!("btn-follow{suffix}") };
         pannable(
-            action(format!("{key}{copy}"), format!("Follow {handle}"), move |s, tx| {
+            action(key, format!("Follow {handle}"), move |s, tx| {
                 if s.discover.clicked(tx) {
                     s.follow(b);
                 }
             })
             .h(32.)
+            .disabled(s.busy || s.transfer.is_some())
             .child(label("Follow", "label", k.ink)),
         )
     };
@@ -582,7 +582,7 @@ fn social(s: &Pour, k: Theme, cover: &Cover, copy: &str, w: f32) -> El {
     col().size(w, 64.).child(head).child(by)
 }
 
-fn collage(s: &Pour, k: Theme, card: Card, copy: &str, viewport: [f32; 2]) -> El {
+fn collage(s: &Pour, k: Theme, card: Card, viewport: [f32; 2]) -> El {
     let place = |child: El, x, y, w, h| {
         let child = child.absolute(x, y);
         if outside_canvas(viewport, card.x + x, card.y + y, w, h) { child.inert() } else { child }
@@ -601,14 +601,14 @@ fn collage(s: &Pour, k: Theme, card: Card, copy: &str, viewport: [f32; 2]) -> El
     } else {
         &board.palette
     };
-    let mut tile = el().size(w, h).label(&board.title).key(format!("collage-{}-{}{copy}", board.owner, board.slug));
+    let mut tile = el().size(w, h).label(&board.title).key(format!("collage-{}-{}", board.owner, board.slug));
     if cover.pictures.is_empty() {
         let swatches = palette(colors, k, w, high);
         let frame = if board.items.is_empty() {
             swatches
         } else {
             let p = Pick { b, i: 0, remote: true };
-            target(swatches, format!("remote-{}-{}{copy}", board.owner, s.key(p)), board.title.clone(), p)
+            target(swatches, format!("remote-{}-{}", board.owner, s.key(p)), board.title.clone(), p)
         };
         tile = tile.child(place(frame, 0., 0., w, high));
     }
@@ -624,7 +624,7 @@ fn collage(s: &Pour, k: Theme, card: Card, copy: &str, viewport: [f32; 2]) -> El
             (_, 2) => (large + gap, 0., small, high),
             _ => (large + gap, (n - 1) as f32 * (band + gap), small, band),
         };
-        let key = format!("remote-{}-{}{copy}", board.owner, s.key(p));
+        let key = format!("remote-{}-{}", board.owner, s.key(p));
         tile = tile.child(place(target(image(item, iw, ih, k), key, picture_name(item), p), x, y, iw, ih));
     }
     if !colors.is_empty() {
@@ -642,7 +642,7 @@ fn collage(s: &Pour, k: Theme, card: Card, copy: &str, viewport: [f32; 2]) -> El
         );
     }
     if captions {
-        tile = tile.child(place(social(s, k, cover, copy, w), 0., h - 64., w, 64.));
+        tile = tile.child(place(social(s, k, cover, w), 0., h - 64., w, 64.));
     }
     tile
 }
@@ -708,5 +708,5 @@ fn list_row(s: &Pour, k: Theme, index: usize, w: f32) -> El {
     } else {
         line = line.label(&board.title).child(palette(&board.palette, k, 104., 80.));
     }
-    line.child(social(s, k, &s.covers()[index], "", w - margin * 2. - 128.))
+    line.child(social(s, k, &s.covers()[index], w - margin * 2. - 128.))
 }

@@ -1967,7 +1967,7 @@ async function loadNode() {
   if (results.length && !boards.length) throw results[0].reason
   if (!slug) boards = profileBoards(boards, manifest.pinned_boards)
   showWall = spatialWall($("wall"), slug ? item => tile(boards[0], item) : boardCard, slug ? 0 : 56,
-    {canvasOnly:embedded, startInGrid:!!slug || boards.some(board => board.featured),
+    {canvasOnly:embedded, startInGrid:!slug && boards.some(board => board.featured),
       toggleHost:slug && !embedded ? $("node-view") : undefined})
   const board = boards[0]
   const title = slug ? board.title : manifest.display_name || handle || location.host
