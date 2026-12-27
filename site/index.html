@@ -17,7 +17,6 @@
       <a href="/#discover">Discover</a>
       <a href="/docs/">Docs</a>
       <a href="https://github.com/wlkr-si/pour">GitHub</a>
-      <button id="theme" aria-label="Toggle dark mode" aria-pressed="false"></button>
     </nav>
   </header>
   <main id="main">
@@ -47,14 +46,26 @@
       </div>
       <div class="tools">
         <div id="views" role="group" aria-label="Library view">
-          <button id="tab-wall" aria-pressed="true" data-view="wall">Wall</button>
-          <button id="tab-pinboard" data-view="pinboard" aria-pressed="false">Pinboard</button>
-          <button id="tab-flows" data-view="flows" aria-pressed="false">Flows</button>
+          <button id="tab-wall" aria-controls="gallery" aria-pressed="true" data-view="wall">Wall</button>
+          <button id="tab-grid" aria-controls="gallery" aria-pressed="false" data-view="grid">Grid</button>
+          <button id="tab-pinboard" aria-controls="gallery" data-view="pinboard" aria-pressed="false">Pinboard</button>
+          <button id="tab-flows" aria-controls="gallery" data-view="flows" aria-pressed="false">Flows</button>
         </div>
-        <div id="colors" role="group" aria-label="Filter by color in OkLab"></div>
+        <div id="colors" role="group" aria-label="Filter by color in OkLab" hidden></div>
         <div id="steps" role="group" aria-label="Flow steps" hidden></div>
+        <div id="zoom" role="group" aria-label="Wall zoom" hidden>
+          <button type="button" id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
+          <button type="button" id="zoom-reset" aria-label="Reset view, 100%" title="Reset view">100%</button>
+          <button type="button" id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
+        </div>
       </div>
-      <div id="gallery" class="wall"></div>
+      <div id="gallery" role="region" aria-label="Example wall"></div>
+      <p class="gallery-help" id="gallery-help" hidden>
+        <span class="pointer-help">Drag to pan · Scroll to zoom</span>
+        <span class="touch-help">Drag to pan · Use + and − to zoom</span>
+        <span class="sr-only">Use arrow keys to pan, plus or minus to zoom, and 0 to reset the view.</span>
+      </p>
+      <p id="gallery-feedback" class="sr-only" role="status"></p>
       <noscript>Enable JavaScript to explore the interactive library.</noscript>
     </section>
     <section class="features">

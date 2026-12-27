@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="How a Pour node publishes boards, verifies a handle and keeps the source attached when someone repours an item.">
+  <meta name="description" content="Publish Pour boards, refresh a verified handle and share social preview images and a public feed.">
   <title>Open Node Protocol — Pour</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles/site.css">
@@ -17,7 +17,6 @@
       <a href="/#discover">Discover</a>
       <a href="/docs/" aria-current="true">Docs</a>
       <a href="https://github.com/wlkr-si/pour">GitHub</a>
-      <button id="theme" aria-label="Toggle dark mode" aria-pressed="false"></button>
     </nav>
   </header>
   <main id="main" class="guide">
@@ -36,25 +35,34 @@
         <dt><code>/.well-known/pour.json</code></dt>
         <dd>Start here. The manifest identifies protocol version 1, the handle, node URL, public boards and last update. It also carries the public ownership challenge.</dd>
         <dt><code>/boards/&lt;slug&gt;/board.json</code></dt>
-        <dd>Each board lists images, flows, tags, palette swatches, file hashes and attribution. A board may also include a <code>design.md</code> file beside its manifest.</dd>
+        <dd>Each board lists images, notes, flows, tags, palette swatches, file hashes and attribution. A board can also include a cover item and a <code>design.md</code> file beside its manifest.</dd>
         <dt><code>/blobs/&lt;sha256&gt;</code></dt>
         <dd>The original file. Its address is the SHA-256 digest of its bytes. Previews live at <code>/thumbs/&lt;sha256&gt;</code>.</dd>
         <dt><code>/b/&lt;slug&gt;/</code></dt>
         <dd>The board in a browser. The domain root lists published boards.</dd>
+        <dt><code>/og.png</code> and <code>/b/&lt;slug&gt;/og.png</code></dt>
+        <dd>1200 × 630 PNG social preview cards for the node and for a public board. The pages reference their cards in Open Graph metadata.</dd>
+        <dt><code>/feed.xml</code></dt>
+        <dd>An Atom feed of public boards and up to 50 of their latest saves. Subscribe to the node’s feed URL from any Atom reader.</dd>
       </dl>
       <h2 id="claim">Claim and verify a handle</h2>
       <p>Use a registry where you’re signed in. Set <code>POUR_REGISTRY</code> to its origin and supply the session through <code>POUR_SESSION</code> when required. Replace <code>gallery</code> and <code>https://art.example</code> with your name and HTTPS origin.</p>
       <pre id="claim-handle"><code>pour claim @gallery --node-url https://art.example --json</code></pre>
       <p>Take the returned <code>claim_token</code> and set it as <code>CHALLENGE</code> in your shell. This value will be public. Keep your sign-in credentials out of the manifest.</p>
       <pre id="set-challenge"><code>pour init --handle gallery --node-url https://art.example --claim-token "$CHALLENGE"</code></pre>
-      <p>Serve the updated node or export and upload it again. The registry reads the challenge from your domain when you verify. Repeat verification to refresh the listing.</p>
+      <p>Serve the updated node or export and upload it again. The registry reads the challenge from your domain when you verify.</p>
       <pre id="verify-handle"><code>pour verify @gallery</code></pre>
       <p>The registry indexes public metadata and links. Images come from your host. Keep private boards out of the exported directory and serve only the export, never your library folder.</p>
+      <h2 id="refresh">Refresh a public listing</h2>
+      <p>After updating your public boards, make sure the updated manifest is live. Use the same registry session to refresh the listing for the handle in your local library. Use <code>--handle NAME</code> to select a different handle you manage.</p>
+      <pre id="refresh-listing"><code>pour registry refresh --json</code></pre>
+      <p>The command posts to <code>/api/handles/refresh</code>. The registry fetches the verified node’s manifest and checks its ownership challenge again. Registry operators can run <code>pour registry refresh --all</code> in the registry’s <code>POUR_HOME</code>. Nodes listed under <code>skipped</code> keep their previous listings.</p>
       <h2>Follow and repour</h2>
-      <p>With a registry configured, follow a handle. You can also replace the handle with a node URL. Sync refreshes local board manifests and thumbnails for offline browsing.</p>
+      <p>A short handle resolves through the configured registry. A domain-qualified handle such as <code>@art.example</code> goes directly to <code>https://art.example/.well-known/pour.json</code>. Verified HTTPS nodes can also appear in registry results by domain. Sync refreshes local board manifests and thumbnails for offline browsing.</p>
       <pre id="follow"><code>pour follow @gallery
 pour sync
 pour following --json</code></pre>
+      <pre id="follow-domain"><code>pour follow @art.example</code></pre>
       <p>Repour copies a board’s originals into your library and records their source. To save just one image, append its item ID to the board reference.</p>
       <pre id="repour"><code>pour board create inbox
 pour repour @gallery/studio --into inbox</code></pre>

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Install Pour, save your first image, serve a public board and export a static site.">
+  <meta name="description" content="Install Pour, build a board, capture a flow and share your library from your own domain.">
   <title>Quickstart — Pour</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles/site.css">
@@ -17,7 +17,6 @@
       <a href="/#discover">Discover</a>
       <a href="/docs/" aria-current="true">Docs</a>
       <a href="https://github.com/wlkr-si/pour">GitHub</a>
-      <button id="theme" aria-label="Toggle dark mode" aria-pressed="false"></button>
     </nav>
   </header>
   <main id="main" class="guide">
@@ -41,14 +40,33 @@ pour board create studio --title "Studio references"
 pour save poster.png --board studio --tags print
 pour board show studio</code></pre>
       <p>Boards start private. Pour stores the original file once, even if you save it to several boards. Look in <code>~/.pour</code> for the library, or set <code>POUR_HOME</code> before you run <code>pour init</code> to choose another folder.</p>
+      <h2 id="notes-and-covers">Save a quote and choose a cover</h2>
+      <p>Use <code>pour note</code> to save text as a typography card beside your images. Add an author or source URL when you have one. Use <code>--section</code> on a note or save to group it on the board.</p>
+      <pre id="save-note"><code>pour note "Make each line earn its place." --board studio --section Typography --json</code></pre>
+      <p>Use the item ID from the note or any picture on the board as its cover.</p>
+      <pre id="choose-cover"><code>pour board cover studio "$ITEM_ID"</code></pre>
       <h2>Find it by color</h2>
-      <p>Pour extracts five swatches per image. Search for a red close to one of those swatches using perceptual distance in OkLab.</p>
-      <pre id="search-color"><code>pour search --color '#dc1f3a' --kind save</code></pre>
+      <p>Pour compares palette swatches in OkLab. Search by hex or pass comma-separated hex values to match each color. The dominant swatch determines mood. Available moods are <code>warm</code>, <code>cool</code>, <code>dark</code>, <code>light</code>, <code>vivid</code> and <code>muted</code>. Sort by <code>recent</code>, <code>lightness</code> or <code>hue</code>.</p>
+      <pre id="search-color"><code>pour search --color '#dc1f3a,#f7f5f2' --kind save
+pour search --board studio --mood warm --sort hue</code></pre>
+      <h2 id="capture">Collect from a folder or URL</h2>
+      <p>Start a watch on a folder you choose, then drop in an image or a supported video. Pour ingests it into the board and deduplicates identical files. Use <code>--once</code> to ingest files already in the folder, or <code>--timeout SEC</code> to stop watching after a set number of seconds.</p>
+      <pre id="watch-folder"><code>mkdir -p pour-inbox
+pour watch pour-inbox --board studio</code></pre>
+      <p><code>pour clip-url</code> screenshots a public HTTP or HTTPS page in an isolated browser. It needs Node.js 22 or later and local Chromium. Set <code>POUR_CHROMIUM</code> if Chromium is installed at a custom path. Use <code>--styleguide</code> to collect computed styles and <code>--flow SLUG</code> to add a screen to a flow.</p>
+      <pre id="capture-url"><code>pour clip-url https://example.com --board studio --styleguide</code></pre>
+      <p>If you moved the Pour executable away from its source tree, set <code>POUR_CAPTURE_ADAPTER</code> to the path of <code>engine/capture.mjs</code>.</p>
+      <h2 id="clipper">Set up the Chromium clipper</h2>
+      <p>Download the <a href="https://github.com/wlkr-si/pour/tree/main/clipper">Manifest V3 clipper</a> from the Pour source. In Chrome or Chromium, open <code>chrome://extensions</code>, turn on Developer mode and load the unpacked <code>clipper</code> folder.</p>
+      <pre id="start-clipper"><code>pour serve --port 4190</code></pre>
+      <p>Open the extension popup, enter port <code>4190</code> and the token from <code>$POUR_HOME/clipper.token</code>, then select a board in <strong>Save to</strong>. With the default library the token is at <code>~/.pour/clipper.token</code>. Keep the token private and this server on loopback.</p>
+      <h3>Record a Mobbin-style flow</h3>
+      <p>In <strong>Flow recorder</strong>, enter a flow name and an app, then select <strong>Start flow</strong>. Navigate through the site and use <strong>Capture step</strong> or the default <kbd>Alt+Shift+P</kbd> shortcut on each screen. Add a screen name or caption in the popup when needed. Each capture saves an image. Select <strong>Finish flow</strong> to save the ordered sequence.</p>
       <h2>Preview a public board</h2>
       <p>Check the originals and source URLs first. Once you publish a board, both are included in the site. The default server listens only on your computer.</p>
       <pre id="serve-board"><code>pour board publish studio
 pour serve --port 4190</code></pre>
-      <p>Open <code>http://127.0.0.1:4190/b/studio/</code> in a browser. Stop the preview with Control-C.</p>
+      <p>Open <code>http://127.0.0.1:4190/b/studio/</code> in a browser. The board’s social preview is at <code>/b/studio/og.png</code>. The node’s preview is at <code>/og.png</code>. Stop the server with Control-C.</p>
       <h2>Export a static site</h2>
       <p>Choose a new or empty directory. Upload its contents to the root of your own site, including the hidden <code>.well-known</code> folder. Run the export again whenever you want to publish changes.</p>
       <pre id="export-site"><code>pour export --static public-site</code></pre>

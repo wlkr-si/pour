@@ -27,7 +27,7 @@
   --mark: url(/pour-mark-light.svg);
   --margin: 16px;
   --gutter: 12px;
-  --cols: 2;
+  --grid-cols: 2;
   --height: 56px;
   --button: 36px;
   --display: 44px;
@@ -68,16 +68,16 @@
   --mark: url(/pour-mark-dark.svg);
 }
 @media (min-width: 600px) {
-  :root { --margin: 24px; --gutter: 20px; --cols: 3; --height: 64px; --screens: 2; --gap: 24px }
+  :root { --margin: 24px; --gutter: 20px; --grid-cols: 3; --height: 64px; --screens: 2; --gap: 24px }
 }
 @media (min-width: 900px) {
   :root { --margin: 32px; --gutter: 32px; --screens: 4 }
 }
 @media (min-width: 1200px) {
-  :root { --margin: 48px; --gutter: 48px; --cols: 4; --display: 64px; --leading: 68px; --screens: 5 }
+  :root { --margin: 48px; --gutter: 48px; --grid-cols: 4; --display: 64px; --leading: 68px; --screens: 5 }
 }
 @media (min-width: 1680px) {
-  :root { --margin: 64px; --cols: 5; --screens: 6 }
+  :root { --margin: 64px; --grid-cols: 5; --screens: 6 }
 }
 @media (max-width: 599px), (pointer: coarse) {
   :root { --button: 44px }
@@ -141,22 +141,50 @@ code, pre { font: 400 12px/16px "Geist Mono", monospace }
 .install:hover span { text-decoration: underline; text-underline-offset: 3px }
 .intro { margin: 48px 0 24px }
 .intro p { margin-top: 8px }
-.tools { gap: 12px; flex-wrap: wrap; padding-bottom: 24px }
+.tools { gap: 12px 16px; flex-wrap: wrap; padding-bottom: 12px }
 #views, #steps { gap: 24px }
 #views button, #steps button { padding: 0; background: transparent }
 #views [aria-pressed=true], #steps [aria-pressed=true] { text-decoration: underline; text-underline-offset: 6px }
-.swatch { width: 34px; padding: 0 }
+.swatch { width: var(--button); padding: 0 }
 .swatch:is(:hover,:active) { background: transparent }
 .swatch:not(#color-all)::before { content: ""; width: 20px; height: 20px; background: var(--color); border: 1px solid var(--over-picture-edge); border-radius: 50% }
 .swatch:is(:hover,[aria-pressed=true])::before { outline: 1px solid var(--focus); outline-offset: 3px }
 #color-all { margin-right: 8px; color: var(--text-secondary) }
 #color-all[aria-pressed=true] { color: var(--text-primary); text-decoration: underline; text-underline-offset: 6px }
-.wall { position: relative }
+#zoom { display: flex }
+#zoom button { width: var(--button); padding: 0; font-size: 18px }
+#zoom #zoom-reset { width: 56px; font-size: 12px; font-variant-numeric: tabular-nums }
+#zoom [aria-disabled=true] { color: var(--text-tertiary); cursor: default; background: transparent }
+.wall {
+  position: relative;
+  height: clamp(420px, 45vw, 550px);
+  overflow: clip;
+  background: var(--surface-sunken);
+  outline: 1px solid var(--line-hairline);
+  outline-offset: -1px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.wall.panning, .wall.panning .tile { cursor: grabbing }
+.wall:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px }
+.wall-stage { position: absolute; inset: 0 auto auto 0; transform-origin: top left; will-change: transform }
+#discover { container-type: inline-size }
+.grid { position: relative; --width: calc((100cqw - (var(--grid-cols) - 1) * var(--gutter)) / var(--grid-cols)) }
+.grid .tile { width: var(--width); left: calc(var(--column) * (var(--width) + var(--gutter))); top: calc(var(--y) * var(--width) + var(--row) * var(--gutter)) }
+.gallery-help { margin-top: 8px; color: var(--text-secondary); font-size: 12px; line-height: 16px }
+.touch-help { display: none }
+@media (pointer: coarse) {
+  .touch-help { display: inline }
+  .pointer-help { display: none }
+}
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
 .tile { display: block; position: absolute; border-radius: 0; padding: 0; min-height: 0; background: var(--control-hover) }
 .tile img { pointer-events: none }
+.wall .tile:focus-visible { z-index: 1 }
 .tile .note { display: none }
 @media (min-width: 900px) and (hover:hover) {
-  .wall .tile:is(:hover,:focus-visible) .note { position: absolute; top: calc(100% + 8px); width: 100%; display: flex; gap: 4px; align-items: center; font: 400 12px/16px Geist, sans-serif }
+  :is(.grid, .wall:not(.panning)) .tile:is(:hover,:focus-visible) .note { position: absolute; top: calc(100% + 8px); width: 100%; display: flex; gap: 4px; align-items: center; font: 400 12px/16px Geist, sans-serif }
   .note i { background: var(--color); border-radius: 50%; width: 8px; height: 8px }
   .note i:first-child { margin-left: auto }
 }
@@ -221,12 +249,16 @@ article:only-child { grid-column: 1/-1; justify-self: center; width: min(100%,68
   .pinboard .tile { width: 24% }
   .features { margin-top: 96px }
 }
+@media (max-width: 799px) {
+  #colors { order: 1; width: 100%; overflow-x: auto; padding: 4px; scrollbar-width: thin }
+  #colors .swatch { flex: 0 0 var(--button); margin: 0 }
+}
 @media (max-width: 599px) {
-  .tools { padding-bottom: 12px; gap: 4px }
-  #colors { justify-content: space-between; width: 100% }
+  .tools { gap: 4px }
   #steps { width: 100%; gap: 0 }
   #steps button { width: 44px }
-  #views { width: 100%; gap: 24px }
+  #views { gap: 12px }
+  .wall { height: clamp(320px, 55svh, 440px) }
   .contents { font-size: 13px; gap: 12px }
   .install { gap: 8px; width: 100%; justify-content: space-between }
   .install code { font-size: min(12px,3.25vw) }
@@ -235,6 +267,3 @@ article:only-child { grid-column: 1/-1; justify-self: center; width: min(100%,68
   #install-command .copy { top: auto; bottom: 0 }
   .guide h1 { font-size: 36px; line-height: 40px }
 }
-#discover { container-type: inline-size }
-.wall { --width: calc((100cqw - (var(--cols) - 1) * var(--gutter)) / var(--cols)) }
-.wall .tile { width: var(--width); left: calc(var(--column) * (var(--width) + var(--gutter))); top: calc(var(--y) * var(--width) + var(--row) * var(--gutter)) }

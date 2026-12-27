@@ -1,9 +1,7 @@
 const byId = id => document.getElementById(id)
 const dark = matchMedia("(prefers-color-scheme: dark)")
 const valid = name => /^(?!-)[a-z0-9_-]{2,23}[a-z0-9_]$/.test(name)
-let choice
-try { choice = localStorage.getItem("pour-theme") } catch {}
-document.documentElement.dataset.theme = choice || (dark.matches ? "dark" : "light")
+document.documentElement.dataset.theme = dark.matches ? "dark" : "light"
 
 document.addEventListener("DOMContentLoaded", start)
 
@@ -13,18 +11,22 @@ function start() {
   onScroll()
   addEventListener("scroll", onScroll, {passive:true})
   const theme = byId("theme")
+  let choice
 
   function setTheme(mode) {
     document.documentElement.dataset.theme = mode
-    theme.setAttribute("aria-pressed", mode === "dark")
+    theme?.setAttribute("aria-pressed", mode === "dark")
   }
 
-  setTheme(document.documentElement.dataset.theme)
   dark.onchange = () => { if (!choice) setTheme(dark.matches ? "dark" : "light") }
-  theme.onclick = () => {
-    setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark")
-    choice = document.documentElement.dataset.theme
-    try { localStorage.setItem("pour-theme", choice) } catch {}
+  if (theme) {
+    try { choice = localStorage.getItem("pour-theme") } catch {}
+    setTheme(choice || document.documentElement.dataset.theme)
+    theme.onclick = () => {
+      setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark")
+      choice = document.documentElement.dataset.theme
+      try { localStorage.setItem("pour-theme", choice) } catch {}
+    }
   }
 
   let timer
@@ -233,7 +235,7 @@ function collection() {
     ["Still water", ["#a4badc","#46568c","#faf2df"], print(412, "#a4badc", `
       <circle cx="270" cy="166" r="103" fill="#faf2df"/>
       <path d="M0 204H540V412H0Z" fill="#46568c"/>${repeat(49,i=>`<ellipse cx="${270+Math.sin(i*16)*i}" cy="${204+i*4.45}" rx="${95-i*1.7+Math.sin(i*4)*20}" ry="1.5" fill="#faf2df"/>`)}`,.55)],
-    ["Peeling citrus", ["#fbba29","#224a34","#f0eaD4"], print(550, "#f0ead4", `
+    ["Peeling citrus", ["#fbba29","#224a34","#f0ead4"], print(550, "#f0ead4", `
       <radialGradient id="peel" cx=".28" cy=".26" r=".8"><stop stop-color="#ffe883"/><stop offset=".85" stop-color="#fbab13"/><stop offset="1" stop-color="#ce530d"/></radialGradient>
       <path d="M254 200Q391 21 524 91Q410 203 254 200M254 200Q82 21 18 99Q139 237 254 200" fill="#224a34"/>
       <path d="M264 212L239 104" stroke="#254632" stroke-width="10"/>
@@ -320,111 +322,364 @@ function movePin(node, item) {
   }
 }
 
+function picture(item) {
+  const img = new Image(540, item.height)
+  img.alt = item.title
+  img.src = item.src
+  img.draggable = false
+  img.decoding = "async"
+  return img
+}
+
+function spatialWall(gallery, items, tileFor) {
+  const positions = [
+    [24, 120, 432, "hero"], [480, 16, 370, "wide"], [874, 61, 240, "portrait"],
+    [-255, 188, 255, "compact"], [874, 406, 240, "portrait"], [480, 321, 236, "compact"],
+    [1140, 98, 212, "portrait"], [480, 521, 370, "wide"], [182, 668, 256, "compact"],
+    [1140, 377, 298, "wide"]
+  ]
+  const cards = items.map((item, i) => {
+    const [x, y, w, shape] = positions[i]
+    return { item, shape, x, y, w, h: w * item.height / 540 }
+  })
+  const stage = document.createElement("div")
+  stage.className = "wall-stage"
+  const mounted = new Map()
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)")
+  const zoom = byId("zoom-reset")
+  const minus = byId("zoom-out")
+  const plus = byId("zoom-in")
+  const min = .5, max = 1.6
+  const clamp = (value, low, high) => Math.max(low, Math.min(high, value))
+  let visible = cards, bounds, width, height, base, filtered
+  let current, target, frame, lastTick, gesture
+
+  function constrain(camera) {
+    if (!bounds) return
+    const scale = base * camera.zoom
+    for (const [axis, span, low, high] of [
+      ["x", width, bounds.left, bounds.right], ["y", height, bounds.top, bounds.bottom]
+    ]) {
+      const inset = Math.min(span * .32 / scale, (high - low) / 2)
+      camera[axis] = clamp(camera[axis], low + inset, high - inset)
+    }
+  }
+
+  function draw(time) {
+    frame = 0
+    if (stage.parentNode !== gallery) return
+    const elapsed = lastTick ? time - lastTick : 16
+    lastTick = time
+    const ease = reduceMotion.matches || gesture ? 1 : 1 - Math.exp(-elapsed / 47)
+    let moving = false
+    for (const axis of ["x", "y", "zoom"]) {
+      const delta = target[axis] - current[axis]
+      if (Math.abs(delta) < (axis === "zoom" ? .001 : .16)) current[axis] = target[axis]
+      else {
+        current[axis] += delta * ease
+        moving = true
+      }
+    }
+    const scale = current.zoom * base
+    const x = width / 2 - current.x * scale
+    const y = height / 2 - current.y * scale
+    stage.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${scale})`
+    const intersects = (card, margin) => {
+      const left = x + card.x * scale
+      const top = y + card.y * scale
+      return left < width + margin && top < height + margin &&
+        left + card.w * scale > -margin && top + card.h * scale > -margin
+    }
+    for (const [card, tile] of mounted) {
+      if (visible.includes(card) && intersects(card, 64)) continue
+      if (document.activeElement === tile) gallery.focus({preventScroll: true})
+      tile.remove()
+      mounted.delete(card)
+    }
+    let next = null
+    for (let i = visible.length - 1; i >= 0; i--) {
+      const card = visible[i]
+      if (!intersects(card, 64)) continue
+      let tile = mounted.get(card)
+      if (!tile) {
+        tile = tileFor(card.item)
+        tile.classList.add("wall-card")
+        tile.dataset.shape = card.shape
+        tile.style.left = card.x + "px"
+        tile.style.top = card.y + "px"
+        tile.style.width = card.w + "px"
+        stage.insertBefore(tile, next)
+        mounted.set(card, tile)
+      }
+      const onScreen = intersects(card, -6)
+      if (!onScreen && document.activeElement === tile) gallery.focus({preventScroll: true})
+      tile.tabIndex = onScreen ? 0 : -1
+      next = tile
+    }
+    if (moving && ease !== 1) schedule()
+    else lastTick = 0
+  }
+
+  function schedule() {
+    if (!frame) frame = requestAnimationFrame(draw)
+  }
+
+  function controls() {
+    const percent = Math.round(target.zoom * 100) + "%"
+    zoom.textContent = percent
+    zoom.setAttribute("aria-label", "Reset view, " + percent)
+    minus.setAttribute("aria-disabled", target.zoom === min)
+    plus.setAttribute("aria-disabled", target.zoom === max)
+  }
+
+  function home() {
+    if (filtered && bounds) {
+      const w = bounds.right - bounds.left
+      const h = bounds.bottom - bounds.top
+      const fit = Math.min((width - 40) / w, (height - 40) / h) / base
+      if (fit < min) {
+        const nearest = visible[0]
+        return { x: nearest.x + nearest.w / 2, y: nearest.y + nearest.h / 2, zoom: min }
+      }
+      return {
+        x: (bounds.left + bounds.right) / 2,
+        y: (bounds.top + bounds.bottom) / 2,
+        zoom: Math.min(fit, 1)
+      }
+    }
+    return { x: clamp(225 + (width - 328) * .39, 216, 598), y: 296, zoom: 1 }
+  }
+
+  function measure() {
+    width = gallery.clientWidth
+    height = gallery.clientHeight
+    base = clamp(width / 1060, .64, 1.1)
+  }
+
+  function show(matches, color) {
+    filtered = Boolean(color)
+    visible = matches.map(item => cards[item.index])
+    bounds = visible.length ? {
+      left: Math.min(...visible.map(card => card.x)),
+      top: Math.min(...visible.map(card => card.y)),
+      right: Math.max(...visible.map(card => card.x + card.w)),
+      bottom: Math.max(...visible.map(card => card.y + card.h))
+    } : null
+    if (stage.parentNode !== gallery) gallery.replaceChildren(stage)
+    measure()
+    target = home()
+    current = {...target}
+    controls()
+    cancelAnimationFrame(frame)
+    draw(performance.now())
+  }
+
+  function zoomTo(level, offsetX = 0, offsetY = 0) {
+    const next = clamp(level, min, max)
+    if (next === target.zoom) return false
+    const shift = (1 / target.zoom - 1 / next) / base
+    target.x += offsetX * shift
+    target.y += offsetY * shift
+    target.zoom = next
+    constrain(target)
+    controls()
+    schedule()
+    return true
+  }
+
+  function reset() {
+    target = home()
+    controls()
+    schedule()
+  }
+
+  minus.onclick = () => zoomTo(target.zoom / 1.2)
+  plus.onclick = () => zoomTo(target.zoom * 1.2)
+  zoom.onclick = reset
+  new ResizeObserver(() => {
+    if (stage.parentNode !== gallery || gallery.clientWidth === width && gallery.clientHeight === height) return
+    const atHome = Math.abs(target.x - home().x) < .01 && Math.abs(target.y - home().y) < .01 && target.zoom === home().zoom
+    measure()
+    if (atHome) {
+      target = home()
+      current = {...target}
+      controls()
+    } else constrain(target)
+    schedule()
+  }).observe(gallery)
+
+  gallery.addEventListener("wheel", event => {
+    if (stage.parentNode !== gallery || gesture) return
+    const rect = gallery.getBoundingClientRect()
+    const delta = event.deltaY * [1, 16, height][event.deltaMode]
+    if (zoomTo(target.zoom * Math.exp(-Math.sign(delta) * Math.min(Math.abs(delta), 180) * .0025),
+      event.clientX - rect.left - width / 2, event.clientY - rect.top - height / 2)) {
+      event.preventDefault()
+    }
+  }, {passive: false})
+
+  gallery.addEventListener("pointerdown", event => {
+    if (stage.parentNode !== gallery || event.button !== 0 || !event.isPrimary) return
+    target = {...current}
+    controls()
+    gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, origin: {...current}, moved: false }
+  })
+  gallery.addEventListener("pointermove", event => {
+    if (gesture?.id !== event.pointerId) return
+    if (event.pointerType === "mouse" && event.buttons === 0) {
+      endDrag(event)
+      return
+    }
+    const dx = event.clientX - gesture.x
+    const dy = event.clientY - gesture.y
+    if (!gesture.moved) {
+      if (Math.hypot(dx, dy) < 5) return
+      gesture.moved = true
+      gallery.setPointerCapture(event.pointerId)
+      gallery.classList.add("panning")
+    }
+    const scale = base * gesture.origin.zoom
+    target.x = gesture.origin.x - dx / scale
+    target.y = gesture.origin.y - dy / scale
+    constrain(target)
+    current = {...target}
+    schedule()
+  })
+  function endDrag(event) {
+    if (gesture?.id !== event.pointerId) return
+    gesture = null
+    gallery.classList.remove("panning")
+  }
+  for (const type of ["pointerup", "pointercancel"]) gallery.addEventListener(type, endDrag)
+  gallery.addEventListener("lostpointercapture", event => { if (event.target === gallery) endDrag(event) })
+  gallery.addEventListener("pointerleave", event => { if (gesture && !gesture.moved) endDrag(event) })
+  gallery.addEventListener("keydown", event => {
+    if (stage.parentNode !== gallery || event.ctrlKey || event.metaKey || event.altKey) return
+    const offset = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key]
+    if (offset) {
+      const step = (event.shiftKey ? 192 : 96) / (base * target.zoom)
+      target.x += offset[0] * step
+      target.y += offset[1] * step
+      constrain(target)
+      schedule()
+    } else if (event.key === "+" || event.key === "=") plus.click()
+    else if (event.key === "-" || event.key === "−") minus.click()
+    else if (event.key === "0") reset()
+    else return
+    event.preventDefault()
+  })
+  return show
+}
+
+function linearGrid(gallery, items, tileFor) {
+  const count = Number(getComputedStyle(gallery).getPropertyValue("--grid-cols"))
+  const columns = Array.from({length: count}, () => ({height: 0, rows: 0}))
+  for (const item of items) {
+    const column = columns.reduce((a, b) => b.height + .1 * b.rows < a.height + .1 * a.rows - .02 ? b : a)
+    const tile = tileFor(item)
+    tile.style.setProperty("--column", columns.indexOf(column))
+    tile.style.setProperty("--row", column.rows++)
+    tile.style.setProperty("--y", column.height)
+    column.height += item.height / 540
+    gallery.append(tile)
+  }
+  const filled = columns.filter(c => c.rows)
+  if (filled.length) {
+    gallery.style.height = "max(" + filled.map(c => `calc(${c.height} * var(--width) + ${c.rows - 1} * var(--gutter))`).join(", ") + ")"
+  }
+}
+
 function demo() {
   const items = collection()
   const gallery = byId("gallery")
   const colors = byId("colors")
   const dialog = byId("inspector")
+  const showWall = spatialWall(gallery, items, item => tileFor(item, false))
   let view = "wall", filter = ""
   const filters = ["", "#ec4219", "#f8b32e", "#94a347", "#1841ce", "#af91cf", "#f4a8bc", "#231f1d", "#eae4d7"]
-  filters.forEach(hex => {
+  for (const hex of filters) {
     const node = swatch("color-" + (hex.slice(1) || "all"), hex, () => {
       filter = filter === hex ? "" : hex
       render()
     })
     node.dataset.color = hex
     colors.append(node)
-  })
+  }
   byId("close").onclick = () => dialog.close()
   dialog.onclick = event => { if (event.target === dialog) dialog.close() }
   function inspect(item) {
     byId("title").textContent = item.title
-    byId("art").replaceChildren(byId("save-" + item.index).firstChild.cloneNode())
+    byId("art").replaceChildren(picture(item))
     byId("palette").replaceChildren(...item.colors.map(hex => swatch("detail-" + hex.slice(1), hex, () => {
       dialog.close()
       filter = hex
       render()
-      byId("color-all").focus()
+      gallery.focus({preventScroll:true})
     })))
-    dialog.dataset.item = item.index
     dialog.showModal()
   }
+  function tileFor(item, pin) {
+    const tile = button("save-" + item.index, item.title + (pin ? ". Drag or use arrow keys to move." : ""), event => {
+      if (tile.dataset.moved && event.detail) return
+      inspect(item)
+    })
+    tile.className = "tile"
+    tile.append(picture(item))
+    if (pin) {
+      tile.addEventListener("pointerdown", () => delete tile.dataset.moved)
+      movePin(tile, item)
+    } else {
+      const note = document.createElement("span")
+      note.className = "note"
+      note.textContent = item.title
+      for (const color of item.colors) {
+        const dot = document.createElement("i")
+        dot.style.setProperty("--color", color)
+        note.append(dot)
+      }
+      tile.append(note)
+    }
+    return tile
+  }
   function render() {
-    gallery.removeAttribute("style")
+    gallery.style.removeProperty("height")
     gallery.className = view
-    gallery.replaceChildren()
+    gallery.tabIndex = view === "wall" ? 0 : -1
+    gallery.setAttribute("aria-label", {wall:"Example wall", grid:"Example grid", pinboard:"Example pinboard", flows:"Example flow"}[view])
+    if (view === "wall") gallery.setAttribute("aria-describedby", "gallery-help")
+    else gallery.removeAttribute("aria-describedby")
     colors.hidden = view === "flows"
-    byId("steps").hidden = !colors.hidden
+    byId("steps").hidden = view !== "flows"
+    byId("zoom").hidden = byId("gallery-help").hidden = view !== "wall"
     for (const node of byId("views").children) node.setAttribute("aria-pressed", node.dataset.view === view)
     for (const node of colors.children) node.setAttribute("aria-pressed", node.dataset.color === filter)
-    if (view === "flows") return flow(gallery, items)
+    if (view !== "wall") gallery.replaceChildren()
+    if (view === "flows") {
+      byId("gallery-feedback").textContent = ""
+      return flow(gallery, items)
+    }
     const target = filter && oklab(filter)
     const visible = target ? items.map(item => ({item, score: Math.min(...item.labs.map(lab => distance(target, lab)))}))
-      .filter(match => match.score <= .145).sort((a,b) => a.score - b.score).map(match => match.item) : items
-    const cols = parseInt(getComputedStyle(gallery).getPropertyValue("--cols"))
-    const columns = Array.from({ length: cols }, () => ({ y: 0, count: 0 }))
+      .filter(match => match.score <= .14).sort((a,b) => a.score - b.score).map(match => match.item) : items
+    byId("gallery-feedback").textContent = filter ? `${visible.length} of ${items.length} pictures near ${filter}` : ""
+    if (view === "wall") return showWall(visible, filter)
+    if (view === "grid") return linearGrid(gallery, visible, item => tileFor(item, false))
+    const positions = [[4,8,-7],[34,12,6],[74,5,5],[52,30,-7],[21,40,4],[5,64,-5],[74,60,-8],[42,72,6],[52,2,4],[29,68,-8]]
     visible.forEach((item, i) => {
-      const pin = view === "pinboard"
-      const tile = button("save-" + item.index, item.title + (pin ? ". Drag or use arrow keys to move." : ""), event => {
-        if (tile.dataset.moved && event.detail) return
-        inspect(item)
-      })
-      tile.className = "tile"
-      const img = new Image()
-      img.alt = item.title
-      img.width = 540
-      img.height = item.height
-      img.src = item.src
-      img.draggable = false
-      tile.append(img)
-      if (pin) {
-        const positions = [[4,8,-7],[34,12,6],[74,5,5],[52,30,-7],[21,40,4],[5,64,-5],[74,60,-8],[42,72,6],[52,2,4],[29,68,-8]]
-        const [x,y,tilt] = positions[i]
-        tile.style.cssText = "left:" + x + "%;top:" + y + "%;rotate:" + tilt + "deg"
-        gallery.append(tile)
-        tile.addEventListener("pointerdown", () => delete tile.dataset.moved)
-        if (item.position) [tile.style.left, tile.style.top] = item.position
-        movePin(tile, item)
-      } else {
-        const shortest = columns.reduce((a,b) => b.y + .1*b.count < a.y + .1*a.count - .02 ? b : a)
-        const note = document.createElement("span")
-        note.className = "note"
-        note.textContent = item.title
-        for (const color of item.colors) {
-          const dot = document.createElement("i")
-          dot.style.setProperty("--color",color)
-          note.append(dot)
-        }
-        tile.append(note)
-        tile.style.setProperty("--column",columns.indexOf(shortest))
-        tile.style.setProperty("--row",shortest.count++)
-        tile.style.setProperty("--y",shortest.y)
-        shortest.y += item.height / 540
-        gallery.append(tile)
-      }
+      const tile = tileFor(item, true)
+      const [x,y,tilt] = positions[i]
+      tile.style.cssText = "left:" + x + "%;top:" + y + "%;rotate:" + tilt + "deg"
+      if (item.position) [tile.style.left, tile.style.top] = item.position
+      gallery.append(tile)
     })
-    if (view === "wall") {
-      gallery.style.height = "max(" + columns.filter(c => c.count).map(c => "calc(" + c.y + " * var(--width) + " + (c.count - 1) + " * var(--gutter))").join(",") + ")"
-    }
   }
   for (const tab of byId("views").children) tab.onclick = () => {
     if (view === tab.dataset.view) return
     view = tab.dataset.view
     render()
   }
-  for (const width of [600,900,1200,1680]) matchMedia("(min-width:" + width + "px)").onchange = () => { if (view === "wall") render() }
-  document.addEventListener("keydown", event => {
-    if (view !== "wall" || !["ArrowRight","ArrowLeft","ArrowUp","ArrowDown"].includes(event.key)) return
-    const tiles = Array.from(gallery.children)
-    const position = tiles.indexOf(dialog.open ? byId("save-" + dialog.dataset.item) : document.activeElement)
-    if (position < 0) return
-    event.preventDefault()
-    const cols = parseInt(getComputedStyle(gallery).getPropertyValue("--cols"))
-    const step = { ArrowLeft:-1, ArrowRight:1, ArrowUp:-cols, ArrowDown:cols }[event.key]
-    const next = tiles[position + step]
-    if (!next) return
-    if (dialog.open) { dialog.close(); next.focus(); next.click() }
-    else next.focus()
-  })
+  for (const width of [600, 1200, 1680]) {
+    matchMedia(`(min-width: ${width}px)`).addEventListener("change", () => { if (view === "grid") render() })
+  }
   render()
 }
