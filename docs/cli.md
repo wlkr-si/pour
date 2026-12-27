@@ -293,7 +293,9 @@ pour import --from markdown DIRECTORY/boards/SLUG.md --board TARGET [--dry-run]
 
 Choose a new or empty destination directory. The export writes `index.md`, `boards/SLUG.md` for each exported board, and one verified copy of each original under `assets/HASH.EXT`. Board files use YAML frontmatter and include sections, notes, design rationale, flow step tables and style-guide summaries. `--board` selects one regular board. By default the export includes every regular board, including private boards and their original media with embedded metadata.
 
-The response includes `changed`, `dry_run`, `directory`, `boards` (an array of slugs) and `assets` (the unique original count). `--dry-run` validates the export and counts the originals without writing the vault. Keep `index.md` and `assets/` in place when importing a board file so Pour can resolve its local media. Markdown import reads supported images and quotes from the exported file.
+The response includes `changed`, `dry_run`, `directory`, `boards` (an array of slugs) and `assets` (the unique original count). `--dry-run` validates the export and counts the originals without writing the vault.
+
+Check the source links and creator credits before sharing a folder. Keep `index.md` and `assets/` in place when importing a board file so Pour can verify its local media. Markdown import reads supported images, their captions and source URLs, and quoted notes with authors. It treats creator links as text and combines identical files. To move a board between libraries with distinct creator records and ordered flows intact, use a `.pourpack` archive.
 
 ## Networking and registry
 

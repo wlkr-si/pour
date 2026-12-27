@@ -127,11 +127,17 @@ priv fn gallery_link(url: str, key: str, website: bool) -> str {
     "<a href=\"${escape(url)}\"$style data-key=\"$key\" rel=\"noreferrer\">$label</a>"
 }
 
-priv fn gallery_credit(source: pour.Source, label: str, key: str) -> str {
+priv fn credit_url(source: pour.Source) -> str {
     let base = credit_base(source) ?? { return "" }
     if !pour.slug(source.board_slug) { return "" }
     let url = "$base/b/${source.board_slug}/"
     if pour.slug(source.item_id) { url.push("?item=${source.item_id}") }
+    url
+}
+
+priv fn gallery_credit(source: pour.Source, label: str, key: str) -> str {
+    let url = credit_url(source)
+    if url.is_empty() { return "" }
     let name = if source.handle.is_empty() { "Original board" } else { "$label @${escape(source.handle)}" }
     "<a href=\"${escape(url)}\" rel=\"noreferrer\" data-key=\"$key\">$name ↗</a>"
 }

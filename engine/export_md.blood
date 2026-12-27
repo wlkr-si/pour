@@ -8,6 +8,23 @@ priv fn md_tokens(mut text: str, name: str, values: Vec<str>) {
     if !values.is_empty() { text.push("- **$name** · ${md_text(std.text.join(values,", "))}\n") }
 }
 
+priv fn md_link_target(url: str) -> bool {
+    if !http_url(url) || url.contains("\\") || url.contains("<") || url.contains(">") || url.split("/")[2].contains("@") || (try http.parse_url(url)).is_err() { return false }
+    for c in url.chars() {
+        if c < 32 || (c >= 127 && c <= 159) || std.text.is_whitespace(c) { return false }
+    }
+    true
+}
+
+priv fn md_link(mut text: str, label: str, url: str) {
+    if md_link_target(url) { text.push("\n$label · <$url>\n") }
+}
+
+priv fn md_credit(mut text: str, label: str, source: pour.Source) {
+    let name = if source.handle.is_empty() { "Original board" } else { "$label @${md_text(source.handle)}" }
+    md_link(mut text,name,credit_url(source))
+}
+
 priv fn md_item(mut text: str, it: pour.Item) fails { Problem } {
     let title = md_text(it.title)
     if it.kind == "note" {
@@ -26,6 +43,9 @@ priv fn md_item(mut text: str, it: pour.Item) fails { Problem } {
         text.push("[$title](../assets/${it.hash}.${extension(it.mime)?})\n")
     }
     if !it.caption.is_empty() { text.push("\n**Design rationale** · ${md_text(it.caption)}\n") }
+    md_link(mut text,"Source",it.source_url)
+    if it.source is .Some(source) { md_credit(mut text,"From",source) }
+    if it.original_source is .Some(original) { md_credit(mut text,"Originally by",original) }
     text.push("\n")
 }
 

@@ -100,6 +100,7 @@ pour board show studio</code></pre>
       <p>Choose a new or empty folder. Export one board, then open the folder as a vault in Obsidian or read the Markdown in any editor.</p>
       <pre id="export-markdown"><code>pour export --markdown ./vault --board studio</code></pre>
       <p>Each board has a Markdown file in <code>boards/</code>. Keep <code>assets/</code> beside it so the pictures load. <strong>Omitting <code>--board</code> includes every regular board, even private ones.</strong> Smart boards stay in Pour.</p>
+      <p>Check source links and creator credits before sharing. Importing a board file back into Pour restores pictures, captions, source URLs and quoted notes. It combines identical files. For a copy with separate creator credits and ordered flows, use a <a href="/docs/protocol.html#bundle">.pourpack archive</a>.</p>
       <h3 id="feed">Import an Atom or RSS feed offline</h3>
       <p>Save the feed as XML and choose a local or private board. Pour turns entries into notes, keeps their source links and imports bundled image enclosures with relative paths. It never fetches remote files.</p>
       <pre id="import-feed"><code>pour import --from feed feed.xml --board studio --dry-run</code></pre>
