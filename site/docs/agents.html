@@ -82,9 +82,11 @@ pour sheet studio --out studio-dark.png --theme dark --cols 3 --palette --json</
       <h3 id="styleguide-sheet">Render the saved style guides</h3>
       <p>For boards with <code>kind</code> set to <code>styleguide</code> on at least one item, call <code>export_styleguide_sheet</code> with <code>board</code> and <code>out</code>. Check <code>items</code> for the guide count and <code>width</code> for the 2400-pixel poster.</p>
       <pre id="styleguide-poster"><code>pour styleguide sheet studio --out guide.png --json</code></pre>
-      <h3 id="font">Read font metadata</h3>
+      <h3 id="font">Read font metadata or export a card</h3>
       <p>Pass a local <code>.ttf</code> or <code>.otf</code> file up to 16 MB to <code>inspect_font</code> as <code>path</code>. It works without a library. Read <code>family</code>, <code>weight_class</code>, <code>italic</code>, <code>glyphs</code> and <code>tables</code>. The <code>license</code> field is empty when the file omits that text.</p>
-      <pre id="inspect-font"><code>pour font Studio-Regular.otf --json</code></pre>
+      <p>Set <code>out</code> to a PNG path to export a 1600 × 900 Font Spec Card. Choose <code>theme</code> as <code>light</code> (default) or <code>dark</code>. Set <code>dry_run</code> to preview the metadata and output path, and set <code>replace</code> to overwrite an existing PNG.</p>
+      <pre id="inspect-font"><code>pour font Studio-Regular.otf --json
+pour font Studio-Regular.otf --out font.png --theme dark --dry-run --json</code></pre>
       <h3 id="storyboard">Check a flow in one image</h3>
       <p>Read the step order with <code>get_flow</code>. In v0.6, use <code>export_flow_sheet</code> with the board, flow and output path to render a numbered storyboard. Compare its captions with the recorded steps.</p>
       <pre id="flow-poster"><code>pour flow sheet studio first-visit --out flow.png --theme dark --json</code></pre>
@@ -148,6 +150,11 @@ pour following --status --json</code></pre>
       <pre id="inspect-palette"><code>pour palette studio --count 8 --json
 pour palette studio --count 8 --out card.png --theme dark --json</code></pre>
       <p>The palette card’s <code>contrast_paper</code> and <code>contrast_obsidian</code> use <code>#F7F6F3</code> and <code>#0B0B0C</code>. Use the unrounded ratios for WCAG 2.1 text ratings. AAA starts at 7:1, AA at 4.5:1 and AA for large text at 3:1. The <a href="#recipes">contrast audit recipe</a> compares the swatches with each other.</p>
+      <h3 id="library-palette">Combine colors across the local library</h3>
+      <p>Call <code>library_palette</code> to combine colors from all local regular boards, including private boards. Each item counts once per board. Smart boards and followed caches are excluded. Choose <code>count</code> from 1 to 8. It defaults to 6, or 5 with <code>cvd: true</code> for color vision simulations and collisions.</p>
+      <p>Set <code>out</code> to write a 1600 × 900 PNG with <code>theme</code> set to <code>light</code> or <code>dark</code>. Preview with <code>dry_run</code> and set <code>replace</code> to overwrite an existing PNG.</p>
+      <pre id="inspect-library-palette"><code>pour palette --all --json
+pour palette --all --cvd --out library-cvd.png --theme dark --dry-run --json</code></pre>
       <h3 id="color">Inspect one color without a library</h3>
       <p>Pass <code>color</code> to <code>inspect_color</code> or run <code>pour color &lt;color&gt;</code>. Use <code>#rgb</code>, <code>#rrggbb</code>, <code>rgb(...)</code> or <code>hsl(...)</code> without alpha. Quote the value in a shell.</p>
       <pre id="inspect-color"><code>pour color "#e93716" --json</code></pre>
@@ -240,7 +247,7 @@ pour pack --all --out library-kit</code></pre>
       <p>Over MCP, give <code>compile_design_md</code> one slug or a comma-separated list in <code>board</code>, or set <code>all</code> to <code>true</code>. Use <code>dry_run</code> to preview. Combined packs stay local. Review source URLs and notes before sharing.</p>
       <p>For a single board, <code>--publish</code> also copies the brief to the board as <code>design.md</code>. Only public boards serve it.</p>
       <h2 id="recipes">Run a confined Psychoscript recipe</h2>
-      <p>Pour v1.12 includes <a href="https://github.com/wlkr-si/pour/tree/main/recipes">20 bundled Psychoscript recipes</a>. Pass the board slug and a script path. These examples use the command-line installer. From a source checkout, set <code>recipes=./recipes</code> instead.</p>
+      <p>Pour v1.13 includes <a href="https://github.com/wlkr-si/pour/tree/main/recipes">20 bundled Psychoscript recipes</a>. Pass the board slug and a script path. These examples use the command-line installer. From a source checkout, set <code>recipes=./recipes</code> instead.</p>
       <pre id="run-recipe"><code>recipes=~/.local/pour/current/recipes
 pour recipe studio "$recipes/contrast-audit.js" --json
 pour recipe studio "$recipes/svg-palette.js" --out palette.svg
@@ -292,9 +299,9 @@ pour recipe studio "$recipes/react-tokens.js" --out tokens.ts</code></pre>
 pour window press tab-flows
 pour window tree --json</code></pre>
       <h2 id="mcp">Connect over MCP</h2>
-      <p>Pour v1.12 exposes 70 MCP tools. Use <code>tools/list</code> to inspect the names and input schemas in your installed version.</p>
+      <p>Pour v1.13 exposes 71 MCP tools. Use <code>tools/list</code> to inspect the names and input schemas in your installed version.</p>
       <details id="mcp-tools">
-        <summary>All 70 tool names</summary>
+        <summary>All 71 tool names</summary>
         <pre id="mcp-tool-names"><code>audit_board
 contrast_matrix
 export_board_deck
@@ -328,6 +335,7 @@ library_stats
 color_harmony
 simulate_palette_cvd
 diff_palettes
+library_palette
 extract_palette
 tag_items
 annotate_save

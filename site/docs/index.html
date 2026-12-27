@@ -114,6 +114,11 @@ pour search --board studio --mood warm --sort hue</code></pre>
       <pre id="palette-card"><code>pour palette studio --out card.png
 pour palette poster.png --count 8 --theme dark --out poster-colors.png</code></pre>
       <p>The 1600 × 900 card defaults to five swatches. Add <code>--count 8</code> for up to eight, as in the board viewer’s <strong>Specimen</strong> tab. Omit <code>--out</code> to inspect the colors without writing a PNG. For a stylesheet or a contrast report, try a <a href="/docs/agents.html#recipes">built-in recipe</a>.</p>
+      <h3 id="library-palette">Combine colors across your library</h3>
+      <p>Run <code>pour palette --all [--cvd] [--out FILE.png]</code> to combine colors from all local regular boards, including private boards. Each item counts once per board. Smart boards and followed caches are excluded. Choose one to eight swatches with <code>--count</code>. The default is six for a specimen and five with <code>--cvd</code>.</p>
+      <pre id="library-palette-card"><code>pour palette --all --out library.png
+pour palette --all --cvd --theme dark --out library-cvd.png</code></pre>
+      <p>Both cards are 1600 × 900 PNGs. Use <code>--dry-run</code> to preview the report and destination before writing. Use <code>--replace</code> to overwrite an existing PNG.</p>
       <h3 id="color-vision">Check which colors look alike</h3>
       <p>Open <strong>Palette</strong> → <strong>Color vision</strong> to see up to five board colors. Read down each column to compare the original with simulations of protanopia, deuteranopia and tritanopia. Dots mark colors that become hard to tell apart. The list below names each pair by its original hex codes.</p>
       <p>Run <code>pour palette &lt;board&gt; --cvd [--out FILE.png]</code> to inspect the pairs or save all four rows as a PNG. Use <code>pour palette-diff &lt;board-a&gt; &lt;board-b&gt; --out diff.png</code> to save a 1600 × 900 poster of the closest matches between two palettes.</p>
@@ -184,7 +189,9 @@ pour watch pour-inbox --board studio</code></pre>
       <pre id="guide-poster"><code>pour styleguide sheet studio --out guide.png</code></pre>
       <h3 id="font">Inspect a font file</h3>
       <p>Run <code>pour font</code> on a local TrueType (<code>.ttf</code>) or OpenType (<code>.otf</code>) file up to 16 MB. Read the family, style, weight, glyph count and any license text the designer included. You can do this before you create a library.</p>
-      <pre id="inspect-font"><code>pour font Studio-Regular.ttf</code></pre>
+      <p>Add <code>--out font.png</code> to export a 1600 × 900 Font Spec Card. The card shows the font’s metadata. It defaults to Paper, and <code>--theme dark</code> selects Obsidian. Use <code>--dry-run</code> to preview the output and <code>--replace</code> to overwrite an existing PNG.</p>
+      <pre id="inspect-font"><code>pour font Studio-Regular.ttf
+pour font Studio-Regular.ttf --out font.png</code></pre>
       <h3 id="crawl">Capture a sequence of pages</h3>
       <p>Use <code>pour crawl</code> to follow links on one site or set <code>--routes</code> to visit paths in a specific order. Each run saves a flow with page titles, URL captions and a shared style guide.</p>
       <pre id="crawl-site"><code>pour crawl https://example.org --board studio --flow first-visit --pages 3</code></pre>
@@ -284,8 +291,8 @@ pour serve --port 4190</code></pre>
       <p>The <a href="https://github.com/wlkr-si/pour/blob/main/docs/self-hosting.md">self-hosting guide</a> covers release installation, a Linux service, GitHub Pages and Cloudflare Pages.</p>
       <p>Once the files are live, <a href="/docs/protocol.html#verify-node">check the public node</a>. To keep a copy of another creator’s originals, <a href="/docs/protocol.html#mirror">mirror their node</a>.</p>
       <h2 id="agents">Work with a coding agent</h2>
-      <p>Pour v1.12 includes <a href="/docs/agents.html#mcp-tools">70 MCP tools</a>. <a href="/docs/agents.html#svg">Export an editable SVG board sheet</a> or <a href="/docs/agents.html#save-smart">save a ranked search as a smart board</a>. Use <a href="/docs/agents.html#color"><code>inspect_color</code></a> for a single swatch or <a href="/docs/agents.html#palette-diff"><code>diff_palettes</code></a> for a comparison poster. Ask an agent to <a href="/docs/agents.html#design-tokens">import CSS or DTCG design tokens</a>, preview a <a href="/docs/agents.html#deck">carousel deck</a>, count <a href="/docs/agents.html#facets">library facets</a>, <a href="/docs/agents.html#sample">sample an image</a> or prepare a <a href="/docs/agents.html#digest">weekly digest</a>.</p>
-      <p>Use <code>audit_board</code> to check a board, <code>export_single_file_board</code> to preview an offline copy or <code>inspect_font</code> to read a typeface’s details.</p>
+      <p>Pour v1.13 includes <a href="/docs/agents.html#mcp-tools">71 MCP tools</a>. <a href="/docs/agents.html#svg">Export an editable SVG board sheet</a> or <a href="/docs/agents.html#save-smart">save a ranked search as a smart board</a>. Use <a href="/docs/agents.html#color"><code>inspect_color</code></a> for a single swatch or <a href="/docs/agents.html#palette-diff"><code>diff_palettes</code></a> for a comparison poster. Ask an agent to <a href="/docs/agents.html#design-tokens">import CSS or DTCG design tokens</a>, preview a <a href="/docs/agents.html#deck">carousel deck</a>, count <a href="/docs/agents.html#facets">library facets</a>, <a href="/docs/agents.html#sample">sample an image</a> or prepare a <a href="/docs/agents.html#digest">weekly digest</a>.</p>
+      <p>Use <code>audit_board</code> to check a board, <code>export_single_file_board</code> to preview an offline copy or <a href="/docs/agents.html#font"><code>inspect_font</code></a> to export a font metadata card. Use <a href="/docs/agents.html#library-palette"><code>library_palette</code></a> to inspect or export colors across the local library.</p>
       <p>Choose from <a href="/docs/agents.html#recipes">20 bundled Psychoscript recipes</a>. Use <code>ios-uikit.js</code> for adaptive Apple colors, <code>android-compose.js</code> for Material 3 color schemes or <code>changelog-md.js</code> for a Markdown design changelog. The catalog also includes accessibility reports, SVG contrast grids and TypeScript themes.</p>
       <p><a href="/docs/protocol.html">Connect your domain and handle →</a></p>
     </article>

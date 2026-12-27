@@ -107,7 +107,7 @@ pour flow sheet studio first-visit --out flow.png</code></pre>
       <h3 id="audit">Check published swatches</h3>
       <p>On live nodes and static sites, <strong>Palette</strong> → <strong>Accessibility check</strong> reads the board manifest in the browser. It checks AA contrast on Paper (<code>#F5F4F1</code>) and Obsidian (<code>#181817</code>) and flags swatches less than 0.04 apart in OkLab. <strong>Copy audit command</strong> gives you a command for the full <a href="/docs/agents.html#audit">local report</a>.</p>
       <pre id="local-audit"><code>pour audit studio</code></pre>
-      <p>The MCP tools <code>audit_board</code>, <code>export_single_file_board</code> and <code>inspect_font</code> run locally, as do all <a href="/docs/agents.html#recipes">20 bundled Psychoscript recipes</a>. To inspect a local <code>.ttf</code> or <code>.otf</code> file, run <a href="/docs/#font"><code>pour font Studio-Regular.ttf</code></a>. The font stays on your machine.</p>
+      <p>The MCP tools <code>audit_board</code>, <code>export_single_file_board</code>, <code>inspect_font</code> and <code>library_palette</code> run locally, as do all <a href="/docs/agents.html#recipes">20 bundled Psychoscript recipes</a>. Use <a href="/docs/#font"><code>pour font Studio-Regular.ttf --out font.png</code></a> to export a metadata card. The font and PNG stay local.</p>
       <h3 id="color">Inspect a published color locally</h3>
       <p>On a live or static board, open <strong>Palette</strong> → <strong>Specimen</strong> and focus a swatch. <strong>Copy color command</strong> uses its hex code from the viewer. Run <a href="/docs/#color"><code>pour color &lt;color&gt;</code></a> or call <a href="/docs/agents.html#color"><code>inspect_color</code></a> without a library or a request to the node.</p>
       <pre id="local-color"><code>pour color "#e93716"</code></pre>
@@ -124,11 +124,12 @@ pour palette-diff studio @mono/print --out diff.png</code></pre>
       <p>The <a href="/docs/agents.html#contrast"><code>contrast_matrix</code></a> MCP tool runs in the local library.</p>
       <h3 id="local-reports">Inspect a library or image locally</h3>
       <p><a href="/docs/agents.html#facets"><code>library_facets</code></a> reads the local library or a board. <a href="/docs/agents.html#sample"><code>sample_image</code></a> reads a local image file. Run <code>pour facets [board]</code> or <code>pour sample &lt;file&gt; [--count N]</code> for the same reports from the command line.</p>
+      <p>Use <a href="/docs/#library-palette"><code>pour palette --all [--cvd] [--out FILE.png]</code></a> or <a href="/docs/agents.html#library-palette"><code>library_palette</code></a> to combine colors from all local regular boards, including private boards. Review the exported PNG before sharing it.</p>
       <h3 id="design-tokens">Import tokens before publishing</h3>
       <p>Use a local library to <a href="/docs/#design-tokens">import a style guide</a> from CSS, Tailwind v4 or W3C DTCG JSON. Preview with <code>--dry-run</code>, then remove it to save. If the board is already public, the new style guide can go live as soon as you save it.</p>
       <pre id="local-css-import"><code>pour import --css tokens.css --board system --dry-run</code></pre>
       <pre id="local-dtcg-import"><code>pour import --tokens tokens.json --board system --dry-run</code></pre>
-      <p>Pour v1.12 includes <a href="/docs/agents.html#mcp-tools">70 MCP tools</a> over local stdio. Use <a href="/docs/agents.html#design-tokens"><code>import_css_styleguide</code> or <code>import_dtcg_tokens</code></a> to import design tokens.</p>
+      <p>Pour v1.13 includes <a href="/docs/agents.html#mcp-tools">71 MCP tools</a> over local stdio. Use <a href="/docs/agents.html#design-tokens"><code>import_css_styleguide</code> or <code>import_dtcg_tokens</code></a> to import design tokens.</p>
       <p>Use <a href="/docs/agents.html#save-smart"><code>promote_search_smart_board</code></a> or <code>pour search [QUERY] [filters] --save-smart &lt;slug&gt; [--title TEXT]</code> to create a private smart board. The saved search stays in the local library.</p>
       <h2 id="embed">Embed a board or flow</h2>
       <p>Open the board on its public host. Choose <strong>Export</strong> → <strong>Embed HTML</strong>. If the board has flows, choose the whole board or a single flow under <strong>View</strong>. Copy the iframe into your page.</p>

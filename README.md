@@ -4,16 +4,16 @@ Pour is a local-first visual reference library for screenshots, artwork, UI flow
 
 Publish selected boards through the decentralized [Open Pour Protocol](docs/protocol.md). Your live or static node serves its own media. The registry at [pour.sh](https://pour.sh) resolves `pour.sh/@handle` profiles to creator nodes and indexes public boards for discovery.
 
-## What's in v1.12
+## What's in v1.13
 
 - Arrange references on a spatial canvas or masonry wall and annotate ordered UI flows. Capture images, screenshots, quotes and computed styles with [Chromium Clipper v1.0](#chromium-clipper-v10).
 - Search by text, OkLab color or visual similarity. Promote a query and its filters to a private live smart board with `pour search --save-smart`.
-- Inspect a color with `pour color`, sample a local image with `pour sample` and read TrueType or OpenType metadata with `pour font`. These commands work before you initialize a library.
-- Grade foreground and background pairs in a WCAG contrast matrix with `pour contrast`. Simulate color vision deficiencies with Machado matrices using `pour palette --cvd`.
+- Inspect a color with `pour color`, sample a local image with `pour sample` or read TrueType or OpenType metadata with `pour font`. Use `pour font FILE.ttf --out font.png` to save a 1600 × 900 Font Spec Card. These commands work before you initialize a library.
+- Grade foreground and background pairs in a WCAG contrast matrix with `pour contrast`. Use `pour palette --all [--cvd] [--out FILE.png]` to combine colors from all local regular boards, including private boards. Add `--cvd` for Machado color vision simulations and `--out` for a 1600 × 900 PNG.
 - Import CSS custom properties or W3C Design Tokens Community Group (DTCG) JSON as a style guide with `pour import --css` or `pour import --tokens`. Export either format with `pour export --tokens css` or `pour export --tokens dtcg`.
 - Export a board as a Figma-editable vector layout with embedded image previews using `pour export --svg`. Use `pour export --pdf` for a pure-Blood multi-page PDF lookbook, `pour export --single-file` for self-contained HTML with zero network requests, or `pour deck` for a multi-slide PNG carousel.
 - Recover deleted boards and items, compare board snapshots and verify or restore private `.pourbackup` archives. Follow public nodes, mirror verified originals for offline use and repour references with attribution.
-- Connect a coding agent through the [70-tool stdio MCP server](docs/cli.md#mcp-tools). The [20 bundled Psychoscript recipes](docs/recipes.md) include `ios-uikit.js` for adaptive Apple colors, `android-compose.js` for Material 3 color schemes and `changelog-md.js` for a Markdown design changelog.
+- Connect a coding agent through the [71-tool stdio MCP server](docs/cli.md#mcp-tools). The [20 bundled Psychoscript recipes](docs/recipes.md) include `ios-uikit.js` for adaptive Apple colors, `android-compose.js` for Material 3 color schemes and `changelog-md.js` for a Markdown design changelog.
 
 ## Chromium Clipper v1.0
 

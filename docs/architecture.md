@@ -20,7 +20,7 @@ flowchart LR
 
 ## Source map
 
-This map follows the v1.12 source at `8020474`. Module paths in each table are relative to the directory named above it.
+This map follows the v1.13 source at `0d29165`. Module paths in each table are relative to the directory named above it.
 
 ### Blood core
 
@@ -48,7 +48,8 @@ The modules in [`engine/`](../engine/) connect the core to disk, SQLite, process
 | `capture.blood`, `capture.mjs`, `watch.blood`, `clipper.blood` | Browser capture and its optional Node.js adapter, folder watching and the loopback Clipper API. |
 | `curation.blood`, `dedupe.blood`, `stats.blood`, `contrast.blood`, [`palette_diff.blood`](../engine/palette_diff.blood) | Tags, sections and clustering, duplicate grouping, taste analytics, board contrast reports and palette comparisons. |
 | [`digest.blood`](../engine/digest.blood), [`digest_card.blood`](../engine/digest_card.blood) | Recent library activity summaries and PNG digest cards. |
-| `sheet.blood`, `og.blood`, `lettering.blood` | PNG contact sheets, storyboards, posters, social cards and shared raster lettering. |
+| [`font.blood`](../engine/font.blood) | Standalone SFNT font reads and 1600 × 900 Font Spec Cards, available without a library. |
+| `sheet.blood`, `og.blood`, `lettering.blood` | PNG contact sheets, storyboards, library-wide palette specimens and color vision cards, social cards and shared raster lettering. |
 | [`deck.blood`](../engine/deck.blood), [`deck_output.blood`](../engine/deck_output.blood) | Carousel slide layout and rendering, staged PNG output and replacement checks. |
 | `export_html.blood`, `export_md.blood`, `export_pdf.blood`, [`export_svg.blood`](../engine/export_svg.blood) | Self-contained HTML, Markdown vaults, multi-page PDF lookbooks and Figma-editable SVG board layouts. |
 | `backup.blood`, `bundle.blood`, `merge.blood`, `doctor.blood` | Verified backups and recovery, portable board bundles, library merges and repair. |
@@ -57,13 +58,13 @@ The modules in [`engine/`](../engine/) connect the core to disk, SQLite, process
 | `registry.blood`, `auth.blood`, `limits.blood`, `clerk/verify.mjs` | Handle discovery, authentication, rate limits and the production Clerk adapter. |
 | `daemon.blood`, `window.blood`, `pack.blood` | Unix socket dispatch, Rune window controls, design packs and confined recipe execution. |
 
-PDF export renders saved previews, text and flow steps to pages and writes the PDF in Blood. SVG export writes editable text and vector shapes with embedded PNG previews. The rasterizer, SFNT parser, OkLab math and dHash also run in Blood. The engine uses Blood image and SVG packages for previews and PNG encoding. Standalone font inspection reads SFNT tables directly. Ingested font specimens use ImageMagick for preview generation, and video previews use FFmpeg.
+PDF export renders saved previews, text and flow steps to pages and writes the PDF in Blood. SVG export writes editable text and vector shapes with embedded PNG previews. The rasterizer, SFNT parser, OkLab math and dHash also run in Blood. The engine uses Blood image and SVG packages for previews and PNG encoding. For standalone font inspection, the engine reads the local file and passes its bytes to the core SFNT parser. The engine renders the optional metadata card with shared raster lettering. Ingested font specimens use ImageMagick for preview generation, and video previews use FFmpeg.
 
 ### Clients and assets
 
 | Path | Responsibility |
 | --- | --- |
-| [`cli/`](../cli/) | `main.blood` handles entry and exit status, `describe.blood` exposes the CLI contract, `skill.blood` emits the bundled guide, `mcp.blood` handles stdio JSON-RPC and `tools.blood` defines and dispatches the 70 MCP tools. `package.blood` declares the package. |
+| [`cli/`](../cli/) | `main.blood` handles entry and exit status, `describe.blood` exposes the CLI contract, `skill.blood` emits the bundled guide, `mcp.blood` handles stdio JSON-RPC and `tools.blood` defines and dispatches the 71 MCP tools, including `inspect_font` for metadata and optional PNG cards and `library_palette` for colors across all local regular boards. `package.blood` declares the package. |
 | [`app/src/`](../app/src/) | `main.rs` wires the Rune app, `library.rs` handles library data and socket requests, and `commands.rs` implements the command palette. `brand.rs`, `view.rs`, `art.rs` and `demo.rs` supply the theme, UI elements and demo content. |
 | Rune browsing and curation in `app/src/` | `gallery.rs`, `spatial.rs`, `board.rs`, `flows.rs`, `screens.rs`, `phone.rs`, `search.rs`, `curate.rs`, `smart.rs` and `taxonomy.rs`. |
 | Rune inspection and comparison in `app/src/` | [`color.rs`](../app/src/color.rs), `palette.rs`, `palette/cards.rs`, `palette/contrast.rs`, `palette/harmony.rs`, `palette/vision.rs`, `audit.rs`, `audit/demo.rs`, `compare.rs`, `diff.rs`, `cluster.rs` and `duplicates.rs`. |
@@ -71,7 +72,7 @@ PDF export renders saved previews, text and flow steps to pages and writes the P
 | Rune library and network views in `app/src/` | `activity.rs`, `health.rs`, `trash.rs`, `snapshots.rs`, `profile.rs`, `peers.rs` and `starter.rs`. |
 | [`web/`](../web/) | The nine served assets are `mark.svg`, `styles/pour.css`, `pour.js`, `node.html`, `node.js`, `claim.html`, `claim.js`, `discover.html` and `discover.js`. The creator node renders `node.html` for live and static board pages. The registry uses the claim and discovery assets. |
 | [`clipper/`](../clipper/) | Chromium Manifest V3 extension. `background.js` handles browser actions and the local queue, `content.js` and `styleguide.js` inspect the page, and `popup.html`, `popup.css` and `popup.js` provide capture controls. |
-| [`recipes/`](../recipes/) and [`vendor/psychoscript/`](../vendor/psychoscript/) | 17 shipped scripts and the vendored JavaScript compiler and runtime. Recipes receive board data and tokens. Execution and output are bounded, and scripts have no filesystem, network, clock, randomness or host functions. |
+| [`recipes/`](../recipes/) and [`vendor/psychoscript/`](../vendor/psychoscript/) | 20 shipped scripts and the vendored JavaScript compiler and runtime. Recipes receive board data and tokens. Execution and output are bounded, and scripts have no filesystem, network, clock, randomness or host functions. |
 | [`site/`](../site/) and [`deploy/`](../deploy/) | Static product site and public docs, plus deployment templates and installer for creator nodes and the registry. |
 
 ## Library layout
