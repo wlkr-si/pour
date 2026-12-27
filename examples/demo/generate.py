@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 import json
+import shutil
 
 from PIL import Image, ImageColor, ImageDraw, ImageFilter, ImageFont
 
@@ -448,8 +449,88 @@ def specimens():
     c.save(MONO, "masonry-card.png")
 
 
+def write_json(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def migration_fixtures():
+    migrations = DEMO / "migrations"
+    library = migrations / "sample.library"
+    material_id = "LYQ7M1ATELIER"
+    glass_id = "LYQ7M2OPTICSX"
+    print_id = "LYQ7M3PRINTXX"
+    timestamp = 1751328000000
+    write_json(library / "metadata.json", {
+        "folders": [
+            {"id": material_id, "name": "Material Studies", "children": [
+                {"id": glass_id, "name": "Glass", "children": []},
+            ]},
+            {"id": print_id, "name": "Print References", "children": []},
+        ],
+        "smartFolders": [],
+        "tagsGroups": [{"id": "LYQ7M4FINISHX", "name": "Finish", "tags": ["translucent", "matte"]}],
+        "modificationTime": timestamp,
+    })
+    studies = (
+        ("LYQ7M5BLUEHRX", "blue-hour.png", "Blue Hour", [glass_id], ["cobalt", "translucent"],
+         "The rim holds the light after the center has gone dark."),
+        ("LYQ7M6PAPERWX", "paper-weight.png", "Paper Weight", [print_id, material_id], ["paper", "matte"],
+         "The folded edge gives this small volume its weight."),
+        ("LYQ7M7CLAYSX", "clay-study.png", "Clay Study", [material_id], ["terracotta", "matte"],
+         "A repeated rib catches a narrow line of afternoon light."),
+    )
+    for item_id, filename, name, folders, tags, annotation in studies:
+        source = ASSETS / EDITORIAL / filename
+        item_dir = library / "images" / f"{item_id}.info"
+        with Image.open(source) as image:
+            width, height = image.size
+        write_json(item_dir / "metadata.json", {
+            "id": item_id, "name": name, "ext": "png", "size": source.stat().st_size,
+            "width": width, "height": height, "folders": folders, "tags": tags,
+            "annotation": annotation, "url": f"https://atelier.example/studies/{source.stem}",
+            "isDeleted": False, "modificationTime": timestamp, "lastModified": timestamp,
+        })
+        shutil.copyfile(source, item_dir / f"{name}.png")
+
+    (migrations / "bookmarks.html").write_text("""<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">
+<TITLE>Studio Bookmarks</TITLE>
+<H1>Studio Bookmarks</H1>
+<DL><p>
+    <DT><H3 ADD_DATE="1751328000">Studio References</H3>
+    <DL><p>
+        <DT><H3 ADD_DATE="1751328000">Architecture</H3>
+        <DL><p>
+            <DT><A HREF="https://fieldnotes.example/rooms?light=north&amp;season=winter" ADD_DATE="1751328000" TAGS="daylight,interiors">Rooms &amp; Light</A>
+            <DT><A HREF="https://fieldnotes.example/courtyards" ADD_DATE="1751328000">Courtyard Studies</A>
+        </DL><p>
+        <DT><H3 ADD_DATE="1751328000">Typography</H3>
+        <DL><p>
+            <DT><A HREF="https://type.example/specimens" ADD_DATE="1751328000" TAGS="type">Quiet Specimens</A>
+        </DL><p>
+    </DL><p>
+</DL><p>
+""", encoding="utf-8")
+
+
+def quote_fixtures():
+    quotes = (
+        (EDITORIAL, "Atelier Notebook", "A room gathers its character at the edges of the light.", "architecture"),
+        (EDITORIAL, "Atelier Notebook", "Follow the fold and you can read how the paper was made.", "materials"),
+        (MONO, "Mono Notebook", "A little space around a word gives it time to be read.", "typography"),
+        (MONO, "Mono Notebook", "The measure of a line sets the pace of the page.", "typography"),
+    )
+    write_json(DEMO / "notes" / "quotes.json", [
+        {"board": board, "text": quote, "author": author, "section": "Notebook", "tags": ["editorial", tag]}
+        for board, author, quote, tag in quotes
+    ])
+
+
 if __name__ == "__main__":
     editorial_pngs()
     editorial_svgs()
     onboarding()
     specimens()
+    migration_fixtures()
+    quote_fixtures()

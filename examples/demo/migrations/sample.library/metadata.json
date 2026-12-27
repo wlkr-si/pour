@@ -1,0 +1,32 @@
+{
+  "folders": [
+    {
+      "id": "LYQ7M1ATELIER",
+      "name": "Material Studies",
+      "children": [
+        {
+          "id": "LYQ7M2OPTICSX",
+          "name": "Glass",
+          "children": []
+        }
+      ]
+    },
+    {
+      "id": "LYQ7M3PRINTXX",
+      "name": "Print References",
+      "children": []
+    }
+  ],
+  "smartFolders": [],
+  "tagsGroups": [
+    {
+      "id": "LYQ7M4FINISHX",
+      "name": "Finish",
+      "tags": [
+        "translucent",
+        "matte"
+      ]
+    }
+  ],
+  "modificationTime": 1751328000000
+}

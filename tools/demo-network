@@ -23,9 +23,9 @@ if [ "$#" -gt 2 ]; then usage >&2; exit 2; fi
 
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 demo="$root/examples/demo"
-binary="${1:-${POUR_BIN:-$root/build/pour}}"
-if [[ "$binary" != /* ]]; then binary="$PWD/$binary"; fi
-[ -x "$binary" ] && [ -f "$binary" ] || die "Pour binary is unavailable. Build ./build/pour or pass an executable."
+source_bin="${1:-${POUR_BIN:-$root/build/pour}}"
+if [[ "$source_bin" != /* ]]; then source_bin="$PWD/$source_bin"; fi
+[ -x "$source_bin" ] && [ -f "$source_bin" ] || die "Pour binary is unavailable. Build ./build/pour or pass an executable."
 for dependency in python3 jq curl; do
   command -v "$dependency" >/dev/null || die "Install $dependency to run the demo."
 done
@@ -37,6 +37,7 @@ mkdir -p -- "$scratch"
 scratch=$(cd "$scratch" && pwd -P)
 run=$(mktemp -d "$scratch/run.XXXXXXXX")
 mkdir "$run/logs"
+binary="$run/pour"
 printf 'demo-network: proof files are in %s\n' "$run" >&2
 
 pids=()
@@ -44,11 +45,19 @@ cleanup() {
   local pid
   for pid in ${pids[@]+"${pids[@]}"}; do kill "$pid" 2>/dev/null || true; done
   for pid in ${pids[@]+"${pids[@]}"}; do wait "$pid" 2>/dev/null || true; done
+  rm -f -- "$binary"
 }
 trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+for attempt in 1 2 3; do
+  if cp "$source_bin" "$binary" && cmp -s "$source_bin" "$binary"; then break; fi
+  [ "$attempt" -lt 3 ] || die 'The CLI changed during the copy. Run the demo again after the build.'
+  sleep .1
+done
+chmod 700 "$binary"
 
 unset CLERK_PUBLISHABLE_KEY CLERK_SECRET_KEY CLERK_JWKS_URL POUR_SESSION
 export NO_PROXY=127.0.0.1,localhost
@@ -76,7 +85,7 @@ capture_url="http://127.0.0.1:$capture_port"
 
 command_name() {
   case "$1" in
-    board|flow|registry) printf 'pour %s %s' "$1" "$2" ;;
+    board|bundle|flow|registry|tag) printf 'pour %s %s' "$1" "$2" ;;
     *) printf 'pour %s' "$1" ;;
   esac
 }
@@ -150,6 +159,17 @@ seed_styleguide() {
   cp "$demo/design-briefs/$slug.design.md" "$run/$library/boards/$board/design.md"
 }
 
+seed_notes() {
+  local library=$1 board=$2 record quote author section tags
+  while IFS= read -r record; do
+    quote=$(jq -er '.text' <<< "$record")
+    author=$(jq -er '.author' <<< "$record")
+    section=$(jq -er '.section' <<< "$record")
+    tags=$(jq -er '.tags | join(",")' <<< "$record")
+    pour "$library" note "$quote" --board "$board" --author "$author" --section "$section" --tags "$tags" >/dev/null
+  done < <(jq -c --arg board "$board" '.[] | select(.board == $board)' "$demo/notes/quotes.json")
+}
+
 seed_node() {
   local library=$1 url=$2
   local profile="$demo/nodes/$library.json" name bio record board title description tags asset file flow styleguide
@@ -172,11 +192,14 @@ seed_node() {
     styleguide=$(jq -r '.styleguide // empty' <<< "$record")
     if [ -n "$flow" ]; then seed_flow "$library" "$board" "$flow"; fi
     if [ -n "$styleguide" ]; then seed_styleguide "$library" "$board" "$styleguide"; fi
+    seed_notes "$library" "$board"
     pour "$library" board publish "$board" > "$run/$board.json"
-    require_json '.board.visibility == "public" and (.board.items | length) > 0' \
-      "Board $board is empty or unpublished" "$run/$board.json"
+    require_json '.board as $b | $b.visibility == "public" and ($b.items | length) > 0 and
+      ([$b.items[] | select(.kind == "note") | {text: .note, author, section, tags}] ==
+      [$quotes[0][] | select(.board == $b.slug) | {text, author, section, tags}])' \
+      "Board $board is empty, unpublished, or missing its seeded notes" "$run/$board.json" \
+      --slurpfile quotes "$demo/notes/quotes.json"
   done < <(jq -c '.boards[]' "$profile")
-  pour "$library" status > "$run/$library-status.json"
 }
 
 search_visuals() {
@@ -344,7 +367,9 @@ prove_ingest() {
   require_json '(.board.items | map(.id)) == [$watch[0][1].result.item.id]' \
     'The drop folder did not produce exactly one stored item' "$run/drop-board.json" --slurpfile watch "$run/watch.json"
 
-  printf '%s\n' '<!doctype html><html lang="en"><meta charset="utf-8"><title>Pour Capture Fixture</title><body style="background:#eeeae1;color:#161513"><h1>Local capture</h1></body></html>' > "$page/index.html"
+  capture_page "$page/index.html" 'Pour Capture Fixture' '#eeeae1' '<a href="/materials.html">Materials</a>'
+  capture_page "$page/materials.html" 'Material Studies' '#e4ddd2' '<a href="/light.html">Light</a>'
+  capture_page "$page/light.html" 'Rooms and Light' '#dfe7d8' '<a href="/">Overview</a>'
   python3 -m http.server "$capture_port" --bind 127.0.0.1 --directory "$page" > "$run/logs/capture-server.log" 2>&1 &
   pids+=("$!")
   wait_http "$capture_url/" "$!" "$run/logs/capture-server.log"
@@ -354,6 +379,24 @@ prove_ingest() {
   pour atelier board show "$board" > "$run/capture-board.json"
   require_json 'any(.board.items[]; .id == $clip[0].item.id) and any(.board.items[]; .id == $clip[0].styleguide.id)' \
     'The screenshot and style guide were not stored on the board' "$run/capture-board.json" --slurpfile clip "$run/clip-url.json"
+}
+
+capture_page() {
+  local file=$1 title=$2 ground=$3 link=$4
+  cat > "$file" <<HTML
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>$title</title>
+<body style="margin: 48px; background: $ground; color: #161513; font-family: Georgia, serif">
+  <main>
+    <h1>$title</h1>
+    <nav>$link</nav>
+  </main>
+</body>
+</html>
+HTML
 }
 
 prove_registry_refresh() {
@@ -450,8 +493,6 @@ prove_network() {
   prove_cards_and_feed "$editorial"
   prove_registry_refresh "$mono_pid" "$editorial" "$target_board"
   prove_ingest
-  pour atelier status > "$run/atelier-status.json"
-  pour mono status > "$run/mono-status.json"
   jq -n --arg registry "$POUR_REGISTRY" --arg atelier "$atelier_url" --arg mono "$mono_url" \
     --arg bundle "$exported" --arg hash "$hash" --arg item "$source_id" --arg target "$target_board" \
     --slurpfile cover "$run/cover.json" --slurpfile clip "$run/clip-url.json" --slurpfile batch "$run/refresh-all.json" '{
@@ -470,22 +511,230 @@ prove_network() {
     }' > "$run/network.json"
 }
 
+prove_diff_and_crawl() {
+  local board=walkthrough flow=studio-tour
+  pour mono diff mono-design-system mobile-onboarding-flow > "$run/diff.json"
+  require_json '.diff |
+    .flows == {before:0, after:1, delta:1} and .steps == {before:0, after:5, delta:5} and
+    .fonts.removed == ($guide[0].item.styleguide.fonts | sort) and
+    .saves.removed == ([$left[0].board.items[] | select(.kind == "save") | .hash] | sort) and
+    .saves.added == ([$right[0].board.items[] | select(.kind == "save") | .hash] | sort) and
+    .saves.shared == [] and (.palette | length) > 0 and (.reverse_palette | length) > 0' \
+    'Diff did not report the seeded boards’ content and palette differences' "$run/diff.json" \
+    --slurpfile guide "$run/styleguide-mono.json" --slurpfile left "$run/mono-design-system.json" \
+    --slurpfile right "$run/mobile-onboarding-flow.json"
+
+  pour atelier board create "$board" >/dev/null
+  POUR_CRAWL_TEST_ORIGIN="$capture_url" pour atelier crawl "$capture_url/" --board "$board" --flow "$flow" --pages 3 > "$run/crawl.json"
+  require_json '.changed and
+    [.flow.steps[].screen_name] == ["Pour Capture Fixture", "Material Studies", "Rooms and Light"] and
+    [.flow.steps[].caption] == [($url+"/"), ($url+"/materials.html"), ($url+"/light.html")] and
+    (.styleguide.styleguide.colors | contains(["#eeeae1", "#e4ddd2", "#dfe7d8"]))' \
+    'Crawl did not find all three linked pages or merge their styles' "$run/crawl.json" --arg url "$capture_url"
+  pour atelier board show "$board" > "$run/crawl-board.json"
+  require_json '.board as $b | $crawl[0] as $c | $b.flows == [$c.flow] and
+    any($b.items[]; .id == $c.styleguide.id) and
+    all($c.flow.steps[]; . as $step | any($b.items[]; .id == $step.item_id and .mime == "image/png" and .source_url == $step.caption))' \
+    'The crawl did not persist its ordered flow, screenshots, and style guide' "$run/crawl-board.json" --slurpfile crawl "$run/crawl.json"
+}
+
+prove_migration_and_tokens() {
+  local format source count board key selector output
+  mkdir -p "$run/folder-source/Objects/Paper"
+  cp "$demo/assets/editorial-objects/paper-weight.png" "$run/folder-source/Objects/Paper/Paper Weight.png"
+  for format in folder eagle bookmarks; do
+    board="import-$format"
+    case "$format" in
+      folder) source="$run/folder-source"; count=1 ;;
+      eagle) source="$demo/migrations/sample.library"; count=3 ;;
+      bookmarks) source="$demo/migrations/bookmarks.html"; count=3 ;;
+    esac
+    pour mono board create "$board" >/dev/null
+    pour mono import "$source" --from "$format" --board "$board" > "$run/$board.json"
+    require_json '.changed == true and .imported == $count and .duplicates == 0' \
+      "$format import missed fixture items" "$run/$board.json" --argjson count "$count"
+    pour mono import "$source" --from "$format" --board "$board" > "$run/$board-repeat.json"
+    require_json '.changed == false and .imported == 0 and .duplicates == $count' \
+      "$format import was not idempotent" "$run/$board-repeat.json" --argjson count "$count"
+    pour mono board show "$board" > "$run/$board-board.json"
+    require_json '(.board.items | length) == $count' \
+      "$format import saved the wrong number of items" "$run/$board-board.json" --argjson count "$count"
+  done
+  require_json '.board.items[0] | .kind == "save" and .mime == "image/png" and .section == "Objects/Paper" and .tags == ["Objects", "Paper"]' \
+    'Folder import lost the nested folder information' "$run/import-folder-board.json"
+  require_json 'any(.board.items[]; .title == "Blue Hour" and .mime == "image/png" and .width == 640 and .height == 840 and
+    .section == "Material Studies/Glass" and (.tags | contains(["cobalt", "translucent", "Material Studies", "Glass"])) and
+    .note == "The rim holds the light after the center has gone dark." and .source_url == "https://atelier.example/studies/blue-hour")' \
+    'Eagle import lost image metadata, tags, annotation, or folders' "$run/import-eagle-board.json"
+  require_json 'any(.board.items[]; .kind == "note" and .title == "Rooms & Light" and .section == "Studio References/Architecture" and
+    (.tags | contains(["Studio References", "Architecture", "daylight", "interiors"])) and
+    .source_url == "https://fieldnotes.example/rooms?light=north&season=winter")' \
+    'Bookmarks import lost nested folders, tags, or escaped text and URL values' "$run/import-bookmarks-board.json"
+
+  for format in css tailwind dtcg swiftui rune; do
+    case "$format" in
+      css) output="$run/tokens.css"; selector='^:root'; key='--color-pour-1:' ;;
+      tailwind) output="$run/theme.css"; selector='^@theme'; key='--color-pour-1:' ;;
+      dtcg) output="$run/tokens.json" ;;
+      swiftui) output="$run/Palette.swift"; selector='^import SwiftUI'; key='static let pour1 = Color' ;;
+      rune) output="$run/palette.rs"; selector='^pub const'; key='POUR_1: rune::Color' ;;
+    esac
+    pour mono export --tokens "$format" mono-design-system --out "$output" > "$run/tokens-$format.json"
+    require_json '.changed and .tokens == $output and (.tokens | length) > 0' \
+      "$format token export did not write its output" "$run/tokens-$format.json" --rawfile output "$output"
+    if [ "$format" = dtcg ]; then
+      require_json '.["color-pour-1"] | .["$type"] == "color" and (.["$value"].components | length) == 3' \
+        'DTCG export did not emit a typed color token' "$output"
+    else
+      grep -q -e "$selector" "$output" && grep -Fq -e "$key" "$output" || die "$format export is missing its color token syntax."
+    fi
+  done
+}
+
+prove_bundle_and_merge() {
+  local board=mono-design-system pack="$run/mono.pourpack" hash asset
+  pour mono bundle create "$board" --out "$pack" > "$run/bundle-create.json"
+  require_json '.changed and .entries > 1 and .bytes > 0' 'Bundle creation returned an empty pack' "$run/bundle-create.json"
+  pour transfer init >/dev/null
+  pour transfer bundle import "$pack" --into "$board" > "$run/bundle-import.json"
+  require_json '.changed and .board.new_board and .board.added_items > 0 and .board.copied_files > 0' \
+    'Bundle import did not install the board and assets' "$run/bundle-import.json"
+  pour transfer board show "$board" > "$run/bundle-board.json"
+  require_json '.board.visibility == "private" and .board.items == $source[0].board.items' \
+    'Round-trip lost the board’s saves, notes, or style guide' "$run/bundle-board.json" --slurpfile source "$run/$board.json"
+  cmp -s "$demo/design-briefs/mono.design.md" "$run/transfer/boards/$board/design.md" || die 'Bundle lost the design brief.'
+  hash=$(jq -er '.board.items[] | select(.title == "Surface Tokens") | .hash' "$run/bundle-board.json")
+  asset="blobs/${hash:0:2}/$hash.png"
+  cmp -s "$demo/assets/$board/surface-tokens.png" "$run/transfer/$asset" || die 'Bundle lost the original image bytes.'
+
+  pour transfer-peer init >/dev/null
+  pour transfer-peer bundle import "$pack" --into "$board" >/dev/null
+  pour transfer note 'Local decisions belong beside their references.' --board "$board" >/dev/null
+  pour transfer-peer save "$demo/assets/editorial-objects/chalk-cast.png" --board "$board" --title 'Chalk Cast' > "$run/merge-source.json"
+  pour transfer merge "$run/transfer-peer" --board "$board" > "$run/merge.json"
+  require_json '.changed and (.boards | length) == 1 and .boards[0].added_items == 1 and .boards[0].copied_files > 0' \
+    'Merge did not add the incoming branch’s image' "$run/merge.json"
+  pour transfer board show "$board" > "$run/merge-board.json"
+  require_json '.board.items as $items | ($items | length) == (($base[0].board.items | length) + 2) and
+    ($items | contains($base[0].board.items)) and any($items[]; .note == "Local decisions belong beside their references.") and
+    any($items[]; .id == $source[0].item.id and .hash == $source[0].item.hash)' \
+    'Merge did not preserve both branches and their shared board' "$run/merge-board.json" \
+    --slurpfile base "$run/bundle-board.json" --slurpfile source "$run/merge-source.json"
+  hash=$(jq -er '.item.hash' "$run/merge-source.json")
+  cmp -s "$demo/assets/editorial-objects/chalk-cast.png" "$run/transfer/blobs/${hash:0:2}/$hash.png" || die 'Merge did not copy the incoming blob.'
+  pour transfer merge "$run/transfer-peer" --board "$board" > "$run/merge-repeat.json"
+  require_json '.changed == false' 'Repeated merge reported another change' "$run/merge-repeat.json"
+}
+
+prove_curation() {
+  local library=curation assets="$demo/assets/editorial-objects" id orphan hash
+  pour "$library" init >/dev/null
+  pour "$library" board create inbox >/dev/null
+  pour "$library" board create archive >/dev/null
+  pour "$library" save "$assets/paper-weight.png" --board inbox > "$run/duplicate.json"
+  pour "$library" save "$assets/paper-weight.png" --board archive >/dev/null
+  pour "$library" dedupe --threshold 0 > "$run/dedupe.json"
+  require_json '(.clusters | length) == 1 and (.clusters[0] | map(.board) | sort) == ["archive", "inbox"] and
+    all(.clusters[0][]; .item.hash == $duplicate[0].item.hash)' \
+    'Dedupe did not group the exact copy across boards' "$run/dedupe.json" --slurpfile duplicate "$run/duplicate.json"
+
+  pour "$library" save "$assets/blue-hour.png" --board inbox > "$run/curation-save.json"
+  id=$(jq -er '.item.id' "$run/curation-save.json")
+  pour "$library" board create reviewed --smart --tag reviewed --kind save > "$run/smart-create.json"
+  require_json '.changed and .board.smart.tag == "reviewed" and .board.items == []' \
+    'The smart board did not store its query' "$run/smart-create.json"
+  pour "$library" tag add inbox "$id" --tags reviewed > "$run/tag.json"
+  require_json '.changed and .ids == [$id]' 'Tag did not update the selected save' "$run/tag.json" --arg id "$id"
+  pour "$library" move "$id" --from inbox --to archive --section 'Reviewed Studies' > "$run/move.json"
+  require_json '.changed and .id == $id' 'Move did not update the selected save' "$run/move.json" --arg id "$id"
+  pour "$library" board show inbox > "$run/curation-inbox.json"
+  require_json 'all(.board.items[]; .id != $id)' 'Move left the save in the inbox' "$run/curation-inbox.json" --arg id "$id"
+  pour "$library" board show archive > "$run/curation-archive.json"
+  require_json 'any(.board.items[]; .id == $id and .section == "Reviewed Studies" and (.tags | index("reviewed") != null))' \
+    'Move did not preserve tags and apply the destination section' "$run/curation-archive.json" --arg id "$id"
+  pour "$library" board show reviewed > "$run/smart-board.json"
+  require_json '.board.visibility == "private" and .board.smart.kind == "save" and (.board.items | map(.id)) == [$id]' \
+    'The smart board did not resolve the newly tagged save' "$run/smart-board.json" --arg id "$id"
+
+  pour "$library" save "$assets/clay-study.png" --board inbox > "$run/gc-source.json"
+  id=$(jq -er '.item.id' "$run/gc-source.json")
+  hash=$(jq -er '.item.hash' "$run/gc-source.json")
+  orphan="$run/$library/blobs/${hash:0:2}/$hash.png"
+  pour "$library" item delete "$id" --board inbox >/dev/null
+  pour "$library" item purge "$id" --board inbox --yes >/dev/null
+  pour "$library" doctor > "$run/doctor.json"
+  require_json '.ok and .index_ok and .orphan_scan_complete and .checked_blobs >= 2 and .orphan_blobs == 1' \
+    'Doctor did not confirm the live library and find the orphan' "$run/doctor.json"
+  pour "$library" gc --dry-run > "$run/gc.json"
+  require_json '.dry_run and .changed and .orphan_blobs == 1 and .reclaimable_bytes > 0 and .deleted == 0' \
+    'GC dry-run did not report the purgeable bytes' "$run/gc.json"
+  cmp -s "$assets/clay-study.png" "$orphan" || die 'GC dry-run altered the orphan blob.'
+
+  local quote='Daylight makes a quiet room legible.'
+  jq -n --arg quote "$quote" '{board:"walkthrough-note",text:$quote,author:"Atelier Notebook",tags:["daylight"],section:"Notebook"}' > "$run/note-request.json"
+  pour atelier board create walkthrough-note >/dev/null
+  printf 'Authorization: Bearer %s\n' "$(cat "$run/atelier/clipper.token")" |
+    http_get -H @- -H 'Content-Type: application/json' --data-binary "@$run/note-request.json" "$atelier_url/api/note" > "$run/note-post.json"
+  require_json '.changed and (.item | .kind == "note" and .note == $quote and .author == "Atelier Notebook" and .tags == ["daylight"] and .section == "Notebook")' \
+    'POST /api/note lost its note text or metadata' "$run/note-post.json" --arg quote "$quote"
+  pour atelier board show walkthrough-note > "$run/note-post-board.json"
+  require_json '.board.items == [$posted[0].item]' 'The API did not persist its note' "$run/note-post-board.json" \
+    --slurpfile posted "$run/note-post.json"
+}
+
+prove_milestone() {
+  local issue=$1 proof=$2 requirement name flag
+  shift 2
+  local missing=()
+  for requirement in "$@"; do
+    name=${requirement%%:*}
+    flag=${requirement#*:}
+    if [ "$flag" = "$name" ]; then flag=; fi
+    if ! jq -e --arg name "$name" --arg flag "$flag" \
+      'any(.commands[]; .name == $name and ($flag == "" or (.flags | index($flag) != null)))' "$run/describe.json" >/dev/null; then
+      missing+=("$requirement")
+    fi
+  done
+  if [ "${#missing[@]}" -gt 0 ]; then
+    printf 'demo-network: skipping #%s. The CLI snapshot lacks %s.\n' "$issue" "${missing[*]}" >&2
+    printf '%s\n' "${missing[@]}" | jq -Rn '[inputs] | {status:"skipped", missing:.}' > "$run/issue-$issue.json"
+  else
+    printf 'demo-network: verifying #%s\n' "$issue" >&2
+    "$proof"
+    printf '{"status":"passed"}\n' > "$run/issue-$issue.json"
+  fi
+}
+
+if ! $seed_only; then
+  pour capabilities describe > "$run/describe.json"
+  require_json '(.commands | type) == "array"' 'Pour did not describe its available commands' "$run/describe.json"
+fi
 seed_node atelier "$atelier_url"
 seed_node mono "$mono_url"
 search_visuals
 if $seed_only; then
   printf 'null\n' > "$run/network.json"
+  printf 'null\n' > "$run/milestones.json"
 else
   prove_network
+  prove_milestone 13 prove_diff_and_crawl diff crawl
+  prove_milestone 14 prove_migration_and_tokens import 'export:--tokens'
+  prove_milestone 15 prove_bundle_and_merge 'bundle create' 'bundle import' merge
+  prove_milestone 18 prove_curation 'board create:--smart' dedupe doctor gc 'tag add' move
+  jq -n --slurpfile diff "$run/issue-13.json" --slurpfile migration "$run/issue-14.json" \
+    --slurpfile portability "$run/issue-15.json" --slurpfile curation "$run/issue-18.json" \
+    '{"13": $diff[0], "14": $migration[0], "15": $portability[0], "18": $curation[0]}' > "$run/milestones.json"
 fi
+pour atelier status > "$run/atelier-status.json"
+pour mono status > "$run/mono-status.json"
 jq -n --arg run "$run" --argjson seed_only "$seed_only" \
   --slurpfile atelier "$run/atelier-status.json" --slurpfile mono "$run/mono-status.json" \
   --slurpfile flow "$run/flow-onboarding.json" --slurpfile style "$run/styleguide-mono.json" \
-  --slurpfile visual "$run/visual.json" --slurpfile network "$run/network.json" '{
+  --slurpfile visual "$run/visual.json" --slurpfile network "$run/network.json" --slurpfile milestones "$run/milestones.json" '{
     ok: true, seed_only: $seed_only, run: $run,
     libraries: {"@atelier": ($atelier[0] | {library, boards, items}), "@mono": ($mono[0] | {library, boards, items})},
     onboarding: ($flow[0].flow.steps | map(.screen_name)),
     styleguide: ($style[0].item | {id, title}),
-    visual: $visual[0], network: $network[0]
+    visual: $visual[0], network: $network[0], milestones: $milestones[0]
   }' > "$run/proof.json"
 cat "$run/proof.json"

@@ -1,0 +1,42 @@
+[
+  {
+    "board": "editorial-objects",
+    "text": "A room gathers its character at the edges of the light.",
+    "author": "Atelier Notebook",
+    "section": "Notebook",
+    "tags": [
+      "editorial",
+      "architecture"
+    ]
+  },
+  {
+    "board": "editorial-objects",
+    "text": "Follow the fold and you can read how the paper was made.",
+    "author": "Atelier Notebook",
+    "section": "Notebook",
+    "tags": [
+      "editorial",
+      "materials"
+    ]
+  },
+  {
+    "board": "mono-design-system",
+    "text": "A little space around a word gives it time to be read.",
+    "author": "Mono Notebook",
+    "section": "Notebook",
+    "tags": [
+      "editorial",
+      "typography"
+    ]
+  },
+  {
+    "board": "mono-design-system",
+    "text": "The measure of a line sets the pace of the page.",
+    "author": "Mono Notebook",
+    "section": "Notebook",
+    "tags": [
+      "editorial",
+      "typography"
+    ]
+  }
+]

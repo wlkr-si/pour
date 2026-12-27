@@ -1,0 +1,21 @@
+{
+  "id": "LYQ7M6PAPERWX",
+  "name": "Paper Weight",
+  "ext": "png",
+  "size": 25310,
+  "width": 640,
+  "height": 770,
+  "folders": [
+    "LYQ7M3PRINTXX",
+    "LYQ7M1ATELIER"
+  ],
+  "tags": [
+    "paper",
+    "matte"
+  ],
+  "annotation": "The folded edge gives this small volume its weight.",
+  "url": "https://atelier.example/studies/paper-weight",
+  "isDeleted": false,
+  "modificationTime": 1751328000000,
+  "lastModified": 1751328000000
+}

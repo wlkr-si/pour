@@ -1,0 +1,20 @@
+{
+  "id": "LYQ7M5BLUEHRX",
+  "name": "Blue Hour",
+  "ext": "png",
+  "size": 35825,
+  "width": 640,
+  "height": 840,
+  "folders": [
+    "LYQ7M2OPTICSX"
+  ],
+  "tags": [
+    "cobalt",
+    "translucent"
+  ],
+  "annotation": "The rim holds the light after the center has gone dark.",
+  "url": "https://atelier.example/studies/blue-hour",
+  "isDeleted": false,
+  "modificationTime": 1751328000000,
+  "lastModified": 1751328000000
+}
