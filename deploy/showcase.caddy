@@ -1,0 +1,57 @@
+pour.sh, atelier.pour.sh, mono.pour.sh {
+	root * {$POUR_PUBLIC_FILES:/srv/pour-public/current}/{host}
+	encode zstd gzip
+	@home {
+		method GET HEAD
+		host pour.sh
+		path /
+	}
+	@docs {
+		method GET HEAD
+		host pour.sh
+		path /docs /docs/
+	}
+	rewrite @home /index.html
+	rewrite @docs /docs/index.html
+
+	@picture {
+		method GET HEAD
+		host atelier.pour.sh mono.pour.sh
+		path_regexp picture ^/(blobs|thumbs)/[a-f0-9]{64}$
+		file {
+			try_files {path}.png {path}.jpg {path}.webp
+		}
+	}
+	handle @picture {
+		@original path /blobs/*
+		header @original Content-Security-Policy "sandbox; default-src 'none'"
+		header {
+			Access-Control-Allow-Origin *
+			Cache-Control "public, max-age=31536000, immutable"
+			X-Content-Type-Options nosniff
+		}
+		rewrite * {file_match.relative}
+		file_server
+	}
+
+	@site {
+		method GET HEAD
+		path /index.html /docs/*.html /styles/*.css /scripts/*.js /fonts/*.ttf /fonts/OFL.txt /portfolio/*.webp /favicon.svg /mark.svg /pour-mark-light.svg /pour-mark-dark.svg /og.png /bedroom.jpg /claim.js /discover.js /node.js /pour.js
+		file
+	}
+	handle @site {
+		header X-Content-Type-Options nosniff
+		header Cache-Control "public, max-age=0, must-revalidate"
+		file_server {
+			disable_canonical_uris
+		}
+	}
+
+	handle {
+		reverse_proxy {$POUR_ORIGIN}
+	}
+}
+
+www.pour.sh {
+	redir https://pour.sh{uri} permanent
+}
