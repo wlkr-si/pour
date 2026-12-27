@@ -703,6 +703,17 @@ priv fn upstream_credit(item: pour.Item, local: bool) -> Option<pour.Source> fai
     .Some(credit)
 }
 
+priv fn same_source_flow(local: pour.Flow, incoming: pour.Flow, credited: Set<str>) -> bool {
+    if !local.source_digest.is_empty() { return local.source_digest == incoming.source_digest }
+    if local.steps.is_empty() || local.steps.len() != incoming.steps.len() { return false }
+    if local.slug != incoming.slug && !alternate_name(incoming.slug,local.slug) { return false }
+    for i in 0..local.steps.len() {
+        let id = local.steps[i].item_id.clone()
+        if id != incoming.steps[i].item_id || !credited.contains(id) { return false }
+    }
+    true
+}
+
 priv fn copy_peer(root: str, a: Args, mut b: pour.Board, link: SavedLink, group: str, mut budget: RepourBudget) -> bool needs { World } fails { Problem, std.sys.IoError } {
     let dry = a.dry
     let prior = fingerprint(b)
@@ -766,11 +777,20 @@ priv fn copy_peer(root: str, a: Args, mut b: pour.Board, link: SavedLink, group:
     if !id.is_empty() && !matched { fail missing("No such remote item") }
     if id.is_empty() {
         let merged = Applied { slug:b.slug.clone() }
+        let credited: Set<str> = Set.new()
+        if b.flows.any({ f => f.source_digest.is_empty() }) {
+            for i in 0..before {
+                let .Some(src) = b.items[i].source else { continue }
+                if src.handle == owner && src.node_url == url && src.board_slug == slug && src.item_id == b.items[i].id {
+                    let _ = credited.insert(src.item_id.clone())
+                }
+            }
+        }
         for f in remote.flows {
             let copy = f.clone()
             let source: Vec<str> = [owner.clone(),url.clone(),slug.clone(),f.slug.clone()]
             copy.source_digest = pour.digest(std.json.encode(source))
-            if b.flows.any({ local => local.source_digest == copy.source_digest }) { continue }
+            if b.flows.any({ local => same_source_flow(local,copy,credited) }) { continue }
             copy.id = "${b.slug}-${f.slug}"
             combine_flow(mut b,copy,mut merged)?
         }
