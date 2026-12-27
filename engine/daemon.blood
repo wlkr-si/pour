@@ -1,0 +1,159 @@
+namespace pour.engine
+
+@derive(std.Json)
+priv struct Envelope { args: Vec<str> }
+
+pub fn reading(fd: std.os.Fd, ms: u64) -> str needs { World } fails { Problem, std.sys.IoError } {
+    std.sys.Net.set_nonblocking(fd,true)?
+    let data = std.bytes.Bytes.new()
+    let until = std.sys.Clock.now() + ms*1_000_000
+    loop {
+        let n = try { std.sys.Net.recv(fd,mut data)? } catch {
+            std.sys.IoError { kind,path } => {
+                if !(kind is .WouldBlock) { fail std.sys.IoError { kind,path } }
+                if std.sys.Clock.now() >= until { fail refused("Socket timed out") }
+                std.time.sleep(std.time.millis(3))
+                continue
+            }
+        }
+        if data.len() > 64_000_000 { fail refused("Message too large") }
+        if n == 0 || data.view_of()[data.len()-1] == '\n' { break }
+    }
+    std.sys.Net.set_nonblocking(fd,false)?
+    let line = data.to_str() ?? { fail usage("Expected a UTF-8 request") }
+    if line.is_empty() { fail Problem { code:"not-running",message:"Socket closed" } }
+    line.trim()
+}
+
+pub fn exchange(path: str, body: str) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let fd = std.sys.Unix.connect(path) ?? { fail Problem { code:"not-running",message:"Service is not running" } }
+    defer std.sys.Net.close_quiet(move fd)
+    std.sys.Net.send(fd,"$body\n")?
+    reading(fd,20_000)?
+}
+
+pub fn online(path: str) -> bool needs { std.sys.Net, std.sys.Unix } {
+    let fd = std.sys.Unix.connect(path) ?? { return false }
+    std.sys.Net.close_quiet(move fd)
+    true
+}
+
+priv fn answer(root: str, body: str) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let env = std.json.decode<Envelope>(body) ?? { fail usage("Expected an args array") }
+    let a = parse(env.args)?
+    if !["status","board","save","styleguide","flow","item","delete","restore","purge","search","similar","follow","following","sync","repour","discover","pin"].any({ cmd => cmd == a.word(0) }) { fail usage("Unsupported socket command") }
+    run(root,a)?
+}
+
+priv fn listen(root: str) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let socket = "$root/run/pour.sock"
+    if online(socket) { fail refused("Daemon is already running") }
+    if (try std.sys.Fs.lstat(socket)) is .Ok(st) {
+        if !(st.kind is .Other) || (st.mode & 61440) != 49152 { fail refused("A file occupies the socket path") }
+        std.sys.Fs.remove(socket)?
+    }
+    let server = std.sys.Unix.listen_with_mode(socket,32,384)?
+    defer std.sys.Net.close_quiet(move server)
+    defer { std.sys.Fs.remove(socket) ?? () }
+    std.sys.Stdio.write_out("{\"running\":true,\"changed\":true}\n")?
+    loop {
+        let client = std.sys.Unix.accept(server)?
+        defer std.sys.Net.close_quiet(move client)
+        let line = reading(client,3000) ?? { continue }
+        if line == "{\"args\":[\"stop\"]}" {
+            std.sys.Net.send(client,"{\"running\":false,\"changed\":true}\n") ?? ()
+            break
+        }
+        let result = try { answer(root,line)? } catch {
+            Problem { code,message,.. } => std.json.encode(Problem { code,message }),
+            std.sys.IoError { .. } => std.json.encode(failed("Library operation failed")),
+        }
+        std.sys.Net.send(client,"$result\n") ?? ()
+    }
+    "{\"running\":false,\"changed\":true}"
+}
+
+pub fn launch(program: str, args: Vec<str>, cwd: str, root: str) -> std.sys.IoChild needs { std.sys.Process } fails { std.sys.IoError } {
+    let words: Vec<str> = ["RUNE_OPEN_INACTIVE=1","POUR_HOME=$root",program.clone()]
+    words.append_move(args.clone())
+    std.sys.spawn_io(std.sys.Command { program:"/usr/bin/env",args:words,cwd:cwd.clone(),stdout:.Null,stderr:.Null,timeout_ns:0 },
+        std.sys.SpawnOptions { stdin:.Null,stdout:.Null,stderr:.Null,own_group:true,reset_sigpipe:true,detached:true })?
+}
+
+pub fn detach(move child: std.sys.IoChild) needs { std.sys.Process } fails { std.sys.IoError } {
+    match std.sys.IoChild.detach(move child) {
+        .Ok(_) => (),
+        std.Result.Err { error: std.sys.IoDetachError { child: leftover, error } } => {
+            std.sys.IoChild.abort(move leftover)
+            fail error
+        }
+    }
+}
+
+priv fn stale(socket: str) needs { World } fails { std.sys.IoError } {
+    if (try std.sys.Fs.lstat(socket)) is .Ok(st) && st.kind is .Other && (st.mode & 61440) == 49152 && !online(socket) {
+        std.sys.Fs.remove(socket)?
+    }
+}
+
+pub fn wait_for(socket: str, expected: bool) needs { World } fails { Problem, std.sys.IoError } {
+    for _n in 0..400u64 {
+        if !expected && !online(socket) {
+            stale(socket)?
+            return
+        }
+        if expected && std.sys.Fs.exists(socket)? && online(socket) { return }
+        std.time.sleep(std.time.millis(25))
+    }
+    fail failed("Timed out waiting for socket")
+}
+
+pub fn start(root: str) -> bool needs { World } fails { Problem, std.sys.IoError } {
+    let path = "$root/run/pour.sock"
+    if online(path) { return false }
+    let _ = config(root)?
+    let child = launch(std.sys.Process.self_path()?,["daemon"],"",std.sys.Fs.resolve(root)?)?
+    let ready: Option<()> = try wait_for(path,true)
+    if ready.is_none() {
+        std.sys.IoChild.abort(move child)
+        fail failed("Daemon failed to start")
+    }
+    detach(move child)?
+    true
+}
+
+pub fn stop(root: str) -> bool needs { World } fails { Problem, std.sys.IoError } {
+    let socket = "$root/run/pour.sock"
+    if !online(socket) { return false }
+    let _ = exchange(socket,"{\"args\":[\"stop\"]}")?
+    wait_for(socket,false)?
+    true
+}
+
+pub fn daemon(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let op = a.word(0)
+    let running = online("$root/run/pour.sock")
+    if a.dry { return reply((op != "stop") != running,true,"running",std.json.encode(running)) }
+    if op == "daemon" {
+        let _ = config(root)?
+        return std.sys.Fs.with_lock("$root/run/daemon.lock",.ExclusiveNonBlocking,|| -> str { listen(root)? })?
+    }
+    let changed = if op == "start" { start(root)? } else { stop(root)? }
+    reply(changed,false,"running",std.json.encode(op == "start"))
+}
+
+pub fn pin(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let b = board(root,a.word(1))?
+    let x = std.num.parse_f64(a.get("x")) ?? { fail usage("Specify --x") }
+    let y = std.num.parse_f64(a.get("y")) ?? { fail usage("Specify --y") }
+    if !(x >= -1e7 && x <= 1e7 && y >= -1e7 && y <= 1e7) { fail usage("Invalid coordinates") }
+    for i in 0..b.items.len() {
+        if b.items[i].id != a.word(2) { continue }
+        let changed = !(b.items[i].x is .Some(old) && old == x && b.items[i].y is .Some(top) && top == y)
+        b.items[i].x = .Some(x)
+        b.items[i].y = .Some(y)
+        if changed && !a.dry { persist(root,b)? }
+        return reply(changed,a.dry,"board",std.json.encode(b))
+    }
+    fail missing("Item not found")
+}

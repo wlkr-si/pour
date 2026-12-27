@@ -1,0 +1,216 @@
+namespace pour.engine
+
+priv fn rpc(socket: str, method: str, params: str) -> std.json.Value needs { World } fails { Problem, std.sys.IoError } {
+    let line = exchange(socket,"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$method\",\"params\":$params}")?
+    let v = std.json.Value.parse(line) ?? { fail failed("Inspector returned invalid JSON") }
+    if v.get_view("error") is .Some(err) { fail refused(field(err.to_owned(),"message")) }
+    v.get("result") ?? { fail failed("Missing inspector reply") }
+}
+
+priv fn field(value: std.json.Value, key: str) -> str {
+    if value.get_view(key) is .Some(v) { v.as_str() ?? "" } else { "" }
+}
+
+@derive(std.Json)
+priv struct View {
+    page: str = ""
+    width: u64 = 0
+    height: u64 = 0
+    revision: u64 = 0
+    tree: str = ""
+    path: str = ""
+    changed: bool = false
+}
+
+priv fn inspect(socket: str, target: str) -> View needs { World } fails { Problem, std.sys.IoError } {
+    let result = rpc(socket,"tree","{}")?
+    let v = View {}
+    if result.get_view("revision") is .Some(n) { v.revision = n.as_u64() ?? 0 }
+    let tree = result.get("tree") ?? { fail failed("Missing Rune tree") }
+    if tree.get_view("viewport") is .Some(size) {
+        if size.at_view(0) is .Some(w) { v.width = (w.as_f64() ?? 0.0).to_u64() }
+        if size.at_view(1) is .Some(h) { v.height = (h.as_f64() ?? 0.0).to_u64() }
+    }
+    let elements = tree.get("elements") ?? { fail failed("Missing Rune elements") }
+    let hit: str = ""
+    let action: str = "click"
+    for i in 0..elements.len() {
+        let .Some(item) = elements.at_view(i) else { continue }
+        let e = item.to_owned()
+        let role = field(e,"role")
+        let key = field(e,"key")
+        let label = field(e,"label")
+        let text = field(e,"text")
+        if key == "window" { v.page = std.text.ascii_lower_str(label) }
+        if !key.is_empty() || !label.is_empty() || !text.is_empty() { v.tree.push("$role [$key] $label $text\n") }
+        if !target.is_empty() && key == target {
+            hit = field(e,"path")
+            if role == "textbox" || role == "slider" { action = "focus" }
+        }
+    }
+    if !target.is_empty() {
+        if hit.is_empty() { fail missing("No control named $target") }
+        let _ = rpc(socket,"action","{\"revision\":${v.revision},\"key\":${std.json.encode(hit)},\"action\":\"$action\"}")?
+    }
+    v
+}
+
+priv fn key_event(chord: str) -> str fails { Problem } {
+    let words = std.text.ascii_lower_str(chord).split("+")
+    let event = "{\"type\":\"key\""
+    for i in 0..words.len() {
+        let w = words[i].clone()
+        if i + 1 < words.len() {
+            if !["cmd","ctrl","shift","alt"].any({ k => k == w }) { fail usage("Unknown key modifier") }
+            event.push(",\"$w\":true")
+        } else {
+            let name = match w {
+                "left" => "ArrowLeft", "right" => "ArrowRight", "up" => "ArrowUp", "down" => "ArrowDown", "enter" | "return" => "Enter",
+                "escape" | "esc" => "Escape", "backspace" => "Backspace", "tab" => "Tab", "space" => " ", "delete" => "Delete", "home" => "Home", "end" => "End",
+                _ => { if w.len() != 1 { fail usage("Unknown key") }; w.clone() },
+            }
+            event.push(",\"name\":${std.json.encode(name)}}")
+        }
+    }
+    event
+}
+
+priv fn drive(socket: str, op: str, value: str) needs { World } fails { Problem, std.sys.IoError } {
+    if op == "press" || op == "show" {
+        if value.is_empty() { fail usage("Specify a control key or page") }
+        let key = if op == "show" { "tab-$value" } else { value.clone() }
+        for attempt in 0..24u64 {
+            try {
+                let _ = inspect(socket,key)?
+                break
+            } catch {
+                Problem { code,message,.. } => {
+                    if attempt == 23 || !message.contains("stale tree revision") { fail Problem { code,message } }
+                    let _ = rpc(socket,"input","{\"events\":[{\"type\":\"pointer-leave\"}]}") ?? std.json.Value.Null
+                    std.time.sleep(std.time.millis(50))
+                }
+                _ => ?
+            }
+        }
+    } else if op == "wait" {
+        let _ = rpc(socket,"wait","{\"text\":${std.json.encode(value)},\"timeout\":10}")?
+    } else {
+        let event = match op {
+            "type" => "{\"type\":\"type\",\"every\":0,\"text\":${std.json.encode(value)}}",
+            "key" => key_event(value)?,
+            "scroll" => {
+                let dy = std.num.parse_f64(value) ?? { fail usage("Specify a scroll distance") }
+                let v = inspect(socket,"")?
+                "{\"type\":\"wheel\",\"x\":${v.width/2},\"y\":${v.height/2},\"dy\":${std.json.encode(0.0-dy)}}"
+            }
+            _ => fail usage("Use show, close, tree, shot, press, type, key, scroll or wait"),
+        }
+        let _ = rpc(socket,"input","{\"events\":[$event]}")?
+    }
+    std.time.sleep(std.time.millis(90))
+}
+
+priv fn app_path() -> str needs { World } fails { Problem, std.sys.IoError } {
+    let executable = std.sys.Fs.resolve(std.sys.Process.self_path()?)?
+    let bin = std.path.parent(executable) ?? "."
+    let dir = std.path.parent(bin) ?? "."
+    for path in [std.sys.Env.var("POUR_APP") ?? "", "$dir/MacOS/Pour","$bin/pour-window","$dir/app/target/release/Pour","$dir/app/target/debug/Pour"] {
+        if !path.is_empty() && std.sys.Fs.exists(path)? { return std.sys.Fs.resolve(path)? }
+    }
+    fail missing("Build the Rune window or set POUR_APP")
+}
+
+priv fn window_args(root: str, socket: str, a: Args, page: str) -> Vec<str> fails { Problem } {
+    if !["wall","pinboard","flows","discover"].any({ s => s == page }) { fail usage("Unknown page") }
+    let theme = a.opt("theme","dark")
+    if theme != "light" && theme != "dark" { fail usage("Theme is dark or light") }
+    let size = a.opt("size","1280x800")
+    let dims = size.split("x")
+    if dims.len() != 2 { fail usage("Specify WIDTHxHEIGHT") }
+    for d in dims {
+        let n = std.num.parse_u64(d) ?? 0
+        if n < 240 || n > 8192 { fail usage("Choose a dimension from 240 to 8192") }
+    }
+    let args: Vec<str> = ["--socket","$root/run/pour.sock","--inspect-socket",socket.clone(),"--page",page.clone(),"--theme",theme,"--size",size,"--scale","1"]
+    if a.word(0) == "shot" { args.push("--realtime") } else { args.push("--inspect-background") }
+    args
+}
+
+priv fn snap(root: str, socket: str, path: str, replace: bool) needs { World } fails { Problem, std.sys.IoError } {
+    if !path.ends_with(".png") { fail usage("Choose a PNG file") }
+    if (try std.sys.Fs.lstat(path)) is .Ok(st) && (!replace || !(st.kind is .File)) { fail refused("Choose a new path or use --replace") }
+    let name = "shot-${random_id()?}.png"
+    let temp = "$root/run/$name"
+    defer { std.sys.Fs.remove(temp) ?? () }
+    let _ = rpc(socket,"snap","{\"path\":\"$name\"}")?
+    let bytes = std.sys.Fs.read(temp)?
+    put_bytes(path,bytes)?
+}
+
+priv fn pose(root: str, socket: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    wait_for(socket,true)?
+    std.time.sleep(std.time.millis(150))
+    for step in a.steps {
+        let words = step.split(" ")
+        if words.len() < 2 { fail usage("Use --step 'press KEY'") }
+        drive(socket,words[0],std.text.join(words.slice(1,words.len())," "))?
+    }
+    let v = inspect(socket,"")?
+    v.path = a.word(1)
+    v.changed = true
+    snap(root,socket,v.path,a.opts.contains("--replace"))?
+    if !a.opts.contains("--tree") { v.tree = "" }
+    std.json.encode(v)
+}
+
+priv fn offscreen(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let socket = "$root/run/shot-${std.sys.Process.pid()}.sock"
+    let args = window_args(root,socket,a,a.opt("page","wall"))?
+    let app = app_path()?
+    let started = start(root)?
+    defer { if started { let _ = stop(root) ?? false } }
+    let child = launch(app,args,"$root/run",root)?
+    defer {
+        let _ = rpc(socket,"quit","{\"confirm\":true}") ?? std.json.Value.Null
+        let _ = child.wait_within(1_000_000_000) ?? .None
+        std.sys.IoChild.abort(move child)
+        std.sys.Fs.remove(socket) ?? ()
+    }
+    pose(root,socket,a)?
+}
+
+pub fn window_command(base: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let root = std.sys.Fs.resolve(base)?
+    let socket = "$root/run/window.sock"
+    let op = a.word(1)
+    let arg = a.opt("page",a.word(2))
+    if a.dry { return reply(true,true,"command",std.json.encode(a.word(0))) }
+    if a.word(0) == "shot" { return offscreen(root,a)? }
+    let open = online(socket)
+    if op == "close" {
+        if open {
+            let _ = rpc(socket,"quit","{\"confirm\":true}")?
+            wait_for(socket,false)?
+        }
+        return reply(open,false,"open","false")
+    }
+    if op == "show" && !open {
+        stale(socket)?
+        let page = if arg.is_empty() { "wall" } else { arg.clone() }
+        let args = window_args(root,socket,a,page)?
+        let _ = start(root)?
+        let child = launch(app_path()?,args,"$root/run",root)?
+        let ready: Option<()> = try wait_for(socket,true)
+        if ready.is_none() {
+            std.sys.IoChild.abort(move child)
+            fail failed("Window failed to open")
+        }
+        detach(move child)?
+        std.time.sleep(std.time.millis(150))
+    } else if op == "shot" { snap(root,socket,arg,a.opts.contains("--replace"))? }
+    else if op != "tree" && !(op == "show" && arg.is_empty()) { drive(socket,op,arg)? }
+    let v = inspect(socket,"")?
+    v.changed = op != "tree" && op != "wait" && !(op == "show" && open && arg.is_empty())
+    if op == "shot" { v.path = arg.clone() }
+    std.json.encode(v)
+}

@@ -133,8 +133,12 @@ pub fn item_command(root: str, a: Args) -> str needs { World } fails { Problem, 
     reply(changed, a.dry, "id", std.json.encode(id))
 }
 
-pub fn status(root: str) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+pub fn status(root: str) -> str needs { World } fails { Problem, std.sys.IoError } {
     let init = std.sys.Fs.exists("$root/pour.json")?
+    let running = online("$root/run/pour.sock")
+    let window = "$root/run/window.sock"
+    let open = online(window)
+    let page = if open { (inspect(window,"") ?? View {}).page } else { "" }
     let list: Vec<pour.Board> = if init { boards(root)? } else { [] }
     let items: u64 = 0
     let flows: u64 = 0
@@ -142,7 +146,7 @@ pub fn status(root: str) -> str needs { std.sys.Fs } fails { Problem, std.sys.Io
         items += b.items.len()
         flows += b.flows.len()
     }
-    "{\"version\":\"${pour.VERSION}\",\"library\":${std.json.encode(root)},\"initialized\":$init,\"boards\":${list.len()},\"items\":$items,\"flows\":$flows,\"changed\":false}"
+    "{\"version\":\"${pour.VERSION}\",\"library\":${std.json.encode(root)},\"initialized\":$init,\"running\":$running,\"window_open\":$open,\"page\":${std.json.encode(page)},\"boards\":${list.len()},\"items\":$items,\"flows\":$flows,\"changed\":false}"
 }
 
 priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
@@ -155,6 +159,7 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
         "claim" | "verify" => claim_command(root,a)?,
         "follow" | "following" | "sync" => subscriptions(root,a)?,
         "repour" => repour(root,a)?,
+        "pin" => pin(root,a)?,
         "board" => board_command(root, a)?,
         "save" | "styleguide" => save(root, a)?,
         "flow" => flow_command(root, a)?,
@@ -171,11 +176,13 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
 pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
     if root.is_empty() || root == "/" { fail refused("Choose a private library directory") }
     let cmd = a.word(0)
+    if cmd == "window" || cmd == "shot" { return window_command(root,a)? }
+    if cmd == "daemon" || cmd == "start" || cmd == "stop" { return daemon(root,a)? }
     if cmd == "serve" || (cmd == "registry" && a.word(1) == "serve") { return serve(root,a)? }
     if cmd == "discover" { return discover_command(root,a)? }
     if cmd == "export" { return export_site(root,a)? }
     if cmd == "version" { return "{\"version\":\"${pour.VERSION}\"}" }
-    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status board create|list|show|publish|delete|restore|purge save styleguide flow create|add-step|show item delete|restore|purge search similar reindex serve export follow following sync repour registry claim verify discover\",\"flags\":\"--json --dry-run --yes\"}" }
+    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status board create|list|show|publish|delete|restore|purge save styleguide flow create|add-step|show item delete|restore|purge search similar reindex serve export follow following sync repour registry claim verify discover daemon start stop pin shot window\",\"flags\":\"--json --dry-run --yes\"}" }
     if a.dry || cmd == "status" || cmd == "search" || cmd == "similar" || (cmd == "board" && (a.word(1) == "list" || a.word(1) == "show")) || (cmd == "flow" && a.word(1) == "show") { return dispatch(root, a)? }
     if cmd == "init" && !std.sys.Fs.exists(root)? {
         std.sys.Fs.make_dir_all(std.path.parent(root) ?? ".")?

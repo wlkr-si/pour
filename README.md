@@ -107,3 +107,28 @@ Visit the registry at `/`, `/u/gallery` or `/discover`. Run verify again to refr
 ### Optional Clerk adapter
 
 For a configured instance use Node 22 or newer, run `npm ci --prefix engine/clerk --ignore-scripts`, and set `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `CLERK_JWKS_URL` and the HTTPS origin in `POUR_REGISTRY`. Use the JWKS endpoint on the Clerk frontend domain. The isolated adapter uses the Clerk backend SDK to verify session tokens and check the active session. Set `POUR_SESSION` to a valid session token for authenticated CLI calls. The local development flow has been exercised. Live Clerk sign-in and public deployment remain unverified. Use a trusted proxy with rate limits and HTTPS. Configured node indexing accepts HTTPS hosts with public IPv4 addresses, no redirects, up to 100 boards and 32 MB of board metadata per verification.
+
+## Native window and automation
+
+Build the pinned Rune app with Rust on macOS or Linux. The window connects to the same library through the owner-only socket in `$POUR_HOME/run`. Use `POUR_APP` to specify a custom executable.
+
+```sh
+(cd app && cargo build --locked --release -j 4)
+POUR_JOBS=4 ./tools/check
+pour start
+pour window show wall
+pour window tree --json
+pour window press search-input
+pour window type Welcome
+pour window key escape
+pour window press tab-flows
+pour window wait Flows
+pour window scroll 120
+pour window shot current.png
+pour window close
+pour shot wall.png --page wall --theme dark --size 1280x800 --tree --json
+pour shot flows.png --step "press tab-flows" --theme light --tree --json
+pour stop
+```
+
+Use `pour daemon` to run in the foreground. `window show` starts the daemon if needed and opens Rune inactive. Offscreen shots have their own inspector socket and stop any daemon they started. Use `--replace` to overwrite an existing PNG. The four pages are wall, pinboard, flows and discover. Use `pour pin studio "$ID" --x 120 --y 90` to place a card. Window requests use the Rune inspector at `run/window.sock`. Local library requests use one newline-delimited JSON object per connection to `run/pour.sock`, for example `{"args":["board","list"]}`.

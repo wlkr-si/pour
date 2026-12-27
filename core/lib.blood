@@ -13,6 +13,8 @@ pub struct Swatch {
 
 @derive(std.Json)
 pub struct Item {
+    pub x: Option<f64> = .None
+    pub y: Option<f64> = .None
     pub id: str
     pub kind: str
     pub title: str
