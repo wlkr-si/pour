@@ -984,11 +984,12 @@ window.PourSocial = (() => {
     }
     const original = credit(item.original_source)
     const note = kind === "note" && typeof item.note === "string" && item.note.trim() ? item.note : undefined
-    const author = kind === "note" && typeof item.author === "string" && item.author.trim() ? item.author : undefined
+    const author = typeof item.author === "string" && item.author.trim() ? item.author : undefined
+    const caption = typeof item.caption === "string" ? item.caption.trim().slice(0, 2048) || undefined : undefined
     ref.item_id = id
     return {...ref, kind, title:item.title || id, item_url:sourceLink(ref), hash, width, height, source:credit(item.source),
       ...(original ? {original_source:original} : {}),
-      note, author, ...sourceFields(item.source_url), mime:item.mime,
+      note, author, caption, ...sourceFields(item.source_url), mime:item.mime,
       colors:item.styleguide ? colors(Object.values(item.styleguide.colors || {})).slice(0, 8) : undefined}
   }
   function preview(ref, large = false) {
