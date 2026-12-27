@@ -2451,6 +2451,83 @@ prove_v113() {
   done
 }
 
+prove_v114() {
+  local board=mobile-onboarding-flow slug theme path receipt preview status=0 pid attempt
+  for slug in "$board" handoff-screens; do
+    pour mono board show "$slug" > "$run/slideshow-$slug-source.json"
+    for theme in dark light; do
+      path="$run/slideshow-$slug-$theme.html"
+      receipt="$path.json"
+      preview="$path-preview.json"
+      pour mono export "$slug" --slideshow "$path" --theme "$theme" --dry-run > "$preview"
+      [ ! -e "$path" ] || die "Slideshow dry run wrote $path."
+      pour mono export "$slug" --slideshow "$path" --theme "$theme" > "$receipt"
+      require_json '. == ($preview[0] | .dry_run = false) and $preview[0].dry_run and .changed and
+        .file == $file and .theme == $theme and .board == $source[0].board.slug and
+        .items == ($source[0].board.items | length) and .items > 0 and
+        .flows == ($source[0].board.flows | length)' "Incorrect slideshow receipt for $slug ($theme)" "$receipt" \
+        --slurpfile preview "$preview" --slurpfile source "$run/slideshow-$slug-source.json" --arg file "$path" --arg theme "$theme"
+      python3 - "$receipt" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+report = json.loads(Path(sys.argv[1]).read_text())
+data = Path(report["file"]).read_bytes()
+html = data.decode()
+mode = "dark" if report["theme"] == "dark" else ""
+sections = html.split("<section ")[1:]
+saves = sections[2:2+report["items"]]
+flows = sections[2+report["items"]:]
+if (len(data) != report["bytes"] or len(sections) != report["slides"] or
+        f'<html lang="en" class="{mode}">' not in html or
+        """http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:;""" not in html or
+        "http://" in html.lower() or "https://" in html.lower() or
+        'class="cover split"' not in sections[0] or "Palette &amp; contrast" not in sections[1] or
+        len(saves) != report["items"] or any('class="save split"' not in s or
+        'src="data:image/png;base64,iVBOR' not in s for s in saves) or
+        bool(flows) != (report["board"] == "mobile-onboarding-flow") or
+        any('class="flow"' not in s for s in flows)):
+    sys.exit("Invalid offline slideshow: " + report["file"])
+PY
+    done
+  done
+
+  path="$run/slideshow-replacement.html"
+  cp "$run/slideshow-$board-dark.html" "$path"
+  POUR_HOME="$run/mono" "$binary" export "$board" --slideshow "$path" --theme light --json \
+    > "$run/slideshow-refused.json" || status=$?
+  [ "$status" -eq 4 ] || die "Slideshow overwrite returned $status instead of 4."
+  require_json '.code == "refused" and .changed == false' 'Expected slideshow refusal' "$run/slideshow-refused.json"
+  cmp -s "$path" "$run/slideshow-$board-dark.html" || die 'Refusal changed the slideshow.'
+  pour mono export "$board" --slideshow "$path" --theme light --force > "$run/slideshow-replaced.json"
+  cmp -s "$path" "$run/slideshow-$board-light.html" || die 'Forced replacement differs from the light slideshow.'
+
+  POUR_HOME="$run/mono" "$binary" daemon --json > "$run/logs/slideshow-daemon.log" 2>&1 &
+  pid=$!
+  pids+=("$pid")
+  for ((attempt=0; attempt<100; attempt++)); do
+    [ -S "$run/mono/run/pour.sock" ] && break
+    sleep .05
+  done
+  python3 - "$run/mono/run/pour.sock" "$root/brand/fonts/geist-400.ttf" > "$run/socket-font.json" <<'PY'
+import json
+import socket
+import sys
+
+with socket.socket(socket.AF_UNIX) as client:
+    client.settimeout(5)
+    client.connect(sys.argv[1])
+    client.sendall(json.dumps({"args": ["font", sys.argv[2]]}).encode() + b"\n")
+    print(client.makefile().readline())
+PY
+  pour mono stop > "$run/daemon-stop.json"
+  wait "$pid"
+  forget_pid "$pid"
+  require_json '. == $font[0]' 'Daemon font reply differs from CLI inspection' "$run/socket-font.json" \
+    --slurpfile font "$run/font-spec.json"
+}
+
 prove_milestone() {
   local issue=$1 proof=$2 requirement name flag
   shift 2
@@ -2550,6 +2627,7 @@ else
   prove_milestone 96 prove_v111 color 'palette-diff:--out'
   prove_milestone 100 prove_v112 'export:--svg' 'search:--save-smart'
   prove_milestone 112 prove_v113 'font:--out' 'palette:--all'
+  prove_milestone 122 prove_v114 'export:--slideshow' font
   jq -n --slurpfile diff "$run/issue-13.json" --slurpfile migration "$run/issue-14.json" \
     --slurpfile portability "$run/issue-15.json" --slurpfile curation "$run/issue-18.json" \
     --slurpfile v05 "$run/issue-24.json" --slurpfile v06 "$run/issue-28.json" --slurpfile recipes "$run/issue-32.json" \
@@ -2558,11 +2636,11 @@ else
     --slurpfile v13 "$run/issue-60.json" --slurpfile v14 "$run/issue-71.json" --slurpfile v15 "$run/issue-74.json" \
     --slurpfile v16 "$run/issue-78.json" --slurpfile v17 "$run/issue-81.json" --slurpfile v18 "$run/issue-84.json" \
     --slurpfile v19 "$run/issue-89.json" --slurpfile v110 "$run/issue-94.json" --slurpfile v111 "$run/issue-96.json" \
-    --slurpfile v112 "$run/issue-100.json" --slurpfile v113 "$run/issue-112.json" \
+    --slurpfile v112 "$run/issue-100.json" --slurpfile v113 "$run/issue-112.json" --slurpfile v114 "$run/issue-122.json" \
     '{"13": $diff[0], "14": $migration[0], "15": $portability[0], "18": $curation[0], "24": $v05[0],
       "28": $v06[0], "32": $recipes[0], "33": $v07[0], "38": $v08[0], "42": $v09[0], "46": $v10[0], "50": $v11[0],
       "55": $v12[0], "60": $v13[0], "71": $v14[0], "74": $v15[0], "78": $v16[0], "81": $v17[0], "84": $v18[0],
-      "89": $v19[0], "94": $v110[0], "96": $v111[0], "100": $v112[0], "112": $v113[0]}' > "$run/milestones.json"
+      "89": $v19[0], "94": $v110[0], "96": $v111[0], "100": $v112[0], "112": $v113[0], "122": $v114[0]}' > "$run/milestones.json"
 fi
 pour atelier status > "$run/atelier-status.json"
 pour mono status > "$run/mono-status.json"

@@ -426,6 +426,21 @@ for theme in ("dark", "light"):
     print(f"Single-file HTML {theme} export median {median(samples) * 1000:.3f} ms "
           f"({len(sample)} saves, 1 flow, {report['bytes']} bytes)")
 
+for theme in ("dark", "light"):
+    samples = []
+    for i in range(10):
+        path = f"slideshow-{theme}-{i}.html"
+        seconds, report = run("export", "sample", "--slideshow", path, "--theme", theme, "--json")
+        html = Path(path).read_bytes()
+        require(report == dict(changed=True, dry_run=False, board="sample", file=path, theme=theme,
+                               items=24, flows=1, slides=28, bytes=len(html)) and
+                html.count(b"<section ") == 28 and html.count(b"data:image/png;base64,") >= 24 and
+                b"default-src 'none'" in html and html.endswith(b"</html>"),
+                f"Incomplete {theme} slideshow export")
+        samples.append(seconds)
+    print(f"Slideshow HTML {theme} export median {median(samples) * 1000:.3f} ms "
+          f"(28 slides, 24 of {len(sample)} saves, 1 flow, {report['bytes']} bytes)")
+
 for theme in ("light", "dark"):
     samples = []
     for i in range(10):

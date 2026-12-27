@@ -440,3 +440,18 @@ pour palette --all --json | jq '{boards, items, swatches}'
 pour palette --all --cvd --out "$work/library-cvd.png" --theme light --dry-run --json
 pour palette --all --cvd --out "$work/library-cvd.png" --theme light --json
 ```
+
+## 17. Client presentation slideshow
+
+Build a private board for a client review. Check the slide count and file size before writing the presentation.
+
+```sh
+export POUR_HOME="$work/library"
+pour board create client-review --visibility private
+pour save examples/demo/assets/editorial-objects/blue-hour.png --board client-review
+pour save examples/demo/assets/editorial-objects/kiln-signal.png --board client-review
+pour export client-review --slideshow "$work/client-review.html" --theme dark --dry-run --json
+pour export client-review --slideshow "$work/client-review.html" --theme dark --json
+```
+
+Open `client-review.html` locally. Use the arrow keys to advance or go back, G for the grid, T to switch themes and F for fullscreen. Review the embedded previews and any private notes or flow captions before sending the HTML file. Add `--force` only when you intend to replace it.

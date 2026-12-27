@@ -9,7 +9,7 @@ pour describe
 pour skill
 ```
 
-Each entry in `describe.commands` contains `name`, `request`, `flags` and `mutates`. The rest of the response contains `name`, `version`, `pages`, `socket_aliases`, `request`, `error`, `error_codes`, `exit_codes` and `mcp`. The six `export` forms, two `save` forms and two `search` forms have separate entries.
+Each entry in `describe.commands` contains `name`, `request`, `flags` and `mutates`. The rest of the response contains `name`, `version`, `pages`, `socket_aliases`, `request`, `error`, `error_codes`, `exit_codes` and `mcp`. The seven `export` forms, two `save` forms and two `search` forms have separate entries.
 
 - `--json` requests compact JSON. Errors also go to stdout as `{"code":"usage","message":"…","changed":false}`. `watch` emits multiple JSON lines, servers emit a startup receipt and `mcp` uses its own stdio protocol. `skill` without `--json` prints Markdown. A token export without `--out`, `--json` or `--dry-run` prints the token text directly.
 - `--dry-run` previews the supported mutating commands. A response with `dry_run: true` can report `changed: true` when the operation would make a change. Network-backed previews can still fetch input.
@@ -235,6 +235,7 @@ A `.pourpack` bundle transfers one board. Import uses a private destination boar
 ```text
 pour audit BOARD [--dry-run]
 pour deck BOARD --out DIRECTORY [--format portrait|square|landscape] [--theme dark|light] [--replace] [--dry-run]
+pour export BOARD --slideshow FILE.html [--theme dark|light] [--force] [--dry-run]
 pour export --single-file BOARD --out FILE.html [--theme light|dark] [--replace] [--dry-run]
 pour export --pdf BOARD --out FILE.pdf [--theme light|dark] [--replace] [--dry-run]
 pour export --svg BOARD --out FILE.svg [--theme light|dark] [--replace] [--dry-run]
@@ -248,6 +249,8 @@ pour font FILE.ttf|FILE.otf [--out FILE.png] [--theme dark|light] [--replace] [-
 `deck` exports up to ten numbered PNGs from a regular or smart board. Formats are portrait (1080 × 1350, default), square (1080 × 1080) and landscape (1600 × 900). The default theme is dark. The deck opens with a cover, adds a palette when available, groups saves and notes four per slide, includes up to four steps from the first non-empty flow, and closes with credits.
 
 The response contains `changed`, `dry_run`, `board`, `dir`, `format`, `theme`, `width`, `height` and the ordered `slides` filenames. `--dry-run` reports the plan with `changed: true` without writing files. Use a new or empty directory. A non-empty directory returns `refused` with exit code 4 unless you supply `--replace`. Replacement updates Pour slides, removes stale Pour slides and preserves unrelated files. A filename collision with an unrelated file still returns `refused`.
+
+`export BOARD --slideshow FILE.html` writes an offline presentation from a regular or smart board. It opens in light mode by default. A cover and palette precede up to 24 items and the board’s flows, with up to three steps per flow slide. The 32 MB limit includes embedded previews. The receipt contains `changed`, `dry_run`, `board`, `file`, `theme`, `slides`, `items`, `flows` and `bytes`. Use `--dry-run` to measure a new file without writing it. An existing path returns `refused` (exit 4) unless you supply `--force`. See the [client presentation workflow](workflows.md#17-client-presentation-slideshow).
 
 `export --single-file` writes one self-contained HTML file with inline styles, PNG previews, notes, style-guide cards and flow steps. Open it locally in a browser. The theme defaults to `light`, and the file is limited to 32 MB. The response returns `changed`, `dry_run`, `board`, `file`, `theme`, `items`, `flows` and `bytes`. Use `--dry-run` to check the contents count and size before writing and `--replace` to overwrite an existing file. Review private previews, notes and captions before sharing the HTML.
 
@@ -354,7 +357,7 @@ Open a new connection for each request. Send one UTF-8 JSON object with a newlin
 
 The reply is one newline-terminated JSON object with the command's result, such as `{"events":[]}`, or a problem with `code`, `message` and `changed`. The daemon limits requests to 64,000,000 bytes and uses a three-second read timeout. `pour stop` sends the literal `{"args":["stop"]}` frame and receives `{"running":false,"changed":true}`.
 
-Supported command groups are `status`, `history`, `trash list`, `profile`, `snapshot`, `sheet`, `deck`, `portfolio`, `diff`, `board` (including `board edit`), `dedupe`, `doctor`, `tag`, `section`, `palette`, `palette-diff`, `contrast`, `harmony`, `cluster`, `related`, `stats`, `digest`, `facets`, `audit`, `verify-node`, `move`, `copy`, `bundle create`, `export --tokens`, `export --single-file`, `export --pdf`, `export --svg`, `save`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search` (including `search --save-smart`), `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. The aliases accept the same arguments as the following forms.
+Supported command groups are `status`, `history`, `trash list`, `profile`, `snapshot`, `sheet`, `deck`, `portfolio`, `diff`, `board` (including `board edit`), `dedupe`, `doctor`, `tag`, `section`, `palette`, `palette-diff`, `contrast`, `harmony`, `cluster`, `related`, `stats`, `digest`, `facets`, `audit`, `verify-node`, `move`, `copy`, `bundle create`, `color`, `font`, `sample`, `import --css`, `import --tokens`, `starter-pack`, `export BOARD --slideshow`, `export --tokens`, `export --single-file`, `export --pdf`, `export --svg`, `save`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search` (including `search --save-smart`), `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. The aliases accept the same arguments as the following forms.
 
 | Socket alias | Command |
 | --- | --- |
@@ -373,7 +376,7 @@ Supported command groups are `status`, `history`, `trash list`, `profile`, `snap
 pour mcp
 ```
 
-Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tool array as `pour describe --json` under `mcp.tools`. The table covers all 71 v1.13 tools.
+Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tool array as `pour describe --json` under `mcp.tools`. The table covers all 72 v1.14 tools.
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"library_history","arguments":{"board":"studio","limit":10}}}
@@ -381,85 +384,86 @@ Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimit
 
 Tool results carry `structuredContent`, a `content` array with the same payload as JSON text and `isError`. Engine errors set `isError: true` and put the problem object in `structuredContent`. Protocol errors use JSON-RPC `error`. These include `-32700` for parse errors, `-32600` for invalid or oversized requests, `-32601` for unknown methods and `-32602` for unknown tools or invalid tool arguments. Request frames are capped at 1,048,576 bytes.
 
-Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `groups`, `limit`, `min_width`, `pages` and `threshold`. The boolean fields are `all`, `apply_sections`, `clear`, `cvd`, `dry_run`, `fix`, `headless`, `include_following`, `mirror`, `mobile`, `palette`, `public`, `replace` and `styleguide`. Use comma-separated strings where the corresponding CLI uses CSV. Unknown fields are rejected.
+Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `groups`, `limit`, `min_width`, `pages` and `threshold`. The boolean fields are `all`, `apply_sections`, `clear`, `cvd`, `dry_run`, `fix`, `force`, `headless`, `include_following`, `mirror`, `mobile`, `palette`, `public`, `replace` and `styleguide`. Use comma-separated strings where the corresponding CLI uses CSV. Unknown fields are rejected.
 
 | Tool | Required | Optional | Operation |
 | --- | --- | --- | --- |
-| `status` | — | — | Read library and process state. |
-| `library_history` | — | `board`, `action`, `limit` | Read recent changes using the [history](#library-and-boards) response. |
-| `profile` | — | `display_name`, `bio`, `website`, `pin_boards`, `dry_run` | Read or update the creator profile. |
-| `list_boards` | — | `board` | Get board summaries or resolve one board. |
-| `edit_board` | `board` | `title`, `description`, `tags`, `rename`, `dry_run` | Edit a board's metadata or rename its slug. See [Library and boards](#library-and-boards). |
-| `audit_board` | `board` | `dry_run` | [Audit a board](#board-audits-and-offline-handoff) for contrast, similar swatches, reference metadata and flow integrity. |
-| `contrast_matrix` | `board` | `out`, `theme`, `replace`, `dry_run` | Grade [foreground and background pairs](#searching-and-visual-intelligence) and optionally render a 1600 × 900 matrix PNG. |
-| `export_board_deck` | `board`, `out` | `format`, `theme`, `replace`, `dry_run` | Export a [numbered PNG carousel](#board-audits-and-offline-handoff) from a regular or smart board. |
-| `export_board_pdf` | `board`, `out` | `theme`, `replace`, `dry_run` | Write a [US Letter PDF lookbook](#board-audits-and-offline-handoff) with previews, quotes and flow storyboards. |
-| `export_board_svg` | `board`, `out` | `theme`, `replace`, `dry_run` | Write a [vector SVG sheet](#board-audits-and-offline-handoff) with editable text, swatches and embedded PNG previews. |
-| `export_single_file_board` | `board`, `out` | `theme`, `replace`, `dry_run` | Write one [offline HTML file](#board-audits-and-offline-handoff) with embedded previews, notes and flows. |
-| `inspect_font` | `path` | `out`, `theme`, `replace`, `dry_run` | Read [font metadata and table tags](#board-audits-and-offline-handoff) from a local TrueType or OpenType file and optionally render a 1600 × 900 PNG. Runs without a library. |
-| `inspect_color` | `color` | — | [Inspect a color](#searching-and-visual-intelligence) without a library. Returns OkLab, OkLCh, WCAG grades, simulated colors and five harmonies. |
-| `sample_image` | `path` | `count` | [Sample a local image](#searching-and-visual-intelligence) without a library for dimensions, dHash, swatches and camera metadata without GPS. |
-| `export_markdown_vault` | `out` | `board`, `dry_run` | Write a [Markdown vault](#markdown-vaults) to a new or empty directory. |
-| `save_from_list` | `path`, `board` | `tags`, `section`, `dry_run` | Ingest a [local file list](#saving-and-ingesting) with per-path results. |
-| `create_smart_board` | `board` | `query`, `color`, `mood`, `tag`, `kind`, `section`, `orientation`, `camera`, `min_width`, `title`, `description`, `dry_run` | Save a private live search. |
-| `board_cover` | `board`, `item_id` | `dry_run` | Set a board cover. |
-| `save_item` | `source`, `board` | `title`, `caption`, `source_url`, `tags`, `kind`, `section`, `dry_run` | Save a file or URL. `kind` accepts `save` or `styleguide`. |
-| `save_note` | `text`, `board` | `author`, `caption`, `source_url`, `tags`, `section`, `dry_run` | Save a text note. |
-| `annotate_save` | `board`, `item_id` | `text`, `clear`, `dry_run` | Set a design rationale caption with `text`, or remove it with `clear: true`. |
-| `clip_url` | `url`, `board` | `title`, `tags`, `section`, `flow`, `styleguide`, `headless`, `dry_run` | Capture a page with Chromium. |
-| `crawl_flow` | `url`, `board`, `flow` | `routes`, `pages`, `mobile`, `dry_run` | Capture a same-origin flow and style guide. |
-| `get_flow` | `board`, `slug` | — | Read an ordered flow. |
-| `import_css_styleguide` | `path`, `board` | `title`, `tags`, `section`, `dry_run` | Import local CSS or Tailwind v4 tokens as one style guide. Creates a local board if needed. |
-| `import_dtcg_tokens` | `path`, `board` | `title`, `tags`, `section`, `dry_run` | Import local DTCG JSON tokens as one style guide. Creates a local board if needed. |
-| `import_moodboard` | `from`, `path`, `board` | `dry_run` | Import `arena`, `markdown` or `feed` from a local file. |
-| `promote_search_smart_board` | `board` | `query`, `title`, `color`, `mood`, `tag`, `kind`, `section`, `orientation`, `camera`, `min_width`, `dry_run` | [Save a ranked search](#searching-and-visual-intelligence) as a private smart board using `board` as the new slug. |
-| `search_saves` | — | `query`, `color`, `board`, `tag`, `kind`, `section`, `mood`, `sort`, `orientation`, `camera`, `min_width`, `limit` | Rank local references using search filters. |
-| `search_visual` | — | `query`, `item_id`, `board`, `tag`, `kind`, `section`, `mood`, `sort` | Search text or find saves similar to `item_id`. |
-| `search_by_color` | `color` | `board`, `tag`, `kind`, `section`, `mood`, `sort` | Find saves close to the requested colors. |
-| `color_harmony` | `source` | `scheme`, `board` | Generate a [harmony](#searching-and-visual-intelligence) and find nearby saved colors. |
-| `cluster_board` | `board` | `groups`, `by`, `apply_sections`, `replace`, `dry_run` | [Cluster](#searching-and-visual-intelligence) a board's saves and optionally assign sections. |
-| `related_boards` | `board` | `include_following`, `limit` | Rank [related boards](#searching-and-visual-intelligence). |
-| `library_facets` | — | `board`, `dry_run` | Count [available filters](#searching-and-visual-intelligence) across the library or on a regular or smart board. |
-| `library_digest` | — | `days`, `out`, `theme`, `replace`, `dry_run` | Summarize [recent library activity](#taste-analytics), including private saves, and optionally render a digest card. |
-| `library_stats` | — | `board`, `public`, `out`, `theme`, `replace`, `dry_run` | Read [taste analytics](#taste-analytics) and optionally render a Taste Card. Set `public: true` for published data. |
-| `extract_palette` | `source` | `count`, `theme`, `out`, `replace`, `dry_run` | Extract a palette and optionally render a PNG. |
-| `library_palette` | — | `count`, `cvd`, `out`, `theme`, `replace`, `dry_run` | [Combine colors across regular local boards](#searching-and-visual-intelligence), including private boards. Set `cvd: true` for simulations and collisions. Set `out` for a 1600 × 900 PNG. |
-| `simulate_palette_cvd` | `board` | `count`, `theme`, `out`, `replace`, `dry_run` | Simulate three types of color vision deficiency, list collisions and optionally render a specimen PNG. |
-| `diff_palettes` | `board_a`, `board_b` | `out`, `theme`, `replace`, `dry_run` | [Compare palettes](#searching-and-visual-intelligence) from local, smart or cached followed boards. Returns distance, similarity, deltas and nearest matches in both directions. Set `out` for a 1600 × 900 PNG. |
-| `list_tags` | — | `board` | Count item tags. |
-| `list_sections` | — | `board` | Count named sections. |
-| `rename_tag` | `old`, `new` | `board`, `dry_run` | Rename or merge a tag. |
-| `rename_section` | `old`, `new` | `board`, `dry_run` | Rename or merge a section. |
-| `tag_items` | `action`, `board`, `ids`, `tags` | `dry_run` | Add or remove tags for comma-separated item IDs. |
-| `move_item` | `item_id`, `from`, `to` | `section`, `dry_run` | Move a saved item between boards. |
-| `copy_save` | `item_id`, `from`, `to` | `section`, `dry_run` | Copy a save, note or style guide, preserving the source and sharing the original blob. |
-| `list_trash` | — | `board` | Inspect [trash](#curation-and-maintenance) and optionally filter both lists by board slug. |
-| `dedupe` | — | `board`, `threshold` | List visual duplicate clusters. |
-| `doctor` | — | `fix`, `dry_run` | Check or repair the library. |
-| `create_snapshot` | `board`, `name` | `note`, `replace`, `dry_run` | Save a board snapshot. |
-| `list_snapshots` | `board` | — | List named snapshots. |
-| `diff_snapshot` | `board`, `name` | — | Compare a snapshot with the current board. |
-| `restore_snapshot` | `board`, `name` | `dry_run` | Restore a snapshot. |
-| `diff_boards` | `board_a`, `board_b` | `out`, `theme`, `replace`, `dry_run` | Compare two boards and optionally render a PNG. |
-| `create_backup` | `out` | `replace`, `dry_run` | Write a private `.pourbackup`. |
-| `verify_backup` | `path` | — | Verify a backup archive. |
-| `restore_backup` | `path`, `into` | `dry_run` | Restore into a new or empty directory. |
-| `create_starter_pack` | `out`, `title` | `description`, `handles`, `replace`, `dry_run` | Write a Starter Pack from selected followed peers. |
-| `follow_starter_pack` | `path` | `mirror`, `dry_run` | Follow peers in a local Starter Pack and report per-peer failures. |
-| `follow_node` | `node` | `mirror`, `dry_run` | Cache a node's public boards. |
-| `following_status` | — | — | Read peer status. |
-| `sync_peers` | — | `mirror`, `dry_run` | Refresh followed boards. |
-| `verify_node` | `node` | — | Audit a live node. |
-| `repour` | `ref`, `into` | `dry_run` | Copy a public reference with attribution. |
-| `export_portfolio_sheet` | `out` | `boards`, `theme`, `replace`, `dry_run` | Render a [Creator Portfolio Showcase Poster](#posters-and-packs). Use a comma-separated string for `boards`. |
-| `export_sheet` | `board`, `out` | `theme`, `cols`, `palette`, `replace`, `dry_run` | Render a board sheet. |
-| `export_flow_sheet` | `board`, `flow`, `out` | `theme`, `cols`, `replace`, `dry_run` | Render a flow storyboard. |
-| `export_styleguide_sheet` | `board`, `out` | `theme`, `replace`, `dry_run` | Render a 2400px Style Guide Specimen Poster. |
-| `compile_design_md` | — | `board`, `all`, `out`, `replace`, `dry_run` | Compile a design pack. Supply `board` as one slug or CSV, or set `all: true`. |
+| `audit_board` | `board` | `dry_run` | Check board contrast, similar swatches, save metadata and flow integrity. Returns a score, counts, palette checks and findings. |
+| `contrast_matrix` | `board` | `out`, `theme`, `replace`, `dry_run` | Grade every foreground and background pair in a local or smart board palette plus Paper and Obsidian. AA counts include AAA. Optionally write a light or dark 1600×900 PNG. |
+| `export_board_deck` | `board`, `out` | `format`, `theme`, `replace`, `dry_run` | Export up to ten numbered PNG slides from a local or smart board. Choose portrait (default), square or landscape and dark (default) or light. Preview the output directory and filenames with dry_run. Replace only Pour slides. |
+| `export_board_pdf` | `board`, `out` | `theme`, `replace`, `dry_run` | Export a light or dark US Letter lookbook with private previews, quotes and flow storyboards. Preview pages and bytes with dry_run. Limited to 12 pages and 32 MB. |
+| `export_board_svg` | `board`, `out` | `theme`, `replace`, `dry_run` | Export a local or smart board as a 1600px light or dark SVG sheet with editable text, swatches and embedded PNG previews. Includes up to 18 items and 16 MB. Preview dimensions and bytes with dry_run. |
+| `export_slideshow` | `board`, `out` | `theme`, `force`, `dry_run` | Export a private offline slideshow with a cover, palette, up to 24 saves and flow steps. Preview before overwriting. Limit 32 MB. |
+| `export_single_file_board` | `board`, `out` | `theme`, `replace`, `dry_run` | Export a private offline HTML board with embedded previews, notes and flows up to 32 MB. Preview before replacing a file. |
+| `inspect_font` | `path` | `out`, `theme`, `replace`, `dry_run` | Read names, license, style flags, glyph count and table tags from a local TrueType or OpenType font up to 16 MB. Optionally export a 1600×900 PNG in light or dark. No library required. |
+| `inspect_color` | `color` | — | Inspect #rgb, #rrggbb, rgb(...) or hsl(...) without a library. Returns RGB, HSL, OkLab, OkLCh, mood, WCAG contrast and ink, color vision simulations and five harmonies. |
+| `sample_image` | `path` | `count` | Read a local PNG, JPEG, WebP or GIF up to 32 MB and 40 million pixels without a library. Returns dimensions, dHash, 1–8 color swatches (default 5), contrast, ink and JPEG camera metadata without GPS. |
+| `list_trash` | — | `board` | Inspect deleted boards and items, restore eligibility and conflicts. Optionally filter both lists by board slug. |
+| `library_history` | — | `board`, `action`, `limit` | Read recent local changes, newest first. Filter by board slug or action. Limit 1–500, default 50. |
+| `list_boards` | — | `board` | List counts and smart filters, or supply board for the resolved contents. |
+| `edit_board` | `board` | `title`, `description`, `tags`, `rename`, `dry_run` | Edit a regular or smart board. Rename its slug with snapshots, item trash and profile pins. Empty description or comma-separated tags clear those fields. |
+| `export_markdown_vault` | `out` | `board`, `dry_run` | Export one regular board or all regular boards including private originals into a new or empty directory. Preview with dry_run. |
+| `save_from_list` | `path`, `board` | `tags`, `section`, `dry_run` | Ingest up to 500 local file paths from a UTF-8 text file. Report duplicates and errors per file. |
+| `create_smart_board` | `board` | `query`, `color`, `mood`, `tag`, `kind`, `section`, `orientation`, `camera`, `min_width`, `title`, `description`, `dry_run` | Save a private live search across regular boards. |
+| `dedupe` | — | `board`, `threshold` | Group visual duplicates by dHash (0–64, default 6) and palette. |
+| `create_backup` | `out` | `replace`, `dry_run` | Write a private .pourbackup archive of the library, including history and snapshots. Preview before replacing a file. |
+| `verify_backup` | `path` | — | Check backup contents, sizes, SHA-256 hashes and original references without writing files. |
+| `restore_backup` | `path`, `into` | `dry_run` | Verify the archive and restore into a new or empty directory. Rebuild thumbnails and the index. Preview first. |
+| `doctor` | — | `fix`, `dry_run` | Check media, trash and index. Set fix to restore previews and index. |
+| `list_tags` | — | `board` | Count item tags across regular boards or one board. |
+| `list_sections` | — | `board` | Count named sections across regular boards or one board. |
+| `rename_tag` | `old`, `new` | `board`, `dry_run` | Rename or merge an item tag across regular boards. Preview with dry_run. |
+| `rename_section` | `old`, `new` | `board`, `dry_run` | Rename an item section across regular boards. Preview with dry_run. |
+| `cluster_board` | `board` | `groups`, `by`, `apply_sections`, `replace`, `dry_run` | Group visual saves deterministically by color or visual hash. Choose 3–6 groups (default 4). Preview apply_sections with dry_run. Replace includes previously named sections. |
+| `related_boards` | `board` | `include_following`, `limit` | Rank local boards by palette, tags and visual similarity. Optionally include cached followed boards and limit the result count. |
+| `library_facets` | — | `board`, `dry_run` | Count kinds, sections, tags, domains, cameras, orientations and moods across the library or one local or smart board. Includes library-wide board visibility counts. Sorted by count then value. |
+| `library_digest` | — | `days`, `out`, `theme`, `replace`, `dry_run` | Summarize local saves, boards, flows, tags, domains, colors and highlights over the last 1–365 days (default 7). Optionally write a 1600×900 PNG in light or dark. Includes private saves. Preview with dry_run. |
+| `library_stats` | — | `board`, `public`, `out`, `theme`, `replace`, `dry_run` | Summarize regular boards or one board. Set public to preview only published data without storage or snapshots. Optionally export a light or dark 1600×900 taste card PNG with creator, top tags and source domains. |
+| `color_harmony` | `source` | `scheme`, `board` | Build an OkLCh harmony from a #rrggbb source or board slug and find three close visual saves per color. Choose complementary (default), analogous, triadic, split or ramp. Limit matches with board. |
+| `simulate_palette_cvd` | `board` | `count`, `theme`, `out`, `replace`, `dry_run` | Simulate protanopia, deuteranopia and tritanopia on a local or smart board. Inspect collapsed color pairs or export a 1600×900 four-row PNG. |
+| `diff_palettes` | `board_a`, `board_b` | `out`, `theme`, `replace`, `dry_run` | Compare local, smart or cached @handle/board palettes offline. Returns symmetric OkLab distance, similarity, B minus A deltas, shared moods and nearest matches both ways. Set out for a 1600×900 PNG in light (default) or dark theme. |
+| `library_palette` | — | `count`, `cvd`, `out`, `theme`, `replace`, `dry_run` | Combine all local regular boards, including private boards, into 1–8 OkLab swatches (default 6). Set cvd for color vision simulations and collisions (default 5). Optionally export a 1600×900 PNG in light or dark. |
+| `extract_palette` | `source` | `count`, `theme`, `out`, `replace`, `dry_run` | Get 5–8 OkLab swatches, mood, contrast and ink for a board slug or image path. Optionally render a light or dark 1600×900 PNG. |
+| `tag_items` | `action`, `board`, `ids`, `tags` | `dry_run` | Apply action add or remove to comma-separated ids and tags. |
+| `annotate_save` | `board`, `item_id` | `text`, `clear`, `dry_run` | Record why a reference was saved. Supply text (1–2048 bytes) or set clear to true. Captions on public boards are public. |
+| `copy_save` | `item_id`, `from`, `to` | `section`, `dry_run` | Copy a save, note or style guide between regular boards. Keep the source cover and flows, and reuse the original file. |
+| `move_item` | `item_id`, `from`, `to` | `section`, `dry_run` | Move an item, clearing source cover and flow links. Preview first. |
+| `promote_search_smart_board` | `board` | `query`, `title`, `color`, `mood`, `tag`, `kind`, `section`, `orientation`, `camera`, `min_width`, `dry_run` | Save a ranked library search as a new private smart board. Supply the destination board slug and at least one query or filter. Preview the resolved board and match count with dry_run. |
+| `search_saves` | — | `query`, `color`, `board`, `tag`, `kind`, `section`, `mood`, `sort`, `orientation`, `camera`, `min_width`, `limit` | Rank references by all query terms, including typos. Filter by camera, portrait, landscape or square orientation, and limit the result count. |
+| `export_portfolio_sheet` | `out` | `boards`, `theme`, `replace`, `dry_run` | Export a 2400px creator PNG with up to six boards. Supply comma-separated slugs in display order or start with pins. Includes private library totals and palette. Preview with dry_run. |
+| `export_sheet` | `board`, `out` | `theme`, `cols`, `palette`, `replace`, `dry_run` | Render a 2400px board PNG. Choose light or dark, 3–5 columns and optional palette. Preview with dry_run. |
+| `export_styleguide_sheet` | `board`, `out` | `theme`, `replace`, `dry_run` | Export a board’s style guides as a 2400px PNG specimen of colors, typography, corner radii and spacing. Choose light or dark. |
+| `export_flow_sheet` | `board`, `flow`, `out` | `theme`, `cols`, `replace`, `dry_run` | Render a 2400px storyboard PNG with numbered screens and palette. Use a flow slug and 3–5 columns. |
+| `create_snapshot` | `board`, `name` | `note`, `replace`, `dry_run` | Save a board snapshot under a unique slug of up to 64 characters. |
+| `list_snapshots` | `board` | — | List a board's snapshots in name order. |
+| `diff_snapshot` | `board`, `name` | — | Compare the saved snapshot with the current board, including palette changes. |
+| `restore_snapshot` | `board`, `name` | `dry_run` | Restore the board, flows and visibility after checking originals and backing up changes. Preview first. |
+| `profile` | — | `display_name`, `bio`, `website`, `pin_boards`, `dry_run` | Read or update the creator profile. Pin comma-separated board slugs. Empty strings clear fields. |
+| `import_css_styleguide` | `path`, `board` | `title`, `tags`, `section`, `dry_run` | Import a local CSS or Tailwind v4 file up to 4 MB as a style guide. Creates a local board if absent. Preview with dry_run. |
+| `import_dtcg_tokens` | `path`, `board` | `title`, `tags`, `section`, `dry_run` | Import a local W3C DTCG JSON file up to 4 MB and 16 levels deep as a style guide. Creates a local board if absent. Preview with dry_run. |
+| `import_moodboard` | `from`, `path`, `board` | `dry_run` | Import a local arena JSON, markdown or feed (Atom or RSS) file and bundled images offline. Preview with dry_run. |
+| `search_visual` | — | `query`, `item_id`, `board`, `tag`, `kind`, `section`, `mood`, `sort` | Find local references by text or a similar item_id. Filter by board, tag or kind (save, note, flow, styleguide), mood or section. |
+| `search_by_color` | `color` | `board`, `tag`, `kind`, `section`, `mood`, `sort` | Find local references closest to all comma-separated hex colors in OkLab. |
+| `get_flow` | `board`, `slug` | — | Read a board's ordered screen IDs, names, captions and interactions. |
+| `save_item` | `source`, `board` | `title`, `caption`, `source_url`, `tags`, `kind`, `section`, `dry_run` | Save a trusted file path or HTTP(S) URL into a board. Use comma-separated tags and optional kind styleguide. |
+| `crawl_flow` | `url`, `board`, `flow` | `routes`, `pages`, `mobile`, `dry_run` | Capture up to 12 same-origin screens and a merged style guide. Use comma-separated paths for routes. |
+| `diff_boards` | `board_a`, `board_b` | `out`, `theme`, `replace`, `dry_run` | Compare local or cached @handle/board references. Supply out for a 2400px PNG poster in light or dark. |
+| `clip_url` | `url`, `board` | `title`, `tags`, `section`, `flow`, `styleguide`, `headless`, `dry_run` | Capture a public page with isolated headless Chromium. Optionally extract computed styles or append a flow step. |
+| `save_note` | `text`, `board` | `author`, `caption`, `source_url`, `tags`, `section`, `dry_run` | Save a quote or typography note on a board. |
+| `board_cover` | `board`, `item_id` | `dry_run` | Select a picture or note as a board cover. |
+| `create_starter_pack` | `out`, `title` | `description`, `handles`, `replace`, `dry_run` | Export 1–50 followed peers to a shareable JSON file. Optionally select comma-separated handles. Review the list before sharing. |
+| `follow_starter_pack` | `path` | `mirror`, `dry_run` | Follow peers in a local Starter Pack and report individual failures. Dry runs also contact nodes. Enable mirror for verified originals. |
+| `follow_node` | `node` | `mirror`, `dry_run` | Cache public boards from a URL or @handle. Enable mirror to retain verified originals offline. |
+| `sync_peers` | — | `mirror`, `dry_run` | Refresh followed boards. Enable mirror to download and verify all originals. |
+| `following_status` | — | — | Read peer sync times, errors and offline media counts. |
+| `verify_node` | `node` | — | Audit a live node or @handle including public boards, feed, PNG and sampled media. |
+| `repour` | `ref`, `into` | `dry_run` | Copy a public @handle/board[/item] or board URL into a local board with attribution. |
+| `compile_design_md` | — | `board`, `all`, `out`, `replace`, `dry_run` | Compile DESIGN.md, tokens and references. Pass board as a slug or comma-separated slugs, or set all for non-empty regular boards. Use dry_run to preview. |
+| `status` | — | — | Inspect this library, item counts, daemon and window state. |
 
 The search tools return `total` and `results`, with at most 20 returned hits by default. An explicit `search_saves.limit` applies before `total` is calculated. `dedupe` returns `clusters` of references with `board`, `id` and `title`. `list_boards` without `board` gives summaries with `slug`, `title`, `visibility`, `cover_item_id`, `items`, `flows` and `smart` when applicable. `repour` returns a board summary.
 
-The history, harmony, cluster, related, stats, facets, color inspection, image sampling, library digest, library palette, palette simulation, palette diff, backup, board edit, audit, contrast matrix, deck export, PDF export, SVG export, single-file HTML export, search promotion, font inspection, vault export, batch save, copy, trash, portfolio and Starter Pack tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
+The history, harmony, cluster, related, stats, facets, color inspection, image sampling, library digest, library palette, palette simulation, palette diff, backup, board edit, audit, contrast matrix, deck export, PDF export, SVG export, slideshow export, single-file HTML export, search promotion, font inspection, vault export, batch save, copy, trash, portfolio and Starter Pack tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
 
 `import_css_styleguide` and `import_dtcg_tokens` return the token-import receipt in `structuredContent`. Use `dry_run: true` to preview the style guide before saving it.
 
