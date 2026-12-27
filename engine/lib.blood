@@ -80,6 +80,7 @@ pub fn parse(argv: Vec<str>) -> Args fails { Problem } {
         }
         match v {
             "--clear" if a.word(0) == "annotate" => a.opts.insert(v.clone(),"true"),
+            "--pdf" if a.word(0) == "export" => a.opts.insert(v.clone(),"true"),
             "--cvd" if a.word(0) == "palette" => a.opts.insert(v.clone(),"true"),
             "--json" => a.json = true,
             "--dry-run" => a.dry = true,

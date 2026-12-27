@@ -75,6 +75,8 @@ priv fn describe() -> str {
         command("import","PATH","--from folder|eagle|bookmarks|arena|markdown|feed --board SLUG",true),
         command("audit","BOARD","[--dry-run]",false),
         command("font","FILE.ttf|FILE.otf","",false),
+        command("contrast","BOARD","[--out FILE.png] [--theme dark|light] [--replace]",true),
+        command("export","","--pdf BOARD --out FILE.pdf [--theme light|dark] [--replace]",true),
         command("export","","--single-file BOARD --out FILE.html [--theme light|dark] [--replace]",true),
         command("export","","--markdown DIRECTORY [--board SLUG]",true),
         command("export","","--static DIRECTORY [--strip-exif] [--with-sheets]",true),

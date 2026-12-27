@@ -532,6 +532,16 @@ priv fn file_palette(path: str, count: u64) -> Vec<pour.Swatch> needs { std.sys.
     pour.image_palette(small.pixels,count)
 }
 
+priv fn board_samples(root: str, b: pour.Board, count: u64) -> Vec<pour.Swatch> needs { std.sys.Fs } fails { Problem } {
+    let samples = pour.unified_palette(b.items,count)
+    if samples.any({ c => c.weight == 0.0 }) && b.items.len() == 1 && b.items[0].kind == "save" {
+        let item = b.items[0]
+        check_hash(item.hash)?
+        samples = file_palette("$root/thumbs/${item.hash}_400.png",count) ?? samples
+    }
+    samples
+}
+
 priv fn palette_command(root: str, a: Args, from_file: bool) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     let source = a.word(1)
     let path = a.get("out")
@@ -555,12 +565,7 @@ priv fn palette_command(root: str, a: Args, from_file: bool) -> str needs { std.
     } else {
         let b = view_board(root,source)?
         title = if b.title.is_empty() { b.slug.clone() } else { b.title.clone() }
-        samples = pour.unified_palette(b.items,count)
-        if samples.any({ c => c.weight == 0.0 }) && b.items.len() == 1 && b.items[0].kind == "save" {
-            let item = b.items[0]
-            check_hash(item.hash)?
-            samples = file_palette("$root/thumbs/${item.hash}_400.png",count) ?? samples
-        }
+        samples = board_samples(root,b,count)?
     }
     if cvd {
         let palette = pour.simulate_palette_cvd(samples)

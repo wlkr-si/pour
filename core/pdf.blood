@@ -1,0 +1,62 @@
+namespace pour
+
+pub const PDF_PAGE_LIMIT: u64 = 12
+priv const PDF_BYTE_LIMIT: u64 = 32_000_000
+
+pub struct Pdf {
+    data: std.bytes.Bytes
+    offsets: Vec<u64> = []
+    pages: u64
+}
+
+priv fn object(mut pdf: Pdf, body: str) {
+    pdf.offsets.push(pdf.data.len())
+    pdf.data.push_str("${pdf.offsets.len()} 0 obj\n$body\n")
+}
+
+pub fn Pdf.new(pages: u64) -> Option<Pdf> {
+    if pages == 0 || pages > PDF_PAGE_LIMIT { return .None }
+    let pdf = Pdf { data:std.bytes.Bytes.new(),pages }
+    pdf.data.push_str("%PDF-1.4\n%")
+    pdf.data.push_bytes([226,227,207,211])
+    pdf.data.push_str("\n")
+    object(mut pdf,"<< /Type /Catalog /Pages 2 0 R >>\nendobj")
+    let kids = ["${3+3*i} 0 R" for i in 0..pages]
+    object(mut pdf,"<< /Type /Pages /Count $pages /Kids [${std.text.join(kids," ")}] >>\nendobj")
+    .Some(pdf)
+}
+
+pub fn Pdf.add_page(mut pdf: Pdf, rgba: [u8]) -> bool {
+    if rgba.len != 1224*1584*4 || pdf.offsets.len() >= 2+3*pdf.pages { return false }
+    let rgb = std.bytes.Bytes.with_capacity(1224*1584*3)
+    for i in 0..(rgba.len/4) {
+        rgb.push_byte(rgba[i*4])
+        rgb.push_byte(rgba[i*4+1])
+        rgb.push_byte(rgba[i*4+2])
+    }
+    let compressed = std.compress.deflate.deflate_zlib(rgb.view_of())
+    if pdf.data.len()+compressed.len() > PDF_BYTE_LIMIT { return false }
+    let page = pdf.offsets.len()+1
+    object(mut pdf,"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Im0 ${page+2} 0 R >> >> /Contents ${page+1} 0 R >>\nendobj")
+    let draw = "q\n612 0 0 792 0 0 cm\n/Im0 Do\nQ"
+    object(mut pdf,"<< /Length ${draw.len()} >>\nstream\n$draw\nendstream\nendobj")
+    object(mut pdf,"<< /Type /XObject /Subtype /Image /Width 1224 /Height 1584 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length ${compressed.len()} >>\nstream")
+    pdf.data.push_bytes(compressed)
+    pdf.data.push_str("\nendstream\nendobj\n")
+    pdf.data.len() <= PDF_BYTE_LIMIT
+}
+
+pub fn Pdf.finish(move pdf: Pdf) -> Option<Vec<u8>> {
+    if pdf.offsets.len() != 2+3*pdf.pages { return .None }
+    let start = pdf.data.len()
+    let size = pdf.offsets.len()+1
+    pdf.data.push_str("xref\n0 $size\n0000000000 65535 f \n")
+    for offset in pdf.offsets {
+        let digits = "$offset"
+        pdf.data.push_str("0000000000"[digits.len()..10])
+        pdf.data.push_str("$digits 00000 n \n")
+    }
+    pdf.data.push_str("trailer\n<< /Size $size /Root 1 0 R >>\nstartxref\n$start\n%%EOF\n")
+    if pdf.data.len() > PDF_BYTE_LIMIT { return .None }
+    .Some(std.bytes.Bytes.into_vec(move pdf.data))
+}

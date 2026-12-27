@@ -1,0 +1,83 @@
+namespace pour.engine
+
+@derive(std.Json)
+priv struct ContrastReport {
+    changed: bool
+    dry_run: bool
+    board: str
+    @std.Json(flatten: true)
+    matrix: pour.ContrastMatrix
+    @std.Json(omit_empty: true)
+    file: str
+}
+
+priv fn matrix_chip(font: Map<u32,Glyph>, hex: str, x: u64, y: u64, theme: Paper) -> str {
+    let edge = if theme.page == "#0B0B0C" { "#3D3D40" } else { "#C9C5BB" }
+    let art = "<rect x=\"$x\" y=\"${y-14}\" width=\"28\" height=\"28\" fill=\"$hex\" stroke=\"$edge\"/>"
+    art.push(label(font,std.text.ascii_lower_str(hex[1..7].clone()),x+40,y+8,22,96,theme.ink))
+    art
+}
+
+priv fn matrix_cell(font: Map<u32,Glyph>, p: pour.ContrastPair, f: Frame, theme: Paper) -> str {
+    let art = "<rect x=\"${f.x}\" y=\"${f.y}\" width=\"${f.w}\" height=\"${f.h}\" fill=\"${p.bg}\"/>"
+    let x = f.x+f.w/2
+    let y = f.y+f.h/2
+    let ink = p.fg.clone()
+    let grade = match p.grade { "AA Large" => "AA+", "Fail" => "—", _ => p.grade.clone() }
+    if p.grade == "Fail" {
+        ink = theme.ink.clone()
+        art.push("<rect x=\"${x-51}\" y=\"${y-17}\" width=\"102\" height=\"34\" rx=\"4\" fill=\"${theme.page}\"/>")
+    }
+    let text = hundredths(p.ratio)
+    let size = if p.grade == "Fail" { 22u64 } else { 26u64 }
+    let left = x-(measure(font,text,size)+14+measure(font,grade,22))/2
+    art.push(label(font,text,left,y+8,size,84,ink))
+    art.push(label(font,grade,left+measure(font,text,size)+14,y+8,22,60,ink))
+    art
+}
+
+priv fn matrix_png(title: str, data: pour.ContrastMatrix, theme: Paper) -> Vec<u8> fails { Problem } {
+    let font = lettering()?
+    let art = specimen_header(font,title,theme)
+    let n = data.swatches.len()
+    art.push(label(font,"Bg ↓    Fg →",64,192,23,168,theme.muted))
+    let index: u64 = 0
+    for i in 0..n {
+        let y = 218+560*i/n
+        let h = 560*(i+1)/n-560*i/n-4
+        art.push(matrix_chip(font,data.swatches[i],64,y+h/2,theme))
+        for j in 0..n {
+            let x = 240+1300*j/n
+            let w = 1300*(j+1)/n-1300*j/n-4
+            if i == 0 { art.push(matrix_chip(font,data.swatches[j],x+w/2-56,184,theme)) }
+            if i == j { continue }
+            art.push(matrix_cell(font,data.pairs[index],Frame { x,y,w,h },theme))
+            index += 1
+        }
+    }
+    art.push(guide_rule(64,806,1472,theme))
+    art.push(label(font,"WCAG 2.1 contrast matrix",64,855,26,350,theme.ink))
+    art.push(label(font,"AA+   Large text only      —   Fail",416,855,22,536,theme.muted))
+    let counts = "${data.aa_count} AA pairs   ·   ${data.aaa_count} AAA pairs"
+    art.push(label(font,counts,1536-measure(font,counts,26),855,26,538,theme.ink))
+    art.push("</svg>")
+    image.png_encode(rendered(art)?) ?? { fail failed("Cannot encode contrast matrix PNG") }
+}
+
+priv fn contrast_command(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let path = a.get("out")
+    let output = a.opts.contains("--out")
+    let replace = a.opts.contains("--replace")
+    if a.words.len() != 2 || a.yes || !a.steps.is_empty() || (replace && !output) || (output && (!std.text.ascii_lower_str(path).ends_with(".png") || path.contains("\0"))) || a.opts.keys_view().any({ k => k != "--out" && k != "--theme" && k != "--replace" }) {
+        fail usage("Use contrast BOARD [--out FILE.png] [--theme dark|light] [--replace]")
+    }
+    let theme = poster_theme(a)?
+    if output && present(path,false)? && !replace { fail refused("Use --replace to overwrite the PNG") }
+    let b = view_board(root,a.word(1))?
+    let matrix = pour.contrast_matrix(board_samples(root,b,6)?)
+    if output && !a.dry {
+        let title = if b.title.trim().is_empty() { b.slug.clone() } else { b.title.trim() }
+        backup_write(path,matrix_png(title,matrix,theme)?,replace)?
+    }
+    std.json.encode(ContrastReport { changed:output,dry_run:a.dry,board:b.slug.clone(),matrix,file:path })
+}

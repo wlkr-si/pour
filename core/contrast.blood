@@ -1,0 +1,51 @@
+namespace pour
+
+@derive(std.Json)
+pub struct ContrastPair {
+    pub bg: str
+    pub fg: str
+    pub ratio: f64
+    pub grade: str
+}
+
+@derive(std.Json)
+pub struct ContrastMatrix {
+    pub swatches: Vec<str>
+    pub pairs: Vec<ContrastPair>
+    pub aa_count: u64
+    pub aaa_count: u64
+    pub best_pair: ContrastPair
+}
+
+pub fn contrast_matrix(colors: Vec<Swatch>) -> ContrastMatrix {
+    let swatches: Vec<str> = []
+    let levels: Vec<f64> = []
+    for c in visible_swatches(colors) {
+        let hex = std.text.ascii_lower_str(c.hex)
+        if hex.len() != 7 || !hex.starts_with("#") || hex == "#f5f4f1" || hex == "#181817" || swatches.contains(hex) { continue }
+        let rgb = std.enc.hex_decode_vec(hex[1..7]) ?? { continue }
+        levels.push(luminance(rgb[0],rgb[1],rgb[2]))
+        swatches.push(hex)
+        if swatches.len() == 6 { break }
+    }
+    swatches.push("#F5F4F1")
+    levels.push(luminance(245,244,241))
+    swatches.push("#181817")
+    levels.push(luminance(24,24,23))
+    let pairs: Vec<ContrastPair> = []
+    let aa_count: u64 = 0
+    let aaa_count: u64 = 0
+    let best: u64 = 0
+    for i in 0..swatches.len() {
+        for j in 0..swatches.len() {
+            if i == j { continue }
+            let ratio = contrast(levels[i],levels[j])
+            let grade = if ratio >= 7.0 { "AAA" } else if ratio >= 4.5 { "AA" } else if ratio >= 3.0 { "AA Large" } else { "Fail" }
+            if ratio >= 4.5 { aa_count += 1 }
+            if ratio >= 7.0 { aaa_count += 1 }
+            if !pairs.is_empty() && ratio > pairs[best].ratio { best = pairs.len() }
+            pairs.push(ContrastPair { bg:swatches[i].clone(),fg:swatches[j].clone(),ratio,grade })
+        }
+    }
+    ContrastMatrix { swatches,aa_count,aaa_count,best_pair:pairs[best].clone(),pairs }
+}
