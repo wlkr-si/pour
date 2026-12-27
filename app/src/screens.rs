@@ -18,7 +18,7 @@ fn move_pin(s: &mut Pour, p: Pick, d: &mut Drag, tx: &mut rune::Tx, origin: [f32
         return;
     }
     if d.dx.hypot(d.dy) < 3. && d.phase == Phase::Up && !d.cancelled() {
-        s.inspect(p, tx);
+        s.inspect(p, format!("pin-{}", s.key(p)), tx);
         return;
     }
     if s.group(p).smart() {
@@ -182,7 +182,7 @@ pub fn pinboard(s: &Pour, k: Theme, w: f32, h: f32) -> El {
     for Pin { pick: p, origin: anchor, width, height } in s.pins() {
         let item = s.item(p);
         let (width, height) = (width * scale, height * scale);
-        let mut card = action(format!("pin-{}", s.key(p)), &item.title, move |s, tx| s.inspect(p, tx))
+        let mut card = action(format!("pin-{}", s.key(p)), picture_name(item), move |s, tx| s.inspect(p, format!("pin-{}", s.key(p)), tx))
             .absolute(s.pan[0] + anchor[0] * scale, s.pan[1] + anchor[1] * scale)
             .size(width, height)
             .on_drag(move |s: &mut Pour, d, tx| {
@@ -212,7 +212,7 @@ pub fn pinboard(s: &Pour, k: Theme, w: f32, h: f32) -> El {
     ] {
         let reset = f == 1.;
         controls = controls.child(
-            action(key, name, move |s, _| {
+            action(key, format!("{name} · {caption}"), move |s, _| {
                 if reset {
                     s.zoom = 1.;
                     s.pan = [0., 0.]
@@ -245,7 +245,7 @@ pub fn discover(s: &Pour, k: Theme, width: f32, height: f32, reduced: bool) -> E
         }));
     }
     if !s.demo {
-        tabs = tabs.child(link(k, "follow-node", "Follow node", false, |s, _| s.open_dialog(Dialog::Follow)));
+        tabs = tabs.child(link(k, "follow-node", "Follow node", false, |s, _| s.open_dialog(Dialog::Follow, "follow-node")));
     }
     tabs = tabs
         .child(link(k, "btn-starter-packs", "Starter packs", false, |s, _| s.open_starter("btn-starter-packs")).disabled(s.busy))

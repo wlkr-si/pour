@@ -179,7 +179,7 @@ impl Pour {
         match choice.command {
             Command::Select => self.toggle_bulk(),
             Command::View(n) => self.go(n),
-            Command::New(dialog) => self.open_dialog(dialog),
+            Command::New(dialog) => self.open_dialog(dialog, &palette.trigger),
             Command::Board(b) | Command::Section(b) => {
                 self.go(0);
                 self.select_board(Some(b));
@@ -226,7 +226,7 @@ impl Pour {
                 }
             }
             Command::Theme => self.dark = Some(!k.dark),
-            Command::Share => self.open_share(),
+            Command::Share => self.open_share(&palette.trigger),
             Command::EditBoard => self.open_board_editor(&palette.trigger),
             Command::Snapshots => self.open_snapshots(&palette.trigger),
             Command::Taxonomy => self.open_taxonomy(&palette.trigger),
@@ -236,11 +236,11 @@ impl Pour {
             Command::Palette => self.open_palette(&palette.trigger),
             Command::Harmonies => self.open_harmonies(&palette.trigger),
             Command::Shortcuts => self.shortcuts = Some(palette.trigger),
-            Command::Profile => self.open_profile("btn-command"),
-            Command::Duplicates => self.open_duplicates(),
-            Command::Diff => self.open_diff(),
-            Command::Health => self.open_health(),
-            Command::Activity => self.open_activity(),
+            Command::Profile => self.open_profile(&palette.trigger),
+            Command::Duplicates => self.open_duplicates(&palette.trigger),
+            Command::Diff => self.open_diff(&palette.trigger),
+            Command::Health => self.open_health(&palette.trigger),
+            Command::Activity => self.open_activity(&palette.trigger),
             Command::Trash => self.open_trash(&palette.trigger),
             Command::Starter => self.open_starter(&palette.trigger),
             Command::Refresh => self.refresh_discover(),
@@ -319,7 +319,7 @@ pub fn shortcuts(trigger: &str, k: Theme, w: f32, h: f32) -> El {
 pub fn view(palette: &Palette, k: Theme, w: f32, h: f32) -> El {
     let width = (w - 64.).clamp(240., 536.);
     let rows = ((h - 192.) / ROW).clamp(2., 9.) as usize;
-    let input = text_input(&palette.input, font("heading"))
+    let mut input = text_input(&palette.input, font("heading"))
         .key("cmd-input")
         .label("Search commands")
         .single_line()
@@ -354,6 +354,7 @@ pub fn view(palette: &Palette, k: Theme, w: f32, h: f32) -> El {
     let results = if count == 0 {
         row().h(ROW).px(12.).center_y().child(label("No matches", "body", k.soft).role("status"))
     } else {
+        input = input.active_descendant(&palette.choice(palette.active).key);
         let entries = col().w_full().growth(GrowthSpec::default()).virtual_rows(
             count,
             ROW,
@@ -368,7 +369,8 @@ pub fn view(palette: &Palette, k: Theme, w: f32, h: f32) -> El {
                     .role("option")
                     .disabled(disabled)
                     .a11y_selected(active)
-                    .focusable(false)
+                    .tab_index(-1)
+                    .preserve_focus_on_press(true)
                     .w_full()
                     .h(ROW)
                     .px(12.)

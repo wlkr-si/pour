@@ -43,7 +43,12 @@ pub struct Timeline {
     note: TextEdit,
     entries: Option<Vec<Entry>>,
     plan: Option<Plan>,
-    pub trigger: String,
+}
+
+impl Timeline {
+    pub fn cancel_restore(&mut self) -> Option<String> {
+        self.plan.take().map(|plan| format!("snapshot-restore-{}", plan.target.name))
+    }
 }
 
 #[derive(Default)]
@@ -189,7 +194,7 @@ impl Pour {
             return;
         }
         let slug = self.boards[b].slug.clone();
-        self.start_studio(Studio::Snapshots(Box::new(Timeline { slug: slug.clone(), trigger: trigger.into(), ..Default::default() })));
+        self.start_studio(trigger, Studio::Snapshots(Box::new(Timeline { slug: slug.clone(), ..Default::default() })));
         if self.scene {
             let entries = self.sample_snapshots.entries(&self.boards[b]);
             self.timeline().entries = Some(entries);
@@ -249,7 +254,7 @@ impl Pour {
         }
     }
 
-    fn check_snapshot(&mut self, name: &str) {
+    fn check_snapshot(&mut self, name: &str, tx: &mut Tx) {
         let Some(Studio::Snapshots(t)) = &self.studio else { return };
         if self.busy || t.plan.is_some() {
             return;
@@ -261,16 +266,20 @@ impl Pour {
             return;
         }
         self.message.clear();
+        let ready = |s: &mut Pour, tx: &mut Tx, plan| {
+            s.timeline().plan = Some(plan);
+            tx.focus("snapshot-cancel", true);
+        };
         if self.scene {
-            self.timeline().plan = Some(Plan { target, before: Value::Null });
+            ready(self, tx, Plan { target, before: Value::Null });
         } else {
-            self.studio_request(
+            self.studio_request_tx(
                 move |socket| {
                     let before = current(socket, &slug)?;
                     preview(socket, &slug, &target)?;
                     Ok(Plan { target, before })
                 },
-                |s, plan| s.timeline().plan = Some(plan),
+                ready,
             );
         }
     }
@@ -410,15 +419,13 @@ fn history(s: &Pour, t: &Timeline, k: Theme, width: f32, height: f32) -> El {
                         .wrap(),
                 )
                 .child(label(if s.scene { "Sample snapshot ready" } else { "All originals verified" }, "caption", k.soft).role("status"))
-                .child(
-                    row().gap(8.).child(button(k, "snapshot-cancel", "Cancel", false, |s, _| s.timeline().plan = None).autofocus()).child(button(
-                        k,
-                        "snapshot-confirm",
-                        "Confirm restore",
-                        true,
-                        Pour::confirm_restore,
-                    )),
-                ),
+                .child(row().gap(8.).child(button(k, "snapshot-cancel", "Cancel", false, Pour::dismiss_studio)).child(button(
+                    k,
+                    "snapshot-confirm",
+                    "Confirm restore",
+                    true,
+                    Pour::confirm_restore,
+                ))),
         );
     }
     let Some(entries) = &t.entries else {
@@ -438,7 +445,7 @@ fn history(s: &Pour, t: &Timeline, k: Theme, width: f32, height: f32) -> El {
         let summary = format!("{}  ·  {}", timestamp(info.created_at), counts(info.items, info.flows));
         let mut item = col().w_full().gap(8.).child(
             row().w_full().justify_between().center_y().gap(16.).child(label(&name, "heading", k.ink).min_w(0.).truncate()).child(
-                link(k, format!("snapshot-restore-{name}"), "Restore", true, move |s, _| s.check_snapshot(&name))
+                link(k, format!("snapshot-restore-{name}"), "Restore", true, move |s, tx| s.check_snapshot(&name, tx))
                     .label(format!("Restore snapshot {}", info.name))
                     .disabled(s.busy),
             ),

@@ -59,7 +59,6 @@ struct Stats {
 }
 
 pub struct Taste {
-    pub trigger: String,
     stats: Option<Stats>,
     file: Option<PathBuf>,
 }
@@ -158,7 +157,7 @@ impl Pour {
             return;
         }
         let stats = self.demo.then(|| local(self));
-        self.start_studio(Studio::Taste(Box::new(Taste { trigger: trigger.into(), stats, file: None })));
+        self.start_studio(trigger, Studio::Taste(Box::new(Taste { stats, file: None })));
         if !self.demo {
             self.studio_request(
                 |socket| {

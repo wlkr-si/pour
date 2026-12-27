@@ -92,6 +92,9 @@ struct Pour {
     caption: Option<curate::Caption>,
     note_section: TextEdit,
     dialog: Option<Dialog>,
+    layer_trigger: String,
+    inspector_trigger: String,
+    search_trigger: String,
     field_focus: Option<&'static str>,
     dark: Option<bool>,
     commands: Option<commands::Palette>,
@@ -170,6 +173,9 @@ impl Pour {
             caption: None,
             note_section: TextEdit::new(""),
             dialog: None,
+            layer_trigger: String::new(),
+            inspector_trigger: String::new(),
+            search_trigger: "search-input".into(),
             field_focus: None,
             dark: None,
             commands: None,
@@ -261,7 +267,7 @@ impl Pour {
         self.pan = [0., 0.];
         self.zoom = 1.;
     }
-    fn open_dialog(&mut self, dialog: Dialog) {
+    fn open_dialog(&mut self, dialog: Dialog, trigger: &str) {
         if self.busy {
             return;
         }
@@ -274,7 +280,7 @@ impl Pour {
             self.show_boards = false;
         }
         if dialog == Dialog::Note && self.writable_board().is_none() {
-            self.open_dialog(Dialog::Board);
+            self.open_dialog(Dialog::Board, trigger);
             self.message = "Create a board for your note first".into();
             return;
         }
@@ -286,6 +292,7 @@ impl Pour {
         self.author = TextEdit::new("");
         self.note_section = TextEdit::new(self.section.as_deref().unwrap_or_default());
         self.message.clear();
+        trigger.clone_into(&mut self.layer_trigger);
         self.dialog = Some(dialog);
     }
     fn close_dialog(&mut self) {
@@ -407,7 +414,8 @@ impl Pour {
         self.lightbox = false;
         self.original = None;
     }
-    fn preview(&mut self, p: Pick) {
+    fn preview(&mut self, p: Pick, trigger: &str) {
+        trigger.clone_into(&mut self.layer_trigger);
         self.lightbox = true;
         self.original = None;
         self.load_original(p);
@@ -591,6 +599,21 @@ impl Pour {
         }
         key
     }
+    fn open_search(&mut self, tx: &mut Tx, shortcut: bool) {
+        if !self.searching {
+            let trigger = tx.focused().filter(|_| shortcut && self.page == 0).unwrap_or("search-input");
+            trigger.clone_into(&mut self.search_trigger);
+        }
+        if self.page != 0 || shortcut {
+            self.go(0);
+        }
+        self.searching = true;
+        tx.focus("search-input", tx.by_keys());
+    }
+    fn close_search(&mut self, tx: &mut Tx) {
+        self.reset();
+        tx.focus(&self.search_trigger, tx.by_keys());
+    }
     fn reset(&mut self) {
         self.clear_search();
         self.searching = false;
@@ -739,7 +762,7 @@ impl Pour {
         }
         let Some(target) = self.writable_board() else {
             self.go(0);
-            self.open_dialog(Dialog::Board);
+            self.open_dialog(Dialog::Board, "btn-new-board");
             self.message = "Create a local board first".into();
             return;
         };
@@ -792,12 +815,17 @@ fn shortcuts(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
         }
         _ if s.shortcuts.is_some() => return false,
         Key::Left | Key::Right if s.lightbox => return gallery::key(s, &e.key, tx),
-        Key::Text(ch) if ch == " " && e.mods == rune::Mods::NONE && s.selection.is_some() => {
+        Key::Text(ch)
+            if ch == " "
+                && e.mods == rune::Mods::NONE
+                && s.selection.is_some()
+                && (s.lightbox || tx.focused().is_none_or(|key| key == s.inspector_trigger)) =>
+        {
             if !tx.key_repeat() {
                 if s.lightbox {
                     s.close_preview();
                 } else if let Some(p) = s.selection {
-                    s.preview(p);
+                    s.preview(p, tx.focused().unwrap_or("btn-lightbox"));
                 }
             }
         }
@@ -829,21 +857,16 @@ fn keys(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Escape if s.show_boards => s.show_boards = false,
         Key::Escape if s.bulk.is_some() => s.clear_bulk(),
         Key::Escape if s.caption.is_some() => s.cancel_caption(tx),
-        Key::Escape if s.editor.is_some() => s.editor = None,
-        Key::Escape if s.selection.is_some() => s.selection = None,
-        Key::Escape if s.searching => s.reset(),
+        Key::Escape if s.editor.is_some() => {
+            s.editor = None;
+            tx.focus("btn-edit-step", true);
+        }
+        Key::Escape if s.selection.is_some() => s.close_inspector(tx),
+        Key::Escape if s.searching => s.close_search(tx),
         Key::Escape if s.page == 3 && s.feed_color.is_some() => s.filter_feed(None, tx),
-        Key::Text(ref ch) if ch == "/" && !tx.text_focused() && !s.lightbox => {
-            s.go(0);
-            s.searching = true;
-            tx.focus("search-input", false);
-        }
+        Key::Text(ref ch) if ch == "/" && !tx.text_focused() && !s.lightbox => s.open_search(tx, true),
         Key::Command(n @ '1'..='4') => s.go(n as usize - '1' as usize),
-        Key::Command('f') => {
-            s.go(0);
-            s.searching = true;
-            tx.focus("search-input", true);
-        }
+        Key::Command('f') if !tx.text_focused() && !s.lightbox => s.open_search(tx, true),
         Key::Escape if s.page == 0 => s.reset(),
         _ if matches!(s.page, 0 | 3) && !tx.text_focused() => return gallery::key(s, &e.key, tx),
         _ => return false,

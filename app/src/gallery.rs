@@ -3,7 +3,7 @@ use crate::{
     brand::*,
     library::Swatch,
     spatial::{Camera, Card},
-    view::{action, image, link},
+    view::{action, image, link, picture_name},
 };
 use rune::{Cursor, Drag, El, GrowthSpec, Key, Phase, ScrollSpec, Tx, col, el, row};
 use std::collections::HashSet;
@@ -157,6 +157,7 @@ impl Pour {
         let cover = board.cover_indices().next().or_else(|| (!board.items.is_empty()).then_some(0));
         if let Some(i) = cover {
             self.selection = Some(Pick { b, i, remote: true });
+            self.inspector_trigger = "feed-following".into();
             tx.scroll_to_instant("inspector-drawer", 0., 0.);
             tx.focus("close-inspector", false);
         }
@@ -201,11 +202,22 @@ impl Pour {
         }
     }
 
-    pub fn inspect(&mut self, p: Pick, tx: &mut Tx) {
+    pub fn close_inspector(&mut self, tx: &mut Tx) {
+        self.caption = None;
+        self.selection = None;
+        tx.focus(std::mem::take(&mut self.inspector_trigger), tx.by_keys());
+    }
+
+    pub fn inspect(&mut self, p: Pick, trigger: String, tx: &mut Tx) {
         if self.bulk.is_some() && !p.remote {
             self.toggle_pick(p);
             return;
         }
+        self.inspector_trigger = trigger;
+        self.show_pick(p, tx);
+    }
+
+    fn show_pick(&mut self, p: Pick, tx: &mut Tx) {
         if self.selection != Some(p) {
             self.caption = None;
         }
@@ -232,9 +244,10 @@ pub fn key(s: &mut Pour, key: &Key, tx: &mut Tx) -> bool {
         if s.selection == Some(p) {
             return true;
         }
-        s.inspect(p, tx);
+        s.show_pick(p, tx);
         if s.lightbox {
-            s.preview(p);
+            s.original = None;
+            s.load_original(p);
         }
         if s.page == 0 && s.wall.list {
             tx.scroll_into_view(format!("save-{}", s.key(p)));
@@ -286,15 +299,15 @@ fn drag(s: &mut Pour, d: &mut Drag, tx: &mut Tx) {
     tx.instant();
 }
 
-fn target(el: El, key: String, name: &str, p: Pick) -> El {
-    el.key(key)
+fn target(el: El, key: String, name: String, p: Pick) -> El {
+    el.key(key.clone())
         .label(name)
         .role("button")
         .focusable(true)
         .on_press(move |s: &mut Pour, tx: &mut Tx| {
             if s.explorer().clicked(tx) {
                 tx.instant();
-                s.inspect(p, tx);
+                s.inspect(p, key.clone(), tx);
             }
         })
         .click_slop(6.)
@@ -480,7 +493,7 @@ fn save(s: &Pour, k: Theme, card: Card, suffix: &str, caption: bool) -> El {
     let selected = order.is_some() || (s.selection == Some(p) && suffix.is_empty());
     let photo = image(item, w, h, k);
     let frame = if caption || order.is_some() { el().size(w, h).child(photo) } else { photo };
-    let mut tile = target(frame, format!("save-{}{suffix}", s.key(p)), &item.title, p).a11y_selected(selected);
+    let mut tile = target(frame, format!("save-{}{suffix}", s.key(p)), picture_name(item), p).a11y_selected(selected);
     if let Some(n) = order {
         tile = marked(tile, k, n);
     } else if selected {
@@ -585,7 +598,7 @@ fn collage(s: &Pour, k: Theme, card: Card, copy: &str) -> El {
             swatches
         } else {
             let p = Pick { b, i: 0, remote: true };
-            target(swatches, format!("remote-{}-{}{copy}", board.owner, s.key(p)), &board.title, p)
+            target(swatches, format!("remote-{}-{}{copy}", board.owner, s.key(p)), board.title.clone(), p)
         };
         tile = tile.child(frame);
     }
@@ -602,7 +615,7 @@ fn collage(s: &Pour, k: Theme, card: Card, copy: &str) -> El {
             _ => (large + gap, (n - 1) as f32 * (band + gap), small, band),
         };
         let key = format!("remote-{}-{}{copy}", board.owner, s.key(p));
-        tile = tile.child(target(image(item, iw, ih, k), key, &item.title, p).absolute(x, y));
+        tile = tile.child(target(image(item, iw, ih, k), key, picture_name(item), p).absolute(x, y));
     }
     if !colors.is_empty() {
         let pixels = cover.strip.get_or_init(|| {
@@ -646,21 +659,21 @@ fn list_row(s: &Pour, k: Theme, index: usize, w: f32) -> El {
         },
     );
     if let Some(it) = board.items.get(p.i) {
-        let name = if p.remote { &board.title } else { &it.title };
+        let name = if p.remote { board.title.clone() } else { picture_name(it) };
         let key = if p.remote { format!("remote-{}-{}", board.owner, s.key(p)) } else { format!("save-{}", s.key(p)) };
         let is_note = !p.remote && it.kind == "note";
         let width = if is_note { w - 2. * margin - 204. } else { 104. };
-        let mut pic = action(key, name, move |s, tx| s.inspect(p, tx)).focusable(false).child(image(it, width, 80., k));
+        let mut pic = action(key, &name, move |s, tx| s.inspect(p, format!("entry-{index}"), tx)).focusable(false).child(image(it, width, 80., k));
         if let Some(n) = s.ordinal(p) {
             line = line.a11y_selected(true);
             pic = marked(pic.a11y_selected(true), k, n);
         }
         line = line
-            .label(name)
-            .on_press(move |s: &mut Pour, tx: &mut Tx| s.inspect(p, tx))
+            .label(if p.remote { name.clone() } else { format!("{name} {}", board.title) })
+            .on_press(move |s: &mut Pour, tx: &mut Tx| s.inspect(p, format!("entry-{index}"), tx))
             .on_key(move |s: &mut Pour, event, tx| {
                 if tx.key_on_focused() && event.key == Key::Enter {
-                    s.inspect(p, tx);
+                    s.inspect(p, format!("entry-{index}"), tx);
                     tx.instant();
                     return true;
                 }

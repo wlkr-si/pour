@@ -142,11 +142,11 @@ fn check(socket: &Path, fix: bool) -> Result<Report, String> {
 }
 
 impl Pour {
-    pub fn open_health(&mut self) {
+    pub fn open_health(&mut self, trigger: &str) {
         if self.busy {
             return;
         }
-        self.start_studio(Studio::Health(None));
+        self.start_studio(trigger, Studio::Health(None));
         if self.scene {
             let items: Vec<_> = self.boards.iter().filter(|b| !b.smart()).flat_map(|b| &b.items).collect();
             let check = Diagnosis {
@@ -209,8 +209,8 @@ impl Pour {
     }
 }
 
-pub fn view(s: &Pour, report: Option<&Report>, k: Theme, now: i64) -> El {
-    let mut body = col().w_full().gap(20.);
+pub fn view(s: &Pour, report: Option<&Report>, k: Theme, now: i64, compact: bool) -> El {
+    let mut body = col().w_full().gap(if compact { 12. } else { 20. });
     let Some(report) = report else {
         return if s.busy {
             body.child(label("Checking the library…", "body", k.soft).role("status"))
@@ -220,7 +220,7 @@ pub fn view(s: &Pour, report: Option<&Report>, k: Theme, now: i64) -> El {
                 "doctor-retry",
                 "Check again",
                 true,
-                |s, _| s.open_health(),
+                |s, _| s.open_health(&s.layer_trigger.clone()),
             ))
         };
     };
@@ -242,7 +242,7 @@ pub fn view(s: &Pour, report: Option<&Report>, k: Theme, now: i64) -> El {
             .child(label(if d.ok { "Integrity verified" } else { "Needs attention" }, "title", if d.ok { k.ink } else { k.danger }))
             .child(label(format!("{source}  ·  {index}"), "body", k.soft)),
     );
-    let mut metrics = col().w_full().gap(8.).py(8.);
+    let mut metrics = col().w_full().gap(if compact { 4. } else { 8. }).py(8.);
     let blobs = d.checked_blobs.saturating_sub(d.missing_blobs.len()) + d.orphan_blobs;
     for (title, n) in [
         ("Boards", report.boards),

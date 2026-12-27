@@ -39,7 +39,6 @@ struct Settings {
 }
 
 pub struct Studio {
-    pub trigger: String,
     settings: Settings,
     report: Option<Report>,
 }
@@ -183,7 +182,7 @@ impl Pour {
             return;
         }
         let settings = Settings { slug: self.boards[b].slug.clone(), count: 4, mode: "color" };
-        self.start_studio(Panel::Cluster(Box::new(Studio { trigger: trigger.into(), settings, report: None })));
+        self.start_studio(trigger, Panel::Cluster(Box::new(Studio { settings, report: None })));
         self.preview_clusters("color", 4);
     }
 

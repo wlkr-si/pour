@@ -100,7 +100,7 @@ impl Pour {
 }
 
 pub fn view(s: &Pour, k: Theme, width: f32, margin: f32) -> El {
-    let gap = 48.;
+    let gap = ((width - 2. * margin - 900.) / 2.).clamp(24., 48.);
     let cell = ((width - 2. * margin + gap) / 3. - gap).max(300.);
     let mut strip = row().key("following-status").label("Following status").w(width).h(HEIGHT).px(margin).gap(gap).scroll_x().scroll_x_wheel(true);
     for peer in &s.peers {

@@ -23,7 +23,6 @@ enum Mode {
 }
 
 pub struct Studio {
-    pub trigger: String,
     board: Option<usize>,
     colors: Vec<Specimen>,
     file: Option<PathBuf>,
@@ -247,16 +246,18 @@ impl Pour {
             return;
         }
         let board = self.active_board();
-        self.start_studio(Panel::Palette(Box::new(Studio {
-            trigger: trigger.into(),
-            board,
-            colors: vec![],
-            file: None,
-            mode,
-            cvd: Default::default(),
-            contrast: Default::default(),
-            harmony: Default::default(),
-        })));
+        self.start_studio(
+            trigger,
+            Panel::Palette(Box::new(Studio {
+                board,
+                colors: vec![],
+                file: None,
+                mode,
+                cvd: Default::default(),
+                contrast: Default::default(),
+                harmony: Default::default(),
+            })),
+        );
         let Some(board) = board else { return };
         if self.demo {
             self.palette_ready(local(&self.boards[board]));
@@ -331,7 +332,7 @@ fn swatch(s: &Pour, sample: &Specimen, k: Theme, n: usize, width: f32, height: f
     let sample_label =
         row().w_full().h(56.).px(pad).justify_between().center_y().child(label(code, "code", k.ink)).child(label(mood, "caption", k.soft));
     let mut column = col().w(width).child(
-        action(key.clone(), format!("Copy {hex}"), move |s, tx| s.copy(&key, value.clone(), tx))
+        action(key.clone(), format!("Copy {hex} {mood}"), move |s, tx| s.copy(&key, value.clone(), tx))
             .w(width)
             .hover_fill(k.tint)
             .press_fill(k.pressed)

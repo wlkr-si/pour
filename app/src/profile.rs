@@ -68,7 +68,6 @@ pub struct Editor {
     bio: TextEdit,
     website: TextEdit,
     pins: Vec<String>,
-    trigger: &'static str,
 }
 
 impl Editor {
@@ -91,7 +90,7 @@ impl Editor {
 }
 
 impl Pour {
-    pub fn open_profile(&mut self, trigger: &'static str) {
+    pub fn open_profile(&mut self, trigger: &str) {
         if self.busy {
             return;
         }
@@ -111,14 +110,16 @@ impl Pour {
         };
         let pins =
             original.pinned_boards.iter().filter(|slug| self.boards.iter().any(|b| b.visibility == "public" && b.slug == **slug)).cloned().collect();
-        self.start_studio(Studio::Profile(Box::new(Editor {
-            name: TextEdit::new(&original.display_name),
-            bio: TextEdit::new(&original.bio),
-            website: TextEdit::new(&original.website),
-            pins,
-            original,
+        self.start_studio(
             trigger,
-        })));
+            Studio::Profile(Box::new(Editor {
+                name: TextEdit::new(&original.display_name),
+                bio: TextEdit::new(&original.bio),
+                website: TextEdit::new(&original.website),
+                pins,
+                original,
+            })),
+        );
     }
 
     fn profile_editor(&mut self) -> &mut Editor {
@@ -161,7 +162,7 @@ pub fn view(s: &Pour, editor: &Editor, k: Theme, height: f32, now: i64) -> El {
         || editor.website.text != editor.original.website
         || editor.pins != editor.original.pinned_boards;
     let error = editor.error();
-    let compact = height < 668.;
+    let compact = height < 736.;
     let field = |key: &'static str, title: &'static str, value: &TextEdit, bind: fn(&mut Editor) -> &mut TextEdit| {
         let bio = key == "profile-bio";
         let invalid = error.is_some_and(|(field, _)| field == key);
@@ -192,7 +193,17 @@ pub fn view(s: &Pour, editor: &Editor, k: Theme, height: f32, now: i64) -> El {
         }
         col().w_full().gap(4.).child(heading).child(field_rule(input, s, k, key, invalid))
     };
-    let mut pins = col().key("profile-pins").w_full().max_h(if compact { 80. } else { 160. }).scroll(ScrollSpec::default());
+    let mut pins = col()
+        .key("profile-pins")
+        .w_full()
+        .max_h(if height < 620. {
+            80.
+        } else if compact {
+            120.
+        } else {
+            160.
+        })
+        .scroll(ScrollSpec::default());
     let mut empty = true;
     for board in s.boards.iter().filter(|b| b.visibility == "public" && !b.smart()) {
         empty = false;
@@ -243,7 +254,7 @@ pub fn view(s: &Pour, editor: &Editor, k: Theme, height: f32, now: i64) -> El {
             s.close_studio();
             tx.instant()
         })
-        .focus_return(editor.trigger)
+        .focus_return(&s.layer_trigger)
         .w(496.)
         .max_h(height - 32.)
         .scroll(ScrollSpec::default())

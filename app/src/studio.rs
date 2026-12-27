@@ -24,7 +24,10 @@ pub enum Studio {
 }
 
 impl Pour {
-    pub fn start_studio(&mut self, studio: Studio) {
+    pub fn start_studio(&mut self, trigger: &str, studio: Studio) {
+        if self.share.is_none() {
+            trigger.clone_into(&mut self.layer_trigger);
+        }
         self.commands = None;
         self.share = None;
         self.show_boards = false;
@@ -35,10 +38,15 @@ impl Pour {
     }
 
     pub fn dismiss_studio(&mut self, tx: &mut Tx) {
-        if let Some(Studio::Cluster(c)) = &mut self.studio
-            && c.cancel()
-        {
-            tx.focus("cluster-apply", true);
+        let trigger = match &mut self.studio {
+            Some(Studio::Cluster(c)) => c.cancel().then(|| "cluster-apply".to_owned()),
+            Some(Studio::Taxonomy(t)) if !self.busy => t.cancel_rename(),
+            Some(Studio::Snapshots(t)) if !self.busy => t.cancel_restore(),
+            _ => None,
+        };
+        if let Some(key) = trigger {
+            self.message.clear();
+            tx.focus(key, true);
         } else {
             self.close_studio();
         }
@@ -132,14 +140,7 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
         Studio::Starter(editor) => return starter::view(s, editor, k, h, now),
         Studio::Trash(bin) => return trash::view(s, bin, k, w, h),
     };
-    let mut panel = col().key(format!("{key}-studio")).role("dialog").label(title).focus_return(match studio {
-        Studio::Snapshots(t) => t.trigger.as_str(),
-        Studio::Taxonomy(t) => t.trigger.as_str(),
-        Studio::Palette(p) => p.trigger.as_str(),
-        Studio::Taste(t) => t.trigger.as_str(),
-        Studio::Cluster(c) => c.trigger.as_str(),
-        _ => "btn-command",
-    });
+    let mut panel = col().key(format!("{key}-studio")).role("dialog").label(title).focus_return(&s.layer_trigger);
     if s.audit.is_none() {
         panel = panel.modal_tx(true, |s: &mut Pour, tx: &mut Tx| {
             s.dismiss_studio(tx);
@@ -159,10 +160,10 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
             .child(row().w_full().h(56.).justify_between().center_y().child(label(title, "heading", k.ink)).child(close));
         return match studio {
             Studio::Health(report) => panel
-                .gap(24.)
+                .gap(if h < 752. { 12. } else { 24. })
                 .scroll(rune::ScrollSpec::default())
-                .child(health::view(s, report.as_ref(), k, now))
-                .child(link(k, "doctor-activity", "View activity", true, |s, _| s.open_activity()).disabled(s.busy)),
+                .child(health::view(s, report.as_ref(), k, now, h < 752.))
+                .child(link(k, "doctor-activity", "View activity", true, |s, _| s.open_activity(&s.layer_trigger.clone())).disabled(s.busy)),
             Studio::Activity(t) => panel.child(activity::view(s, t, k, width - 48., h - 144.)),
             _ => unreachable!(),
         };

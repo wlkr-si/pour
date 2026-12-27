@@ -162,8 +162,7 @@ impl Pour {
     pub fn inspect_reference(&mut self, pick: Pick, tx: &mut Tx) {
         self.go(0);
         self.select_board(Some(pick.b));
-        self.selection = Some(pick);
-        tx.scroll_to_instant("inspector-drawer", 0., 0.);
+        self.inspect(pick, format!("save-{}", self.key(pick)), tx);
         tx.scroll_into_view(format!("save-{}", self.key(pick)));
         tx.focus("close-inspector", false);
     }
@@ -245,13 +244,15 @@ fn swatch(s: &Pour, slot: &Slot<Pick>, k: Theme, n: usize, width: f32, block: f3
     let code = if copied { "Copied" } else { hex.trim_start_matches('#') };
     let value = hex.clone();
     let narrow = width < 280.;
+    let mut title = format!("Copy {hex}");
     let mut details = if narrow { col().gap(4.) } else { row().center_y().gap(16.) };
     for (name, value) in [("L", format!("{:.3}", slot.l)), ("C", format!("{:.3}", slot.c)), ("H", format!("{:.1}°", slot.h))] {
+        title.push_str(&format!(" {name} {value}"));
         let pair = row().center_y().gap(8.).child(label(name, "caption", k.soft)).child(label(value, "body", k.ink));
         details = details.child(if narrow { pair.w_full().justify_between() } else { pair });
     }
     let line = if narrow { col().w_full().px(8.).py(16.).gap(12.) } else { row().w_full().px(12.).h(64.).center_y().justify_between() };
-    action(key.clone(), format!("Copy {hex}"), move |s, tx| s.copy(&key, value.clone(), tx)).w(width).hover_fill(k.tint).press_fill(k.pressed).child(
+    action(key.clone(), title, move |s, tx| s.copy(&key, value.clone(), tx)).w(width).hover_fill(k.tint).press_fill(k.pressed).child(
         col().w(width).child(el().w(width).h(block).fill(rgb(&hex)).border(1., k.edge)).child(line.child(label(code, "code", k.ink)).child(details)),
     )
 }

@@ -160,7 +160,6 @@ impl Samples {
 }
 
 pub struct Bin {
-    trigger: String,
     inventory: Option<Inventory>,
     success: Option<String>,
 }
@@ -171,7 +170,7 @@ impl Pour {
             return;
         }
         let inventory = self.demo.then(|| self.sample_trash.list(&self.boards));
-        self.start_studio(Studio::Trash(Bin { trigger: trigger.into(), inventory, success: None }));
+        self.start_studio(trigger, Studio::Trash(Bin { inventory, success: None }));
         if !self.demo {
             self.studio_request(list, |s, inventory| {
                 if let Some(Studio::Trash(bin)) = &mut s.studio {
@@ -307,7 +306,7 @@ pub fn view(s: &Pour, bin: &Bin, k: Theme, width: f32, height: f32) -> El {
             s.close_studio();
             tx.instant()
         })
-        .focus_return(&bin.trigger)
+        .focus_return(&s.layer_trigger)
         .w(width)
         .max_h(height - 48.)
         .gap(20.)

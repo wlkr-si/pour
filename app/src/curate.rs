@@ -688,6 +688,7 @@ impl Pour {
             self.go(0);
             self.select_board(Some(b));
             self.selection = Some(Pick { b, i: 0, remote: false });
+            self.inspector_trigger = "btn-new-save".into();
             return;
         }
         self.update_library(
@@ -713,7 +714,7 @@ impl Pour {
                 s.selection = s.pick(&slug, &id);
                 if let Some(p) = s.selection {
                     s.select_board(Some(p.b));
-                    s.selection = Some(p);
+                    s.inspect(p, "btn-new-save".into(), tx);
                     tx.scroll_into_view(format!("save-{}", s.key(p)));
                     if !changed {
                         s.message = "Already saved".into();
@@ -815,10 +816,10 @@ pub fn bar(s: &Pour, k: Theme, height: f32, picks: &[Pick]) -> El {
         .child(el().size(1., 20.).mx(12.).fill(k.strong));
     if !s.read_only() {
         panel = panel
-            .child(button(k, "bulk-tag", "Tag", false, |s, _| s.open_dialog(Dialog::Tag)).disabled(idle))
-            .child(button(k, "bulk-move", "Move", false, |s, _| s.open_dialog(Dialog::Move)).disabled(idle));
+            .child(button(k, "bulk-tag", "Tag", false, |s, _| s.open_dialog(Dialog::Tag, "bulk-tag")).disabled(idle))
+            .child(button(k, "bulk-move", "Move", false, |s, _| s.open_dialog(Dialog::Move, "bulk-move")).disabled(idle));
     }
-    panel = panel.child(button(k, "bulk-copy", "Copy to board", false, |s, _| s.open_dialog(Dialog::Copy)).disabled(idle));
+    panel = panel.child(button(k, "bulk-copy", "Copy to board", false, |s, _| s.open_dialog(Dialog::Copy, "bulk-copy")).disabled(idle));
     if !s.read_only() {
         panel = panel.child(button(k, "bulk-flow", "New flow", false, Pour::new_flow).disabled(idle)).child(
             action("bulk-delete", "Delete", Pour::delete_selection)
@@ -838,10 +839,10 @@ pub fn bar(s: &Pour, k: Theme, height: f32, picks: &[Pick]) -> El {
 pub fn picker(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
     let adding = d == Dialog::AddStep;
     let copying = d == Dialog::Copy;
-    let (title, key, trigger) = match d {
-        Dialog::AddStep => ("Add step", "step-picker", "btn-add-step"),
-        Dialog::Copy => ("Copy to board", "copy-picker", if s.bulk.is_some() { "bulk-copy" } else { "inspector-copy" }),
-        _ => ("Move to board", "move-picker", "bulk-move"),
+    let (title, key) = match d {
+        Dialog::AddStep => ("Add step", "step-picker"),
+        Dialog::Copy => ("Copy to board", "copy-picker"),
+        _ => ("Move to board", "move-picker"),
     };
     let invalid = copying && s.draft.text.trim().starts_with("--");
     let sources = copying.then(|| s.copy_sources()).flatten();
@@ -886,7 +887,7 @@ pub fn picker(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
                     board.cover_indices().next().map(|i| &board.items[i]),
                     Box::new(move |s, tx| s.copy_selection(b, tx)),
                 );
-                list = list.child(choice.child(el().grow(1.)).child(label(name, "caption", k.soft)));
+                list = list.child(choice.label(format!("{} · {name}", board.title)).child(el().grow(1.)).child(label(name, "caption", k.soft)));
                 continue;
             }
             let steps = picks
@@ -902,7 +903,7 @@ pub fn picker(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
             );
             if steps > 0 {
                 let note = if steps == 1 { "Removes 1 flow step".to_string() } else { format!("Removes {steps} flow steps") };
-                choice = choice.child(label(note, "caption", k.danger));
+                choice = choice.label(format!("{} · {note}", board.title)).child(label(note, "caption", k.danger));
             }
             list = list.child(choice);
         }
@@ -925,7 +926,7 @@ pub fn picker(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
             s.close_dialog();
             tx.instant()
         })
-        .focus_return(trigger)
+        .focus_return(&s.layer_trigger)
         .w(400.)
         .px(24.)
         .py(20.)

@@ -9,7 +9,6 @@ use rune::{El, ScrollSpec, TextEdit, Tx, col, el, row, text_input};
 use std::path::Path;
 
 pub struct Editor {
-    trigger: String,
     original: String,
     title: TextEdit,
     description: TextEdit,
@@ -83,15 +82,17 @@ impl Pour {
         let Some(b) = self.editable_board() else { return };
         let board = &self.boards[b];
         self.field_focus = None;
-        self.start_studio(Studio::Board(Box::new(Editor {
-            trigger: trigger.into(),
-            original: board.slug.clone(),
-            title: TextEdit::new(&board.title),
-            description: TextEdit::new(&board.description),
-            tags: TextEdit::new(board.tags.join(", ")),
-            slug: TextEdit::new(&board.slug),
-            confirming: false,
-        })));
+        self.start_studio(
+            trigger,
+            Studio::Board(Box::new(Editor {
+                original: board.slug.clone(),
+                title: TextEdit::new(&board.title),
+                description: TextEdit::new(&board.description),
+                tags: TextEdit::new(board.tags.join(", ")),
+                slug: TextEdit::new(&board.slug),
+                confirming: false,
+            })),
+        );
     }
 
     fn board_editor(&mut self) -> &mut Editor {
@@ -211,7 +212,7 @@ pub fn view(s: &Pour, editor: &Editor, k: Theme, height: f32) -> El {
             s.close_studio();
             tx.instant()
         })
-        .focus_return(&editor.trigger)
+        .focus_return(&s.layer_trigger)
         .w(shared("dialog", "width"))
         .max_h(height - 32.)
         .scroll(ScrollSpec::default())

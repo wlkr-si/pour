@@ -118,7 +118,7 @@ pub struct Comparison {
 }
 
 impl Pour {
-    pub fn open_diff(&mut self) {
+    pub fn open_diff(&mut self, trigger: &str) {
         if self.busy {
             return;
         }
@@ -136,7 +136,7 @@ impl Pour {
             .or(self.board)
             .unwrap_or(0);
         let other = if self.demo && active == 0 && choices.len() > self.boards.len() { self.boards.len() } else { usize::from(active == 0) };
-        self.start_studio(Studio::Diff(Comparison { choices, sides: [active, other], choosing: None, report: None, file: None }));
+        self.start_studio(trigger, Studio::Diff(Comparison { choices, sides: [active, other], choosing: None, report: None, file: None }));
         self.compare_boards();
     }
 

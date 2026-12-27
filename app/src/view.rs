@@ -13,6 +13,7 @@ pub fn action(key: impl Into<String>, name: impl Into<String>, f: impl Fn(&mut P
 
 pub fn link(k: Theme, key: impl Into<String>, name: &str, active: bool, f: impl Fn(&mut Pour, &mut Tx) + 'static) -> El {
     action(key, name, f)
+        .min_w(24.)
         .h(shared("control", "height"))
         .hover_group()
         .a11y_selected(active)
@@ -71,9 +72,8 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
                 if s.bulk.is_some() {
                     s.clear_bulk();
                 } else {
-                    s.reset();
+                    s.close_search(tx);
                 }
-                tx.blur();
                 tx.instant();
                 true
             })
@@ -100,7 +100,7 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
         }
         left = left.child(field);
         right = right.child(link(k, "btn-select-mode", if s.bulk.is_some() { "Done" } else { "Select" }, s.bulk.is_some(), |s, _| s.toggle_bulk()));
-        right = right.child(link(k, "close-search", "Close", true, |s, _| s.reset()));
+        right = right.child(link(k, "close-search", "Close", true, Pour::close_search));
     } else {
         let mut tabs = row().gap(gap).center_y().role("tablist").label("Views");
         for (n, name) in TABS.iter().enumerate() {
@@ -130,42 +130,30 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
         if s.page == 0 {
             let title = if w < 840. { "Boards" } else { s.board.map_or("All saves", |b| s.boards[b].title.as_str()) };
             right = right.child(
-                action("toggle-boards", "Choose board", |s, _| s.show_boards = !s.show_boards)
+                action("toggle-boards", format!("Choose board · {title}"), |s, _| s.show_boards = !s.show_boards)
                     .h(36.)
                     .gap(8.)
                     .hover_group()
                     .a11y_selected(s.show_boards)
                     .child(
                         label(title, "label", if s.board.is_some() { k.ink } else { k.soft })
-                            .max_w(if compact {
-                                76.
-                            } else if w < 1160. {
-                                112.
-                            } else {
-                                160.
-                            })
+                            .max_w(if compact { 76. } else { 160. })
                             .truncate()
                             .group_color(k.ink),
                     )
-                    .child(label(if s.show_boards { "−" } else { "⌄" }, "body", k.soft)),
+                    .child(label(if s.show_boards { "−" } else { "⌄" }, "body", k.soft).a11y_hidden()),
             );
         }
-        right = right.child(link(k, "search-input", "Search", false, |s, tx| {
-            if s.page != 0 {
-                s.go(0);
-            }
-            s.searching = true;
-            tx.focus("search-input", false)
-        }));
-        right = right.child(link(k, "btn-share", "Share", false, |s, _| s.open_share()));
+        right = right.child(link(k, "search-input", "Search", false, |s, tx| s.open_search(tx, false)));
+        right = right.child(link(k, "btn-share", "Share", false, |s, _| s.open_share("btn-share")));
         if w >= 1040. && !s.read_only() {
-            right = right.child(link(k, "btn-new-note", "+ Note", false, |s, _| s.open_dialog(Dialog::Note)));
+            right = right.child(link(k, "btn-new-note", "+ Note", false, |s, _| s.open_dialog(Dialog::Note, "btn-new-note")));
         }
         if w >= 940. {
-            right = right.child(link(k, "btn-new-board", "+ Board", true, |s, _| s.open_dialog(Dialog::Board)));
+            right = right.child(link(k, "btn-new-board", "+ Board", true, |s, _| s.open_dialog(Dialog::Board, "btn-new-board")));
         }
         if !s.read_only() {
-            right = right.child(link(k, "btn-new-save", "+ Save", true, |s, _| s.open_dialog(Dialog::Save)));
+            right = right.child(link(k, "btn-new-save", "+ Save", true, |s, _| s.open_dialog(Dialog::Save, "btn-new-save")));
         }
         right = right.child(
             action("btn-command", "Command palette", |s, tx| s.open_commands(tx))
@@ -213,15 +201,15 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
     }
     let save = matches!(d, Dialog::Save | Dialog::Batch);
     let batch = d == Dialog::Batch;
-    let (title, input, placeholder, send, trigger) = match d {
-        Dialog::Tag => ("Add tags", "bulk-tags", "Tags, separated by commas", "Add tags", "bulk-tag"),
-        Dialog::Save => ("New save", "save-source", "Image path or URL", "Save", "btn-new-save"),
-        Dialog::Batch => ("New save", "save-list-path", "File list (.txt)", "Save list", "btn-new-save"),
+    let (title, input, placeholder, send) = match d {
+        Dialog::Tag => ("Add tags", "bulk-tags", "Tags, separated by commas", "Add tags"),
+        Dialog::Save => ("New save", "save-source", "Image path or URL", "Save"),
+        Dialog::Batch => ("New save", "save-list-path", "File list (.txt)", "Save list"),
         Dialog::Move | Dialog::Copy | Dialog::AddStep => unreachable!(),
-        Dialog::Smart => ("New smart board", "smart-name", "Board name", "Create smart board", "toggle-boards"),
-        Dialog::Board => ("New board", "board-name", "Board name", "Create", "btn-new-board"),
-        Dialog::Note => ("New note", "note-body", "Quote or note", "Save note", "btn-new-note"),
-        Dialog::Follow => ("Follow node", "node-input", "@handle or node URL", "Follow", "follow-node"),
+        Dialog::Smart => ("New smart board", "smart-name", "Board name", "Create smart board"),
+        Dialog::Board => ("New board", "board-name", "Board name", "Create"),
+        Dialog::Note => ("New note", "note-body", "Quote or note", "Save note"),
+        Dialog::Follow => ("Follow node", "node-input", "@handle or node URL", "Follow"),
     };
     let invalid = !s.message.is_empty();
     let field = text_input(&s.draft, font(if batch { "code" } else { "body" }))
@@ -259,7 +247,7 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
             tx.instant();
             s.close_dialog()
         })
-        .focus_return(trigger)
+        .focus_return(&s.layer_trigger)
         .w(if d == Dialog::Smart { 520. } else { shared("dialog", "width") })
         .max_h(h - 32.)
         .scroll(ScrollSpec::default())
@@ -431,7 +419,7 @@ fn board_menu(s: &Pour, k: Theme, w: f32, h: f32) -> El {
         list = list.child(entry.child(line));
     }
     let pair = || row().w_full().justify_between().center_y();
-    let mut edit = pair().child(link(k, "btn-smart-board", "+ Smart board", true, |s, _| s.open_dialog(Dialog::Smart)));
+    let mut edit = pair().child(link(k, "btn-smart-board", "+ Smart board", true, |s, _| s.open_dialog(Dialog::Smart, "toggle-boards")));
     if s.editable_board().is_some() {
         edit = edit.child(link(k, "btn-edit-board", "Edit board", true, |s, _| s.open_board_editor("toggle-boards")).disabled(s.busy));
     }
@@ -443,7 +431,7 @@ fn board_menu(s: &Pour, k: Theme, w: f32, h: f32) -> El {
         .child(edit)
         .child(
             pair()
-                .child(link(k, "btn-dedupe", "Find duplicates", false, |s, _| s.open_duplicates()))
+                .child(link(k, "btn-dedupe", "Find duplicates", false, |s, _| s.open_duplicates("toggle-boards")))
                 .child(link(k, "board-snapshots", "Snapshots", !smart, |s, _| s.open_snapshots("toggle-boards")).disabled(smart || s.busy)),
         )
         .child(
@@ -479,7 +467,7 @@ fn board_menu(s: &Pour, k: Theme, w: f32, h: f32) -> El {
 }
 
 pub fn colors(s: &Pour, k: Theme) -> El {
-    let mut r = row().key("color-filter").label("Filter by color").center_y().gap(4.);
+    let mut r = row().key("color-filter").label("Filter by color").center_y();
     for hex in ["#ef5446", "#f69c53", "#e7cc66", "#8db373", "#48b9aa", "#5387da", "#8c70df", "#de82a6", "#f2ede0", "#898989", "#17171a"] {
         let active = if s.page == 3 { s.feed_color } else { s.filter.as_deref() } == Some(hex);
         let mut button = action(format!("color-filter-{}", &hex[1..]), format!("Filter {hex}"), move |s, tx| {
@@ -493,8 +481,8 @@ pub fn colors(s: &Pour, k: Theme) -> El {
                 s.search_color(hex, tx)
             }
         })
-        .size(20., 20.)
-        .radius(10.)
+        .size(24., 24.)
+        .radius(12.)
         .hover_fill(k.pressed)
         .a11y_selected(active)
         .child(el().size(12., 12.).radius(6.).fill(rgb(hex)).border(1., k.edge));
@@ -512,6 +500,7 @@ impl Pour {
             self.go(0);
             self.select_board(None);
         }
+        self.search_trigger = tx.focused().filter(|key| key.starts_with("color-filter-")).unwrap_or("search-input").into();
         self.searching = true;
         self.query = TextEdit::new(hex);
         self.set_filter(Some(hex.into()));
@@ -523,6 +512,14 @@ impl Pour {
         tx.motion_curve(rune::Curve::tween(0.24, rune::Easing::cubic(0.2, 0.8, 0.2, 1.)));
         tx.scroll_to_instant("wall-scroll", 0., 0.);
     }
+}
+
+pub fn picture_name(item: &Item) -> String {
+    if item.kind != "note" {
+        return item.title.clone();
+    }
+    let body = if item.note.is_empty() { &item.title } else { &item.note };
+    if item.author.is_empty() { body.clone() } else { format!("{body} {}", item.author) }
 }
 
 fn note_plate(item: &Item, w: f32, h: f32, k: Theme) -> El {
@@ -585,8 +582,8 @@ pub fn image(item: &Item, w: f32, h: f32, k: Theme) -> El {
         };
         let face = |size: f32, style| rune::TextStyle { size, line_height: size * 1.1, tracking: -size * 0.04, ..font(style) };
         tile = tile
-            .child(text(title).font(face(w * 0.226, "heading")).color(c).absolute(w * 0.055, 0.))
-            .child(text(series).font(face(w * 0.039, "code")).color(c).absolute(w * 0.07, h - w * 0.1));
+            .child(text(title).font(face(w * 0.226, "heading")).color(c).absolute(w * 0.055, 0.).a11y_hidden())
+            .child(text(series).font(face(w * 0.039, "code")).color(c).absolute(w * 0.07, h - w * 0.1).a11y_hidden());
     }
     tile
 }
@@ -776,18 +773,19 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, now: i64) -> El {
         "btn-lightbox",
         "Full size",
         false,
-        move |s, _| s.preview(p),
+        move |s, _| s.preview(p, "btn-lightbox"),
     ));
     if s.can_compare(p) {
         head = head.child(link(k, "btn-compare", "Compare", true, move |s, _| s.compare(p)));
     }
-    head = head.child(link(k, "close-inspector", "Close", false, |s, _| {
-        s.caption = None;
-        s.selection = None;
-    }));
-    let preview = action("preview-image", if item.kind == "note" { "Read full note" } else { "View full picture" }, move |s, _| s.preview(p))
-        .w(inner)
-        .child(image(item, pw, pw * item.aspect(), k));
+    head = head.child(link(k, "close-inspector", "Close", false, Pour::close_inspector));
+    let preview = action(
+        "preview-image",
+        if item.kind == "note" { format!("Read full note · {}", picture_name(item)) } else { format!("View full picture · {}", item.title) },
+        move |s, _| s.preview(p, "preview-image"),
+    )
+    .w(inner)
+    .child(image(item, pw, pw * item.aspect(), k));
     let body = col()
         .key("inspector-drawer")
         .label("Inspector")
@@ -802,8 +800,11 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, now: i64) -> El {
         .child(preview);
     let mut contents = col().w(inner).pt(12.).gap(16.).child(curate::caption(s, k, p, inner));
     if !p.remote {
-        contents = contents
-            .child(button(k, "inspector-copy", "Copy to board", false, |s, _| s.open_dialog(Dialog::Copy)).border(1., k.strong).disabled(s.busy));
+        contents = contents.child(
+            button(k, "inspector-copy", "Copy to board", false, |s, _| s.open_dialog(Dialog::Copy, "inspector-copy"))
+                .border(1., k.strong)
+                .disabled(s.busy),
+        );
     }
     if item.kind == "styleguide" && !p.remote {
         contents = contents.child(share::guide_button(k, "inspector-export-styleguide", s.busy, false));
@@ -820,7 +821,7 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, now: i64) -> El {
             link(k, "open-original-board", "Open original board", true, move |s, tx| {
                 s.go(0);
                 s.select_board(Some(original.b));
-                s.selection = Some(original);
+                s.inspect(original, format!("save-{}", s.key(original)), tx);
                 tx.scroll_into_view(format!("save-{}", s.key(original)));
             })
             .justify_start()
@@ -880,6 +881,8 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, now: i64) -> El {
         contents = contents.child(field(
             "From",
             action("copy-source", format!("Copy {url}"), move |s, tx| s.copy("copy-source", url.clone(), tx))
+                .min_h(24.)
+                .min_w(24.)
                 .child(label(name, "body", k.ink).max_w(inner - 56.).truncate()),
         ));
     }
@@ -964,7 +967,7 @@ fn lightbox(s: &Pour, k: Theme, p: Pick, width: f32, height: f32) -> El {
             tx.instant();
             s.close_preview()
         })
-        .focus_return("btn-lightbox")
+        .focus_return(&s.layer_trigger)
         .center()
         .child(
             row()

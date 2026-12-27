@@ -386,11 +386,11 @@ pub fn view(s: &Pour, k: Theme, width: f32, height: f32) -> El {
                 if let Some((flow, screen)) = step.demo_screen { crate::phone::phone(s, k, flow, screen, w, h) } else { image(s.item(p), w, h, k) };
             action(format!("step-{i}"), &name, move |s, tx| {
                 s.choose_step(i, tx);
-                s.selection = Some(p);
+                s.inspect(p, format!("step-{i}"), tx);
             })
             .a11y_selected(active)
             .disabled(lock)
-            .child(pic)
+            .child(pic.a11y_hidden())
         } else {
             el().size(w, h).fill(k.tint).center().child(label("Missing screen", "body", k.soft))
         };
@@ -398,14 +398,16 @@ pub fn view(s: &Pour, k: Theme, width: f32, height: f32) -> El {
             screen = screen.outline(2., 3., k.focus);
         }
         let note = [step.caption.as_str(), step.interaction.as_str()].into_iter().filter(|a| !a.is_empty()).collect::<Vec<_>>().join("  ·  ");
-        let caption = action(format!("select-step-{i}"), format!("Select {name}"), move |s, tx| s.choose_step(i, tx))
+        let detail = if note.is_empty() { &name } else { &note };
+        let caption = action(format!("select-step-{i}"), format!("Select {name} · {index} {detail}"), move |s, tx| s.choose_step(i, tx))
             .w(w)
+            .min_h(24.)
             .gap(8.)
             .justify_start()
             .a11y_selected(active)
             .disabled(lock)
             .child(label(index, "body", k.soft))
-            .child(label(if note.is_empty() { name } else { note }, "body", k.ink).wrap().max_w((w - 28.).max(1.)));
+            .child(label(detail, "body", k.ink).wrap().max_w((w - 28.).max(1.)));
         strip = strip.child(col().w(w).gap(12.).child(screen).child(caption));
     }
     let header = row().w_full().px(margin).gap(24.).center_y().justify_between().child(selector).child(
@@ -417,7 +419,7 @@ pub fn view(s: &Pour, k: Theme, width: f32, height: f32) -> El {
                     .disabled(s.busy || s.editor.is_some() || source.smart() || flow.steps.is_empty()),
             )
             .child(
-                link(k, "btn-add-step", "+ Add step", true, |s, _| s.open_dialog(Dialog::AddStep))
+                link(k, "btn-add-step", "+ Add step", true, |s, _| s.open_dialog(Dialog::AddStep, "btn-add-step"))
                     .disabled(s.busy || s.editor.is_some() || s.boards[b].smart()),
             ),
     );

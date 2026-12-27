@@ -55,11 +55,16 @@ struct Rename {
 }
 
 pub struct Manager {
-    pub trigger: String,
     tags: Vec<Term>,
     sections: Vec<Term>,
     edit: Option<Rename>,
     writable: bool,
+}
+
+impl Manager {
+    pub fn cancel_rename(&mut self) -> Option<String> {
+        self.edit.take().map(|edit| format!("rename-{}-{}", edit.field.command(), edit.old))
+    }
 }
 
 fn list(socket: &Path, field: Field) -> Option<Vec<Term>> {
@@ -143,13 +148,7 @@ impl Pour {
         if self.busy {
             return;
         }
-        self.start_studio(Studio::Taxonomy(Box::new(Manager {
-            trigger: trigger.into(),
-            tags: vec![],
-            sections: vec![],
-            edit: None,
-            writable: self.scene,
-        })));
+        self.start_studio(trigger, Studio::Taxonomy(Box::new(Manager { tags: vec![], sections: vec![], edit: None, writable: self.scene })));
         if self.demo {
             self.set_terms(None, None);
         } else {
@@ -300,15 +299,12 @@ fn editor(s: &Pour, edit: &Rename, terms: &[Term], k: Theme) -> El {
     let (key, title) = if edit.preview.is_some() { ("taxonomy-confirm", "Confirm rename") } else { ("taxonomy-preview", "Preview rename") };
     let disabled = s.busy || invalid || name.is_empty() || name == edit.old;
     content.child(
-        row().w_full().center_y().gap(16.).child(button(k, key, title, !disabled, Pour::submit_rename).disabled(disabled)).child(
-            link(k, "taxonomy-cancel", "Cancel", false, |s, tx| {
-                if let Some(edit) = s.manager().edit.take() {
-                    tx.focus(format!("rename-{}-{}", edit.field.command(), edit.old), true);
-                }
-                s.message.clear();
-            })
-            .disabled(s.busy),
-        ),
+        row()
+            .w_full()
+            .center_y()
+            .gap(16.)
+            .child(button(k, key, title, !disabled, Pour::submit_rename).disabled(disabled))
+            .child(link(k, "taxonomy-cancel", "Cancel", false, Pour::dismiss_studio).disabled(s.busy)),
     )
 }
 

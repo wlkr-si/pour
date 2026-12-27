@@ -36,11 +36,11 @@ impl Review {
 }
 
 impl Pour {
-    pub fn open_duplicates(&mut self) {
+    pub fn open_duplicates(&mut self, trigger: &str) {
         if self.busy {
             return;
         }
-        self.start_studio(Studio::Duplicates(Review::default()));
+        self.start_studio(trigger, Studio::Duplicates(Review::default()));
         self.refresh_duplicates();
     }
 

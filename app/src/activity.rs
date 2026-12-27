@@ -106,12 +106,12 @@ fn sample() -> Vec<Event> {
 }
 
 impl Pour {
-    pub fn open_activity(&mut self) {
+    pub fn open_activity(&mut self, trigger: &str) {
         if self.busy {
             return;
         }
         let events = if self.scene { sample() } else { Vec::new() };
-        self.start_studio(Studio::Activity(Timeline { events, ..Default::default() }));
+        self.start_studio(trigger, Studio::Activity(Timeline { events, ..Default::default() }));
         if self.scene {
             return;
         }
@@ -173,7 +173,7 @@ pub fn view(s: &Pour, timeline: &Timeline, k: Theme, width: f32, height: f32) ->
             "activity-retry",
             "Try again",
             true,
-            |s, _| s.open_activity(),
+            |s, _| s.open_activity(&s.layer_trigger.clone()),
         ));
     }
     let mut filters = row().w_full().center_y().gap(12.);

@@ -213,7 +213,6 @@ fn export(socket: &Path, title: &str, description: &str, handles: &[String], now
 
 #[derive(Default)]
 pub struct Studio {
-    trigger: String,
     importing: bool,
     title: TextEdit,
     description: TextEdit,
@@ -263,13 +262,13 @@ impl Pour {
             return;
         }
         self.field_focus = None;
-        let mut state = Studio { trigger: trigger.into(), ..Default::default() };
+        let mut state = Studio::default();
         if self.demo {
             let mut seen = HashSet::new();
             state.populate(self.network.iter().filter(|b| b.following && seen.insert(&b.owner)).map(|b| sample_peer(&b.owner)).collect());
             state.path = TextEdit::new("light-and-form.json");
         }
-        self.start_studio(Layer::Starter(Box::new(state)));
+        self.start_studio(trigger, Layer::Starter(Box::new(state)));
         if !self.demo {
             self.studio_request_tx(peers, |s, tx, nodes| {
                 s.starter().populate(nodes);
@@ -599,7 +598,7 @@ pub fn view(s: &Pour, state: &Studio, k: Theme, height: f32, now: i64) -> El {
             s.close_studio();
             tx.instant();
         })
-        .focus_return(&state.trigger)
+        .focus_return(&s.layer_trigger)
         .w(512.)
         .max_h(height - 32.)
         .scroll(ScrollSpec::default())

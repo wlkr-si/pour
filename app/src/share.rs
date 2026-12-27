@@ -329,7 +329,8 @@ impl Pour {
             .or_else(|| self.writable_board())
     }
 
-    pub fn open_share(&mut self) {
+    pub fn open_share(&mut self, trigger: &str) {
+        trigger.clone_into(&mut self.layer_trigger);
         let board = self.active_board();
         let profile = if let Some(p) = self.selection.filter(|p| p.remote) {
             let remote = self.group(p);
@@ -389,7 +390,7 @@ impl Pour {
             return;
         }
         if self.share.is_none() {
-            self.open_share();
+            self.open_share("btn-export-poster");
         }
         if self.demo && !self.scene {
             self.message = "Connect to the library to export this poster.".into();
@@ -567,7 +568,7 @@ pub fn guide_button(k: Theme, key: &'static str, busy: bool, working: bool) -> E
     let name = if working { "Exporting…" } else { "Export style guide PNG" };
     link(k, key, name, true, move |s, tx| {
         if s.share.is_none() {
-            s.open_share();
+            s.open_share(key);
         }
         s.export_board("btn-export-styleguide", Export::Guide { dark: k.dark }, tx);
     })
@@ -581,20 +582,20 @@ pub fn copy_button(s: &Pour, k: Theme, now: i64, key: &'static str, title: &str,
     } else {
         label(&value, if mono { "code" } else { "body" }, k.ink).wrap().min_w(0.).grow(1.)
     };
-    let name = if key == "btn-copy-link" { format!("Copy {value}") } else { format!("Copy {title}") };
+    let name = if key == "btn-copy-link" { format!("Copy {value}") } else { format!("Copy {title} · {value}") };
     copy_row(s, k, now, key, &name, value, line)
 }
 
 pub fn copy_row(s: &Pour, k: Theme, now: i64, key: &'static str, name: &str, value: String, line: El) -> El {
     let copied = s.copied.as_ref().is_some_and(|(id, until)| id == key && *until > now);
-    action(key, name, move |s, tx| s.copy(key, value.clone(), tx))
+    action(key, if copied { format!("Copied · {name}") } else { name.into() }, move |s, tx| s.copy(key, value.clone(), tx))
         .w_full()
         .min_h(36.)
         .gap(12.)
         .justify_between()
         .hover_group()
         .child(line)
-        .child(label(if copied { "Copied" } else { "Copy" }, "label", k.soft).group_color(k.ink))
+        .child(label(if copied { "Copied" } else { "Copy" }, "label", k.soft).group_color(k.ink).a11y_hidden())
 }
 
 fn address(profile: &Profile, board: Option<&Board>) -> (String, String, Option<String>) {
@@ -634,7 +635,7 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
         .key("share-drawer")
         .label("Share and export")
         .role("dialog")
-        .focus_return("btn-share")
+        .focus_return(&s.layer_trigger)
         .fill(k.raised)
         .border_sides([1., 0., 0., 1.], k.line)
         .px(24.)
@@ -767,7 +768,7 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
         );
     }
     tools = tools.child(link(k, "btn-edit-profile", "Edit profile", true, |s, _| s.open_profile("btn-share")).justify_start().disabled(busy));
-    tools = tools.child(link(k, "btn-diff", "Diff two boards", true, |s, _| s.open_diff()).justify_start().disabled(busy));
+    tools = tools.child(link(k, "btn-diff", "Diff two boards", true, |s, _| s.open_diff("btn-share")).justify_start().disabled(busy));
     let copied = |key: &str| s.copied.as_ref().is_some_and(|(id, until)| id == key && *until > now);
     if pack_boards(&s.boards).nth(1).is_some() {
         let key = "btn-copy-library-design";
