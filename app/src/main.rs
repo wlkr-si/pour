@@ -12,9 +12,12 @@ mod gallery;
 mod health;
 mod library;
 mod phone;
+mod profile;
 mod screens;
+mod search;
 mod share;
 mod smart;
+mod snapshots;
 mod spatial;
 mod studio;
 mod view;
@@ -82,9 +85,13 @@ struct Pour {
     share: Option<share::Drawer>,
     studio: Option<studio::Studio>,
     criteria: smart::Criteria,
+    sample_profile: profile::Profile,
+    sample_snapshots: snapshots::Samples,
     export: Option<PathBuf>,
     minimap: bool,
     searching: bool,
+    kind: Option<&'static str>,
+    orientation: Option<&'static str>,
     show_boards: bool,
     scrolled: bool,
     lightbox: bool,
@@ -149,9 +156,13 @@ impl Pour {
             share: None,
             studio: None,
             criteria: Default::default(),
+            sample_profile: profile::sample(),
+            sample_snapshots: Default::default(),
             export: None,
             minimap: true,
             searching: false,
+            kind: None,
+            orientation: None,
             show_boards: false,
             scrolled: false,
             lightbox: false,
@@ -209,7 +220,7 @@ impl Pour {
         let switching_smart = self.read_only() || b.is_some_and(|i| self.boards[i].smart());
         self.board = b;
         self.sections.take();
-        if self.section.take().is_some() || self.matches.is_some() || switching_smart {
+        if self.section.take().is_some() || self.searching || self.mood.is_some() || self.matches.is_some() || switching_smart {
             self.apply_filters();
         }
         self.selection = None;
@@ -402,6 +413,8 @@ impl Pour {
         self.query = TextEdit::new("");
         self.section = None;
         self.mood = None;
+        self.kind = None;
+        self.orientation = None;
         self.set_filter(None);
     }
     fn set_filter(&mut self, color: Option<String>) {
@@ -418,14 +431,26 @@ impl Pour {
         self.matches = None;
         self.similar = None;
         self.request_id += 1;
-        if !self.demo && !self.read_only() {
+        if !self.demo {
             let mut args = vec!["search".to_owned()];
-            for (flag, value) in [("--color", self.filter.as_deref()), ("--mood", self.mood), ("--section", self.section.as_deref())] {
+            let query = self.query.text.trim();
+            let text = (self.filter.is_none() && !query.is_empty()).then_some(query);
+            for (flag, value) in [
+                ("--query", text),
+                ("--kind", self.kind),
+                ("--orientation", self.orientation),
+                ("--color", self.filter.as_deref()),
+                ("--mood", self.mood),
+                ("--section", self.section.as_deref()),
+            ] {
                 if let Some(v) = value {
                     args.extend([flag.to_owned(), v.to_owned()]);
                 }
             }
             if args.len() > 1 {
+                if let Some(b) = self.board {
+                    args.extend(["--board".into(), self.boards[b].slug.clone()]);
+                }
                 self.request_results(args);
             }
         }
@@ -479,10 +504,11 @@ impl Pour {
                     continue;
                 }
                 for (i, item) in board.items.iter().enumerate() {
-                    by_id.insert((&board.slug, &item.id), Pick { b, i, remote: false });
+                    let slug = item.original.map_or(&board.slug, |p| &self.group(p).slug);
+                    by_id.insert((slug, &item.id), Pick { b, i, remote: false });
                 }
             }
-            return ids.iter().filter_map(|(slug, id)| by_id.get(&(slug, id)).copied()).filter(|p| self.item(*p).matches(&q, None)).collect();
+            return ids.iter().filter_map(|(slug, id)| by_id.get(&(slug, id)).copied()).collect();
         }
         for (b, board) in self.boards.iter().enumerate() {
             if self.board.map_or(board.smart(), |n| n != b) {
@@ -490,7 +516,9 @@ impl Pour {
             }
             for (i, item) in board.items.iter().enumerate() {
                 if self.page == 1
-                    || (item.matches(&q, c)
+                    || (item.matches(if self.demo { "" } else { &q }, c)
+                        && self.kind.is_none_or(|kind| kind == item.kind)
+                        && self.orientation.is_none_or(|value| search::oriented(item, value))
                         && self.mood.is_none_or(|m| item.matches_mood(m))
                         && self.section.as_ref().is_none_or(|v| item.section == *v))
                 {
@@ -500,6 +528,12 @@ impl Pour {
         }
         if self.demo && self.board.is_none() {
             out.sort_by_key(|p| self.item(*p).demo_order);
+        }
+        if self.demo && !q.is_empty() {
+            let mut hits =
+                out.into_iter().filter_map(|p| search::rank(self.item(p), &self.group(p).slug, &q).map(|rank| (rank, p))).collect::<Vec<_>>();
+            hits.sort_by_key(|(rank, _)| std::cmp::Reverse(*rank));
+            return hits.into_iter().map(|(_, p)| p).collect();
         }
         out
     }

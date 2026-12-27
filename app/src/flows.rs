@@ -1,7 +1,7 @@
 use crate::{
     Dialog, Pour,
     brand::*,
-    library::{self, Flow, Step},
+    library::{self, Board, Flow, Step},
     view::{action, button, field_rule, image, link},
 };
 use rune::{El, Key, ScrollSpec, TextEdit, Tx, col, el, row, text_input};
@@ -19,6 +19,17 @@ impl Pour {
 
     pub fn current_flow(&self) -> Option<(usize, &Flow)> {
         self.flows().nth(self.flow)
+    }
+
+    pub fn flow_source(&self, b: usize, flow: &Flow) -> &Board {
+        if self.boards[b].smart() {
+            self.boards
+                .iter()
+                .find(|board| !board.smart() && board.flows.iter().any(|f| f.id == flow.id && f.slug == flow.slug))
+                .unwrap_or(&self.boards[b])
+        } else {
+            &self.boards[b]
+        }
     }
 
     pub fn flow_index(&self, board: &str, slug: &str) -> Option<usize> {
@@ -327,11 +338,7 @@ pub fn view(s: &Pour, k: Theme, width: f32, height: f32) -> El {
             .disabled(s.busy),
         );
     }
-    let source = if s.boards[b].smart() {
-        s.boards.iter().find(|board| !board.smart() && board.flows.iter().any(|f| f.id == flow.id)).unwrap_or(&s.boards[b])
-    } else {
-        &s.boards[b]
-    };
+    let source = s.flow_source(b, flow);
     let lookup = |id: &str| {
         s.pick(&source.slug, id).or_else(|| {
             if !s.demo {
@@ -384,8 +391,17 @@ pub fn view(s: &Pour, k: Theme, width: f32, height: f32) -> El {
         strip = strip.child(col().w(w).gap(12.).child(screen).child(caption));
     }
     let header = row().w_full().px(margin).gap(24.).center_y().justify_between().child(selector).child(
-        link(k, "btn-add-step", "+ Add step", true, |s, _| s.open_dialog(Dialog::AddStep))
-            .disabled(s.busy || s.editor.is_some() || s.boards[b].smart()),
+        row()
+            .gap(24.)
+            .center_y()
+            .child(
+                link(k, "btn-export-poster", "Export poster", true, Pour::export_poster)
+                    .disabled(s.busy || s.editor.is_some() || source.smart() || flow.steps.is_empty()),
+            )
+            .child(
+                link(k, "btn-add-step", "+ Add step", true, |s, _| s.open_dialog(Dialog::AddStep))
+                    .disabled(s.busy || s.editor.is_some() || s.boards[b].smart()),
+            ),
     );
     let mut page = col().w(width).h_full().scroll(ScrollSpec::default()).pt(16.).gap(12.).child(header);
     if !flow.steps.is_empty() {

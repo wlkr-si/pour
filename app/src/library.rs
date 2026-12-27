@@ -242,7 +242,10 @@ pub fn call(socket: &Path, args: &[&str]) -> Result<Value, String> {
 fn exchange(socket: &Path, args: &[&str]) -> Option<Value> {
     let mut stream = UnixStream::connect(socket).ok()?;
     let timeout = Some(Duration::from_secs(
-        if matches!(args.first(), Some(&"doctor" | &"dedupe" | &"sheet" | &"follow" | &"repour" | &"discover" | &"save" | &"bundle")) {
+        if matches!(
+            args.first(),
+            Some(&"doctor" | &"snapshot" | &"flow" | &"dedupe" | &"sheet" | &"follow" | &"repour" | &"discover" | &"save" | &"bundle")
+        ) {
             20
         } else {
             4

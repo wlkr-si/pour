@@ -84,6 +84,7 @@ name = "pour-app"
 version = "0.1.0"
 dependencies = [
  "rune",
+ "rune-time",
  "serde",
  "serde_json",
 ]

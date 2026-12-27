@@ -71,7 +71,7 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
             .grow(1.)
             .min_w(0.);
         let mut field = row().w(shared("search", "fieldWidth").min(w - 280.)).h(36.).center_y().border_sides([0., 0., 2., 0.], k.ink).child(input);
-        if !s.query.text.is_empty() {
+        if !s.query.text.is_empty() || s.kind.is_some() || s.orientation.is_some() {
             field = field.child(link(k, if s.filter.is_some() { "clear-color" } else { "clear-search" }, "Clear", false, |s, tx| {
                 s.clear_search();
                 tx.focus("search-input", false);
@@ -338,6 +338,7 @@ pub fn boards(s: &Pour, k: Theme) -> El {
 
 fn board_menu(s: &Pour, k: Theme, w: f32, h: f32) -> El {
     let width = 368.;
+    let smart = s.active_board().is_some_and(|b| s.boards[b].smart());
     let mut list = col().key("board-list").w_full().max_h((h - 184.).min(408.)).scroll(ScrollSpec::default()).gap(4.).child(
         link(k, "board-all", "All saves", s.board.is_none(), |s, _| {
             s.select_board(None);
@@ -386,7 +387,13 @@ fn board_menu(s: &Pour, k: Theme, w: f32, h: f32) -> El {
         .pt(4.)
         .border_sides([1., 0., 0., 0.], k.line)
         .child(link(k, "btn-smart-board", "+ Smart board", true, |s, _| s.open_dialog(Dialog::Smart)))
+        .child(link(k, "board-snapshots", "Snapshots", !smart, |s, _| s.open_snapshots("toggle-boards")).disabled(smart || s.busy))
         .child(link(k, "btn-dedupe", "Find duplicates", false, |s, _| s.open_duplicates()));
+    let actions = if smart {
+        col().w_full().gap(4.).child(actions).child(label("Smart boards are read-only.", "caption", k.soft).px(12.).pb(4.))
+    } else {
+        actions
+    };
     col()
         .absolute((w * 0.52).min(w - width - 24.), 60.)
         .w(width)
@@ -448,7 +455,7 @@ impl Pour {
         Self::reflow(tx);
     }
 
-    fn reflow(tx: &mut Tx) {
+    pub fn reflow(tx: &mut Tx) {
         tx.animated();
         tx.motion_curve(rune::Curve::tween(0.24, rune::Easing::cubic(0.2, 0.8, 0.2, 1.)));
         tx.scroll_to_instant("wall-scroll", 0., 0.);
@@ -569,10 +576,12 @@ fn wall(s: &Pour, k: Theme, width: f32, mut height: f32, g: Grid, reduced: bool)
     height -= 48.;
     page = page.child(filters(s, k, g));
     if s.searching {
-        height -= 48.;
-        page = page.child(row().w_full().h(48.).px(g.margin).gap(24.).justify_between().center_y().child(boards(s, k)));
+        height -= 96.;
+        page = page
+            .child(crate::search::filters(s, k, g))
+            .child(row().w_full().h(48.).px(g.margin).gap(24.).justify_between().center_y().child(boards(s, k)));
     }
-    if let Some(b) = s.board.filter(|&b| s.boards[b].smart() && !s.boards[b].flows.is_empty()) {
+    if let Some(b) = s.board.filter(|&b| s.kind.is_none() && s.orientation.is_none() && s.boards[b].smart() && !s.boards[b].flows.is_empty()) {
         let mut matches =
             row().w_full().h(48.).px(g.margin).center_y().gap(24.).scroll_x().scroll_x_wheel(true).child(label("Flows", "body", k.soft));
         let offset: usize = s.boards[..b].iter().map(|b| b.flows.len()).sum();
@@ -605,7 +614,7 @@ fn wall(s: &Pour, k: Theme, width: f32, mut height: f32, g: Grid, reduced: bool)
     let top = shared("wall", "topGap");
     if s.saves().is_empty() {
         let mut blank = col().px(g.margin).pt(top).gap(12.);
-        let message = if s.mood.is_some() || s.section.is_some() {
+        let message = if s.kind.is_some() || s.orientation.is_some() || s.mood.is_some() || s.section.is_some() {
             "No matching saves.".into()
         } else if s.filter.is_some() {
             "Nothing in that colour yet.".into()
@@ -868,7 +877,7 @@ pub fn view(s: &Pour, cx: &mut Cx<Pour>) -> El {
     let g = Grid::new(w);
     let mut root = col().key("window").label(TABS[s.page]).w_full().h_full().fill(k.bg);
     if let Some(studio) = &s.studio
-        && !matches!(studio, crate::studio::Studio::Health(_))
+        && !matches!(studio, crate::studio::Studio::Health(_) | crate::studio::Studio::Profile(_))
     {
         return root.child(crate::studio::view(s, studio, k, cx));
     }

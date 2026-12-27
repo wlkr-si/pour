@@ -40,7 +40,7 @@ pub fn note(id: String, note: String, author: String, section: String) -> Item {
 pub fn library() -> (Vec<Board>, Vec<Board>) {
     let mut boards: Vec<_> = ["Nature", "Graphic design", "Objects", "Architecture"]
         .into_iter()
-        .map(|title| Board { title: title.into(), slug: title.to_lowercase().replace(' ', "-"), ..Default::default() })
+        .map(|title| Board { title: title.into(), visibility: "public".into(), slug: title.to_lowercase().replace(' ', "-"), ..Default::default() })
         .collect();
     let mut art = vec![];
     for (id, (title, b, h, p)) in SAVES.into_iter().enumerate() {
@@ -134,6 +134,14 @@ pub fn library() -> (Vec<Board>, Vec<Board>) {
     copy.phash ^= 0x4804;
     copy.pixels = Some(art::render(0, &[0x45639d, 0xf38674, 0xffcf9c, 0x805f84, 0x162952], copy.width, copy.height));
     boards[1].items.push(copy);
+    boards[1].items.push(Item {
+        id: "print-guide".into(),
+        title: "Type and colour".into(),
+        kind: "styleguide".into(),
+        styleguide: art[8].styleguide.clone(),
+        demo_order: 36,
+        ..Default::default()
+    });
     boards.push(Board {
         title: "Warm studies".into(),
         slug: "warm-studies".into(),

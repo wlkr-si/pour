@@ -1,7 +1,7 @@
 use crate::{
     Pour,
     brand::*,
-    diff, duplicates, health,
+    diff, duplicates, health, profile, snapshots,
     view::{link, notice},
 };
 use rune::{El, Tx, col, row};
@@ -11,6 +11,8 @@ pub enum Studio {
     Duplicates(duplicates::Review),
     Diff(diff::Comparison),
     Health(Option<health::Report>),
+    Profile(Box<profile::Editor>),
+    Snapshots(Box<snapshots::Timeline>),
 }
 
 impl Pour {
@@ -25,6 +27,9 @@ impl Pour {
     }
 
     pub fn close_studio(&mut self) {
+        if self.busy && matches!(self.studio, Some(Studio::Profile(_) | Studio::Snapshots(_))) {
+            return;
+        }
         self.studio = None;
         if self.undo.is_none() {
             self.message.clear();
@@ -75,6 +80,8 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
         Studio::Duplicates(_) => ("dedupe", "Find duplicates"),
         Studio::Diff(_) => ("diff", "Diff two boards"),
         Studio::Health(_) => ("doctor", "Library health"),
+        Studio::Snapshots(_) => ("snapshots", "Snapshots"),
+        Studio::Profile(editor) => return profile::view(s, editor, k, h),
     };
     let mut panel = col()
         .key(format!("{key}-studio"))
@@ -84,7 +91,7 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
             s.close_studio();
             tx.instant();
         })
-        .focus_return("btn-command");
+        .focus_return(if let Studio::Snapshots(t) = studio { t.trigger } else { "btn-command" });
     let close = link(k, format!("{key}-close"), "Close", false, |s, _| s.close_studio()).autofocus();
     if let Studio::Health(report) = studio {
         let width = w.min(408.);
@@ -123,7 +130,8 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
     let body = match studio {
         Studio::Duplicates(review) => duplicates::view(s, review, k, width, h - 128.),
         Studio::Diff(diff) => diff::view(s, diff, k, width, h - 128.),
-        Studio::Health(_) => unreachable!(),
+        Studio::Snapshots(t) => snapshots::view(s, t, k, width, h - 128.),
+        Studio::Health(_) | Studio::Profile(_) => unreachable!(),
     };
     panel = panel.child(body);
     if !s.busy && !s.message.is_empty() {

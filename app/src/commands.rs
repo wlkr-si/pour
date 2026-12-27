@@ -21,6 +21,8 @@ enum Command {
     Minimap,
     Theme,
     Share,
+    Profile,
+    Snapshots,
     Duplicates,
     Diff,
     Health,
@@ -113,6 +115,13 @@ impl Pour {
         }
         add("cmd-minimap".into(), if self.minimap { "Hide minimap" } else { "Show minimap" }, "Canvas", Command::Minimap);
         add("btn-theme".into(), "Switch theme", "Paper / Obsidian", Command::Theme);
+        add(
+            "cmd-snapshots".into(),
+            "Board snapshots",
+            if self.active_board().is_some_and(|i| self.boards[i].smart()) { "Read-only smart board" } else { "History" },
+            Command::Snapshots,
+        );
+        add("cmd-profile".into(), "Edit profile", "Creator", Command::Profile);
         add("cmd-share".into(), "Open Share / Export", "Board", Command::Share);
         add("cmd-refresh".into(), "Refresh Discover", "Community", Command::Refresh);
         for (mood, title) in MOODS {
@@ -194,6 +203,8 @@ impl Pour {
             }
             Command::Theme => self.dark = Some(!k.dark),
             Command::Share => self.open_share(),
+            Command::Snapshots => self.open_snapshots("btn-command"),
+            Command::Profile => self.open_profile("btn-command"),
             Command::Duplicates => self.open_duplicates(),
             Command::Diff => self.open_diff(),
             Command::Health => self.open_health(),
@@ -250,8 +261,10 @@ pub fn view(palette: &Palette, k: Theme, w: f32, h: f32) -> El {
                 let p = s.commands.as_ref().unwrap();
                 let c = p.choice(i);
                 let active = p.active == i;
+                let disabled = matches!(c.command, Command::Snapshots) && s.active_board().is_some_and(|b| s.boards[b].smart());
                 let item = action(&c.key, format!("{} · {}", c.name, c.detail), move |s, tx| s.execute(i, k, w, h, tx))
                     .role("option")
+                    .disabled(disabled)
                     .a11y_selected(active)
                     .focusable(false)
                     .w_full()
