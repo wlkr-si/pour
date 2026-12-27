@@ -1,6 +1,54 @@
-#!/bin/bash
+#!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+check_scripts() {
+  local file asset
+  local assets=(web/mark.svg web/styles/pour.css web/pour.js web/node.html web/node.js
+    web/claim.html web/claim.js web/discover.html web/discover.js)
+
+  for asset in "${assets[@]}"; do
+    if [ ! -f "$asset" ]; then
+      printf 'Missing served web asset: %s\n' "$asset" >&2
+      return 1
+    fi
+  done
+  find web \( -name '*.html' -o -name '*.js' \) -print0 | while IFS= read -r -d '' file; do
+    for asset in "${assets[@]}"; do
+      if [ "$file" = "$asset" ]; then continue 2; fi
+    done
+    printf 'Unexpected served web asset: %s\n' "$file" >&2
+    return 1
+  done
+
+  find web site clipper recipes \( -type f -o -type l \) -name '*.js' -print0 | while IFS= read -r -d '' file; do
+    node --check "$file"
+  done
+  for file in engine/capture.mjs engine/clerk/verify.mjs; do
+    if [ -f "$file" ]; then node --check "$file"; fi
+  done
+  node -e 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))' clipper/manifest.json
+
+  for file in tools/check tools/bundle tools/install tools/release-archive tools/demo-network tools/bench; do
+    /bin/bash -n "$file"
+  done
+  sh -n deploy/install.sh
+
+  if [ -e .git ]; then
+    local status=0
+    git grep --untracked -l -I -E '/(Users|home)/[[:alnum:]_.-]+|(^|[[:space:]])(DEBUG|FIXME|XXX):' -- . || status=$?
+    case "$status" in
+      0) printf 'Remove personal home paths and stray debug markers from the listed files.\n' >&2; return 1 ;;
+      1) ;;
+      *) return "$status" ;;
+    esac
+  fi
+}
+
+case "${1:-}" in
+  --scripts|--web) check_scripts; exit ;;
+esac
+
 export PATH="$HOME/.cargo/bin:$PATH"
 export BLOOD_JOBS="${POUR_JOBS:-4}"
 blood check
@@ -11,3 +59,4 @@ build/pour skill | cmp - skills/pour/SKILL.md
 if [ "${1:-}" != "--core" ] && [ -f app/Cargo.toml ]; then
   (cd app && cargo fmt --check && cargo clippy -j "${POUR_JOBS:-4}" -- -D warnings)
 fi
+if [ "${1:-}" != "--core" ]; then check_scripts; fi

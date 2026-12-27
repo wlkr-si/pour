@@ -1,0 +1,293 @@
+# Pour CLI and agent reference
+
+Set `POUR_HOME` to select a library. Check `pour status --json` before changing one. `pour describe --json` describes the installed binary's commands, flags, desktop pages, socket aliases, error codes and MCP schemas. `pour skill` prints the bundled agent guide.
+
+```text
+pour help [--help] [-h]
+pour version [--version] [-V]
+pour describe
+pour skill
+```
+
+Each entry in `describe.commands` contains `name`, `request`, `flags` and `mutates`. The rest of the response contains `name`, `version`, `pages`, `socket_aliases`, `request`, `error`, `error_codes`, `exit_codes` and `mcp`. The two `export` forms have separate entries.
+
+- `--json` requests compact JSON. Errors also go to stdout as `{"code":"usage","message":"…","changed":false}`. `watch` emits multiple JSON lines, servers emit a startup receipt and `mcp` uses its own stdio protocol. `skill` without `--json` prints Markdown. A token export without `--out`, `--json` or `--dry-run` prints the token text directly.
+- `--dry-run` previews the supported mutating commands. A response with `dry_run: true` can report `changed: true` when the operation would make a change. Network-backed previews can still fetch input.
+- `--yes` confirms permanent purge or authorizes garbage collection. `--replace` authorizes replacement where listed in the syntax.
+
+| Exit | JSON `code` or result |
+| --- | --- |
+| `0` | Success |
+| `1` | `failed` or an otherwise unmapped error code |
+| `2` | `usage` |
+| `3` | `not-found` |
+| `4` | `refused`, `busy` or `rate-limited` |
+| `5` | `not-running` |
+
+## Library and boards
+
+```text
+pour init [--handle NAME] [--display-name TEXT] [--bio TEXT] [--node-url URL] [--claim-token VALUE]
+pour status
+pour history [--board SLUG] [--action KIND] [--limit N]
+pour profile [--display-name TEXT] [--bio TEXT] [--website URL] [--pin-boards SLUG,...]
+pour board list
+pour board create SLUG [--smart] [--query TEXT] [--orientation portrait|landscape|square] [--camera TEXT] [--min-width N] [--section NAME] [--color HEX] [--mood warm|cool|dark|light|vivid|muted] [--tag TAG] [--kind save|note|flow|styleguide] [--title TEXT] [--description TEXT] [--visibility private|unlisted|public] [--tags CSV]
+pour board show SLUG
+pour board cover SLUG ITEM_ID
+pour board publish SLUG [--visibility private|unlisted|public]
+pour pin BOARD ITEM_ID --x NUMBER --y NUMBER
+```
+
+`init` returns `node`. `status` works before initialization and returns `version`, `library`, `initialized`, `running`, `window_open`, `page`, `boards`, `items`, `flows` and `changed`. `profile` returns `profile`. Call it without flags to read it, or pass an empty value to clear a field. Public profile views include only public pins.
+
+`history` returns `events` newest first. Each event has `ts` in Unix milliseconds, `action`, `board`, `target` and `detail`. The default limit is 50 and the allowed range is 1–500. A board filter includes moves into that board. Dry runs do not add events.
+
+`board list` returns `boards`. Create, show, cover, publish and pin return `board`. `board publish` defaults to `public`. Smart boards are private, read-only searches across regular boards. For example, `pour board create leica --smart --orientation landscape --camera leica --min-width 100` combines all three filters. Minimum width is in pixels.
+
+## Saving and ingesting
+
+```text
+pour save FILE_OR_URL --board SLUG [--title TEXT] [--tags CSV] [--source-url URL] [--kind styleguide] [--section NAME]
+pour note TEXT --board SLUG [--author TEXT] [--tags CSV] [--source-url URL] [--section NAME]
+pour styleguide FILE_OR_URL --board SLUG [--title TEXT] [--tags CSV] [--source-url URL]
+pour watch DIR --board SLUG [--tags CSV] [--section NAME] [--once] [--timeout SEC]
+pour clip-url URL --board SLUG [--flow SLUG] [--styleguide] [--title TEXT] [--tags CSV] [--section NAME] [--headless]
+pour crawl URL --board SLUG --flow SLUG [--routes PATH_CSV] [--pages NUMBER] [--mobile]
+pour import PATH --from folder|eagle|bookmarks|arena|markdown|feed --board SLUG
+pour flow create BOARD SLUG [--app NAME] [--app-name NAME] [--title TEXT] [--tags CSV]
+pour flow add-step BOARD SLUG [ITEM_ID] [--item ID] [--screen-name TEXT] [--name TEXT] [--caption TEXT] [--interaction TEXT]
+pour flow edit-step BOARD SLUG --index N [--item ID] [--screen-name NAME] [--caption TEXT]
+pour flow move-step BOARD SLUG --index N --to M [--item ID]
+pour flow show BOARD SLUG
+```
+
+`save`, `note` and `styleguide` return `item`. `watch` emits a `ready` event with `directory` and `board`, then per-file events with `file` and either `result` or `problem`. The `done` event includes `changed`, `dry_run`, `saved`, `duplicates` and `errors`.
+
+`clip-url` uses headless Chromium and returns `item`, `styleguide` and `flow`. `crawl` captures up to 12 same-origin screens and returns the ordered `flow` and merged `styleguide`. `import` returns `board`, `imported` and `duplicates`. `arena`, `markdown` and `feed` consume local exports and any bundled images offline. `feed` accepts Atom or RSS.
+
+Flow commands return `flow` with ordered `steps`. Use `--item` to select an item explicitly and `--index` to select a step for editing or moving. For a PNG of the steps, see [Posters and packs](#posters-and-packs).
+
+## Searching and color
+
+```text
+pour search [QUERY] [--board SLUG] [--color HEX_CSV] [--tag TAG] [--kind save|note|flow|styleguide] [--section NAME] [--mood warm|cool|dark|light|vivid|muted] [--orientation portrait|landscape|square] [--camera TEXT] [--min-width N] [--limit N] [--sort recent|lightness|hue]
+pour similar ITEM_ID [--board SLUG] [--tag TAG]
+pour harmony HEX_OR_BOARD [--scheme complementary|analogous|triadic|split|ramp] [--board SLUG]
+pour palette BOARD_OR_IMAGE [--count 5..8] [--out FILE.png] [--theme light|dark] [--replace]
+```
+
+`search` and `similar` return `results` with `board`, `item`, `distance` and `hamming` per hit. Search ranks all query terms, tolerates typos and compares requested `#rrggbb` colors in OkLab. `similar` uses visual hashes with palette distance and excludes the source ID. Quote color arguments in a shell.
+
+`harmony` returns `base`, `scheme` and `swatches`. Each swatch includes `hex`, `l`, `c`, `h`, `contrast_paper`, `contrast_obsidian` and `matches`. Each match identifies a local save with `board`, `id`, `title`, `hex` and `distance`. `palette` extracts 5–8 swatches from a board or image and can render a 1600 × 900 PNG.
+
+## Curation and maintenance
+
+```text
+pour tag list [--board SLUG]
+pour tag rename OLD NEW [--board SLUG]
+pour tag add BOARD ID,... --tags CSV
+pour tag remove BOARD ID,... --tags CSV
+pour section list [--board SLUG]
+pour section rename OLD NEW [--board SLUG]
+pour move ID --from BOARD --to BOARD [--section NAME]
+pour board delete SLUG
+pour board restore SLUG
+pour board purge SLUG --yes
+pour item delete ITEM_ID --board SLUG
+pour item restore ITEM_ID --board SLUG
+pour item purge ITEM_ID --board SLUG --yes
+pour delete ITEM_ID --board SLUG
+pour restore ITEM_ID --board SLUG
+pour purge ITEM_ID --board SLUG --yes
+pour dedupe [--board SLUG] [--threshold 0-64]
+pour doctor [--fix]
+pour gc [--yes]
+pour reindex
+```
+
+Taxonomy lists return `tags` or `sections`. Renames report `boards_updated` and `items_updated`. Tag edits return changed `ids`. `move` returns `id` and can report `cleared_cover` and `removed_steps` from the source board.
+
+Delete moves a board or item to trash. Restore brings it back. Purge permanently removes its trash record. `dedupe` returns visual `clusters` for review. `doctor` checks the library and can repair previews and the index with `--fix`. `gc` previews by default and reports `orphan_blobs`, `orphan_thumbs`, `reclaimable_bytes` and `deleted`. `reindex` rebuilds `index.sqlite`.
+
+## Snapshots and diff
+
+```text
+pour snapshot create BOARD NAME [--note TEXT] [--replace]
+pour snapshot list BOARD
+pour snapshot diff BOARD NAME
+pour snapshot restore BOARD NAME
+pour diff BOARD_A BOARD_B [--out FILE.png] [--theme dark|light] [--replace]
+pour backup create --out FILE.pourbackup [--replace]
+pour backup verify FILE.pourbackup
+pour backup restore FILE.pourbackup --into DIRECTORY
+pour bundle create BOARD --out FILE.pourpack [-o FILE.pourpack] [--replace]
+pour bundle import FILE.pourpack [--into SLUG]
+pour merge DIRECTORY [--board SLUG]
+```
+
+Snapshots save a board's manifest, including flows and visibility. Create returns `snapshot`, list returns `snapshots`, and diff returns `diff`. Restore verifies originals and can create a backup snapshot before applying the saved state. Board diff compares local slugs or cached `@handle/board` references. `--out` adds `file`, `width` and `height` for the 2400px-wide comparison poster.
+
+A `.pourbackup` archive contains private library data including history and snapshots. Verify checks the archive and referenced originals. Restore requires a new or empty directory and rebuilds the thumbnails and index. Verify and restore report `ok`, `boards`, `snapshots`, `blobs`, `files` and `restored_to`, alongside `changed` and `dry_run`.
+
+A `.pourpack` bundle transfers one board. Import uses a private destination board and accepts `--into` to choose its slug. In `bundle create`, `-o` is an alias for `--out`. `merge` reads another initialized library and can select one board or all regular boards.
+
+## Networking and registry
+
+```text
+pour serve [--port NUMBER] [--public]
+pour export --static DIRECTORY [--strip-exif] [--with-sheets]
+pour follow HANDLE_DOMAIN_OR_URL [--mirror]
+pour following [--status]
+pour sync [--mirror]
+pour verify-node HANDLE_DOMAIN_OR_URL
+pour repour BOARD_OR_ITEM_REF --into BOARD
+pour registry serve [--port NUMBER] [--public]
+pour registry refresh [--all] [--handle NAME] [--registry URL]
+pour claim HANDLE [--node-url URL] [--registry URL]
+pour verify HANDLE [--node-url URL] [--registry URL]
+pour discover [QUERY] [--registry URL] [--color #rrggbb] [--tag TAG] [--kind save|flow|styleguide] [--sort recent|trending] [--cache]
+```
+
+The node and registry listen on loopback by default, on ports 4190 and 4191 respectively. `--public` binds on all interfaces where allowed. The node serves public boards. Static export writes a public site, supports EXIF stripping and can include sheets. See the [HTTP protocol](protocol.md) for published artifacts and registry routes.
+
+`follow` caches public boards and previews. `sync` refreshes them, and `--mirror` also keeps verified original media offline. `following` returns `boards`, or `peers` with `--status`. `verify-node` audits a live node. `repour` copies a public board or item into a local board with attribution.
+
+`claim` obtains a `claim_token`. Add it to the node manifest with `init --claim-token` before calling `verify`. Keep the token private. `registry refresh` updates a verified listing. `--all` refreshes verified accounts from the registry's own state directory and returns `refreshed` and `skipped`. `discover` returns `boards` and can cache its results locally with `--cache`. See [Self-hosting](self-hosting.md) for production setup.
+
+## Posters and packs
+
+```text
+pour sheet BOARD --out FILE.png [--theme dark|light] [--cols 3|4|5] [--palette] [--replace]
+pour flow sheet BOARD SLUG --out FILE.png [--theme dark|light] [--cols 3|4|5] [--replace]
+pour export --tokens css|tailwind|dtcg|swiftui|rune BOARD [--out FILE] [--replace]
+pour pack [BOARD_OR_CSV] [--all] [--out DIRECTORY] [--publish] [--replace]
+pour recipe BOARD SCRIPT.js [--out FILE] [--replace]
+```
+
+Board sheets and flow sheets write 2400px-wide PNGs. Their JSON returns `file`, `width`, `height`, `items` and `palette`. `export --tokens` writes a chosen token format or returns it on stdout. `recipe` runs a [confined JavaScript recipe](recipes.md) with the board and its tokens and returns `result`.
+
+`pack` takes one board, comma-separated slugs, or `--all` for non-empty regular boards. It writes `DESIGN.md`, `tokens.json` and `references.json`. The default output is `boards/SLUG/pack` inside the library for a single board and `pack` at the library root for combined output. The `pack` response contains `directory`, `files`, `design_md`, `tokens`, `references` and `flows`. Identical reruns report `changed: false`. For a single board, `--publish` also writes `design.md` beside its manifest, where a public node can serve it.
+
+## Desktop window
+
+```text
+pour shot OUTPUT.png [--page PAGE] [--theme dark|light] [--size WIDTHxHEIGHT] [--step ACTION]... [--tree] [--replace]
+pour window show [PAGE] [--page PAGE] [--theme dark|light] [--size WIDTHxHEIGHT]
+pour window close
+pour window shot OUTPUT.png [--replace]
+pour window tree
+pour window press CONTROL_KEY
+pour window type TEXT
+pour window key CHORD
+pour window scroll PIXELS
+pour window wait TEXT
+```
+
+Pages are `wall`, `pinboard`, `flows` and `discover`. `shot` renders offscreen. Each `--step` is a quoted action such as `"press tab-flows"`. `--tree` includes the rendered text tree. `window show` opens the installed Rune app inactive and starts the daemon if needed. `window tree` reports stable control keys for `press`, and `window wait` waits up to 10 seconds for text. The live inspector uses `$POUR_HOME/run/window.sock`.
+
+## Daemon socket protocol
+
+```text
+pour daemon
+pour start
+pour stop
+```
+
+`daemon` runs in the foreground. `start` launches it in the background and waits for the socket. `stop` requests shutdown and waits for the socket to close. These commands report `running` and `changed`. The library daemon listens on the Unix socket `$POUR_HOME/run/pour.sock` with mode `0600`.
+
+Open a new connection for each request. Send one UTF-8 JSON object with a newline terminator. `args` is an array of CLI arguments with the command first. Preserve argument boundaries, including spaces within a single value.
+
+```json
+{"args":["history","--board","studio","--limit","10"]}
+```
+
+The reply is one newline-terminated JSON object with the command's result, such as `{"events":[]}`, or a problem with `code`, `message` and `changed`. The daemon limits requests to 64,000,000 bytes and uses a three-second read timeout. `pour stop` sends the literal `{"args":["stop"]}` frame and receives `{"running":false,"changed":true}`.
+
+Supported command groups are `status`, `history`, `profile`, `snapshot`, `sheet`, `diff`, `board`, `dedupe`, `doctor`, `tag`, `section`, `palette`, `harmony`, `verify-node`, `move`, `bundle create`, `export --tokens`, `save`, `note`, `styleguide`, `flow`, `item`, `delete`, `restore`, `purge`, `search`, `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. Taxonomy and move aliases accept the same arguments as the following forms.
+
+| Socket alias | Command |
+| --- | --- |
+| `tag_items add` / `tag_items remove` | `tag add` / `tag remove` |
+| `list_tags` | `tag list` |
+| `rename_tag` | `tag rename` |
+| `list_sections` | `section list` |
+| `rename_section` | `section rename` |
+| `move_item` | `move` |
+
+## MCP tools
+
+```text
+pour mcp
+```
+
+Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same `tools` array as `pour describe --json` under `mcp`.
+
+```json
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"library_history","arguments":{"board":"studio","limit":10}}}
+```
+
+Tool results carry `structuredContent`, a `content` array with the same payload as JSON text and `isError`. Engine errors set `isError: true` and put the problem object in `structuredContent`. Protocol errors use JSON-RPC `error`. These include `-32700` for parse errors, `-32600` for invalid or oversized requests, `-32601` for unknown methods and `-32602` for unknown tools or invalid tool arguments. Request frames are capped at 1,048,576 bytes.
+
+Tool arguments are objects. The integer fields are `cols`, `count`, `limit`, `min_width`, `pages` and `threshold`. The boolean fields are `all`, `dry_run`, `fix`, `headless`, `mirror`, `mobile`, `palette`, `replace` and `styleguide`. Other fields are strings. Use comma-separated strings where the corresponding CLI uses CSV. Unknown fields are rejected.
+
+| Tool | Required | Optional | Operation |
+| --- | --- | --- | --- |
+| `status` | — | — | Read library and process state. |
+| `library_history` | — | `board`, `action`, `limit` | Read recent changes. |
+| `profile` | — | `display_name`, `bio`, `website`, `pin_boards`, `dry_run` | Read or update the creator profile. |
+| `list_boards` | — | `board` | Get board summaries or resolve one board. |
+| `create_smart_board` | `board` | `query`, `color`, `mood`, `tag`, `kind`, `section`, `orientation`, `camera`, `min_width`, `title`, `description`, `dry_run` | Save a private live search. |
+| `board_cover` | `board`, `item_id` | `dry_run` | Set a board cover. |
+| `save_item` | `source`, `board` | `title`, `source_url`, `tags`, `kind`, `section`, `dry_run` | Save a file or URL. `kind` accepts `save` or `styleguide`. |
+| `save_note` | `text`, `board` | `author`, `source_url`, `tags`, `section`, `dry_run` | Save a text note. |
+| `clip_url` | `url`, `board` | `title`, `tags`, `section`, `flow`, `styleguide`, `headless`, `dry_run` | Capture a page with Chromium. |
+| `crawl_flow` | `url`, `board`, `flow` | `routes`, `pages`, `mobile`, `dry_run` | Capture a same-origin flow and style guide. |
+| `get_flow` | `board`, `slug` | — | Read an ordered flow. |
+| `import_moodboard` | `from`, `path`, `board` | `dry_run` | Import `arena`, `markdown` or `feed` from a local file. |
+| `search_saves` | — | `query`, `color`, `board`, `tag`, `kind`, `section`, `mood`, `sort`, `orientation`, `camera`, `min_width`, `limit` | Rank local references using search filters. |
+| `search_visual` | — | `query`, `item_id`, `board`, `tag`, `kind`, `section`, `mood`, `sort` | Search text or find saves similar to `item_id`. |
+| `search_by_color` | `color` | `board`, `tag`, `kind`, `section`, `mood`, `sort` | Find saves close to the requested colors. |
+| `color_harmony` | `source` | `scheme`, `board` | Generate a harmony and find nearby saved colors. |
+| `extract_palette` | `source` | `count`, `theme`, `out`, `replace`, `dry_run` | Extract a palette and optionally render a PNG. |
+| `list_tags` | — | `board` | Count item tags. |
+| `list_sections` | — | `board` | Count named sections. |
+| `rename_tag` | `old`, `new` | `board`, `dry_run` | Rename or merge a tag. |
+| `rename_section` | `old`, `new` | `board`, `dry_run` | Rename or merge a section. |
+| `tag_items` | `action`, `board`, `ids`, `tags` | `dry_run` | Add or remove tags for comma-separated item IDs. |
+| `move_item` | `item_id`, `from`, `to` | `section`, `dry_run` | Move a saved item between boards. |
+| `dedupe` | — | `board`, `threshold` | List visual duplicate clusters. |
+| `doctor` | — | `fix`, `dry_run` | Check or repair the library. |
+| `create_snapshot` | `board`, `name` | `note`, `replace`, `dry_run` | Save a board snapshot. |
+| `list_snapshots` | `board` | — | List named snapshots. |
+| `diff_snapshot` | `board`, `name` | — | Compare a snapshot with the current board. |
+| `restore_snapshot` | `board`, `name` | `dry_run` | Restore a snapshot. |
+| `diff_boards` | `board_a`, `board_b` | `out`, `theme`, `replace`, `dry_run` | Compare two boards and optionally render a PNG. |
+| `create_backup` | `out` | `replace`, `dry_run` | Write a private `.pourbackup`. |
+| `verify_backup` | `path` | — | Verify a backup archive. |
+| `restore_backup` | `path`, `into` | `dry_run` | Restore into a new or empty directory. |
+| `follow_node` | `node` | `mirror`, `dry_run` | Cache a node's public boards. |
+| `following_status` | — | — | Read peer status. |
+| `sync_peers` | — | `mirror`, `dry_run` | Refresh followed boards. |
+| `verify_node` | `node` | — | Audit a live node. |
+| `repour` | `ref`, `into` | `dry_run` | Copy a public reference with attribution. |
+| `export_sheet` | `board`, `out` | `theme`, `cols`, `palette`, `replace`, `dry_run` | Render a board sheet. |
+| `export_flow_sheet` | `board`, `flow`, `out` | `theme`, `cols`, `replace`, `dry_run` | Render a flow storyboard. |
+| `compile_design_md` | — | `board`, `all`, `out`, `replace`, `dry_run` | Compile a design pack. Supply `board` as one slug or CSV, or set `all: true`. |
+
+The search tools return `total` and `results`, with at most 20 returned hits by default. An explicit `search_saves.limit` applies before `total` is calculated. `dedupe` returns `clusters` of references with `board`, `id` and `title`. `list_boards` without `board` gives summaries with `slug`, `title`, `visibility`, `cover_item_id`, `items`, `flows` and `smart` when applicable. `repour` returns a board summary.
+
+## Environment variables
+
+| Variable | Purpose |
+| --- | --- |
+| `POUR_HOME` | Selects the library root. Defaults to `$HOME/.pour`. Set the same root for the CLI, daemon and MCP server. Use a separate root for registry state. |
+| `POUR_REGISTRY` | Sets the registry base URL. Defaults to `http://127.0.0.1:4191`. With Clerk, set the canonical HTTPS registry origin. |
+| `POUR_TRUST_PROXY` | Set to `1` on a loopback registry behind a trusted reverse proxy that controls the last `X-Forwarded-For` address. This mode refuses `--public`. |
+| `POUR_CHROMIUM` | Overrides the Chromium or Chrome executable used for headless capture. |
+| `POUR_JOBS` | Sets build parallelism for repository tooling. `tools/check` defaults to four jobs and forwards the value to Blood and Cargo Clippy. |
+| `RUNE_OPEN_INACTIVE` | The Pour launcher sets it to `1` so the Rune window opens inactive. |
+| `POUR_APP` | Selects a custom Rune app executable for `window show` and `shot`. |
+| `POUR_WEB` | Selects the web asset directory for serving or static export. |
+| `POUR_CAPTURE_ADAPTER` | Selects the capture adapter script. The default is the installed `engine/capture.mjs`. |
+| `POUR_SESSION` | Supplies a Clerk session token for authenticated CLI registry calls. |

@@ -759,17 +759,28 @@ prove_sheets() {
 }
 
 require_sheet_png() {
-  python3 - "$1" "${2:-}" <<'PY' || die "Invalid 2400px sheet: $1"
+  python3 - "$1" "${2:-}" <<'PY' || die "Invalid 2400px PNG: $1"
 from pathlib import Path
-from struct import unpack
+from struct import unpack_from
 import sys
+import zlib
 
-with Path(sys.argv[1]).open("rb") as poster:
-    signature, size, kind, width, height = unpack(">8sI4sII", poster.read(24))
-    assert (signature, size, kind, width) == (b"\x89PNG\r\n\x1a\n", 13, b"IHDR", 2400)
-    assert height > 0 and (not sys.argv[2] or height == int(sys.argv[2]))
-    poster.seek(-12, 2)
-    assert poster.read(12) == b"\0\0\0\0IEND\xaeB\x60\x82"
+raw = Path(sys.argv[1]).read_bytes()
+signature, size, kind, width, height = unpack_from(">8sI4sII", raw)
+assert (signature, size, kind, width) == (b"\x89PNG\r\n\x1a\n", 13, b"IHDR", 2400)
+assert height > 0 and (not sys.argv[2] or height == int(sys.argv[2]))
+pos, image_data = 8, bytearray()
+while pos + 12 <= len(raw):
+    size, kind = unpack_from(">I4s", raw, pos)
+    end = pos + 8 + size
+    assert end + 4 <= len(raw)
+    assert zlib.crc32(raw[pos + 4:end]) == unpack_from(">I", raw, end)[0]
+    if kind == b"IDAT":
+        image_data.extend(raw[pos + 8:end])
+    pos = end + 4
+    if kind == b"IEND":
+        break
+assert kind == b"IEND" and size == 0 and pos == len(raw) and zlib.decompress(image_data)
 PY
 }
 
@@ -918,6 +929,84 @@ prove_recipes() {
     all(["color", "typography", "borderRadius", "spacing"][]; . as $group |
       ($board[$group] | length) > 0 and all($board[$group][]; has("value") and has("type")))' \
     'The Figma recipe did not produce the expected Tokens Studio JSON' "$run/figma-tokens.json"
+}
+
+prove_history() {
+  local board=camera-study note='Look for repeated forms in the contact sheet.'
+  pour camera history > "$run/history-before.json"
+  pour camera note "$note" --board "$board" --dry-run > "$run/history-plan.json"
+  require_json '.changed == true and .dry_run == true' 'History dry run did not plan a note' "$run/history-plan.json"
+  pour camera history > "$run/history-after-plan.json"
+  cmp -s "$run/history-before.json" "$run/history-after-plan.json" || die 'A dry run changed history.'
+
+  pour camera note "$note" --board "$board" > "$run/history-note.json"
+  pour camera history > "$run/history.json"
+  require_json '.events[0] | .ts > 0 and .action == "note" and .board == $board and .target == $note[0].item.id' \
+    'History did not record the note as the newest mutation' "$run/history.json" \
+    --arg board "$board" --slurpfile note "$run/history-note.json"
+
+  pour camera history --board "$board" > "$run/history-board.json"
+  require_json '.events == [$history[0].events[] | select(.board == $board)] and
+    any(.events[]; .action == "board" and .detail == "create") and any(.events[]; .action == "save") and
+    any($history[0].events[]; .board == "decoded")' \
+    'History board filter did not select only the camera board mutations' "$run/history-board.json" \
+    --arg board "$board" --slurpfile history "$run/history.json"
+  pour camera history --action save > "$run/history-action.json"
+  require_json '.events == [$history[0].events[] | select(.action == "save")] and
+    ([.events[].board] | unique) == [$board, "decoded"]' \
+    'History action filter did not select saves across both boards' "$run/history-action.json" \
+    --arg board "$board" --slurpfile history "$run/history.json"
+}
+
+prove_smart_camera() {
+  local board=leica-landscapes
+  pour camera board create "$board" --smart --orientation landscape --camera leica --min-width 100 > "$run/smart-camera-create.json"
+  require_json '.changed and (.board.smart | .orientation == "landscape" and .camera == "leica" and .min_width == 100)' \
+    'Smart board did not store all three camera filters' "$run/smart-camera-create.json"
+  pour camera board show "$board" > "$run/smart-camera.json"
+  require_json '.board.visibility == "private" and .board.items == [$camera[0].item]' \
+    'Smart board did not select just the landscape Leica JPEG' "$run/smart-camera.json" --slurpfile camera "$run/camera-save.json"
+}
+
+prove_packs() {
+  local mode output
+  pour packs init >/dev/null
+  pour packs board create atelier --title Atelier >/dev/null
+  pour packs board create mono --title Mono >/dev/null
+  pour packs save "$demo/assets/editorial-objects/blue-hour.png" --board atelier >/dev/null
+  pour packs save "$demo/assets/mono-design-system/$(jq -er '.boards[] | select(.slug == "mono-design-system") | .assets[0].file' "$demo/nodes/mono.json")" --board mono >/dev/null
+  for mode in atelier,mono --all; do
+    output="$run/pack-${mode#--}"
+    pour packs pack "$mode" --out "$output" > "$output.json"
+    require_json '.changed == true and .dry_run == false and .pack.references == 2 and
+      .pack.directory == $out and .pack.files == [($out + "/DESIGN.md"), ($out + "/tokens.json"), ($out + "/references.json")]' \
+      'Pack did not compile both boards into the requested directory' "$output.json" --arg out "$output"
+    jq -jer '.pack.design_md' "$output.json" | cmp -s - "$output/DESIGN.md" || die "Pack DESIGN.md differs from its receipt: $output"
+    if ! grep -qx 'version: alpha' "$output/DESIGN.md" || ! grep -qx '## Source boards' "$output/DESIGN.md"; then
+      die "Pack DESIGN.md is missing its front matter or source board section: $output"
+    fi
+    require_json '. == $receipt[0].pack.tokens and (.styles | type) == "object" and
+      (.palette | length) > 0 and all(.palette[]; .hex | test("^#[0-9a-fA-F]{6}$"))' \
+      'Pack tokens did not include a valid palette' "$output/tokens.json" --slurpfile receipt "$output.json"
+    require_json '[.sources[].slug] == ["atelier", "mono"] and (.items | length) == 2' \
+      'Pack references did not preserve both source boards' "$output/references.json"
+    pour packs pack "$mode" --out "$output" > "$output-repeat.json"
+    require_json '.changed == false and .dry_run == false and .pack == $first[0].pack' \
+      'Repeated pack changed the output' "$output-repeat.json" --slurpfile first "$output.json"
+  done
+}
+
+prove_diff_posters() {
+  local theme poster
+  for theme in dark light; do
+    poster="$run/diff-$theme.png"
+    pour mono diff mono-design-system mobile-onboarding-flow --out "$poster" --theme "$theme" > "$run/diff-$theme.json"
+    require_json '.changed == true and .dry_run == false and .file == $file and .width == 2400 and
+      (.diff.saves.added | length) > 0 and (.diff.saves.removed | length) > 0' \
+      "The $theme comparison poster did not render both boards" "$run/diff-$theme.json" --arg file "$poster"
+    require_sheet_png "$poster" "$(jq -er '.height' "$run/diff-$theme.json")"
+  done
+  if cmp -s "$run/diff-dark.png" "$run/diff-light.png"; then die 'Dark and light comparison posters are identical.'; fi
 }
 
 prove_diff_and_crawl() {
@@ -1147,12 +1236,18 @@ else
   prove_taxonomy
   prove_palette
   printf '{"status":"passed"}\n' > "$run/issue-33.json"
+  printf 'demo-network: verifying #38 history, packs, camera smart boards, and comparison posters\n' >&2
+  prove_history
+  prove_packs
+  prove_smart_camera
+  prove_diff_posters
+  printf '{"status":"passed"}\n' > "$run/issue-38.json"
   jq -n --slurpfile diff "$run/issue-13.json" --slurpfile migration "$run/issue-14.json" \
     --slurpfile portability "$run/issue-15.json" --slurpfile curation "$run/issue-18.json" \
     --slurpfile v05 "$run/issue-24.json" --slurpfile v06 "$run/issue-28.json" --slurpfile recipes "$run/issue-32.json" \
-    --slurpfile v07 "$run/issue-33.json" \
+    --slurpfile v07 "$run/issue-33.json" --slurpfile v08 "$run/issue-38.json" \
     '{"13": $diff[0], "14": $migration[0], "15": $portability[0], "18": $curation[0], "24": $v05[0],
-      "28": $v06[0], "32": $recipes[0], "33": $v07[0]}' > "$run/milestones.json"
+      "28": $v06[0], "32": $recipes[0], "33": $v07[0], "38": $v08[0]}' > "$run/milestones.json"
 fi
 pour atelier status > "$run/atelier-status.json"
 pour mono status > "$run/mono-status.json"
