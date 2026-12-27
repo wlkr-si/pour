@@ -35,7 +35,7 @@ if hit=$(jq -ce '
 fi
 ```
 
-Review the preview receipt for the picture’s title, creator, site and item ID. If several titles match, refine the query or narrow the selection to the creator and board you want. When the preview succeeds and the source is the one you chose, run the same repour without `--dry-run`.
+Match the preview’s top-level `source` to the selected creator, site, board and item ID. If several titles match, refine the query or narrow the selection to the creator and board you want. Once the preview confirms the source and private destination, run the same repour without `--dry-run`.
 
 ```sh
 pour repour "${ref:?Choose one result first}" --hash "${hash:?Choose one result first}" --require-private --json
@@ -43,9 +43,9 @@ pour following --status --json
 pour search "claim a handle" --board inbox --json
 ```
 
-The repour copies one picture with its credit to private Inbox. Use `--into SLUG` in both commands for an existing private board. Following stays as it was. Once saved, the picture is available offline. A changed hash is refused. A handle-based save checks the current verified site each time. See the [CLI reference](cli.md#networking-and-registry) if your confirmation requires the exact site address.
+Check the returned `source` again. `changed: false` means the copy was already in Inbox. Use `--into SLUG` in both commands for an existing private board. Following stays as it was and the saved picture works offline. A changed hash is refused. See the [CLI reference](cli.md#networking-and-registry) to pin the exact site address.
 
-Over MCP, call `discover_public` with `{"query":"claim a handle"}`. Read the same fields from `structuredContent.boards[].items` and the containing board. Pass the selected reference and hash to `repour` with `require_private: true`. Add `dry_run: true` for the preview. The [agent guide](https://pour.sh/docs/agents.html#public-search) has both tool argument objects.
+Over MCP, call `discover_public` with `{"query":"claim a handle"}`. Pass the selected reference and hash to `repour` with `require_private: true` and preview with `dry_run: true`. Check `structuredContent.source` on preview and apply. The [agent guide](https://pour.sh/docs/agents.html#public-search) has both tool argument objects.
 
 ## 1. Migrate an existing library
 

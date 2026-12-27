@@ -667,8 +667,17 @@ pub fn repour(root: str, a: Args) -> str needs { World } fails { Problem, std.sy
     }
     let link = SavedLink { handle,node_url:url,board_slug:slug,item_id:.Some(id),hash,kind:if hash.is_empty() { "" } else { "save" } }
     let budget = RepourBudget {}
-    let changed = copy_peer(root,a,mut b,link,"",mut budget)?
-    reply(changed,a.dry,"board",std.json.encode(b))
+    let (changed,source) = copy_peer_result(root,a,mut b,link,"",mut budget)?
+    std.json.encode(RepourReceipt { changed,dry_run:a.dry,board:move b,source:move source })
+}
+
+@derive(std.Json)
+priv struct RepourReceipt {
+    changed: bool
+    dry_run: bool
+    board: pour.Board
+    @std.Json(omit_empty: true)
+    source: Option<pour.Source> = .None
 }
 
 @derive(Copy)
@@ -726,6 +735,11 @@ priv fn same_source_flow(local: pour.Flow, incoming: pour.Flow, credited: Set<st
 }
 
 priv fn copy_peer(root: str, a: Args, mut b: pour.Board, link: SavedLink, group: str, mut budget: RepourBudget) -> bool needs { World } fails { Problem, std.sys.IoError } {
+    let (changed,_) = copy_peer_result(root,a,mut b,link,group,mut budget)?
+    changed
+}
+
+priv fn copy_peer_result(root: str, a: Args, mut b: pour.Board, link: SavedLink, group: str, mut budget: RepourBudget) -> (bool,Option<pour.Source>) needs { World } fails { Problem, std.sys.IoError } {
     let dry = a.dry
     let prior = fingerprint(b)
     let url = link.node_url.clone()
@@ -752,6 +766,7 @@ priv fn copy_peer(root: str, a: Args, mut b: pour.Board, link: SavedLink, group:
     }
     let matched = false
     let changed = false
+    let origin: Option<pour.Source> = .None
     let local_ids: Map<str,str> = Map.new()
     let credited: Set<str> = Set.new()
     for item in remote.items {
@@ -759,6 +774,7 @@ priv fn copy_peer(root: str, a: Args, mut b: pour.Board, link: SavedLink, group:
         if !link.hash.is_empty() && (link.hash != item.hash || link.kind != item.kind) { fail refused("Saved item no longer matches the public original") }
         matched = true
         let source = pour.Source { handle:owner.clone(), node_url: url.clone(), board_slug: slug.clone(), item_id: item.id.clone() }
+        if group.is_empty() && !link.hash.is_empty() { origin = .Some(source.clone()) }
         let incoming = item.clone()
         incoming.source = .Some(source.clone())
         for prior_item in b.items {
@@ -816,7 +832,7 @@ priv fn copy_peer(root: str, a: Args, mut b: pour.Board, link: SavedLink, group:
         b = committed
         if reindex { budget.reindex = true }
     }
-    changed
+    (changed,origin)
 }
 
 priv fn comparison_board(root: str, ref: str) -> pour.Board needs { std.sys.Fs } fails { Problem, std.sys.IoError } {

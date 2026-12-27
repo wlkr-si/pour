@@ -80,7 +80,7 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"following_status",description:"Read peer sync times, errors and offline media counts." },
         Tool { name:"verify_node",description:"Audit a live node or @handle including public boards, feed, PNG and sampled media.",required:["node"],optional:["registry"] },
         Tool { name:"discover_public",description:"Search descriptive metadata on the configured public registry for visual saves. Read boards[].items for matches and their creator handle, board slug, item ID and hash. To keep one save, use repour with @handle/board/ID, its hash and require_private.",required:["query"] },
-        Tool { name:"repour",description:"Copy a public @handle/board[/item] or board URL into a local board with attribution. Omit into for private Inbox. For one visual save, pass hash to verify its identity and require_private to enforce a private destination.",required:["ref"],optional:["into","registry","hash","require_private","dry_run"] },
+        Tool { name:"repour",description:"Copy a public @handle/board[/item] or board URL into a local board with attribution. Omit into for private Inbox. For one visual save, pass hash to verify its identity and return its source on preview, save or repeat. Use require_private to enforce a private destination.",required:["ref"],optional:["into","registry","hash","require_private","dry_run"] },
         Tool { name:"compile_design_md",description:"Compile DESIGN.md, tokens and references. Pass board as a slug or comma-separated slugs, or set all for non-empty regular boards. Use dry_run to preview.",optional:["board","all","out","replace","dry_run"] },
         Tool { name:"status",description:"Inspect this library, item counts, daemon and window state." },
     ]
@@ -298,7 +298,7 @@ priv fn summary(b: pour.Board) -> Overview {
 }
 
 @derive(std.Json)
-priv struct Copy { board: pour.Board, changed: bool, dry_run: bool }
+priv struct Copy { board: pour.Board, changed: bool, dry_run: bool, source: Option<pour.Source> = .None }
 
 @derive(std.Json)
 priv struct Matches { results: Vec<pour.engine.Hit> }
@@ -325,7 +325,8 @@ priv fn compact(tool: str, result: str, args: pour.engine.Args) -> str fails { p
     }
     if tool == "repour" {
         let data = std.json.decode<Copy>(result) ?? { fail pour.engine.failed("Invalid copy result") }
-        return "{\"changed\":${data.changed},\"dry_run\":${data.dry_run},\"board\":${std.json.encode(summary(data.board))}}"
+        let source = if data.source is .Some(ref) { ",\"source\":${std.json.encode(ref)}" } else { "" }
+        return "{\"changed\":${data.changed},\"dry_run\":${data.dry_run},\"board\":${std.json.encode(summary(data.board))}$source}"
     }
     if tool.starts_with("search_") {
         let data = std.json.decode<Matches>(result) ?? { fail pour.engine.failed("Invalid search results") }

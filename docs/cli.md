@@ -336,9 +336,9 @@ For a trusted creator URL, `follow ORIGIN --handle NAME` and `repour BOARD_OR_IT
 
 `repour @handle/board[/item]` copies a public board or item. Use `@handle/board/ID` with `--hash HASH --require-private` to keep just one public picture without following its creator. The ID is 16 lowercase hexadecimal characters and the hash is 64. The hash checks that the current public item still matches the selected picture. An `@handle` repour with `--hash` or `--registry` resolves the current verified site. Other `@handle` repours can use the followed site.
 
-Use `--dry-run --json` to review the destination and `board.items[].source` before saving. The preview contacts the creator site and can fetch the original. Applying a handle-based save resolves the site again. To use the exact reviewed site, pass its trusted item URL (`https://host/b/board/ID` or `https://host/b/board/?item=ID`) with `--handle NAME` and the same hash and privacy guard. Keep the same registry for search, preview and save.
+Use `--dry-run --json` to review the destination before saving. With `--hash`, compare the top-level `source` (`handle`, `node_url`, `board_slug` and `item_id`) with your selection. Check it again after applying. The preview can fetch the original, and applying a handle-based save resolves the site again. To use the exact reviewed site, pass its trusted item URL (`https://host/b/board/ID` or `https://host/b/board/?item=ID`) with `--handle NAME`, the same hash and privacy guard.
 
-The result keeps the immediate source under `board.items[].source` and any earlier credit under `original_source`. Duplicate files keep their local metadata. Use `board show` or `search --board SLUG` offline to find copies already saved.
+The top-level `source` is returned even when `changed: false` reports an existing copy. In CLI JSON, saved items carry their own credit in `board.items[].source` and any earlier credit in `original_source`. Duplicate files keep their local metadata. Use `board show` or `search --board SLUG` offline to find saved copies.
 
 `starter-pack create` writes a [Starter Pack](protocol.md#starter-pack) using 1–50 cached followed peers. Supply `--handles @atelier,@mono` to select peers, or omit it to include all followed peers. The response includes `changed`, `dry_run`, `file`, `nodes` and `bytes`. Overwriting an existing pack requires `--replace`.
 
@@ -503,7 +503,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `gro
 | `following_status` | — | — | Read peer sync times, errors and offline media counts. |
 | `verify_node` | `node` | `registry` | Audit a live node or @handle including public boards, feed, PNG and sampled media. |
 | `discover_public` | `query` | — | Find public pictures through the server’s configured registry. Read `boards[].items` for the actual IDs and hashes. |
-| `repour` | `ref` | `into`, `registry`, `hash`, `require_private`, `dry_run` | Copy a public board or item with attribution. For one picture, use its item ID and hash and set `require_private: true`. Omit `into` for private Inbox. |
+| `repour` | `ref` | `into`, `registry`, `hash`, `require_private`, `dry_run` | Copy a public board or item. Pass an item ID and hash with `require_private: true` for one private picture. Read the verified `source` at the top level of `structuredContent`. `board.items` is the destination’s item count. |
 | `compile_design_md` | — | `board`, `all`, `out`, `replace`, `dry_run` | Compile DESIGN.md, tokens and references. Pass board as a slug or comma-separated slugs, or set all for non-empty regular boards. Use dry_run to preview. |
 | `status` | — | — | Inspect this library, item counts, daemon and window state. |
 

@@ -53,7 +53,8 @@
       <p>In <strong>Share</strong>, choose <strong>Export this board as a static site</strong> or <strong>Export all public boards as a static site</strong>. Both create a folder on your Mac.</p>
       <p>Connecting a domain is a separate step. Follow the <a href="/docs/protocol.html#claim" data-key="guide-claim">setup instructions for your handle</a> before exporting. Once you <a href="#static" data-key="guide-static">upload the files</a> to your host, return to Pour and choose <strong>Verify site</strong>.</p>
       <h3 id="withdraw">Take a board down</h3>
-      <p>Choose <strong>Share</strong> → <strong>Make private…</strong> and confirm <strong>Make private</strong>. Pour stops serving that board and leaves it out of future site exports. Remove any uploaded copy from your host separately. Earlier exports and other people’s copies remain.</p>
+      <p>Choose <strong>Share</strong> → <strong>Make private…</strong> and confirm <strong>Make private</strong>. A live Pour node stops serving the board. For a static site, remove the old files from your host. Other people’s copies remain.</p>
+      <p>For a verified handle, once the updated site is live, run <code>pour registry refresh --json</code> from the creator library with the configured registry and an active session. This <a href="/docs/protocol.html#refresh">updates Discover</a> after publishing or withdrawing a board.</p>
       <h2 id="terminal">Optional Terminal tools</h2>
       <p>To run the examples below or <a href="/docs/agents.html#mcp" data-key="guide-mcp">connect an agent</a> over MCP, install the command-line tools.</p>
       <pre id="install-command"><code>curl -fsSL https://pour.sh/install | sh</code></pre>
@@ -132,7 +133,7 @@ pour search --camera "Leica Q3" --limit 12</code></pre>
       <p>Choose <code>portrait</code>, <code>landscape</code> or <code>square</code> for orientation. Use <code>--kind</code> to narrow results to a save, note or style guide. The camera filter reads the make, model and lens from <a href="/docs/protocol.html#exif">EXIF metadata</a> when available.</p>
       <h3 id="public-search">Find a public picture from the CLI</h3>
       <pre id="discover-picture"><code>pour discover --items "claim a handle" --json</code></pre>
-      <p>Read <code>handle</code>, <code>slug</code> and <code>node_url</code> from the containing board, and the selected picture’s <code>id</code> and <code>hash</code> from its <code>items</code>. Replace the uppercase values with those fields. Check the destination and source in the preview, then remove <code>--dry-run</code> to keep one copy in private Inbox without following.</p>
+      <p>Use the board’s <code>handle</code> and <code>slug</code> and the picture’s <code>id</code> and <code>hash</code> for the uppercase values. Check the private destination and match the preview’s top-level <code>source</code> to the chosen creator, site (<code>node_url</code>), board and picture. Remove <code>--dry-run</code> to save to Inbox without following, then check the returned <code>source</code> again. <code>changed: false</code> means the copy was already there.</p>
       <pre id="repour-picture"><code>pour repour '@HANDLE/SLUG/ID' --hash HASH --require-private --dry-run --json</code></pre>
       <p>Public search and repour need a connection. Omit <code>--items</code> to search board listings. For automated selection, see the <a href="https://github.com/wlkr-si/pour/blob/main/docs/workflows.md#find-and-keep-one-public-picture">full shell example</a> or use <a href="/docs/agents.html#public-search">MCP</a>.</p>
       <h3>Match a color</h3>
