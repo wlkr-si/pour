@@ -9,7 +9,7 @@ pour describe
 pour skill
 ```
 
-Each entry in `describe.commands` contains `name`, `request`, `flags` and `mutates`. The rest of the response contains `name`, `version`, `pages`, `socket_aliases`, `request`, `error`, `error_codes`, `exit_codes` and `mcp`. The two `export` forms have separate entries.
+Each entry in `describe.commands` contains `name`, `request`, `flags` and `mutates`. The rest of the response contains `name`, `version`, `pages`, `socket_aliases`, `request`, `error`, `error_codes`, `exit_codes` and `mcp`. The three `export` forms and the two `save` forms have separate entries.
 
 - `--json` requests compact JSON. Errors also go to stdout as `{"code":"usage","message":"…","changed":false}`. `watch` emits multiple JSON lines, servers emit a startup receipt and `mcp` uses its own stdio protocol. `skill` without `--json` prints Markdown. A token export without `--out`, `--json` or `--dry-run` prints the token text directly.
 - `--dry-run` previews the supported mutating commands. A response with `dry_run: true` can report `changed: true` when the operation would make a change. Network-backed previews can still fetch input.
@@ -33,6 +33,7 @@ pour history [--board SLUG] [--action KIND] [--limit N]
 pour profile [--display-name TEXT] [--bio TEXT] [--website URL] [--pin-boards SLUG,...]
 pour board list
 pour board create SLUG [--smart] [--query TEXT] [--orientation portrait|landscape|square] [--camera TEXT] [--min-width N] [--section NAME] [--color HEX] [--mood warm|cool|dark|light|vivid|muted] [--tag TAG] [--kind save|note|flow|styleguide] [--title TEXT] [--description TEXT] [--visibility private|unlisted|public] [--tags CSV]
+pour board edit SLUG [--title TEXT] [--description TEXT] [--tags CSV] [--rename NEW-SLUG] [--dry-run]
 pour board show SLUG
 pour board cover SLUG ITEM_ID
 pour board publish SLUG [--visibility private|unlisted|public]
@@ -43,19 +44,22 @@ pour pin BOARD ITEM_ID --x NUMBER --y NUMBER
 
 `history` returns `events` newest first. Each event has `ts` in Unix milliseconds, `action`, `board`, `target` and `detail`. The default limit is 50 and the allowed range is 1–500. A board filter includes moves into that board. Dry runs do not add events.
 
-`board list` returns `boards`. Create, show, cover, publish and pin return `board`. `board publish` defaults to `public`. Smart boards are private, read-only searches across regular boards. For example, `pour board create leica --smart --orientation landscape --camera leica --min-width 100` combines all three filters. Minimum width is in pixels.
+`board list` returns `boards`. Create, edit, show, cover, publish and pin return `board`. `board publish` defaults to `public`. Smart boards are private, read-only searches across regular boards. For example, `pour board create leica --smart --orientation landscape --camera leica --min-width 100` combines all three filters. Minimum width is in pixels.
+
+`board edit` requires at least one edit flag and works on regular and smart boards. Omit fields to keep their current values. Pass an empty description or tag list to clear that field. Use `--rename` to change the slug. The destination slug must be free in both the live library and board trash. The rename moves snapshots and item trash, updates profile pins and the search index, and changes the board's public URL. The response includes `changed`, `dry_run` and `board` with the resulting fields.
 
 ## Saving and ingesting
 
 ```text
 pour save FILE_OR_URL --board SLUG [--title TEXT] [--tags CSV] [--source-url URL] [--kind styleguide] [--section NAME] [--caption TEXT]
+pour save --from-list FILE --board SLUG [--tags CSV] [--section NAME] [--dry-run]
 pour note TEXT --board SLUG [--author TEXT] [--tags CSV] [--source-url URL] [--section NAME] [--caption TEXT]
 pour styleguide FILE_OR_URL --board SLUG [--title TEXT] [--tags CSV] [--source-url URL] [--caption TEXT]
 pour annotate BOARD ITEM_ID (TEXT | --clear) [--dry-run]
 pour watch DIR --board SLUG [--tags CSV] [--section NAME] [--once] [--timeout SEC]
 pour clip-url URL --board SLUG [--flow SLUG] [--styleguide] [--title TEXT] [--tags CSV] [--section NAME] [--headless]
 pour crawl URL --board SLUG --flow SLUG [--routes PATH_CSV] [--pages NUMBER] [--mobile]
-pour import PATH --from folder|eagle|bookmarks|arena|markdown|feed --board SLUG
+pour import PATH --from folder|eagle|bookmarks|arena|markdown|feed --board SLUG [--dry-run]
 pour flow create BOARD SLUG [--app NAME] [--app-name NAME] [--title TEXT] [--tags CSV]
 pour flow add-step BOARD SLUG [ITEM_ID] [--item ID] [--screen-name TEXT] [--name TEXT] [--caption TEXT] [--interaction TEXT]
 pour flow edit-step BOARD SLUG --index N [--item ID] [--screen-name NAME] [--caption TEXT]
@@ -64,6 +68,8 @@ pour flow show BOARD SLUG
 ```
 
 `save`, `note` and `styleguide` return `item`. `watch` emits a `ready` event with `directory` and `board`, then per-file events with `file` and either `result` or `problem`. The `done` event includes `changed`, `dry_run`, `saved`, `duplicates` and `errors`.
+
+`save --from-list` reads up to 500 local paths from a UTF-8 file, one per line. Blank lines are skipped. Use absolute paths or paths relative to the working directory. The destination must be an existing regular board. `--tags` and `--section` apply to new saves in the batch. The response includes `changed`, `dry_run`, the counts `saved`, `unchanged` and `failed`, plus `items` (`path`, `id`, `changed`) and `errors` (`path`, `code`, `message`). Check `failed` and `errors` even on exit 0, since the command continues after individual file failures. Duplicate saves on the destination board count as `unchanged`.
 
 `annotate` records why a reference is on a regular board. Pass one quoted caption of 1–2048 bytes with some non-whitespace text and no leading `--`, or pass `--clear` to remove it. The response includes `changed`, `dry_run` and `item`. Repeating the same caption or clearing an empty caption gives `changed: false`. Captions are searchable, appear in compiled `DESIGN.md` files and are public in published board manifests. For an item shown on a smart board, annotate it on its original board.
 
@@ -148,7 +154,7 @@ Delete moves a board or item to trash. Restore brings it back. Purge permanently
 pour snapshot create BOARD NAME [--note TEXT] [--replace]
 pour snapshot list BOARD
 pour snapshot diff BOARD NAME
-pour snapshot restore BOARD NAME
+pour snapshot restore BOARD NAME [--dry-run]
 pour diff BOARD_A BOARD_B [--out FILE.png] [--theme dark|light] [--replace]
 pour backup create --out FILE.pourbackup [--replace] [--dry-run]
 pour backup verify FILE.pourbackup
@@ -158,7 +164,7 @@ pour bundle import FILE.pourpack [--into SLUG]
 pour merge DIRECTORY [--board SLUG]
 ```
 
-Snapshots save a board's manifest, including flows and visibility. Create returns `snapshot`, list returns `snapshots`, and diff returns `diff`. Restore verifies originals and can create a backup snapshot before applying the saved state. Board diff compares local slugs or cached `@handle/board` references. `--out` adds `file`, `width` and `height` for the 2400px-wide comparison poster.
+Snapshots save a board's manifest, including flows and visibility. Create returns `snapshot`, list returns `snapshots`, and diff returns `diff`. Restore verifies originals and can create a backup snapshot before applying the saved state. `--dry-run` verifies originals and previews the restore without writing a backup or changing the board. Board diff compares local slugs or cached `@handle/board` references. `--out` adds `file`, `width` and `height` for the 2400px-wide comparison poster.
 
 A `.pourbackup` archive contains private library data including boards, referenced originals, history and snapshots. Creation strips the claim token and excludes the clipper token. Restore requires a new or empty directory and rebuilds the thumbnails and index.
 
@@ -169,6 +175,17 @@ A `.pourbackup` archive contains private library data including boards, referenc
 | `backup restore` | `ok: true`, `changed: true`, `dry_run`, the same counts as verify, and `restored_to` (destination path). A dry run verifies the archive and destination without writing files. |
 
 A `.pourpack` bundle transfers one board. Import uses a private destination board and accepts `--into` to choose its slug. In `bundle create`, `-o` is an alias for `--out`. `merge` reads another initialized library and can select one board or all regular boards.
+
+## Markdown vaults
+
+```text
+pour export --markdown DIRECTORY [--board SLUG] [--dry-run]
+pour import --from markdown DIRECTORY/boards/SLUG.md --board TARGET [--dry-run]
+```
+
+Choose a new or empty destination directory. The export writes `index.md`, `boards/SLUG.md` for each exported board, and one verified copy of each original under `assets/HASH.EXT`. Board files use YAML frontmatter and include sections, notes, design rationale, flow step tables and style-guide summaries. `--board` selects one regular board. By default the export includes every regular board, including private boards and their original media with embedded metadata.
+
+The response includes `changed`, `dry_run`, `directory`, `boards` (an array of slugs) and `assets` (the unique original count). `--dry-run` validates the export and counts the originals without writing the vault. Keep `index.md` and `assets/` in place when importing a board file so Pour can resolve its local media. Markdown import reads supported images and quotes from the exported file.
 
 ## Networking and registry
 
@@ -245,7 +262,7 @@ Open a new connection for each request. Send one UTF-8 JSON object with a newlin
 
 The reply is one newline-terminated JSON object with the command's result, such as `{"events":[]}`, or a problem with `code`, `message` and `changed`. The daemon limits requests to 64,000,000 bytes and uses a three-second read timeout. `pour stop` sends the literal `{"args":["stop"]}` frame and receives `{"running":false,"changed":true}`.
 
-Supported command groups are `status`, `history`, `profile`, `snapshot`, `sheet`, `diff`, `board`, `dedupe`, `doctor`, `tag`, `section`, `palette`, `harmony`, `cluster`, `related`, `stats`, `verify-node`, `move`, `bundle create`, `export --tokens`, `save`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search`, `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. Taxonomy and move aliases accept the same arguments as the following forms.
+Supported command groups are `status`, `history`, `profile`, `snapshot`, `sheet`, `diff`, `board` (including `board edit`), `dedupe`, `doctor`, `tag`, `section`, `palette`, `harmony`, `cluster`, `related`, `stats`, `verify-node`, `move`, `bundle create`, `export --tokens`, `save`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search`, `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. The aliases accept the same arguments as the following forms.
 
 | Socket alias | Command |
 | --- | --- |
@@ -254,6 +271,7 @@ Supported command groups are `status`, `history`, `profile`, `snapshot`, `sheet`
 | `rename_tag` | `tag rename` |
 | `list_sections` | `section list` |
 | `rename_section` | `section rename` |
+| `edit_board` | `board edit` |
 | `move_item` | `move` |
 
 ## MCP tools
@@ -262,7 +280,7 @@ Supported command groups are `status`, `history`, `profile`, `snapshot`, `sheet`
 pour mcp
 ```
 
-Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same `tools` array as `pour describe --json` under `mcp`.
+Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tool array as `pour describe --json` under `mcp.tools`. The table covers the 49 v1.2 tools.
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"library_history","arguments":{"board":"studio","limit":10}}}
@@ -278,10 +296,13 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `groups`, `l
 | `library_history` | — | `board`, `action`, `limit` | Read recent changes using the [history](#library-and-boards) response. |
 | `profile` | — | `display_name`, `bio`, `website`, `pin_boards`, `dry_run` | Read or update the creator profile. |
 | `list_boards` | — | `board` | Get board summaries or resolve one board. |
+| `edit_board` | `board` | `title`, `description`, `tags`, `rename`, `dry_run` | Edit a board's metadata or rename its slug. See [Library and boards](#library-and-boards). |
+| `export_markdown_vault` | `out` | `board`, `dry_run` | Write a [Markdown vault](#markdown-vaults) to a new or empty directory. |
+| `save_from_list` | `path`, `board` | `tags`, `section`, `dry_run` | Ingest a [local file list](#saving-and-ingesting) with per-path results. |
 | `create_smart_board` | `board` | `query`, `color`, `mood`, `tag`, `kind`, `section`, `orientation`, `camera`, `min_width`, `title`, `description`, `dry_run` | Save a private live search. |
 | `board_cover` | `board`, `item_id` | `dry_run` | Set a board cover. |
-| `save_item` | `source`, `board` | `title`, `source_url`, `tags`, `kind`, `section`, `caption`, `dry_run` | Save a file or URL. `kind` accepts `save` or `styleguide`. |
-| `save_note` | `text`, `board` | `author`, `source_url`, `tags`, `section`, `caption`, `dry_run` | Save a text note. |
+| `save_item` | `source`, `board` | `title`, `caption`, `source_url`, `tags`, `kind`, `section`, `dry_run` | Save a file or URL. `kind` accepts `save` or `styleguide`. |
+| `save_note` | `text`, `board` | `author`, `caption`, `source_url`, `tags`, `section`, `dry_run` | Save a text note. |
 | `annotate_save` | `board`, `item_id` | `text`, `clear`, `dry_run` | Set a design rationale caption with `text`, or remove it with `clear: true`. |
 | `clip_url` | `url`, `board` | `title`, `tags`, `section`, `flow`, `styleguide`, `headless`, `dry_run` | Capture a page with Chromium. |
 | `crawl_flow` | `url`, `board`, `flow` | `routes`, `pages`, `mobile`, `dry_run` | Capture a same-origin flow and style guide. |
@@ -323,7 +344,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `groups`, `l
 
 The search tools return `total` and `results`, with at most 20 returned hits by default. An explicit `search_saves.limit` applies before `total` is calculated. `dedupe` returns `clusters` of references with `board`, `id` and `title`. `list_boards` without `board` gives summaries with `slug`, `title`, `visibility`, `cover_item_id`, `items`, `flows` and `smart` when applicable. `repour` returns a board summary.
 
-The history, harmony, cluster, related, stats and backup tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
+The history, harmony, cluster, related, stats, backup, board edit, vault export and batch save tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
 
 ## Environment variables
 

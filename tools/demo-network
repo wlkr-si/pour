@@ -1462,6 +1462,93 @@ prove_curation() {
     --slurpfile posted "$run/note-post.json"
 }
 
+prove_markdown_vault() {
+  local library=$1 board=$2 other=$3 fixture=$4
+  local vault="$run/markdown vault" filename="$5.png" files=()
+  mkdir "$vault"
+  pour "$library" export --markdown "$vault" > "$run/markdown-vault.json"
+  require_json '.changed and (.dry_run | not) and .directory == $vault and
+    (.boards | sort) == ([$board,$other] | sort) and .assets == 1' \
+    'Markdown export did not report both boards and one shared asset' "$run/markdown-vault.json" \
+    --arg vault "$vault" --arg board "$board" --arg other "$other"
+  files=("$vault/boards/"*.md)
+  [ "${#files[@]}" -eq 2 ] || die 'The Markdown vault did not contain exactly two board files.'
+  local slug
+  for slug in "$board" "$other"; do
+    grep -Fq "(boards/$slug.md)" "$vault/index.md" || die "The Markdown index did not link $slug."
+    grep -Fxq "slug: \"$slug\"" "$vault/boards/$slug.md" || die "The Markdown board $slug lost its slug."
+    grep -Fq "(../assets/$filename)" "$vault/boards/$slug.md" || die "The Markdown board $slug did not link its original."
+  done
+  files=("$vault/assets/"*)
+  [ "${#files[@]}" -eq 1 ] && [ "${files[0]}" = "$vault/assets/$filename" ] && cmp -s "${files[0]}" "$fixture" \
+    || die 'The Markdown vault did not deduplicate and preserve the shared original.'
+  pour "$library" import --from markdown "$vault/boards/$board.md" --board md-roundtrip --dry-run > "$run/markdown-roundtrip.json"
+  require_json '.changed and .dry_run and .board == "md-roundtrip" and .imported == 1 and .duplicates == 0' \
+    'Markdown dry-run did not resolve the exported image' "$run/markdown-roundtrip.json"
+  [ ! -e "$run/$library/boards/md-roundtrip" ] || die 'Markdown dry-run created a board.'
+}
+
+prove_board_edit() {
+  local library=$1 board=$2 other=$3 renamed=material-library
+  local title='Material Library' description='Color and paper references.'
+  pour "$library" profile --pin-boards "$board,$other" >/dev/null
+  pour "$library" snapshot create "$board" before-edit > "$run/before-edit-snapshot.json"
+  pour "$library" board edit "$board" --title "$title" --description "$description" \
+    --tags paper,color --rename "$renamed" > "$run/board-edit.json"
+  require_json '.changed and (.dry_run | not) and .board.slug == $slug' \
+    'Board edit did not report the new slug' "$run/board-edit.json" --arg slug "$renamed"
+  [ ! -e "$run/$library/boards/$board" ] || die 'Board rename left the old directory in place.'
+  require_json '.pinned_boards == [$slug,$other]' 'Board rename did not update the stored pins' "$run/$library/pour.json" \
+    --arg slug "$renamed" --arg other "$other"
+  pour "$library" doctor > "$run/board-edit-doctor.json"
+  require_json '.ok == true' 'Doctor found problems after board rename' "$run/board-edit-doctor.json"
+  pour "$library" snapshot list "$renamed" > "$run/renamed-snapshots.json"
+  require_json '.snapshots as $list | $before[0].snapshot as $original |
+    ($list | length) == 1 and $list[0].name == "before-edit" and $list[0].items == 1 and
+    $list[0].sha256 != $original.sha256 and ($list[0] | del(.sha256)) == ($original | del(.sha256))' \
+    'The renamed board did not retain its snapshot with a refreshed hash' "$run/renamed-snapshots.json" \
+    --slurpfile before "$run/before-edit-snapshot.json"
+  pour "$library" snapshot restore "$renamed" before-edit --dry-run > "$run/renamed-restore.json"
+  require_json '.changed and .dry_run and .missing_blobs == [] and .snapshot == $listed[0].snapshots[0]' \
+    'Snapshot restore could not preview the renamed board' "$run/renamed-restore.json" \
+    --slurpfile listed "$run/renamed-snapshots.json"
+  pour "$library" board show "$renamed" > "$run/renamed-board.json"
+  require_json '.board | .slug == $slug and .title == $title and .description == $description and .tags == ["paper","color"]' \
+    'The stored board lost its edited metadata' "$run/renamed-board.json" \
+    --arg slug "$renamed" --arg title "$title" --arg description "$description"
+}
+
+prove_save_from_list() {
+  local library=$1 missing="$run/missing image.png" asset="$run/paper study.png" list="$run/file list.txt"
+  cp "$demo/assets/editorial-objects/paper-weight.png" "$asset"
+  printf '%s\n' "$asset" '' "$missing" "$asset" > "$list"
+  pour "$library" board create batch-studies >/dev/null
+  pour "$library" save --from-list "$list" --board batch-studies --tags paper --section Studies > "$run/save-from-list.json"
+  require_json '.changed and (.dry_run | not) and .saved == 1 and .unchanged == 1 and .failed == 1 and
+    (.items | map({path,changed})) == [{path:$asset,changed:true},{path:$asset,changed:false}] and
+    (.items[0].id == .items[1].id) and (.errors | map(.path)) == [$missing]' \
+    'Batch save did not report one save, one duplicate and one missing file' "$run/save-from-list.json" \
+    --arg asset "$asset" --arg missing "$missing"
+  pour "$library" board show batch-studies > "$run/batch-studies.json"
+  require_json '(.board.items | map({id,tags,section})) == [{id:$batch[0].items[0].id,tags:["paper"],section:"Studies"}]' \
+    'Batch save did not persist exactly one item with the requested metadata' "$run/batch-studies.json" \
+    --slurpfile batch "$run/save-from-list.json"
+}
+
+prove_v12() {
+  local library=v12 board=material-studies other=color-studies digest
+  local fixture="$demo/assets/editorial-objects/blue-hour.png"
+  pour "$library" init >/dev/null
+  pour "$library" board create "$board" --visibility private >/dev/null
+  pour "$library" board create "$other" --visibility private >/dev/null
+  pour "$library" save "$fixture" --board "$board" > "$run/v12-source.json"
+  digest=$(jq -er '.item.hash' "$run/v12-source.json")
+  pour "$library" save "$fixture" --board "$other" >/dev/null
+  prove_markdown_vault "$library" "$board" "$other" "$fixture" "$digest"
+  prove_board_edit "$library" "$board" "$other"
+  prove_save_from_list "$library"
+}
+
 prove_milestone() {
   local issue=$1 proof=$2 requirement name flag
   shift 2
@@ -1538,13 +1625,17 @@ else
   prove_save_caption
   prove_specimen_posters
   printf '{"status":"passed"}\n' > "$run/issue-50.json"
+  printf 'demo-network: verifying #55 Markdown vault, board editing, and file-list ingest\n' >&2
+  prove_v12
+  printf '{"status":"passed"}\n' > "$run/issue-55.json"
   jq -n --slurpfile diff "$run/issue-13.json" --slurpfile migration "$run/issue-14.json" \
     --slurpfile portability "$run/issue-15.json" --slurpfile curation "$run/issue-18.json" \
     --slurpfile v05 "$run/issue-24.json" --slurpfile v06 "$run/issue-28.json" --slurpfile recipes "$run/issue-32.json" \
     --slurpfile v07 "$run/issue-33.json" --slurpfile v08 "$run/issue-38.json" --slurpfile v09 "$run/issue-42.json" \
-    --slurpfile v10 "$run/issue-46.json" --slurpfile v11 "$run/issue-50.json" \
+    --slurpfile v10 "$run/issue-46.json" --slurpfile v11 "$run/issue-50.json" --slurpfile v12 "$run/issue-55.json" \
     '{"13": $diff[0], "14": $migration[0], "15": $portability[0], "18": $curation[0], "24": $v05[0],
-      "28": $v06[0], "32": $recipes[0], "33": $v07[0], "38": $v08[0], "42": $v09[0], "46": $v10[0], "50": $v11[0]}' > "$run/milestones.json"
+      "28": $v06[0], "32": $recipes[0], "33": $v07[0], "38": $v08[0], "42": $v09[0], "46": $v10[0], "50": $v11[0],
+      "55": $v12[0]}' > "$run/milestones.json"
 fi
 pour atelier status > "$run/atelier-status.json"
 pour mono status > "$run/mono-status.json"

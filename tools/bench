@@ -285,6 +285,24 @@ for theme in ("dark", "light"):
     print(f"Style Guide Specimen Poster {theme} render median {median(samples) * 1000:.3f} ms "
           f"(2400 × {report['height']}, {report['items']} style guide)")
 
+vault_boards = {"gallery", "sample", "specimens"}
+vault_assets = {f"{item['hash']}.png" for item in items}
+samples = []
+for i in range(10):
+    vault = Path(f"vault-{i}")
+    vault.mkdir()
+    seconds, report = run("export", "--markdown", str(vault), "--json")
+    require(report["changed"] and not report["dry_run"] and report["directory"] == str(vault) and
+            len(report["boards"]) == len(vault_boards) and set(report["boards"]) == vault_boards and
+            report["assets"] == len(vault_assets), "Unexpected Markdown export report")
+    index = (vault / "index.md").read_text(encoding="utf-8")
+    require(all(f"(boards/{slug}.md)" in index and (vault / "boards" / f"{slug}.md").is_file()
+                for slug in vault_boards) and {path.name for path in (vault / "assets").iterdir()} == vault_assets,
+            "Incomplete Markdown vault")
+    samples.append(seconds)
+print(f"Markdown export median {median(samples) * 1000:.3f} ms "
+      f"({len(vault_boards)} boards, {len(vault_assets)} unique assets)")
+
 seconds, report = run("bundle", "create", "sample", "--out", "./sample.pourpack", "--json")
 print(f"Bundle create {seconds * 1000:.3f} ms ({report['bytes']} bytes)")
 run("init", home="target")
