@@ -229,7 +229,12 @@ async function showProfile() {
         $("profile-boards").hidden = false
       }
     }
-    actions.append(action("Copy profile link", share, "", "share-profile"), portfolioAction())
+    const digest = action("Copy weekly digest command", () => {
+      const theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
+      return copy("pour digest --days 7 --out digest.png --theme " + theme)
+    }, "", "copy-digest-command")
+    digest.setAttribute("aria-description", "Creates a PNG summary of the last seven days in your local library, including private saves.")
+    actions.append(action("Copy profile link", share, "", "share-profile"), portfolioAction(), digest)
     if (node) showTasteCard(data, node.origin)
   } catch (error) {
     $("bio").textContent = error.message

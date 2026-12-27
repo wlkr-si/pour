@@ -1441,18 +1441,22 @@ const embedFlow = $("embed-flow")
 const exportPreview = $("export-preview")
 const exportStatus = $("export-status")
 let exportsForBoard
-function exportCommand(label, format, extension) {
+function exportCommand(label, key, command) {
   const button = copyButton(label, () => {
-    const name = exportsForBoard.board.slug
+    const slug = exportsForBoard.board.slug
     const theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
-    return "pour export --" + format + " " + name + " --out " + name + "." + extension + " --theme " + theme
-  }, "export-command", "copy-" + format + "-command")
+    return command(slug) + " --theme " + theme
+  }, "export-command", key)
   button.setAttribute("aria-live", "polite")
   return button
 }
-const singleFile = exportCommand("Copy single-file HTML command", "single-file", "html")
-const pdfLookbook = exportCommand("Copy PDF lookbook command", "pdf", "pdf")
-exportStatus.before(singleFile, pdfLookbook, portfolioAction())
+const singleFile = exportCommand("Copy single-file HTML command", "copy-single-file-command",
+  slug => `pour export --single-file ${slug} --out ${slug}.html`)
+const pdfLookbook = exportCommand("Copy PDF lookbook command", "copy-pdf-command",
+  slug => `pour export --pdf ${slug} --out ${slug}.pdf`)
+const carouselDeck = exportCommand("Copy carousel deck command", "copy-deck-command",
+  slug => `pour deck ${slug} --out ${slug}-deck --format portrait`)
+exportStatus.before(singleFile, pdfLookbook, carouselDeck, portfolioAction())
 
 async function copyExport(field) {
   const current = exportsForBoard
@@ -1557,7 +1561,7 @@ async function openExporter(board) {
     dtcg:dtcgTokens(tokens)
   } : {}
   exportsForBoard = outputs
-  singleFile.hidden = pdfLookbook.hidden = !validSlug(board?.slug)
+  singleFile.hidden = pdfLookbook.hidden = carouselDeck.hidden = !validSlug(board?.slug)
   exportCard.hidden = true
   if (document.querySelector('meta[property="og:image"]')) exportCard.src = (board ? boardLink(board) : "/") + "og.png"
   $("export-scope").hidden = !!slug || !boards.length
@@ -1710,7 +1714,7 @@ if (!embedded) quickJump(add => {
   if (follow) add("Action", "Follow " + (handle || location.host), "follow", () => follow.click())
   if (!slug) add("Action", "Export profile", "export-profile", () => openExporter(), "Share feed embed HTML")
   for (const board of boards) {
-    add("Action", "Export" + (slug ? "" : " · " + board.title), "export-" + board.slug, () => openExporter(board), "Copy DESIGN.md tokens feed embed HTML share sheet poster single-file offline PDF lookbook")
+    add("Action", "Export" + (slug ? "" : " · " + board.title), "export-" + board.slug, () => openExporter(board), "Copy DESIGN.md tokens feed embed HTML share sheet poster single-file offline PDF lookbook carousel deck")
   }
   for (const name of nodeBoards) {
     const board = boards.find(board => board.slug === name)

@@ -68,6 +68,8 @@
       <p>Use <code>pour profile</code> to set a bio, an HTTP or HTTPS website and a pin order. Pinned boards appear first with a <strong>Featured</strong> caption. A pin never publishes a private board.</p>
       <pre id="public-profile"><code>pour profile --bio "Studies in paper and ink." --website https://art.example --pin-boards studio,sketches</code></pre>
       <p>On verification and <a href="#refresh">refresh</a>, the v1.3 registry copies <code>sheets</code> from the node manifest to the profile at <code>/api/handles/&lt;handle&gt;</code> and each board in <code>/api/discover</code>. The <strong>Taste Card PNG</strong> link appears for <code>sheets: true</code> with at least one public board. If the flag is missing, the browser checks the manifest when the host <a href="#cors">allows cross-origin reads</a>.</p>
+      <h3 id="digest">Make a digest from your library</h3>
+      <p>On a creator profile, <strong>Copy weekly digest command</strong> copies a seven-day export in the viewer’s theme. The command reads your local library, including private saves. Run <code>pour digest [--days N] [--out FILE.png]</code> or use <a href="/docs/agents.html#digest"><code>library_digest</code></a> to choose another time period. Review the PNG before sharing.</p>
       <p>On Discover, press <kbd>/</kbd> to search creator handles, bios, board titles and tags. Choose a mood to filter by the first OkLab swatch. Press <kbd>Escape</kbd> to clear the filters and center the canvas.</p>
       <p><a href="/docs/#snapshots">Board snapshots</a>, <a href="/docs/agents.html#history">activity history</a> and <a href="/docs/agents.html#pack">multi-board packs</a> stay in the local library. Restoring a public board changes what a live node serves. Export and upload a static site again to update it.</p>
       <p>The <a href="/docs/#trash">Trash Inspector</a> runs locally. Use <code>pour trash list [--board SLUG]</code> or <code>list_trash</code> to check deleted boards and items for restore conflicts. Nodes expose no trash endpoint.</p>
@@ -116,7 +118,9 @@ pour palette-diff studio @mono/print</code></pre>
       <p>On a live node or static site, <strong>Palette</strong> → <a href="/docs/#contrast"><strong>Contrast</strong></a> computes the WCAG 2.1 matrix in the browser. The viewer uses <code>board.json</code> and can sample the existing thumbnail under <code>/thumbs/</code> for a board with one image. No additional route is needed.</p>
       <p>Run <code>pour contrast &lt;board&gt; [--out FILE.png]</code> in a library containing that board. The PNG stays local.</p>
       <pre id="local-contrast"><code>pour contrast studio --out contrast.png</code></pre>
-      <p>Pour v1.7 includes <a href="/docs/agents.html#contrast"><code>contrast_matrix</code></a> and <a href="/docs/agents.html#pdf"><code>export_board_pdf</code></a> among its <a href="/docs/agents.html#mcp">61 MCP tools</a>. Both run in the local library.</p>
+      <p>The <a href="/docs/agents.html#contrast"><code>contrast_matrix</code></a> MCP tool runs in the local library.</p>
+      <h3 id="local-reports">Inspect a library or image locally</h3>
+      <p>Pour v1.9 includes <a href="/docs/agents.html#mcp">65 MCP tools</a>. <a href="/docs/agents.html#facets"><code>library_facets</code></a> reads the local library or a board. <a href="/docs/agents.html#sample"><code>sample_image</code></a> reads a local image file. Run <code>pour facets [board]</code> or <code>pour sample &lt;file&gt; [--count N]</code> for the same reports from the command line.</p>
       <h2 id="embed">Embed a board or flow</h2>
       <p>Open the board on its public host. Choose <strong>Export</strong> → <strong>Embed HTML</strong>. If the board has flows, choose the whole board or a single flow under <strong>View</strong>. Copy the iframe into your page.</p>
       <pre id="embed-board"><code>&lt;iframe src="https://art.example/b/studio/?embed=1" width="100%" height="640" style="border:1px solid #d9d6cf;border-radius:10px" loading="lazy"&gt;&lt;/iframe&gt;</code></pre>
@@ -135,6 +139,9 @@ pour palette-diff studio @mono/print</code></pre>
       <p>Choose <strong>Export</strong> → <strong>Copy PDF lookbook command</strong> to use the viewer’s theme. Run <code>pour export --pdf &lt;board&gt; --out lookbook.pdf</code> locally to choose your own filename.</p>
       <pre id="local-pdf"><code>pour export --pdf studio --out lookbook.pdf</code></pre>
       <p>The PDF can include private previews, quotes and flow storyboards. Review the file before sending it. Creating the lookbook leaves the board’s visibility unchanged and adds no PDF to the node.</p>
+      <h3 id="deck">For sharing as slides</h3>
+      <p>Choose <strong>Export</strong> → <strong>Copy carousel deck command</strong> on a live or static board. Run it in a library containing the board to write a local portrait deck in the viewer’s theme. Use <code>pour deck &lt;board&gt; --out &lt;dir&gt; [--format portrait|square|landscape]</code> or <a href="/docs/agents.html#deck"><code>export_board_deck</code></a> to choose a different format or directory.</p>
+      <pre id="local-deck"><code>pour deck studio --out studio-deck --format portrait</code></pre>
       <h3>For importing into Pour</h3>
       <p>Keep <a href="/docs/#backup">full-library backups</a> outside the public site. A <code>.pourbackup</code> file includes private boards, snapshots and history.</p>
       <p><code>pour bundle</code> puts one board, its flows, originals, previews, notes and optional design brief in a <code>.pourpack</code> archive. Check the notes and source URLs before sending it.</p>

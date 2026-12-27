@@ -242,6 +242,19 @@ pour serve --port 4190</code></pre>
       <p>On a board, choose <strong>Export</strong> → <strong>Copy PDF lookbook command</strong>. Run it in your library to use the board slug and the viewer’s light or dark theme. To choose your own filename, use <code>pour export --pdf &lt;board&gt; --out lookbook.pdf</code>.</p>
       <pre id="export-pdf"><code>pour export --pdf studio --out lookbook.pdf</code></pre>
       <p>The US Letter pages include picture previews, quotes and flow storyboards. Review private material before sharing. Add <code>--dry-run --json</code> to <a href="/docs/agents.html#pdf">check the page count and size</a> before writing.</p>
+      <h2 id="deck">Make a carousel deck</h2>
+      <p>In v1.8, <code>pour deck &lt;board&gt; --out &lt;dir&gt; [--format portrait|square|landscape]</code> writes up to ten numbered PNG slides from a local or smart board. Choose <strong>Export</strong> → <strong>Copy carousel deck command</strong> in the viewer to copy a portrait export that uses the current theme.</p>
+      <pre id="export-deck"><code>pour deck studio --out studio-deck --format portrait --theme dark</code></pre>
+      <h2 id="facets">Find what’s in your library</h2>
+      <p>In v1.8, run <code>pour facets [board]</code> for counts by kind, section, tag, source domain, camera, orientation and mood. Supply a local or smart board slug to scope the results, or omit it for the whole library.</p>
+      <pre id="inspect-facets"><code>pour facets studio --json</code></pre>
+      <h2 id="sample">Inspect a local image</h2>
+      <p>In v1.9, <code>pour sample &lt;file&gt; [--count N]</code> reads a local image’s dimensions, palette and contrast without adding it to a library. Choose one to eight swatches. The default is five.</p>
+      <pre id="inspect-image"><code>pour sample poster.png --count 8 --json</code></pre>
+      <h2 id="digest">Make a weekly digest</h2>
+      <p>In v1.9, <code>pour digest [--days N] [--out FILE.png]</code> summarizes recent saves, boards and flows in your local library. The default is seven days. Set <code>--out</code> to write a 1600 × 900 PNG.</p>
+      <p>On a creator profile, choose <strong>Copy weekly digest command</strong> beside the portfolio command to copy a seven-day export in the viewer’s theme. The digest can include private saves. Review it before sharing.</p>
+      <pre id="export-digest"><code>pour digest --days 7 --out digest.png --theme light</code></pre>
       <h2>Export a static site</h2>
       <p>Choose a new or empty directory. Upload its contents to the root of your own site, including the hidden <code>.well-known</code> folder. Run the export again whenever you want to publish changes.</p>
       <pre id="export-site"><code>pour export --static public-site --strip-exif</code></pre>
@@ -250,7 +263,7 @@ pour serve --port 4190</code></pre>
       <p>The <a href="https://github.com/wlkr-si/pour/blob/main/docs/self-hosting.md">self-hosting guide</a> covers release installation, a Linux service, GitHub Pages and Cloudflare Pages.</p>
       <p>Once the files are live, <a href="/docs/protocol.html#verify-node">check the public node</a>. To keep a copy of another creator’s originals, <a href="/docs/protocol.html#mirror">mirror their node</a>.</p>
       <h2 id="agents">Work with a coding agent</h2>
-      <p>Pour v1.7 includes <a href="/docs/agents.html#mcp">61 MCP tools</a>. Ask an agent to find readable color pairs with <a href="/docs/agents.html#contrast"><code>contrast_matrix</code></a> or preview a lookbook with <a href="/docs/agents.html#pdf"><code>export_board_pdf</code></a>.</p>
+      <p>Pour v1.9 includes <a href="/docs/agents.html#mcp">65 MCP tools</a>. Ask an agent to preview a <a href="/docs/agents.html#deck">carousel deck</a>, count <a href="/docs/agents.html#facets">library facets</a>, <a href="/docs/agents.html#sample">sample an image</a> or prepare a <a href="/docs/agents.html#digest">weekly digest</a>.</p>
       <p>Use <code>audit_board</code> to check a board, <code>export_single_file_board</code> to preview an offline copy or <code>inspect_font</code> to read a typeface’s details.</p>
       <p>Choose from <a href="/docs/agents.html#recipes">17 bundled Psychoscript recipes</a>. Try <code>accessibility-report.js</code> for a Markdown review, <code>svg-contrast-grid.js</code> for a vector matrix or <code>react-tokens.js</code> for TypeScript themes.</p>
       <p><a href="/docs/protocol.html">Connect your domain and handle →</a></p>

@@ -176,6 +176,18 @@ pour contrast studio --out contrast.png --theme dark --json</code></pre>
       <p>Give <code>export_board_pdf</code> a <code>board</code> slug and an <code>out</code> path ending in <code>.pdf</code>. The CLI equivalent is <code>pour export --pdf &lt;board&gt; --out lookbook.pdf</code>. Set <code>dry_run</code> to <code>true</code> to check <code>pages</code> and <code>bytes</code> before writing. The limits are 12 US Letter pages and 32 MB.</p>
       <pre id="preview-pdf"><code>pour export --pdf studio --out lookbook.pdf --theme light --dry-run --json</code></pre>
       <p>Choose <code>light</code> or <code>dark</code> for <code>theme</code>. Omit <code>--dry-run</code> to write the PDF. Review previews, quotes and flow storyboards for private material before sharing. Use <code>replace</code> only to overwrite an existing file.</p>
+      <h3 id="deck">Preview a carousel deck</h3>
+      <p>In v1.8, <code>export_board_deck</code> takes a local or smart <code>board</code> slug and an <code>out</code> directory. Set <code>format</code> to <code>portrait</code> (default), <code>square</code> or <code>landscape</code> and <code>theme</code> to <code>dark</code> (default) or <code>light</code>. Set <code>dry_run</code> to preview the directory and filenames for up to ten numbered PNGs. <code>replace</code> only replaces Pour slides.</p>
+      <pre id="preview-deck"><code>pour deck studio --out studio-deck --format portrait --dry-run --json</code></pre>
+      <h3 id="facets">Count library facets</h3>
+      <p>In v1.8, <code>library_facets</code> counts kinds, sections, tags, domains, cameras, orientations and moods. Pass a local or smart <code>board</code> slug to scope the results. Board visibility counts cover the whole library. Facets sort by count, then by value.</p>
+      <pre id="read-facets"><code>pour facets studio --json</code></pre>
+      <h3 id="sample">Sample an image file</h3>
+      <p>In v1.9, give <code>sample_image</code> a local PNG, JPEG, WebP or GIF as <code>path</code>, up to 32 MB and 40 million pixels. Set <code>count</code> from one to eight (default five). The result includes dimensions, dHash, swatches, contrast, suggested ink and JPEG camera metadata with GPS omitted. Sampling works without a library.</p>
+      <pre id="sample-image"><code>pour sample poster.png --count 8 --json</code></pre>
+      <h3 id="digest">Preview a library digest</h3>
+      <p>In v1.9, <code>library_digest</code> summarizes saves, boards, flows, tags, domains, colors and highlights for the last 1–365 <code>days</code> (default seven). Supply <code>out</code> for a 1600 × 900 PNG and choose <code>light</code> or <code>dark</code> for <code>theme</code>. Set <code>dry_run</code> to preview or <code>replace</code> to overwrite. Review the digest for private saves before sharing.</p>
+      <pre id="preview-digest"><code>pour digest --days 7 --out digest.png --dry-run --json</code></pre>
       <h2 id="taste">Read a collection’s visual patterns</h2>
       <p>Use <code>library_stats</code> over MCP or run <code>pour stats</code>. The report covers all regular boards unless you supply a board slug. Read <code>counts</code>, <code>orientations</code>, <code>top_tags</code>, <code>top_cameras</code> and <code>top_domains</code>. Each mood’s <code>share</code> is a fraction of saves with a usable first swatch.</p>
       <pre id="inspect-taste"><code>pour stats --board studio --json
@@ -259,7 +271,7 @@ pour recipe studio "$recipes/react-tokens.js" --out tokens.ts</code></pre>
 pour window press tab-flows
 pour window tree --json</code></pre>
       <h2 id="mcp">Connect over MCP</h2>
-      <p>Pour v1.7 exposes 61 MCP tools, including <a href="#contrast"><code>contrast_matrix</code></a> and <a href="#pdf"><code>export_board_pdf</code></a>. Use <code>tools/list</code> to inspect the names and input schemas in your installed version.</p>
+      <p>Pour v1.9 exposes 65 MCP tools, including <a href="#deck"><code>export_board_deck</code></a>, <a href="#facets"><code>library_facets</code></a>, <a href="#sample"><code>sample_image</code></a> and <a href="#digest"><code>library_digest</code></a>. Use <code>tools/list</code> to inspect the names and input schemas in your installed version.</p>
       <p>The client starts <code>pour mcp</code> over standard input and output. It needs access to the Pour executable and your library. Use a separate <code>POUR_HOME</code> if you want to share only a subset of references.</p>
       <h3>Codex</h3>
       <pre id="codex"><code>codex mcp add pour -- pour mcp</code></pre>
