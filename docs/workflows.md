@@ -232,3 +232,23 @@ pour portfolio --out "$work/portfolio-light.png" --boards poster-studies,materia
 pour portfolio --out "$work/portfolio-light.png" --boards poster-studies,material-archive --theme light --json
 pour portfolio --out "$work/portfolio-dark.png" --boards poster-studies,material-archive --theme dark --json
 ```
+
+## 8. Accessibility Audit & Single-File Client Handoff
+
+Use a private board in the disposable library. Review the audit score and findings for swatch contrast, missing captions and incomplete flows. Inspect a local font file when you need its family, weight or license metadata.
+
+```sh
+export POUR_HOME="$work/library"
+pour board create client-handoff --title "Client handoff" --visibility private
+pour save examples/demo/assets/editorial-objects/blue-hour.png --board client-handoff \
+  --title "Blue Hour" --caption "Compare the cobalt accent with the neutral ground."
+pour audit client-handoff --json | jq '{score, counts, palette_checks, findings}'
+pour font brand/fonts/geist-400.ttf --json
+```
+
+Preview the item count and file size, then write the HTML. Open it in a browser and review the previews, notes and flow captions before sharing. The recipient can open the file offline. Use `--theme dark` for the dark version and `--replace` to regenerate an existing file.
+
+```sh
+pour export --single-file client-handoff --out "$work/client-handoff.html" --theme light --dry-run --json
+pour export --single-file client-handoff --out "$work/client-handoff.html" --theme light --json
+```

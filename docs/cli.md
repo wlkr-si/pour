@@ -9,7 +9,7 @@ pour describe
 pour skill
 ```
 
-Each entry in `describe.commands` contains `name`, `request`, `flags` and `mutates`. The rest of the response contains `name`, `version`, `pages`, `socket_aliases`, `request`, `error`, `error_codes`, `exit_codes` and `mcp`. The three `export` forms and the two `save` forms have separate entries.
+Each entry in `describe.commands` contains `name`, `request`, `flags` and `mutates`. The rest of the response contains `name`, `version`, `pages`, `socket_aliases`, `request`, `error`, `error_codes`, `exit_codes` and `mcp`. The four `export` forms and the two `save` forms have separate entries.
 
 - `--json` requests compact JSON. Errors also go to stdout as `{"code":"usage","message":"…","changed":false}`. `watch` emits multiple JSON lines, servers emit a startup receipt and `mcp` uses its own stdio protocol. `skill` without `--json` prints Markdown. A token export without `--out`, `--json` or `--dry-run` prints the token text directly.
 - `--dry-run` previews the supported mutating commands. A response with `dry_run: true` can report `changed: true` when the operation would make a change. Network-backed previews can still fetch input.
@@ -182,6 +182,22 @@ A `.pourbackup` archive contains private library data including boards, referenc
 
 A `.pourpack` bundle transfers one board. Import uses a private destination board and accepts `--into` to choose its slug. In `bundle create`, `-o` is an alias for `--out`. `merge` reads another initialized library and can select one board or all regular boards.
 
+## Board audits and offline handoff
+
+```text
+pour audit BOARD [--dry-run]
+pour export --single-file BOARD --out FILE.html [--theme light|dark] [--replace] [--dry-run]
+pour font FILE.ttf|FILE.otf
+```
+
+`audit` checks a regular board or the results of a smart board. It reports `board`, `changed: false`, a `score` from 0 to 100 and `counts` for `error`, `warn` and `info`. The score starts at 100 and deducts 15 per error, 5 per warning and 1 per info finding, with a floor of zero. `--dry-run` returns the same read-only report.
+
+`palette_checks` lists each distinct swatch with its contrast against Paper and Obsidian, AA and AAA flags for both, and the best `ink` and its contrast ratio. `findings` entries contain `code`, `severity`, `target` and `message`. Findings cover contrast, similar swatches, missing reference metadata, incomplete style guides and broken or incomplete flow steps.
+
+`export --single-file` writes one self-contained HTML file with inline styles, PNG previews, notes, style-guide cards and flow steps. Open it locally in a browser. The theme defaults to `light`, and the file is limited to 32 MB. The response returns `changed`, `dry_run`, `board`, `file`, `theme`, `items`, `flows` and `bytes`. Use `--dry-run` to check the contents count and size before writing and `--replace` to overwrite an existing file. Review private previews, notes and captions before sharing the HTML.
+
+`font` inspects a local TrueType or OpenType file up to 16 MB and can run without a library. The response includes `format`, family and style names, `version`, license and copyright text when present, `weight_class`, `width_class`, `italic`, `bold`, `regular`, `glyphs`, `bytes` and `tables` (table tags). Invalid or truncated font data returns `refused` with exit code 4.
+
 ## Markdown vaults
 
 ```text
@@ -277,7 +293,7 @@ Open a new connection for each request. Send one UTF-8 JSON object with a newlin
 
 The reply is one newline-terminated JSON object with the command's result, such as `{"events":[]}`, or a problem with `code`, `message` and `changed`. The daemon limits requests to 64,000,000 bytes and uses a three-second read timeout. `pour stop` sends the literal `{"args":["stop"]}` frame and receives `{"running":false,"changed":true}`.
 
-Supported command groups are `status`, `history`, `trash list`, `profile`, `snapshot`, `sheet`, `portfolio`, `diff`, `board` (including `board edit`), `dedupe`, `doctor`, `tag`, `section`, `palette`, `harmony`, `cluster`, `related`, `stats`, `verify-node`, `move`, `copy`, `bundle create`, `export --tokens`, `save`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search`, `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. The aliases accept the same arguments as the following forms.
+Supported command groups are `status`, `history`, `trash list`, `profile`, `snapshot`, `sheet`, `portfolio`, `diff`, `board` (including `board edit`), `dedupe`, `doctor`, `tag`, `section`, `palette`, `harmony`, `cluster`, `related`, `stats`, `audit`, `verify-node`, `move`, `copy`, `bundle create`, `export --tokens`, `export --single-file`, `save`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search`, `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. The aliases accept the same arguments as the following forms.
 
 | Socket alias | Command |
 | --- | --- |
@@ -296,7 +312,7 @@ Supported command groups are `status`, `history`, `trash list`, `profile`, `snap
 pour mcp
 ```
 
-Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tool array as `pour describe --json` under `mcp.tools`. The table covers the 54 v1.4 tools.
+Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tool array as `pour describe --json` under `mcp.tools`. The table covers the 57 v1.5 tools.
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"library_history","arguments":{"board":"studio","limit":10}}}
@@ -313,6 +329,9 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `groups`, `l
 | `profile` | — | `display_name`, `bio`, `website`, `pin_boards`, `dry_run` | Read or update the creator profile. |
 | `list_boards` | — | `board` | Get board summaries or resolve one board. |
 | `edit_board` | `board` | `title`, `description`, `tags`, `rename`, `dry_run` | Edit a board's metadata or rename its slug. See [Library and boards](#library-and-boards). |
+| `audit_board` | `board` | `dry_run` | [Audit a board](#board-audits-and-offline-handoff) for contrast, similar swatches, reference metadata and flow integrity. |
+| `export_single_file_board` | `board`, `out` | `theme`, `replace`, `dry_run` | Write one [offline HTML file](#board-audits-and-offline-handoff) with embedded previews, notes and flows. |
+| `inspect_font` | `path` | — | Read [font metadata and table tags](#board-audits-and-offline-handoff) from a local TrueType or OpenType file. |
 | `export_markdown_vault` | `out` | `board`, `dry_run` | Write a [Markdown vault](#markdown-vaults) to a new or empty directory. |
 | `save_from_list` | `path`, `board` | `tags`, `section`, `dry_run` | Ingest a [local file list](#saving-and-ingesting) with per-path results. |
 | `create_smart_board` | `board` | `query`, `color`, `mood`, `tag`, `kind`, `section`, `orientation`, `camera`, `min_width`, `title`, `description`, `dry_run` | Save a private live search. |
@@ -365,7 +384,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `groups`, `l
 
 The search tools return `total` and `results`, with at most 20 returned hits by default. An explicit `search_saves.limit` applies before `total` is calculated. `dedupe` returns `clusters` of references with `board`, `id` and `title`. `list_boards` without `board` gives summaries with `slug`, `title`, `visibility`, `cover_item_id`, `items`, `flows` and `smart` when applicable. `repour` returns a board summary.
 
-The history, harmony, cluster, related, stats, backup, board edit, vault export, batch save, copy, trash, portfolio and Starter Pack tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
+The history, harmony, cluster, related, stats, backup, board edit, audit, single-file HTML export, font inspection, vault export, batch save, copy, trash, portfolio and Starter Pack tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
 
 ## Environment variables
 

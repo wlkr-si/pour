@@ -1772,6 +1772,108 @@ prove_v14() {
   prove_recipes_v2
 }
 
+require_single_file_html() {
+  python3 - "$1" "$2" "$3" <<'PY' || die "Invalid offline HTML export at $1."
+from base64 import b64decode
+from html.parser import HTMLParser
+from pathlib import Path
+from sys import argv
+
+
+class BoardHTML(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.tags = set()
+        self.policies = []
+        self.previews = 0
+        self.doctype = False
+
+    def handle_decl(self, declaration):
+        self.doctype = declaration.lower() == "doctype html"
+
+    def handle_starttag(self, tag, attrs):
+        self.tags.add(tag)
+        attrs = dict(attrs)
+        if tag == "html":
+            assert argv[2] in attrs.get("class", "").split(), "Wrong theme"
+        if tag == "meta" and attrs.get("http-equiv", "").lower() == "content-security-policy":
+            self.policies.append([rule.strip() for rule in attrs["content"].split(";")])
+        if tag in {"img", "source", "script"}:
+            assert not attrs.get("srcset"), "Unexpected srcset"
+            source = attrs.get("src", "")
+            if source:
+                prefix = "data:image/png;base64,"
+                assert tag == "img" and source.startswith(prefix), "External image or script source"
+                png = b64decode(source[len(prefix):], validate=True)
+                assert png.startswith(b"\x89PNG\r\n\x1a\n") and png.endswith(b"IEND\xaeB`\x82"), "Invalid embedded PNG"
+                self.previews += 1
+
+
+data = Path(argv[1]).read_bytes()
+document = BoardHTML()
+document.feed(data.decode("utf-8"))
+document.close()
+assert len(data) == int(argv[3]), "Export size differs from receipt"
+assert document.doctype and data.rstrip().endswith(b"</body></html>")
+assert {"html", "head", "title", "body", "main"} <= document.tags
+assert len(document.policies) == 1 and "default-src 'none'" in document.policies[0], "Missing restrictive CSP"
+assert document.previews > 0, "Missing embedded PNG previews"
+PY
+}
+
+prove_v15() {
+  local board=mobile-onboarding-flow smart=handoff-screens slug theme receipt path status=0
+  pour mono board create "$smart" --smart --query 'Welcome' --kind save > "$run/audit-smart-create.json"
+  pour mono board show "$smart" > "$run/audit-smart-board.json"
+  require_json '.board.smart.kind == "save" and (.board.items | length) > 0' \
+    'Audit smart board did not resolve seeded screens' "$run/audit-smart-board.json"
+  for slug in "$board" "$smart"; do
+    receipt="$run/audit-$slug.json"
+    pour mono audit "$slug" > "$receipt"
+    require_json '.board == $board and .changed == false and (.score | type == "number" and . >= 0 and . <= 100) and
+      (.counts | [.error, .warn, .info] | all(type == "number" and . >= 0)) and
+      (.palette_checks | type == "array" and length > 0) and (.findings | type == "array") and
+      (.counts.error + .counts.warn + .counts.info == (.findings | length))' \
+      "Audit did not return a complete report for $slug" "$receipt" --arg board "$slug"
+  done
+
+  for theme in dark light; do
+    path="$run/handoff-$theme.html"
+    receipt="$run/handoff-$theme.json"
+    pour mono export --single-file "$board" --out "$path" --theme "$theme" > "$receipt"
+    require_json '.changed == true and .dry_run == false and .board == $source[0].board.slug and .file == $file and
+      .theme == $theme and .items == ($source[0].board.items | length) and .flows == ($source[0].board.flows | length)' \
+      "The $theme export did not report the seeded board" "$receipt" --arg file "$path" --arg theme "$theme" \
+      --slurpfile source "$run/$board.json"
+    require_single_file_html "$path" "$theme" "$(jq -er '.bytes' "$receipt")"
+  done
+
+  path="$run/handoff-replace.html"
+  cp "$run/handoff-dark.html" "$path"
+  POUR_HOME="$run/mono" "$binary" export --single-file "$board" --out "$path" --theme light --json \
+    > "$run/handoff-refused.json" 2> "$run/logs/handoff-refused.stderr" || status=$?
+  [ "$status" -eq 4 ] || die "Overwriting an HTML export without --replace returned $status instead of 4."
+  require_json '.code == "refused" and .changed == false and (.message | contains("--replace"))' \
+    'HTML export did not explain the overwrite refusal' "$run/handoff-refused.json"
+  cmp -s "$run/handoff-dark.html" "$path" || die 'Refused HTML export changed the existing file.'
+  pour mono export --single-file "$board" --out "$path" --theme light --replace > "$run/handoff-replaced.json"
+  require_json '.changed == true and .dry_run == false and .file == $file and .theme == "light"' \
+    'HTML export did not report the replacement' "$run/handoff-replaced.json" --arg file "$path"
+  cmp -s "$run/handoff-light.html" "$path" || die 'Replacement does not match the light HTML export.'
+
+  pour fonts font "$root/brand/fonts/geist-400.ttf" > "$run/font-geist.json"
+  require_json '.changed == false and .format == "ttf" and .family == "Geist" and .weight_class == 400 and
+    .glyphs > 0 and (.tables | index("name") != null and index("maxp") != null)' \
+    'Font inspection did not identify the bundled Geist font' "$run/font-geist.json"
+  printf '\000\001\000\000\000\001\000\000\000\000\000\000' > "$run/truncated.ttf"
+  status=0
+  POUR_HOME="$run/fonts" "$binary" font "$run/truncated.ttf" --json \
+    > "$run/font-refused.json" 2> "$run/logs/font-refused.stderr" || status=$?
+  [ "$status" -eq 4 ] || die "Inspecting a truncated font returned $status instead of 4."
+  require_json '.code == "refused" and .changed == false and (.message | contains("Invalid or truncated"))' \
+    'Font inspection did not report invalid data' "$run/font-refused.json"
+}
+
 prove_milestone() {
   local issue=$1 proof=$2 requirement name flag
   shift 2
@@ -1856,15 +1958,18 @@ else
   printf 'demo-network: verifying #71 trash, portfolio posters, and Psychoscript v2 recipes\n' >&2
   prove_v14
   printf '{"status":"passed"}\n' > "$run/issue-71.json"
+  printf 'demo-network: verifying #74 board audits, offline HTML, and font inspection\n' >&2
+  prove_v15
+  printf '{"status":"passed"}\n' > "$run/issue-74.json"
   jq -n --slurpfile diff "$run/issue-13.json" --slurpfile migration "$run/issue-14.json" \
     --slurpfile portability "$run/issue-15.json" --slurpfile curation "$run/issue-18.json" \
     --slurpfile v05 "$run/issue-24.json" --slurpfile v06 "$run/issue-28.json" --slurpfile recipes "$run/issue-32.json" \
     --slurpfile v07 "$run/issue-33.json" --slurpfile v08 "$run/issue-38.json" --slurpfile v09 "$run/issue-42.json" \
     --slurpfile v10 "$run/issue-46.json" --slurpfile v11 "$run/issue-50.json" --slurpfile v12 "$run/issue-55.json" \
-    --slurpfile v13 "$run/issue-60.json" --slurpfile v14 "$run/issue-71.json" \
+    --slurpfile v13 "$run/issue-60.json" --slurpfile v14 "$run/issue-71.json" --slurpfile v15 "$run/issue-74.json" \
     '{"13": $diff[0], "14": $migration[0], "15": $portability[0], "18": $curation[0], "24": $v05[0],
       "28": $v06[0], "32": $recipes[0], "33": $v07[0], "38": $v08[0], "42": $v09[0], "46": $v10[0], "50": $v11[0],
-      "55": $v12[0], "60": $v13[0], "71": $v14[0]}' > "$run/milestones.json"
+      "55": $v12[0], "60": $v13[0], "71": $v14[0], "74": $v15[0]}' > "$run/milestones.json"
 fi
 pour atelier status > "$run/atelier-status.json"
 pour mono status > "$run/mono-status.json"

@@ -224,6 +224,12 @@ for mode in ("color", "visual"):
             sorted(members) == sorted(item["id"] for item in items), f"Unexpected {mode} clusters")
     print(f"Cluster {mode} median {seconds * 1000:.3f} ms ({len(groups)} groups, {len(members)} saves)")
 
+seconds, audit = run("audit", "gallery", "--json", repeats=10)
+require(audit["board"] == "gallery" and not audit["changed"] and 0 <= audit["score"] <= 100 and
+        audit["palette_checks"] and sum(audit["counts"].values()) == len(audit["findings"]),
+        "Unexpected gallery audit report")
+print(f"Board audit median {seconds * 1000:.3f} ms ({len(items)} saves)")
+
 stats = run("stats", "--json")[1]
 require(stats["counts"]["boards"] == 1 and stats["counts"]["saves"] == len(items) and len(stats["palette"]) == 6,
         "Unexpected Taste Card source analytics")
@@ -261,6 +267,21 @@ seconds, report = run("flow", "sheet", "sample", "study", "--out", "storyboard.p
 require(report["width"] == 2400 and report["items"] == len(screens) and report["palette"], "Unexpected storyboard report")
 check_png("storyboard.png", 2400, report["height"])
 print(f"Storyboard render {seconds * 1000:.3f} ms (2400 × {report['height']}, {report['items']} annotated steps)")
+
+for theme in ("dark", "light"):
+    samples = []
+    for i in range(10):
+        path = f"handoff-{theme}-{i}.html"
+        seconds, report = run("export", "--single-file", "sample", "--out", path, "--theme", theme, "--json")
+        html = Path(path).read_bytes()
+        require(report == dict(changed=True, dry_run=False, board="sample", file=path, theme=theme,
+                               items=len(sample), flows=1, bytes=len(html)) and
+                html.startswith(b"<!doctype html>") and html.endswith(b"</html>") and
+                b"default-src 'none'" in html and html.count(b"data:image/png;base64,") == len(sample),
+                f"Incomplete {theme} single-file export")
+        samples.append(seconds)
+    print(f"Single-file HTML {theme} export median {median(samples) * 1000:.3f} ms "
+          f"({len(sample)} saves, 1 flow, {report['bytes']} bytes)")
 
 tokens = {
     "colors": ["#F3F2EF", "#FEFEFC", "#17181B", "#5F626B", "#D7D8D6", "#D5EE66"],
