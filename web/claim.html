@@ -31,13 +31,14 @@
   <section id="connect" hidden>
     <p class="meta">Handle reserved</p>
     <h1 id="reserved"></h1>
-    <h2>Publish the token</h2>
-    <p>Add <code>claim_token</code> to your node’s <code>/.well-known/pour.json</code> and publish the change.</p>
+    <h2>Connect your node</h2>
+    <p>Run this in your Pour library, then publish with <code>pour export --static ./dist --with-sheets</code> or <code>pour serve</code>. <a href="/docs/protocol.html">Hosting guide →</a></p>
+    <div class="row"><code id="setup-command"></code><button id="copy-command">Copy command</button></div>
     <div class="row"><code id="token"></code><button id="copy-token">Copy token</button></div>
     <h2>Verify your node</h2>
     <form id="verify">
       <div class="address">
-        <input type="url" id="node-url" required aria-label="Node URL" placeholder="https://your.site">
+        <input type="url" id="node-url" required aria-label="Node URL" placeholder="https://pour.yourdomain.com">
         <button class="primary" id="verify-node">Verify</button>
       </div>
       <p role="status" id="result"></p>

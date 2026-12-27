@@ -118,10 +118,16 @@ function check() {
     }
   }, 220)
 }
+function setupCommand() {
+  const url = http($("node-url").value) || "https://pour.yourdomain.com"
+  const token = $("token").textContent
+  $("setup-command").textContent = "pour init --handle " + handle + " --node-url " + url + " --claim-token " + token
+}
 function connect(data) {
   handle = data.handle
   $("reserved").textContent = "@" + handle
   $("token").textContent = data.claim_token
+  setupCommand()
   printCard(handle)
   view("connect")
 }
@@ -159,6 +165,8 @@ $("reserve").onsubmit = async event => {
     $("submit").disabled = !available
   }
 }
+$("node-url").oninput = () => { if ($("token").textContent) setupCommand() }
+$("copy-command").onclick = () => copy($("setup-command").textContent, "Command copied")
 $("copy-token").onclick = () => copy($("token").textContent, "Token copied")
 $("share").onclick = share
 $("verify").onsubmit = async event => {
