@@ -48,9 +48,10 @@ pour pin BOARD ITEM_ID --x NUMBER --y NUMBER
 ## Saving and ingesting
 
 ```text
-pour save FILE_OR_URL --board SLUG [--title TEXT] [--tags CSV] [--source-url URL] [--kind styleguide] [--section NAME]
-pour note TEXT --board SLUG [--author TEXT] [--tags CSV] [--source-url URL] [--section NAME]
-pour styleguide FILE_OR_URL --board SLUG [--title TEXT] [--tags CSV] [--source-url URL]
+pour save FILE_OR_URL --board SLUG [--title TEXT] [--tags CSV] [--source-url URL] [--kind styleguide] [--section NAME] [--caption TEXT]
+pour note TEXT --board SLUG [--author TEXT] [--tags CSV] [--source-url URL] [--section NAME] [--caption TEXT]
+pour styleguide FILE_OR_URL --board SLUG [--title TEXT] [--tags CSV] [--source-url URL] [--caption TEXT]
+pour annotate BOARD ITEM_ID (TEXT | --clear) [--dry-run]
 pour watch DIR --board SLUG [--tags CSV] [--section NAME] [--once] [--timeout SEC]
 pour clip-url URL --board SLUG [--flow SLUG] [--styleguide] [--title TEXT] [--tags CSV] [--section NAME] [--headless]
 pour crawl URL --board SLUG --flow SLUG [--routes PATH_CSV] [--pages NUMBER] [--mobile]
@@ -63,6 +64,8 @@ pour flow show BOARD SLUG
 ```
 
 `save`, `note` and `styleguide` return `item`. `watch` emits a `ready` event with `directory` and `board`, then per-file events with `file` and either `result` or `problem`. The `done` event includes `changed`, `dry_run`, `saved`, `duplicates` and `errors`.
+
+`annotate` records why a reference is on a regular board. Pass one quoted caption of 1–2048 bytes with some non-whitespace text and no leading `--`, or pass `--clear` to remove it. The response includes `changed`, `dry_run` and `item`. Repeating the same caption or clearing an empty caption gives `changed: false`. Captions are searchable, appear in compiled `DESIGN.md` files and are public in published board manifests. For an item shown on a smart board, annotate it on its original board.
 
 `clip-url` uses headless Chromium and returns `item`, `styleguide` and `flow`. `crawl` captures up to 12 same-origin screens and returns the ordered `flow` and merged `styleguide`. `import` returns `board`, `imported` and `duplicates`. `arena`, `markdown` and `feed` consume local exports and any bundled images offline. `feed` accepts Atom or RSS.
 
@@ -79,7 +82,7 @@ pour cluster BOARD [--groups 3..6] [--by color|visual] [--apply-sections] [--rep
 pour related BOARD [--include-following] [--limit N]
 ```
 
-`search` and `similar` return `results` with `board`, `item`, `distance` and `hamming` per hit. Search ranks all query terms, tolerates typos and compares requested `#rrggbb` colors in OkLab. `similar` uses visual hashes with palette distance and excludes the source ID. Quote color arguments in a shell.
+`search` and `similar` return `results` with `board`, `item`, `distance` and `hamming` per hit. Search ranks all query terms, including matches in captions, tolerates typos and compares requested `#rrggbb` colors in OkLab. `similar` uses visual hashes with palette distance and excludes the source ID. Quote color arguments in a shell.
 
 `harmony` uses a `#rrggbb` color or the leading swatch of a board. The default `complementary` scheme returns two swatches. `analogous`, `triadic` and `split` return three, and `ramp` returns nine. The response contains `changed: false`, `base` (hex), `scheme` and `swatches`. Each swatch has `hex`, OkLCh values `l`, `c`, `h`, contrast ratios `contrast_paper` and `contrast_obsidian`, and up to three `matches` ranked by increasing distance. Each match has `board`, `id`, `title`, the closest saved `hex` and its OkLab `distance`. Use `--board` to scope the matches to a local board.
 
@@ -92,10 +95,10 @@ pour related BOARD [--include-following] [--limit N]
 ## Taste analytics
 
 ```text
-pour stats [--board SLUG] [--out FILE.png] [--theme dark|light] [--replace] [--dry-run]
+pour stats [--public] [--board SLUG] [--out FILE.png] [--theme dark|light] [--replace] [--dry-run]
 ```
 
-`stats` summarizes all regular boards or one regular board with `--board`. It returns these fields.
+`stats` summarizes all regular boards or one regular board with `--board`. `--public` limits the analytics to public boards and reports zero for storage bytes and snapshots. With `--public --board SLUG`, the slug must identify a public board. A public scope with no matching board returns `not-found`.
 
 | Field | Value |
 | --- | --- |
@@ -184,7 +187,7 @@ pour verify HANDLE [--node-url URL] [--registry URL]
 pour discover [QUERY] [--registry URL] [--color #rrggbb] [--tag TAG] [--kind save|flow|styleguide] [--sort recent|trending] [--cache]
 ```
 
-The node and registry listen on loopback by default, on ports 4190 and 4191 respectively. `--public` binds on all interfaces where allowed. The node serves public boards. Static export writes a public site, supports EXIF stripping and can include sheets. See the [HTTP protocol](protocol.md) for published artifacts and registry routes.
+The node and registry listen on loopback by default, on ports 4190 and 4191 respectively. `--public` binds on all interfaces where allowed. The node serves light 1600 × 900 Taste Cards at `/taste.png` for the public library and `/b/SLUG/taste.png` for each public board. Static export writes a public site and supports EXIF stripping. `--with-sheets` includes the same Taste Cards and a contact sheet per public board. See the [HTTP protocol](protocol.md) for published artifacts and registry routes.
 
 `follow` caches public boards and previews. `sync` refreshes them, and `--mirror` also keeps verified original media offline. `following` returns `boards`, or `peers` with `--status`. `verify-node` audits a live node. `repour` copies a public board or item into a local board with attribution.
 
@@ -195,12 +198,15 @@ The node and registry listen on loopback by default, on ports 4190 and 4191 resp
 ```text
 pour sheet BOARD --out FILE.png [--theme dark|light] [--cols 3|4|5] [--palette] [--replace]
 pour flow sheet BOARD SLUG --out FILE.png [--theme dark|light] [--cols 3|4|5] [--replace]
+pour styleguide sheet BOARD --out FILE.png [--theme dark|light] [--replace] [--dry-run]
 pour export --tokens css|tailwind|dtcg|swiftui|rune BOARD [--out FILE] [--replace]
 pour pack [BOARD_OR_CSV] [--all] [--out DIRECTORY] [--publish] [--replace]
 pour recipe BOARD SCRIPT.js [--out FILE] [--replace]
 ```
 
 Board sheets and flow sheets write 2400px-wide PNGs. Their JSON returns `file`, `width`, `height`, `items` and `palette`. `export --tokens` writes a chosen token format or returns it on stdout. `recipe` runs a [confined JavaScript recipe](recipes.md) with the board and its tokens and returns `result`.
+
+`styleguide sheet` renders the board's saved style guides as a 2400px-wide Specimen Poster with colors, fonts, type scale, corner radii and spacing. The default theme is `light`. Its JSON returns `changed`, `dry_run`, `file`, `width`, `height` and `items`, the number of style guides. Use `--dry-run` to preview the dimensions and destination, and `--replace` to overwrite an existing PNG.
 
 `pack` takes one board, comma-separated slugs, or `--all` for non-empty regular boards. It writes `DESIGN.md`, `tokens.json` and `references.json`. The default output is `boards/SLUG/pack` inside the library for a single board and `pack` at the library root for combined output. The `pack` response contains `directory`, `files`, `design_md`, `tokens`, `references` and `flows`. Identical reruns report `changed: false`. For a single board, `--publish` also writes `design.md` beside its manifest, where a public node can serve it.
 
@@ -239,7 +245,7 @@ Open a new connection for each request. Send one UTF-8 JSON object with a newlin
 
 The reply is one newline-terminated JSON object with the command's result, such as `{"events":[]}`, or a problem with `code`, `message` and `changed`. The daemon limits requests to 64,000,000 bytes and uses a three-second read timeout. `pour stop` sends the literal `{"args":["stop"]}` frame and receives `{"running":false,"changed":true}`.
 
-Supported command groups are `status`, `history`, `profile`, `snapshot`, `sheet`, `diff`, `board`, `dedupe`, `doctor`, `tag`, `section`, `palette`, `harmony`, `cluster`, `related`, `stats`, `verify-node`, `move`, `bundle create`, `export --tokens`, `save`, `note`, `styleguide`, `flow`, `item`, `delete`, `restore`, `purge`, `search`, `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. Taxonomy and move aliases accept the same arguments as the following forms.
+Supported command groups are `status`, `history`, `profile`, `snapshot`, `sheet`, `diff`, `board`, `dedupe`, `doctor`, `tag`, `section`, `palette`, `harmony`, `cluster`, `related`, `stats`, `verify-node`, `move`, `bundle create`, `export --tokens`, `save`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search`, `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. Taxonomy and move aliases accept the same arguments as the following forms.
 
 | Socket alias | Command |
 | --- | --- |
@@ -264,7 +270,7 @@ Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimit
 
 Tool results carry `structuredContent`, a `content` array with the same payload as JSON text and `isError`. Engine errors set `isError: true` and put the problem object in `structuredContent`. Protocol errors use JSON-RPC `error`. These include `-32700` for parse errors, `-32600` for invalid or oversized requests, `-32601` for unknown methods and `-32602` for unknown tools or invalid tool arguments. Request frames are capped at 1,048,576 bytes.
 
-Tool arguments are objects. The integer fields are `cols`, `count`, `groups`, `limit`, `min_width`, `pages` and `threshold`. The boolean fields are `all`, `apply_sections`, `dry_run`, `fix`, `headless`, `include_following`, `mirror`, `mobile`, `palette`, `replace` and `styleguide`. Other fields are strings. Use comma-separated strings where the corresponding CLI uses CSV. Unknown fields are rejected.
+Tool arguments are objects. The integer fields are `cols`, `count`, `groups`, `limit`, `min_width`, `pages` and `threshold`. The boolean fields include `all`, `apply_sections`, `clear`, `dry_run`, `fix`, `headless`, `include_following`, `mirror`, `mobile`, `palette`, `public`, `replace` and `styleguide`. Use comma-separated strings where the corresponding CLI uses CSV. Unknown fields are rejected.
 
 | Tool | Required | Optional | Operation |
 | --- | --- | --- | --- |
@@ -274,8 +280,9 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `groups`, `l
 | `list_boards` | — | `board` | Get board summaries or resolve one board. |
 | `create_smart_board` | `board` | `query`, `color`, `mood`, `tag`, `kind`, `section`, `orientation`, `camera`, `min_width`, `title`, `description`, `dry_run` | Save a private live search. |
 | `board_cover` | `board`, `item_id` | `dry_run` | Set a board cover. |
-| `save_item` | `source`, `board` | `title`, `source_url`, `tags`, `kind`, `section`, `dry_run` | Save a file or URL. `kind` accepts `save` or `styleguide`. |
-| `save_note` | `text`, `board` | `author`, `source_url`, `tags`, `section`, `dry_run` | Save a text note. |
+| `save_item` | `source`, `board` | `title`, `source_url`, `tags`, `kind`, `section`, `caption`, `dry_run` | Save a file or URL. `kind` accepts `save` or `styleguide`. |
+| `save_note` | `text`, `board` | `author`, `source_url`, `tags`, `section`, `caption`, `dry_run` | Save a text note. |
+| `annotate_save` | `board`, `item_id` | `text`, `clear`, `dry_run` | Set a design rationale caption with `text`, or remove it with `clear: true`. |
 | `clip_url` | `url`, `board` | `title`, `tags`, `section`, `flow`, `styleguide`, `headless`, `dry_run` | Capture a page with Chromium. |
 | `crawl_flow` | `url`, `board`, `flow` | `routes`, `pages`, `mobile`, `dry_run` | Capture a same-origin flow and style guide. |
 | `get_flow` | `board`, `slug` | — | Read an ordered flow. |
@@ -286,7 +293,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `groups`, `l
 | `color_harmony` | `source` | `scheme`, `board` | Generate a [harmony](#searching-and-visual-intelligence) and find nearby saved colors. |
 | `cluster_board` | `board` | `groups`, `by`, `apply_sections`, `replace`, `dry_run` | [Cluster](#searching-and-visual-intelligence) a board's saves and optionally assign sections. |
 | `related_boards` | `board` | `include_following`, `limit` | Rank [related boards](#searching-and-visual-intelligence). |
-| `library_stats` | — | `board`, `out`, `theme`, `replace`, `dry_run` | Read [taste analytics](#taste-analytics) and optionally render a Taste Card. |
+| `library_stats` | — | `board`, `public`, `out`, `theme`, `replace`, `dry_run` | Read [taste analytics](#taste-analytics) and optionally render a Taste Card. Set `public: true` for published data. |
 | `extract_palette` | `source` | `count`, `theme`, `out`, `replace`, `dry_run` | Extract a palette and optionally render a PNG. |
 | `list_tags` | — | `board` | Count item tags. |
 | `list_sections` | — | `board` | Count named sections. |
@@ -311,6 +318,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `groups`, `l
 | `repour` | `ref`, `into` | `dry_run` | Copy a public reference with attribution. |
 | `export_sheet` | `board`, `out` | `theme`, `cols`, `palette`, `replace`, `dry_run` | Render a board sheet. |
 | `export_flow_sheet` | `board`, `flow`, `out` | `theme`, `cols`, `replace`, `dry_run` | Render a flow storyboard. |
+| `export_styleguide_sheet` | `board`, `out` | `theme`, `replace`, `dry_run` | Render a 2400px Style Guide Specimen Poster. |
 | `compile_design_md` | — | `board`, `all`, `out`, `replace`, `dry_run` | Compile a design pack. Supply `board` as one slug or CSV, or set `all: true`. |
 
 The search tools return `total` and `results`, with at most 20 returned hits by default. An explicit `search_saves.limit` applies before `total` is calculated. `dedupe` returns `clusters` of references with `board`, `id` and `title`. `list_boards` without `board` gives summaries with `slug`, `title`, `visibility`, `cover_item_id`, `items`, `flows` and `smart` when applicable. `repour` returns a board summary.

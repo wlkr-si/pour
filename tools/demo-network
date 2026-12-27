@@ -86,6 +86,7 @@ capture_url="http://127.0.0.1:$capture_port"
 command_name() {
   case "$1" in
     backup|board|bundle|flow|item|registry|section|snapshot|tag) printf 'pour %s %s' "$1" "$2" ;;
+    styleguide) if [ "$2" = sheet ]; then printf 'pour styleguide sheet'; else printf 'pour styleguide'; fi ;;
     *) printf 'pour %s' "$1" ;;
   esac
 }
@@ -535,6 +536,30 @@ PY
   mv "$run/network-offline.json" "$run/network.json"
 }
 
+fetch_taste_card() {
+  local path=$1 file=$2 response
+  response=$(http_get -o "$file" -w '%{http_code} %{content_type}' "$mono_url$path") \
+    || die "Could not fetch Mono's $path."
+  [ "$response" = '200 image/png' ] || die "Mono's $path returned $response."
+  require_png "$file" 1600 900
+}
+
+prove_public_taste() {
+  local board=$1 private=private-taste
+  fetch_taste_card /taste.png "$run/live-taste-before.png"
+  pour mono board create "$private" --visibility private >/dev/null
+  pour mono save "$demo/assets/editorial-objects/kiln-signal.png" --board "$private" --tags private-specimen > "$run/private-taste-save.json"
+  require_json '.changed and (.item.tags == ["private-specimen"])' 'The private board did not gain a distinct save' "$run/private-taste-save.json"
+  fetch_taste_card /taste.png "$run/live-taste.png"
+  fetch_taste_card "/b/$board/taste.png" "$run/live-board-taste.png"
+  cmp -s "$run/live-taste-before.png" "$run/live-taste.png" || die 'The private board changed the public Taste Card.'
+  if cmp -s "$run/live-taste.png" "$run/live-board-taste.png"; then die 'Public profile and board Taste Cards are identical.'; fi
+  pour mono stats --public --out "$run/cli-public-taste.png" > "$run/stats-public.json"
+  require_json '.counts.boards == 3 and .counts.snapshots == 0 and .bytes == {blobs:0, thumbs:0, mirrored:0} and
+    all(.top_tags[]; .tag != "private-specimen")' 'Public stats included private data' "$run/stats-public.json"
+  cmp -s "$run/live-taste.png" "$run/cli-public-taste.png" || die 'The live and CLI public Taste Cards differ.'
+}
+
 prove_network() {
   local editorial="editorial-objects" design_board="mono-design-system" target_board="material-references"
   local source_id hash mono_pid status path remote="$run/remote-board.json" exported="$run/static"
@@ -590,11 +615,15 @@ prove_network() {
   http_get "$mono_url/blobs/$hash" > "$run/repoured-blob.png" || die 'Cannot fetch the repoured blob from @mono.'
   cmp -s "$run/source-blob.png" "$run/repoured-blob.png" || die 'The repoured blob differs from the source blob.'
 
+  prove_public_taste "$design_board"
   mkdir "$exported"
   pour mono export --static "$exported" --with-sheets > "$run/export.json"
   require_json '.protocol == 1 and .handle == "mono" and (.boards | length) == 3 and .sheets == true' \
     'Static export is missing a public board or did not advertise sheets' "$exported/.well-known/pour.json"
   require_sheet_png "$exported/b/$design_board/sheet.png"
+  cmp -s "$run/live-taste.png" "$exported/taste.png" || die 'The static profile Taste Card differs from the live card.'
+  cmp -s "$run/live-board-taste.png" "$exported/b/$design_board/taste.png" || die 'The static board Taste Card differs from the live card.'
+  [ ! -e "$exported/b/private-taste" ] || die 'The static site includes the private board.'
   require_json 'any(.items[]; .hash == $hash and .source.handle == "atelier")' \
     'The static export dropped repour attribution' "$exported/boards/$target_board/board.json" --arg hash "$hash"
   cmp -s "$run/source-blob.png" "$exported/blobs/$hash" || die 'The static export does not contain the original repoured blob.'
@@ -614,7 +643,7 @@ prove_network() {
   prove_registry_refresh "$mono_pid" "$editorial" "$target_board"
   prove_ingest
   jq -n --arg registry "$POUR_REGISTRY" --arg atelier "$atelier_url" --arg mono "$mono_url" \
-    --arg bundle "$exported" --arg hash "$hash" --arg item "$source_id" --arg target "$target_board" \
+    --arg bundle "$exported" --arg hash "$hash" --arg item "$source_id" --arg target "$target_board" --arg design "$design_board" \
     --slurpfile cover "$run/cover.json" --slurpfile clip "$run/clip-url.json" --slurpfile batch "$run/refresh-all.json" \
     --slurpfile audit "$run/node-audit.json" '{
       registry: $registry, registry_routes: {"/": 200, "/claim": 200},
@@ -624,6 +653,8 @@ prove_network() {
       repour: {from: "@atelier", into: ("@mono/" + $target), source_item: $item, hash: $hash, identical_blob: true},
       static_export: {handle: "@mono", path: $bundle, public_boards: 3},
       cards: {profile: "/og.png", board: "/b/editorial-objects/og.png", width: 1200, height: 630, cover: $cover[0].board.cover_item_id},
+      taste_cards: {profile: "/taste.png", board: ("/b/" + $design + "/taste.png"), status: 200, width: 1600, height: 900,
+        private_board_unchanged: true, static_matches_live: true},
       mood: "warm",
       feed: "/feed.xml",
       watch: {saved: 1, duplicates: 1},
@@ -824,6 +855,18 @@ prove_storyboards() {
     require_sheet_png "$poster" "$(jq -er '.height' "$run/storyboard-$theme.json")"
   done
   if cmp -s "$run/storyboard-dark.png" "$run/storyboard-light.png"; then die 'Dark and light storyboards are identical.'; fi
+}
+
+prove_specimen_posters() {
+  local board=mono-design-system theme poster
+  for theme in dark light; do
+    poster="$run/specimen-$theme.png"
+    pour mono styleguide sheet "$board" --out "$poster" --theme "$theme" > "$run/specimen-$theme.json"
+    require_json '.changed and (.dry_run | not) and .width == 2400 and .items == 1 and .file == $file' \
+      "The $theme specimen did not render Mono's style guide" "$run/specimen-$theme.json" --arg file "$poster"
+    require_sheet_png "$poster" "$(jq -er '.height' "$run/specimen-$theme.json")"
+  done
+  if cmp -s "$run/specimen-dark.png" "$run/specimen-light.png"; then die 'Dark and light specimens are identical.'; fi
 }
 
 prove_taxonomy() {
@@ -1211,6 +1254,30 @@ prove_packs() {
   done
 }
 
+prove_save_caption() {
+  local board=mono-design-system item title='Typography Scale' query='quietbaseline'
+  local caption='Use quietbaseline spacing to distinguish headings from controls.'
+  item=$(jq -er --arg title "$title" '.board.items[] | select(.kind == "save" and .title == $title) | .id' "$run/$board.json") \
+    || die 'Mono is missing the reference for the caption proof.'
+  pour mono annotate "$board" "$item" "$caption" > "$run/annotate-set.json"
+  require_json '.changed and (.item | .kind == "save" and .id == $id and .caption == $caption)' \
+    'Annotate did not set the caption on the save' "$run/annotate-set.json" --arg id "$item" --arg caption "$caption"
+  pour mono search "$query" --board "$board" --kind save > "$run/caption-search.json"
+  require_json 'any(.results[]; .item.id == $id and .item.caption == $caption)' \
+    'Search did not find the annotated save' "$run/caption-search.json" --arg id "$item" --arg caption "$caption"
+  pour mono pack "$board" --out "$run/caption-pack" > "$run/caption-pack.json"
+  grep -Fxq -- "- $title ($item) — $caption" "$run/caption-pack/DESIGN.md" || die 'Pack DESIGN.md is missing the save caption.'
+
+  pour mono annotate "$board" "$item" --clear > "$run/annotate-clear.json"
+  require_json '.changed and (.item | .id == $id and (.caption // "") == "")' \
+    'Annotate did not clear the caption' "$run/annotate-clear.json" --arg id "$item"
+  pour mono search "$query" --board "$board" --kind save > "$run/caption-cleared-search.json"
+  require_json 'all(.results[]; .item.id != $id)' 'Search still found the cleared caption' "$run/caption-cleared-search.json" --arg id "$item"
+  pour mono pack "$board" --out "$run/caption-cleared-pack" > "$run/caption-cleared-pack.json"
+  [ -s "$run/caption-cleared-pack/DESIGN.md" ] || die 'Pack did not write DESIGN.md after clearing the caption.'
+  if grep -Fq -- "$caption" "$run/caption-cleared-pack/DESIGN.md"; then die 'Pack DESIGN.md still contains the cleared caption.'; fi
+}
+
 prove_diff_posters() {
   local theme poster
   for theme in dark light; do
@@ -1467,13 +1534,17 @@ else
   prove_related
   prove_taste_cards
   printf '{"status":"passed"}\n' > "$run/issue-46.json"
+  printf 'demo-network: verifying #50 save captions and Style Guide Specimen Posters\n' >&2
+  prove_save_caption
+  prove_specimen_posters
+  printf '{"status":"passed"}\n' > "$run/issue-50.json"
   jq -n --slurpfile diff "$run/issue-13.json" --slurpfile migration "$run/issue-14.json" \
     --slurpfile portability "$run/issue-15.json" --slurpfile curation "$run/issue-18.json" \
     --slurpfile v05 "$run/issue-24.json" --slurpfile v06 "$run/issue-28.json" --slurpfile recipes "$run/issue-32.json" \
     --slurpfile v07 "$run/issue-33.json" --slurpfile v08 "$run/issue-38.json" --slurpfile v09 "$run/issue-42.json" \
-    --slurpfile v10 "$run/issue-46.json" \
+    --slurpfile v10 "$run/issue-46.json" --slurpfile v11 "$run/issue-50.json" \
     '{"13": $diff[0], "14": $migration[0], "15": $portability[0], "18": $curation[0], "24": $v05[0],
-      "28": $v06[0], "32": $recipes[0], "33": $v07[0], "38": $v08[0], "42": $v09[0], "46": $v10[0]}' > "$run/milestones.json"
+      "28": $v06[0], "32": $recipes[0], "33": $v07[0], "38": $v08[0], "42": $v09[0], "46": $v10[0], "50": $v11[0]}' > "$run/milestones.json"
 fi
 pour atelier status > "$run/atelier-status.json"
 pour mono status > "$run/mono-status.json"

@@ -262,6 +262,29 @@ require(report["width"] == 2400 and report["items"] == len(screens) and report["
 check_png("storyboard.png", 2400, report["height"])
 print(f"Storyboard render {seconds * 1000:.3f} ms (2400 × {report['height']}, {report['items']} annotated steps)")
 
+tokens = {
+    "colors": ["#F3F2EF", "#FEFEFC", "#17181B", "#5F626B", "#D7D8D6", "#D5EE66"],
+    "fonts": ["Inter", "IBM Plex Mono"],
+    "type_scale": ["display: 48px/52px, 700, sans", "heading: 32px/38px, 600, sans",
+                   "body: 17px/26px, 400, sans", "code: 14px/20px, 400, mono"],
+    "radii": ["control: 8px", "panel: 16px"],
+    "spacing": ["inline: 4px", "compact: 8px", "control: 12px", "card: 16px", "section: 24px", "region: 32px"],
+}
+Path("tokens.json").write_text(json.dumps(tokens))
+run("board", "create", "specimens", "--title", "Design System")
+run("styleguide", "tokens.json", "--board", "specimens", "--title", "Study Style Guide")
+for theme in ("dark", "light"):
+    samples = []
+    for i in range(10):
+        path = f"specimen-{theme}-{i}.png"
+        seconds, report = run("styleguide", "sheet", "specimens", "--out", path, "--theme", theme, "--json")
+        require(report["width"] == 2400 and report["height"] > 0 and report["items"] == 1 and report["file"] == path,
+                f"Unexpected {theme} Style Guide Specimen Poster report")
+        check_png(path, 2400, report["height"])
+        samples.append(seconds)
+    print(f"Style Guide Specimen Poster {theme} render median {median(samples) * 1000:.3f} ms "
+          f"(2400 × {report['height']}, {report['items']} style guide)")
+
 seconds, report = run("bundle", "create", "sample", "--out", "./sample.pourpack", "--json")
 print(f"Bundle create {seconds * 1000:.3f} ms ({report['bytes']} bytes)")
 run("init", home="target")
