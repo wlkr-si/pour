@@ -83,7 +83,8 @@ Flow commands return `flow` with ordered `steps`. Use `--item` to select an item
 pour search [QUERY] [--board SLUG] [--color HEX_CSV] [--tag TAG] [--kind save|note|flow|styleguide] [--section NAME] [--mood warm|cool|dark|light|vivid|muted] [--orientation portrait|landscape|square] [--camera TEXT] [--min-width N] [--limit N] [--sort recent|lightness|hue]
 pour similar ITEM_ID [--board SLUG] [--tag TAG]
 pour harmony HEX_OR_BOARD [--scheme complementary|analogous|triadic|split|ramp] [--board SLUG]
-pour palette BOARD_OR_IMAGE [--count 5..8] [--out FILE.png] [--theme light|dark] [--replace]
+pour palette (BOARD [--cvd] | IMAGE) [--count 5..8] [--out FILE.png] [--theme light|dark] [--replace]
+pour palette-diff BOARD_A BOARD_B [--dry-run]
 pour cluster BOARD [--groups 3..6] [--by color|visual] [--apply-sections] [--replace] [--dry-run]
 pour related BOARD [--include-following] [--limit N]
 ```
@@ -93,6 +94,10 @@ pour related BOARD [--include-following] [--limit N]
 `harmony` uses a `#rrggbb` color or the leading swatch of a board. The default `complementary` scheme returns two swatches. `analogous`, `triadic` and `split` return three, and `ramp` returns nine. The response contains `changed: false`, `base` (hex), `scheme` and `swatches`. Each swatch has `hex`, OkLCh values `l`, `c`, `h`, contrast ratios `contrast_paper` and `contrast_obsidian`, and up to three `matches` ranked by increasing distance. Each match has `board`, `id`, `title`, the closest saved `hex` and its OkLab `distance`. Use `--board` to scope the matches to a local board.
 
 `palette` extracts 5–8 swatches from a board or image and can render a 1600 × 900 PNG.
+
+`palette BOARD --cvd` accepts a local or smart board. It returns four aligned arrays, `normal`, `protanopia`, `deuteranopia` and `tritanopia`, with `hex`, `ink` and `contrast_ink` for each swatch. The three simulated rows use full-severity Machado transforms. `collisions` lists pairs whose OkLab distance drops from at least 0.08 to below 0.05, and `collision_count` counts those entries. Each entry gives the `mode`, original hex values (`a_hex` and `b_hex`), simulated hex values (`sim_a` and `sim_b`) and the two distances (`normal_delta` and `sim_delta`). Add `--out FILE.png` to write the four-row 1600 × 900 specimen in either theme. The export response includes `file`, `width` and `height`. Use `--dry-run` to preview the export and `--replace` to overwrite an existing file.
+
+`palette-diff` compares the visible swatches in two local, smart or cached followed boards. Use `@handle/slug` for a board in the follow cache. The comparison works offline and returns `board_a`, `board_b`, `changed: false` and `dry_run`. `distance` averages the nearest-swatch OkLab distances in both directions. `similarity` is 1 at distance 0 and falls to 0 at distance 0.5. `delta_l`, `delta_c` and `delta_warm_share` report board B minus board A with each visible swatch weighted equally. `shared_moods` lists the moods in both palettes. `pairs` and `reverse_pairs` give each direction's nearest matches as `from_hex`, `to_hex` and `delta_oklab`.
 
 `cluster` groups saves deterministically by OkLab color or visual dHash. It defaults to four groups by color and caps the number of groups at the number of saves. The response contains `changed`, `dry_run`, `assigned` (the number of section assignments) and `clusters`. Each cluster has `label`, `mood`, a lead swatch `hex`, up to three top `tags`, `count` and `items` (save IDs). Use `--apply-sections --dry-run` to preview section names and counts. Applying requires a regular board and fills empty sections. Add `--replace` with `--apply-sections` to include saves that already have sections.
 
@@ -293,7 +298,7 @@ Open a new connection for each request. Send one UTF-8 JSON object with a newlin
 
 The reply is one newline-terminated JSON object with the command's result, such as `{"events":[]}`, or a problem with `code`, `message` and `changed`. The daemon limits requests to 64,000,000 bytes and uses a three-second read timeout. `pour stop` sends the literal `{"args":["stop"]}` frame and receives `{"running":false,"changed":true}`.
 
-Supported command groups are `status`, `history`, `trash list`, `profile`, `snapshot`, `sheet`, `portfolio`, `diff`, `board` (including `board edit`), `dedupe`, `doctor`, `tag`, `section`, `palette`, `harmony`, `cluster`, `related`, `stats`, `audit`, `verify-node`, `move`, `copy`, `bundle create`, `export --tokens`, `export --single-file`, `save`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search`, `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. The aliases accept the same arguments as the following forms.
+Supported command groups are `status`, `history`, `trash list`, `profile`, `snapshot`, `sheet`, `portfolio`, `diff`, `board` (including `board edit`), `dedupe`, `doctor`, `tag`, `section`, `palette`, `palette-diff`, `harmony`, `cluster`, `related`, `stats`, `audit`, `verify-node`, `move`, `copy`, `bundle create`, `export --tokens`, `export --single-file`, `save`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search`, `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. The aliases accept the same arguments as the following forms.
 
 | Socket alias | Command |
 | --- | --- |
@@ -312,7 +317,7 @@ Supported command groups are `status`, `history`, `trash list`, `profile`, `snap
 pour mcp
 ```
 
-Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tool array as `pour describe --json` under `mcp.tools`. The table covers the 57 v1.5 tools.
+Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tool array as `pour describe --json` under `mcp.tools`. The table covers all 59 v1.6 tools.
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"library_history","arguments":{"board":"studio","limit":10}}}
@@ -351,6 +356,8 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `groups`, `l
 | `related_boards` | `board` | `include_following`, `limit` | Rank [related boards](#searching-and-visual-intelligence). |
 | `library_stats` | — | `board`, `public`, `out`, `theme`, `replace`, `dry_run` | Read [taste analytics](#taste-analytics) and optionally render a Taste Card. Set `public: true` for published data. |
 | `extract_palette` | `source` | `count`, `theme`, `out`, `replace`, `dry_run` | Extract a palette and optionally render a PNG. |
+| `simulate_palette_cvd` | `board` | `count`, `theme`, `out`, `replace`, `dry_run` | Simulate three types of color vision deficiency, list collisions and optionally render a specimen PNG. |
+| `diff_palettes` | `board_a`, `board_b` | `dry_run` | Compare local, smart or cached followed palettes and return distance, similarity, deltas and nearest matches in both directions. |
 | `list_tags` | — | `board` | Count item tags. |
 | `list_sections` | — | `board` | Count named sections. |
 | `rename_tag` | `old`, `new` | `board`, `dry_run` | Rename or merge a tag. |
@@ -384,7 +391,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `groups`, `l
 
 The search tools return `total` and `results`, with at most 20 returned hits by default. An explicit `search_saves.limit` applies before `total` is calculated. `dedupe` returns `clusters` of references with `board`, `id` and `title`. `list_boards` without `board` gives summaries with `slug`, `title`, `visibility`, `cover_item_id`, `items`, `flows` and `smart` when applicable. `repour` returns a board summary.
 
-The history, harmony, cluster, related, stats, backup, board edit, audit, single-file HTML export, font inspection, vault export, batch save, copy, trash, portfolio and Starter Pack tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
+The history, harmony, cluster, related, stats, palette simulation, palette diff, backup, board edit, audit, single-file HTML export, font inspection, vault export, batch save, copy, trash, portfolio and Starter Pack tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
 
 ## Environment variables
 

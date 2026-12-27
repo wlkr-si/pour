@@ -1874,6 +1874,42 @@ prove_v15() {
     'Font inspection did not report invalid data' "$run/font-refused.json"
 }
 
+prove_v16() {
+  local board=editorial-objects left=mono-design-system right=mobile-onboarding-flow
+  local cvd="$run/palette-cvd.json" theme poster receipt target
+  pour atelier palette "$board" --cvd > "$cvd"
+  require_json '.board == $board and .changed == false and .dry_run == false and
+    ([.normal, .protanopia, .deuteranopia, .tritanopia] |
+      all(type == "array" and length == 5 and all(.[];
+        (.hex | test("^#[0-9a-fA-F]{6}$")) and (.ink | test("^#[0-9a-fA-F]{6}$")) and .contrast_ink >= 4.5))) and
+    (.collisions | type == "array") and (.collision_count == (.collisions | length))' \
+    'CVD simulation did not return four complete rows and a collision report' "$cvd" --arg board "$board"
+  for theme in dark light; do
+    poster="$run/palette-cvd-$theme.png"
+    receipt="$run/palette-cvd-$theme.json"
+    pour atelier palette "$board" --cvd --out "$poster" --theme "$theme" > "$receipt"
+    require_json '. == ($cvd[0] + {changed:true, file:$file, width:1600, height:900})' \
+      "The $theme CVD specimen did not preserve the simulation or report its output" "$receipt" \
+      --slurpfile cvd "$cvd" --arg file "$poster"
+    require_png "$poster" 1600 900
+  done
+  if cmp -s "$run/palette-cvd-dark.png" "$run/palette-cvd-light.png"; then die 'CVD specimens used identical themes.'; fi
+
+  pour mono palette-diff "$left" "$left" > "$run/palette-diff-self.json"
+  require_json '.board_a == $board and .board_b == $board and .changed == false and .similarity == 1.0 and .distance == 0.0' \
+    'A board palette did not match itself exactly' "$run/palette-diff-self.json" --arg board "$left"
+  if http_get "$atelier_url/.well-known/pour.json" >/dev/null 2>&1; then die '@atelier should be offline for palette diff.'; fi
+  for target in "$right" "@atelier/$board"; do
+    receipt="$run/palette-diff-${target##*/}.json"
+    pour mono palette-diff "$left" "$target" > "$receipt"
+    require_json '.board_a == $left and .board_b == $right and .changed == false and .dry_run == false and
+      (.distance | type == "number" and . > 0) and (.similarity | type == "number" and . >= 0 and . < 1) and
+      ([.delta_l, .delta_c, .delta_warm_share] | all(type == "number")) and (.shared_moods | type == "array") and
+      ([.pairs, .reverse_pairs] | all(type == "array" and length > 0))' \
+      "No distinct palette comparison for $left and $target" "$receipt" --arg left "$left" --arg right "$target"
+  done
+}
+
 prove_milestone() {
   local issue=$1 proof=$2 requirement name flag
   shift 2
@@ -1961,15 +1997,19 @@ else
   printf 'demo-network: verifying #74 board audits, offline HTML, and font inspection\n' >&2
   prove_v15
   printf '{"status":"passed"}\n' > "$run/issue-74.json"
+  printf 'demo-network: verifying #78 CVD specimens and offline palette comparisons\n' >&2
+  prove_v16
+  printf '{"status":"passed"}\n' > "$run/issue-78.json"
   jq -n --slurpfile diff "$run/issue-13.json" --slurpfile migration "$run/issue-14.json" \
     --slurpfile portability "$run/issue-15.json" --slurpfile curation "$run/issue-18.json" \
     --slurpfile v05 "$run/issue-24.json" --slurpfile v06 "$run/issue-28.json" --slurpfile recipes "$run/issue-32.json" \
     --slurpfile v07 "$run/issue-33.json" --slurpfile v08 "$run/issue-38.json" --slurpfile v09 "$run/issue-42.json" \
     --slurpfile v10 "$run/issue-46.json" --slurpfile v11 "$run/issue-50.json" --slurpfile v12 "$run/issue-55.json" \
     --slurpfile v13 "$run/issue-60.json" --slurpfile v14 "$run/issue-71.json" --slurpfile v15 "$run/issue-74.json" \
+    --slurpfile v16 "$run/issue-78.json" \
     '{"13": $diff[0], "14": $migration[0], "15": $portability[0], "18": $curation[0], "24": $v05[0],
       "28": $v06[0], "32": $recipes[0], "33": $v07[0], "38": $v08[0], "42": $v09[0], "46": $v10[0], "50": $v11[0],
-      "55": $v12[0], "60": $v13[0], "71": $v14[0], "74": $v15[0]}' > "$run/milestones.json"
+      "55": $v12[0], "60": $v13[0], "71": $v14[0], "74": $v15[0], "78": $v16[0]}' > "$run/milestones.json"
 fi
 pour atelier status > "$run/atelier-status.json"
 pour mono status > "$run/mono-status.json"

@@ -252,3 +252,21 @@ Preview the item count and file size, then write the HTML. Open it in a browser 
 pour export --single-file client-handoff --out "$work/client-handoff.html" --theme light --dry-run --json
 pour export --single-file client-handoff --out "$work/client-handoff.html" --theme light --json
 ```
+
+## 9. Color-Vision Check & Cross-Board Taste Diff
+
+Use two private boards in the disposable library to compare the colors of two directions. Check `collision_count` and `collisions` for swatches that become hard to distinguish in a simulated view.
+
+```sh
+export POUR_HOME="$work/library"
+pour board create cobalt-study --visibility private
+pour board create vermilion-study --visibility private
+pour save examples/demo/assets/editorial-objects/blue-hour.png --board cobalt-study
+pour save examples/demo/assets/editorial-objects/kiln-signal.png --board vermilion-study
+pour palette cobalt-study --cvd --json | jq '{normal, protanopia, deuteranopia, tritanopia, collisions, collision_count}'
+pour palette cobalt-study --cvd --out "$work/cvd-dark.png" --theme dark --json
+pour palette cobalt-study --cvd --out "$work/cvd-light.png" --theme light --json
+pour palette-diff cobalt-study vermilion-study --json | jq '{similarity, distance, delta_l, delta_c, delta_warm_share, shared_moods, pairs, reverse_pairs}'
+```
+
+Review the four rows in each PNG. The diff reports how close the palettes are, along with changes in lightness, chroma and warm-color share from the first board to the second. For a followed board, use its cached `@handle/slug` reference to compare offline.

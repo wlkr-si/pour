@@ -258,6 +258,27 @@ require(report["width"] == 1600 and report["height"] == 900 and len(report["swat
 check_png("palette.png", 1600, 900)
 print(f"Palette card render {seconds * 1000:.3f} ms (1600 × 900, {len(report['swatches'])} swatches)")
 
+cvd = run("palette", "sample", "--cvd", "--json")[1]
+rows = ("normal", "protanopia", "deuteranopia", "tritanopia")
+require(cvd["board"] == "sample" and not cvd["changed"] and all(len(cvd[row]) == 5 for row in rows) and
+        cvd["collision_count"] == len(cvd["collisions"]), "Unexpected CVD simulation report")
+for theme in ("dark", "light"):
+    samples = []
+    for i in range(10):
+        path = f"cvd-{theme}-{i}.png"
+        seconds, report = run("palette", "sample", "--cvd", "--out", path, "--theme", theme, "--json")
+        require(report == dict(cvd, changed=True, file=path, width=1600, height=900),
+                f"Unexpected {theme} CVD specimen report")
+        check_png(path, 1600, 900)
+        samples.append(seconds)
+    print(f"CVD specimen {theme} render median {median(samples) * 1000:.3f} ms (1600 × 900, {len(sample)} saves)")
+
+seconds, report = run("palette-diff", "gallery", "sample", "--json", repeats=10)
+require(report["board_a"] == "gallery" and report["board_b"] == "sample" and not report["changed"] and
+        report["distance"] > 0 and 0 <= report["similarity"] < 1 and
+        len(report["pairs"]) == len(report["reverse_pairs"]) == 5, "Unexpected palette comparison")
+print(f"Palette diff median {seconds * 1000:.3f} ms ({len(items)} and {len(sample)} saves)")
+
 screens = sample[:5]
 run("flow", "create", "sample", "study", "--title", "Material Study", "--app-name", "Pour")
 for item in screens:
