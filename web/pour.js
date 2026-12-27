@@ -486,7 +486,7 @@ function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, star
     if (grid || field.hidden) return
     if (!layout || width !== stage.clientWidth) {
       stop()
-      if (width !== stage.clientWidth) Object.assign(camera, origin)
+      if (width !== undefined && width !== stage.clientWidth) Object.assign(camera, origin)
       width = stage.clientWidth
       const margin = parseFloat(getComputedStyle(stage).getPropertyValue("--margin")) || 0
       layout = masonry(items, width, margin, labelHeight)
@@ -664,8 +664,9 @@ function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, star
     }
   }, {passive:false})
 
+  let restoringFocus = false
   stage.addEventListener("focusin", event => {
-    if (grid || pointers.size || !event.target.matches(":focus-visible")) return
+    if (grid || restoringFocus || pointers.size || !event.target.matches(":focus-visible")) return
     const box = event.target.getBoundingClientRect()
     const view = stage.getBoundingClientRect()
     const insetX = Math.min(view.width - 12, box.width)
@@ -698,7 +699,8 @@ function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, star
     event.preventDefault()
   })
 
-  return next => {
+  function show(next, position) {
+    const restore = position?.viewport === innerWidth
     const refresh = items.length && next.length
     const sameOrder = refresh && items.length === next.length && next.every((item, index) => {
       const previous = items[index]
@@ -706,13 +708,21 @@ function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, star
       if (item.slug) return item.slug === previous.slug && item.handle === previous.handle
       return item.id === previous.id
     })
-    if (sameOrder && next.every((item, index) => item === items[index])) return
+    if (!restore && sameOrder && next.every((item, index) => item === items[index])) return
     items = next
     layout = null
-    if (!sameOrder) Object.assign(camera, origin)
-    setGrid(grid)
+    if (restore) Object.assign(camera, position.camera)
+    else if (!sameOrder) Object.assign(camera, origin)
+    setGrid(restore ? position.grid : grid)
     if (refresh && !sameOrder && !motion.matches) stage.animate({opacity:[.4, 1]}, {duration:160, easing:"ease-out"})
   }
+  show.position = () => ({viewport:innerWidth, grid, camera:{...camera}})
+  show.restoreFocus = element => {
+    restoringFocus = true
+    element?.focus({preventScroll:true})
+    restoringFocus = false
+  }
+  return show
 }
 
 function isSearchShortcut(event) {

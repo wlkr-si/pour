@@ -92,8 +92,11 @@ function restoreSearch() {
   $("filters").hidden = !returning?.filters
   $("filter-toggle").setAttribute("aria-expanded", !$("filters").hidden)
 }
+function wallPosition() {
+  return {top:scrollY, wall:showWall.position()}
+}
 function rememberSearch() {
-  history.replaceState({top:scrollY, key:document.activeElement.dataset.key, filters:!$("filters").hidden}, "")
+  history.replaceState({...wallPosition(), base:history.state?.base, key:document.activeElement.dataset.key, filters:!$("filters").hidden}, "")
 }
 function syncSearch() {
   const search = new URLSearchParams()
@@ -110,10 +113,12 @@ function syncSearch() {
   $("views").querySelector('[data-key="' + alternate + '"]').href = browsePath(target)
   const previous = browseParams()
   if (search.toString() === previous.toString()) return
-  returning = null
+  const filtered = params => ["q", "kind", "tag", "mood", "color"].some(name => params.has(name))
+  const base = filtered(previous) ? history.state?.base : wallPosition()
+  returning = filtered(previous) && !filtered(search) ? base : null
   const start = q && !previous.has("q")
   if (start) rememberSearch()
-  history[start ? "pushState" : "replaceState"](null, "", browsePath(search))
+  history[start ? "pushState" : "replaceState"](filtered(search) ? {base} : null, "", browsePath(search))
 }
 if (feed) {
   restoreSearch()
@@ -228,8 +233,8 @@ function restorePosition() {
   if (returning && !searchResult?.loading) {
     const {top, key} = returning
     returning = null
-    if (key) document.querySelector('[data-key="' + CSS.escape(key) + '"]')?.focus({preventScroll:true})
-    window.scrollTo(0, top)
+    if (key) showWall.restoreFocus(document.querySelector('[data-key="' + CSS.escape(key) + '"]'))
+    if (top != null) window.scrollTo(0, top)
   }
 }
 
@@ -269,7 +274,7 @@ function render() {
   }
   result.sort((a,b) => (recent ? 0 : (b.repours || 0) - (a.repours || 0) || a.rank - b.rank) || (b.updated_at || 0) - (a.updated_at || 0))
   shown = result
-  showWall(result)
+  showWall(result, returning?.wall)
   $("starter-pack").disabled = !result.length
   $("starter-pack").onclick = () => openPack(result)
   $("context").replaceChildren()
