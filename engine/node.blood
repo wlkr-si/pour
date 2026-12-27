@@ -1,0 +1,161 @@
+namespace pour.engine
+
+priv const ASSETS: [str; 4] = ["mark.svg","styles/pour.css","node.js","pour.js"]
+
+pub fn web(name: str) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let program = std.sys.Fs.resolve(std.sys.Process.self_path()?)?
+    let base = std.path.parent(std.path.parent(program) ?? ".") ?? "."
+    let dir = std.sys.Env.var("POUR_WEB") ?? "$base/web"
+    read("$dir/$name")?
+}
+
+pub fn escape(s: str) -> str {
+    s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&#39;")
+}
+
+pub fn public_boards(root: str) -> Vec<pour.Board> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    [b.clone() for b in boards(root)? if b.visibility == "public"]
+}
+
+pub fn manifest(root: str, list: Vec<pour.Board>) -> pour.NodeManifest needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let m = config(root)?
+    m.boards = [b.slug.clone() for b in list]
+    for b in list {
+        for it in b.items { m.updated_at = std.num.max(m.updated_at, it.created_at) }
+    }
+    m
+}
+
+priv fn tile(it: pour.Item, title: str) -> str fails { Problem } {
+    check_hash(it.hash)?
+    let html: str = "<figure class=\"tile\">"
+    if it.kind != "styleguide" { html.push("<img loading=\"lazy\" src=\"/thumbs/${it.hash}\" alt=\"${escape(it.title)}\">") }
+    html.push("<figcaption class=\"caption\">${escape(title)}")
+    for c in it.palette {
+        if pour.color(c.hex).is_some() { html.push("<i style=\"background:${c.hex}\"></i>") }
+    }
+    html.push("</figcaption></figure>")
+    html
+}
+
+priv fn page(m: pour.NodeManifest, list: Vec<pour.Board>, slug: str) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let target = if m.handle.is_empty() { m.node_url.clone() } else { "@${m.handle}" }
+    let html = "<div id=\"fallback\"><h1>${escape(m.display_name)}</h1><code>pour follow ${escape(target)}</code>"
+    for b in list {
+        if !slug.is_empty() && slug != b.slug { continue }
+        html.push("<h2><a href=\"/b/${b.slug}/\">${escape(b.title)}</a></h2><p>${escape(b.description)}</p><code>pour repour ${escape(target)}${if m.handle.is_empty() { "/b" } else { "" }}/${b.slug} --into inbox</code>")
+        for f in b.flows {
+            html.push("<section class=\"flow\"><h2>${escape(f.title)}</h2><div class=\"strip\">")
+            for s in f.steps {
+                for it in b.items {
+                    if it.id == s.item_id { html.push(tile(it,s.screen_name)?) }
+                }
+            }
+            html.push("</div></section>")
+        }
+        html.push("<div class=\"wall\">")
+        for it in b.items { html.push(tile(it,it.title)?) }
+        html.push("</div>")
+    }
+    html.push("</div>")
+    web("node.html")?.replace("<div id=\"fallback\"></div>",html).replace("Loading library…","")
+}
+
+pub fn export_site(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let dir = a.get("static")
+    if dir.is_empty() { fail usage("Use export --static DIR") }
+    if std.sys.Fs.exists(dir)? && !std.sys.Fs.list(dir)?.is_empty() { fail refused("Choose a new or empty export directory") }
+    let list = public_boards(root)?
+    let m = manifest(root,list)?
+    if !a.dry {
+        for name in [".well-known","blobs","thumbs","styles","boards","b"] { std.sys.Fs.make_dir_all("$dir/$name")? }
+        for name in ASSETS { put("$dir/$name",web(name)?)? }
+        put("$dir/.nojekyll","")?
+        put("$dir/_headers","/blobs/*\n  Content-Security-Policy: sandbox; default-src 'none'\n  X-Content-Type-Options: nosniff\n/thumbs/*\n  Content-Type: image/png\n")?
+        put("$dir/.well-known/pour.json",std.json.encode(m))?
+        put("$dir/index.html",page(m,list,"")?)?
+        for b in list {
+            let target = "$dir/boards/${b.slug}"
+            std.sys.Fs.make_dir_all(target)?
+            std.sys.Fs.make_dir_all("$dir/b/${b.slug}")?
+            put("$target/board.json",std.json.encode(b))?
+            put("$dir/b/${b.slug}/index.html",page(m,list,b.slug)?)?
+            let design = "$root/boards/${b.slug}/design.md"
+            if std.sys.Fs.exists(design)? { put("$target/design.md",read(design)?)? }
+            for it in b.items {
+                let _ = std.sys.Fs.copy_file(blob(root,it)?,"$dir/blobs/${it.hash}")?
+                if it.kind != "styleguide" { let _ = std.sys.Fs.copy_file("$root/thumbs/${it.hash}_400.png","$dir/thumbs/${it.hash}")? }
+            }
+        }
+    }
+    reply(true,a.dry,"boards",std.json.encode(m.boards))
+}
+
+pub fn asset(name: str) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
+    let mime = if name.ends_with(".css") { "text/css" } else if name.ends_with(".js") { "text/javascript" } else if name.ends_with(".svg") { "image/svg+xml" } else { "text/html; charset=utf-8" }
+    http.Response.text(200,web(name)?).with_content_type(mime)
+}
+
+priv fn serve_node(root: str, path: str) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
+    for name in ASSETS { if path == "/$name" { return asset(name)? } }
+    let list = public_boards(root)?
+    let m = manifest(root,list)?
+    if path == "/.well-known/pour.json" { return http.Response.json(200,m) }
+    if path == "/" || path == "/index.html" { return http.Response.text(200,page(m,list,"")?).with_content_type("text/html; charset=utf-8") }
+    for b in list {
+        let slug = b.slug.clone()
+        if path == "/b/$slug" || path == "/b/$slug/" || path == "/b/$slug/index.html" { return http.Response.text(200,page(m,list,slug)?).with_content_type("text/html; charset=utf-8") }
+        if path == "/boards/$slug/board.json" { return http.Response.json(200,b) }
+        if path == "/boards/$slug/design.md" { return http.Response.text(200,read("$root/boards/$slug/design.md")?).with_content_type("text/markdown; charset=utf-8") }
+        for it in b.items {
+            if path == "/blobs/${it.hash}" {
+                let bytes = std.sys.Fs.read(blob(root,it)?)?
+                return http.Response.bytes(200,bytes).with_content_type(it.mime).with_header("Content-Security-Policy","sandbox; default-src 'none'").with_header("Cache-Control","public, max-age=31536000, immutable")
+            }
+            if path == "/thumbs/${it.hash}" && it.kind != "styleguide" {
+                check_hash(it.hash)?
+                return http.Response.bytes(200,std.sys.Fs.read("$root/thumbs/${it.hash}_400.png")?).with_content_type("image/png").with_header("Cache-Control","public, max-age=31536000, immutable")
+            }
+        }
+    }
+    fail missing("No public resource at this address")
+}
+
+priv fn handle_request(root: str, req: http.Request, public: bool) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
+    let path = std.text.from_utf8_slice(req.path()) ?? { fail usage("Invalid path") }
+    if !(req.method() is .Get) { fail missing("Unknown endpoint") }
+    let _ = public
+    serve_node(root,path)?
+}
+
+priv layer Site(move root: str, public: bool): http.App needs { World } {
+    fn routes(mut router: http.RouterBuilder) fails { http.RouteConflict } {
+        router.add(.Get,"/",0)?
+        router.add(.Get,"/*path",1)?
+        router.add(.Post,"/*path",2)?
+    }
+    fn handle(mut req: http.Request) -> http.Response {
+        let response = try { handle_request(root,req,public)? } catch {
+            Problem { code, message, .. } => http.Response.json(match code { "not-found" => 404, "usage" => 400, "refused" => 403, _ => 500 },Problem { code, message }),
+            std.sys.IoError { .. } => http.Response.error_json(500,"failed","Cannot read resource"),
+        }
+        response.with_header("X-Content-Type-Options","nosniff")
+    }
+}
+
+pub fn serve(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let port = std.num.parse_u64(a.opt("port","4190")) ?? 0
+    if port == 0 || port > 65535 { fail usage("Invalid port") }
+    let public = a.opts.contains("--public")
+    let addr = if public { http.ANY_ADDR } else { http.LOOPBACK }
+    let _ = config(root)?
+    let info = reply(true,a.dry,"port","$port")
+    if a.dry { return info }
+    let listener = http.listen_on(addr,port.to_u16()) ?? { fail refused("Cannot listen on requested port") }
+    defer std.sys.Net.close_quiet(move listener)
+    std.sys.Stdio.write_out("$info\n")?
+    provide { Site(root.clone(),public) } {
+        http.serve_on(listener,http.ServeOptions { addr, config: http.Config { max_body: 32_000_000, read_progress_ms: 10_000 } },{ _ => .Continue }) ?? { fail failed("Cannot start HTTP server. Check port and address.") }
+    }
+    info
+}

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Pour</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/styles/pour.css">
+  <script defer src="/pour.js"></script>
+  <script defer src="/node.js"></script>
+</head>
+<body>
+<header>
+  <a class="logo" href="/">Pour</a>
+  <nav><a id="owner" href="/"></a><button id="theme" aria-label="Toggle color theme"></button></nav>
+</header>
+<main>
+  <div id="fallback"></div>
+  <noscript><a href="/.well-known/pour.json">View the public library manifest</a></noscript>
+  <section id="intro" class="intro"></section>
+  <div id="filters" class="row"></div>
+  <div id="flows"></div>
+  <div id="wall" class="wall"></div>
+  <p id="state" role="status">Loading library…</p>
+</main>
+<dialog id="inspector" aria-label="Save details">
+  <button id="close" aria-label="Close inspector">×</button>
+  <div id="detail"></div>
+</dialog>
+<div id="notice" role="status"></div>
+<footer><a href="/">Pour</a><p>©2026 <a href="https://wlkr.si">WLKR.SI</a> · <a href="https://github.com/wlkr-si/pour">GitHub</a> · <a href="https://x.com/wlkrsi">X</a></p></footer>
+</body>
+</html>

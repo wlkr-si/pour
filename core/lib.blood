@@ -49,6 +49,8 @@ pub struct Flow {
 
 @derive(std.Json)
 pub struct Board {
+    pub owner: str = ""
+    pub node_url: str = ""
     pub slug: str
     pub title: str
     pub description: str = ""

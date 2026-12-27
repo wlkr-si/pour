@@ -58,3 +58,26 @@ Boards start private. Visibility may be private, unlisted or public. The board m
 Add `--dry-run` to preview a mutation. Use `--json` for compact output. Exit codes are 0 for success, 1 for failure, 2 for usage, 3 for missing resources, 4 for refusal or contention and 5 for a stopped service.
 
 [Contributor guide](AGENTS.md) · [Issues](https://github.com/wlkr-si/pour/issues) · [MIT license](LICENSE)
+
+## Share a board
+
+```sh
+pour init --handle gallery --display-name "Gallery" --node-url http://127.0.0.1:4190
+pour board publish studio
+pour serve --port 4190
+```
+
+Open the node at its root or at `/b/studio/`. The server listens on loopback unless started with `--public`. Only public boards, their optional `design.md` and their media are served. Unlisted boards stay local in this alpha. Publishing includes original files and source URLs. Review them before sharing. Use a separate site origin for untrusted media and an HTTPS reverse proxy for remote access.
+
+```sh
+pour export --static public-site
+pour follow http://127.0.0.1:4190
+pour sync
+pour following --json
+pour board create inbox
+pour repour @gallery/studio --into inbox
+```
+
+Export to an empty directory and serve it at a domain root. Preserve `.well-known`. Serve extensionless thumbnails as PNG and configure safe content types and sandbox headers for original blobs. Dynamic serving reads the repository's `web` directory next to `build`. Set `POUR_WEB` to its absolute path if moving the executable.
+
+Follow keeps board manifests and thumbnails offline. Repour downloads the original, checks SHA-256 and saves attribution. Append an item ID to `@gallery/studio` to copy one save. A direct board URL also works. Set `POUR_REGISTRY` to resolve handles outside the local cache. Claiming a handle and setting a local display name are separate actions.

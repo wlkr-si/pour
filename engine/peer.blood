@@ -1,0 +1,184 @@
+namespace pour.engine
+
+pub fn base_url(value: str) -> str fails { Problem } {
+    let url = if value.ends_with("/") { value[0..value.len()-1].clone() } else { value.clone() }
+    if !http_url(url) || url.contains("@") || url.contains("\\") || url.contains("#") || url.contains("?") || url.split("/").len() != 3 || url.ends_with("/") { fail usage("Supply the node origin including http:// or https://") }
+    url
+}
+
+pub fn registry_url() -> str needs { std.sys.Env } fails { Problem } {
+    base_url(std.sys.Env.var("POUR_REGISTRY") ?? "http://127.0.0.1:4191")?
+}
+
+pub fn remote_text(url: str) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let data = fetch(url,8_000_000)?
+    std.text.from_utf8(data) ?? { fail refused("Expected a UTF-8 document") }
+}
+
+@derive(std.Json)
+priv struct Resolution { node_url: str, verified: bool = false }
+
+priv fn resolve(name: str) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let slug = valid(name)?
+    let raw = remote_text("${registry_url()?}/api/handles/$slug")?
+    let entry = std.json.decode<Resolution>(raw) ?? { fail refused("Bad registry response") }
+    if !entry.verified { fail refused("Node is not verified") }
+    base_url(entry.node_url)?
+}
+
+pub fn remote_manifest(url: str) -> pour.NodeManifest needs { World } fails { Problem, std.sys.IoError } {
+    let raw = remote_text("$url/.well-known/pour.json")?
+    let m = std.json.decode<pour.NodeManifest>(raw) ?? { fail refused("Invalid node manifest") }
+    if m.protocol != 1 || m.boards.len() > 512 || m.boards.any({ s => !pour.slug(s) }) { fail refused("Invalid node protocol or board list") }
+    if !m.handle.is_empty() && !pour.slug(m.handle) { fail refused("Invalid node handle") }
+    m.node_url = url.clone()
+    m
+}
+
+pub fn remote_board(url: str, slug: str) -> pour.Board needs { World } fails { Problem, std.sys.IoError } {
+    let raw = remote_text("$url/boards/${valid(slug)?}/board.json")?
+    let b = std.json.decode<pour.Board>(raw) ?? { fail refused("Invalid board manifest") }
+    if b.slug != slug || b.visibility != "public" || b.items.len() > 10000 || b.flows.any({ f => !pour.slug(f.slug) }) { fail refused("Invalid public board") }
+    for it in b.items {
+        check_hash(it.hash)?
+        if it.id != pour.short(it.hash) { fail refused("Invalid item ID") }
+    }
+    b
+}
+
+priv fn cached(dir: str) -> pour.NodeManifest needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    std.json.decode<pour.NodeManifest>(read("$dir/manifest.json")?) ?? { fail failed("Damaged follow cache") }
+}
+
+priv fn sync_node(root: str, url: str, expected: str, dry: bool) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let m = remote_manifest(url)?
+    if !expected.is_empty() && m.handle != expected { fail refused("Handle does not match its node") }
+    let handle = if m.handle.is_empty() { "node-${pour.short(pour.digest(url))}" } else { m.handle.clone() }
+    let dir = "$root/following/$handle"
+    let exists = std.sys.Fs.exists(dir)?
+    if exists && cached(dir)?.node_url != url { fail refused("This handle is already linked to another node") }
+    let stage = "$root/following/.incoming-${std.sys.Process.pid()}-${now()}"
+    if !dry {
+        std.sys.Fs.create_dir_mode(stage,448)?
+        std.sys.Fs.create_dir("$stage/boards")?
+        std.sys.Fs.create_dir("$stage/thumbs")?
+    }
+    defer { if !dry { std.sys.Fs.remove_tree(stage) ?? () } }
+    let raw = std.json.encode(m)
+    let changed = !exists || raw != read("$dir/manifest.json")?
+    let count: u64 = 0
+    for slug in m.boards {
+        let b = remote_board(url,slug)?
+        let json = std.json.encode(b)
+        if !changed && (std.sys.Fs.read_text("$dir/boards/$slug.json") ?? "") != json { changed = true }
+        if dry { continue }
+        put("$stage/boards/$slug.json",json)?
+        for it in b.items {
+            if it.kind == "styleguide" { continue }
+            let dest = "$stage/thumbs/${it.hash}.png"
+            if std.sys.Fs.exists(dest)? { continue }
+            let old = "$dir/thumbs/${it.hash}.png"
+            if std.sys.Fs.exists(old)? {
+                let _ = std.sys.Fs.copy_file(old,dest)?
+            } else {
+                let thumb = fetch("$url/thumbs/${it.hash}",8_000_000)?
+                count += thumb.len()
+                if count > 512_000_000 || image.probe(thumb,image.Caps { max_pixels: 8_000_000 }).is_none() { fail refused("Thumbnail is invalid or cache limit reached") }
+                put_bytes(dest,thumb)?
+                changed = true
+            }
+        }
+    }
+    if changed && !dry {
+        put("$stage/manifest.json",raw)?
+        if exists { std.sys.Fs.exchange(stage,dir)? } else { std.sys.Fs.rename(stage,dir)? }
+    }
+    reply(changed,dry,"handle",std.json.encode(handle))
+}
+
+pub fn subscriptions(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let op = a.word(0)
+    if op == "follow" {
+        let value = a.word(1)
+        if value.starts_with("@") {
+            let name = valid(value[1..value.len()].clone())?
+            return sync_node(root,resolve(name)?,name,a.dry)?
+        }
+        return sync_node(root,base_url(value)?,"",a.dry)?
+    }
+    let list: Vec<pour.Board> = []
+    let changes: Vec<str> = []
+    for entry in std.sys.Fs.list("$root/following")? {
+        if !(entry.kind is .Dir) || !pour.slug(entry.name) { continue }
+        let dir = "$root/following/${entry.name}"
+        let m = cached(dir)?
+        if op == "sync" {
+            let result = sync_node(root,base_url(m.node_url)?,m.handle,a.dry)?
+            if result.contains("\"changed\":true") { changes.push(entry.name.clone()) }
+        } else {
+            for slug in m.boards {
+                let raw = read("$dir/boards/${valid(slug)?}.json")?
+                let b = std.json.decode<pour.Board>(raw) ?? { fail failed("Invalid cache") }
+                b.owner = entry.name.clone()
+                b.node_url = m.node_url.clone()
+                list.push(b)
+            }
+        }
+    }
+    if op == "sync" { return reply(!changes.is_empty(),a.dry,"updated",std.json.encode(changes)) }
+    reply(false,false,"boards",std.json.encode(list))
+}
+
+pub fn repour(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let reference = a.word(1)
+    let parts = reference.split("/")
+    let url: str = ""
+    let offset: u64 = 1
+    let handle: str = ""
+    if reference.starts_with("@") {
+        handle = valid(parts[0][1..parts[0].len()].clone())?
+        let dir = "$root/following/$handle"
+        url = if std.sys.Fs.exists(dir)? { base_url(cached(dir)?.node_url)? } else { resolve(handle)? }
+    } else {
+        if parts.len() < 5 || parts[3] != "b" { fail usage("Use @handle/board[/id] or https://host/b/board[/id]") }
+        url = base_url(std.text.join(parts.slice(0,3),"/"))?
+        offset = 4
+    }
+    if parts.len() < offset+1 || parts.len() > offset+2 { fail usage("Name a board or item") }
+    let slug = valid(parts[offset])?
+    let id = parts.get_cloned(offset+1) ?? ""
+    let b = board(root,a.get("into"))?
+    let m = remote_manifest(url)?
+    if (!handle.is_empty() && !handle.starts_with("node-") && m.handle != handle) || !m.boards.contains(slug) { fail refused("Board or handle is not published by this node") }
+    let remote = remote_board(url,slug)?
+    let matched = false
+    let changed = false
+    for item in remote.items {
+        if !id.is_empty() && item.id != id { continue }
+        matched = true
+        if b.items.any({ it => it.hash == item.hash }) { continue }
+        let data = fetch("$url/blobs/${item.hash}",128_000_000)?
+        if pour.digest(data) != item.hash { fail refused("Blob did not match its published hash") }
+        let source = pour.Source { handle: m.handle.clone(), node_url: url.clone(), board_slug: slug.clone(), item_id: item.id.clone() }
+        let opts = Args { dry: a.dry }
+        opts.opts.insert("--title",item.title.clone())
+        opts.opts.insert("--source-url",item.source_url.clone())
+        opts.opts.insert("--tags",std.text.join(item.tags,","))
+        opts.opts.insert("--kind",item.kind.clone())
+        let _ = ingest(root,mut b,opts,data,.Some(source))?
+        changed = true
+    }
+    if !id.is_empty() && !matched { fail missing("No such remote item") }
+    if id.is_empty() {
+        for f in remote.flows {
+            if b.flows.any({ old => old.slug == f.slug }) { continue }
+            if f.steps.any({ step => !remote.items.any({ it => it.id == step.item_id }) }) { fail refused("Flow references an unknown screen") }
+            let copy = f.clone()
+            copy.id = "${b.slug}-${f.slug}"
+            b.flows.push(copy)
+            changed = true
+        }
+        if changed && !a.dry { persist(root,b)? }
+    }
+    reply(changed,a.dry,"board",std.json.encode(b))
+}

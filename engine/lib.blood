@@ -71,12 +71,13 @@ pub fn parse(argv: Vec<str>) -> Args fails { Problem } {
             "--json" => a.json = true,
             "--dry-run" => a.dry = true,
             "--yes" => a.yes = true,
+            "--public" => a.opts.insert("--public","true"),
             "--help" | "-h" => a.words = ["help"],
             "--version" | "-V" => a.words = ["version"],
             _ => {
                 if !v.starts_with("--") { a.words.push(v.clone()) }
                 else {
-                    if !["--handle","--display-name","--bio","--node-url","--claim-token","--title","--description","--visibility","--tags","--board","--source-url","--app","--app-name","--caption","--screen-name","--interaction","--color","--tag","--kind","--item","--name"].any({ k => k == v }) { fail usage("Unknown option $v") }
+                    if !["--port","--static","--into","--handle","--display-name","--bio","--node-url","--claim-token","--title","--description","--visibility","--tags","--board","--source-url","--app","--app-name","--caption","--screen-name","--interaction","--color","--tag","--kind","--item","--name"].any({ k => k == v }) { fail usage("Unknown option $v") }
                     if i == argv.len() || argv[i].starts_with("--") { fail usage("Missing value for $v") }
                     a.opts.insert(v.clone(), argv[i].clone())
                     i += 1
