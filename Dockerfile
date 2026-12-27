@@ -28,6 +28,7 @@ WORKDIR /app
 COPY --from=blood /out/pour /usr/local/bin/pour
 COPY --from=clerk /app/engine/clerk engine/clerk
 COPY engine/capture.mjs engine/
+COPY examples/showcase examples/showcase
 COPY site site
 COPY web web
 COPY recipes recipes

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { closeSync, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { isDeepStrictEqual } from "node:util"
 
 const libraries = {
   atelier: {
@@ -63,14 +64,22 @@ const libraries = {
   }
 }
 
-function publish(home, handle, origin) {
-  const { name, bio, boards } = libraries[handle]
-  function pour(...args) {
+const readJson = path => JSON.parse(readFileSync(path, "utf8"))
+const boardFile = (home, slug) => join(home, "boards", slug, "board.json")
+const occupied = path => Boolean(lstatSync(path, { throwIfNoEntry:false }))
+
+function command(home) {
+  return (...args) => {
     const result = execFileSync(process.env.POUR_BIN, [...args, "--json"], {
       env: { ...process.env, POUR_HOME:home }, encoding:"utf8", timeout:60000
     })
     return JSON.parse(result)
   }
+}
+
+function publishLegacy(home, handle, origin) {
+  const { name, bio, boards } = libraries[handle]
+  const pour = command(home)
   pour("init", "--handle", handle, "--display-name", name, "--bio", bio, "--node-url", origin)
   for (const { slug, title, description, tags, saves, flow, note, colors } of boards) {
     pour("board", "create", slug, "--title", title, "--description", description, "--tags", tags)
@@ -95,49 +104,211 @@ function publish(home, handle, origin) {
   pour("profile", "--pin-boards", boards[0].slug)
 }
 
+function listing(board, shared, updated_at) {
+  const { slug, title, description, tags, items, flows, visibility } = board
+  if (visibility !== "public") throw Error("Unpublished showcase board")
+  const kinds = [...new Set(items.map(item => item.kind))]
+  if (flows.length) kinds.push("flow")
+  return {
+    ...shared, slug, title, description, updated_at, kinds,
+    tags:[...new Set([...tags, ...items.flatMap(item => item.tags)])],
+    thumbnails:items.filter(item => item.kind === "save").map(item => shared.node_url + "/thumbs/" + item.hash),
+    palette:items.flatMap(item => item.palette), item_count:items.length, flow_count:flows.length
+  }
+}
+
 function account(home, node_url) {
-  const read = path => JSON.parse(readFileSync(join(home, path), "utf8"))
-  const { handle, display_name, bio, pinned_boards, updated_at } = read("pour.json")
+  const { handle, display_name, bio, pinned_boards, updated_at } = readJson(join(home, "pour.json"))
   const shared = { handle, node_url, bio, sheets:true }
-  const boards = libraries[handle].boards.map(({ slug }) => {
-    const { title, description, tags, items, flows, visibility } = read("boards/" + slug + "/board.json")
-    if (visibility !== "public") throw Error("Unpublished showcase board")
-    const kinds = [...new Set(items.map(item => item.kind))]
-    if (flows.length) kinds.push("flow")
-    return {
-      ...shared, slug, title, description, updated_at, kinds,
-      tags:[...new Set([...tags, ...items.flatMap(item => item.tags)])],
-      thumbnails:items.filter(item => item.kind === "save").map(item => node_url + "/thumbs/" + item.hash),
-      palette:items.flatMap(item => item.palette), item_count:items.length, flow_count:flows.length
+  const boards = libraries[handle].boards
+    .filter(({ slug }) => lstatSync(boardFile(home, slug), { throwIfNoEntry:false })?.isFile())
+    .map(({ slug }) => readJson(boardFile(home, slug)))
+    .filter(board => board.visibility === "public")
+    .map(board => listing(board, shared, updated_at))
+  const pins = (pinned_boards ?? []).filter(slug => boards.some(board => board.slug === slug))
+  return { subject:"showcase-" + handle, challenge:"", profile:{ ...shared, display_name, pinned_boards:pins, boards, verified:true } }
+}
+
+function bootstrap(nodes, registry, stage) {
+  for (const { handle, url, home } of nodes) {
+    const record = join(registry, handle + ".json")
+    if (occupied(record)) continue
+    const receipt = ".showcase-bootstrap"
+    if (!occupied(home)) {
+      const temp = join(stage, handle)
+      mkdirSync(temp)
+      publishLegacy(temp, handle, url.origin)
+      writeFileSync(join(temp, receipt), handle)
+      renameSync(temp, home)
     }
-  })
-  return { subject:"showcase-" + handle, challenge:"", profile:{ ...shared, display_name, pinned_boards, boards, verified:true } }
+    if (!existsSync(join(home, receipt)) || readFileSync(join(home, receipt), "utf8") !== handle) continue
+    const path = join(stage, handle + ".json")
+    writeFileSync(path, JSON.stringify(account(home, url.href.replace(/\/$/, ""))), { mode:0o600 })
+    try {
+      linkSync(path, record)
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error
+    }
+  }
+}
+
+function prepareBoard(stage, pending, media, board) {
+  const { slug, title, description, tags, items } = board
+  const temp = mkdtempSync(join(stage, "board-"))
+  const library = join(temp, "library")
+  const pour = command(library)
+  pour("init")
+  pour("board", "create", slug, "--title", title, "--description", description, "--tags", tags.join(","))
+  for (const { file, title, caption, source, tags: itemTags } of items) {
+    pour("save", join(media, slug, file), "--board", slug, "--title", title,
+      "--caption", caption, "--source-url", source, "--tags", itemTags.join(","))
+  }
+  const prepared = join(temp, "prepared")
+  mkdirSync(prepared)
+  writeFileSync(join(prepared, "board.json"), readFileSync(boardFile(library, slug)))
+  writeFileSync(join(prepared, "styleguide.json"), readFileSync(join(library, "boards", slug, "styleguide.json")))
+  pour("bundle", "create", slug, "--out", join(prepared, "board.pourpack"))
+  renameSync(prepared, pending)
+}
+
+function writeReceipt(pending, name, value) {
+  const temp = join(pending, name + ".tmp")
+  const file = openSync(temp, "w", 0o600)
+  try {
+    writeFileSync(file, JSON.stringify(value))
+    fsyncSync(file)
+  } finally {
+    closeSync(file)
+  }
+  renameSync(temp, join(pending, name + ".json"))
+  const directory = openSync(pending, "r")
+  try {
+    fsyncSync(directory)
+  } finally {
+    closeSync(directory)
+  }
+}
+
+function importIdentity(destination, pending) {
+  if (!isDeepStrictEqual(readdirSync(destination).sort(), ["board.json", "flows", "styleguide.json"])) return
+  const manifest = lstatSync(join(destination, "board.json"), { bigint:true })
+  const styles = lstatSync(join(destination, "styleguide.json"), { bigint:true })
+  const flows = join(destination, "flows")
+  if (!manifest.isFile() || !styles.isFile() || !lstatSync(flows).isDirectory() || readdirSync(flows).length) return
+  if (!readFileSync(join(destination, "styleguide.json")).equals(readFileSync(join(pending, "styleguide.json")))) return
+  return [manifest, styles].map(stat => [stat.dev, stat.ino, stat.mtimeNs, stat.ctimeNs].map(String))
+}
+
+function addBoard(home, stage, pending, media, board, reconcile, deferred) {
+  const { slug } = board
+  const destination = join(home, "boards", slug)
+  if (occupied(join(home, "trash", "board-" + slug))) return
+  if (!occupied(pending)) {
+    if (reconcile || occupied(destination)) return
+    prepareBoard(stage, pending, media, board)
+  }
+  const pour = command(home)
+  const attempt = join(pending, "publish-attempt.json")
+  const published = join(pending, "published.json")
+  if (!occupied(destination)) {
+    if (reconcile || occupied(attempt) || occupied(published)) return
+    pour("bundle", "import", join(pending, "board.pourpack"))
+    const identity = importIdentity(destination, pending)
+    if (!identity) return
+    writeReceipt(pending, "publish-attempt", identity)
+  }
+  if (!lstatSync(destination, { throwIfNoEntry:false })?.isDirectory()) return
+  const path = boardFile(home, slug)
+  if (!lstatSync(path, { throwIfNoEntry:false })?.isFile()) return
+  const current = readJson(path)
+  const expected = readJson(join(pending, "board.json"))
+  const identity = importIdentity(destination, pending)
+  if (isDeepStrictEqual({ ...expected, visibility:"public" }, current)) {
+    if ((reconcile || !existsSync(attempt)) && !identity) return
+    if (!existsSync(published)) writeReceipt(pending, "published", true)
+    const dirty = join(home, ".dirty")
+    if (existsSync(dirty) && readFileSync(dirty, "utf8") === slug) pour("reindex")
+    return current
+  }
+  if (!isDeepStrictEqual(expected, current) || !identity) return
+  if (reconcile || existsSync(published) || !existsSync(attempt) || !isDeepStrictEqual(identity, readJson(attempt))) {
+    deferred.add(pending)
+    return
+  }
+  const result = pour("board", "publish", slug).board
+  writeReceipt(pending, "published", true)
+  return result
+}
+
+function enrich(node, registry, stage, progress, media, boards, reconcile, deferred) {
+  const { handle, home, url } = node
+  const record = join(registry, handle + ".json")
+  if (!lstatSync(record, { throwIfNoEntry:false })?.isFile()) return
+  const initial = readFileSync(record, "utf8")
+  const entry = JSON.parse(initial)
+  const { profile } = entry
+  const nodeUrl = url.href.replace(/\/$/, "")
+  if (entry.subject !== "showcase-" + handle || profile?.handle !== handle ||
+      profile.verified !== true || profile.node_url !== nodeUrl ||
+      !Array.isArray(profile.boards) || !lstatSync(home, { throwIfNoEntry:false })?.isDirectory()) return
+  const configFile = join(home, "pour.json")
+  if (!lstatSync(configFile, { throwIfNoEntry:false })?.isFile()) return
+  const config = readJson(configFile)
+  if (config.handle !== handle || config.node_url !== url.origin) return
+
+  const pending = join(progress, handle)
+  mkdirSync(pending, { recursive:true })
+  const shared = { handle, node_url:nodeUrl, bio:profile.bio, sheets:profile.sheets, domain_alias:profile.domain_alias }
+  const additions = []
+  for (const board of boards) {
+    if (profile.boards.some(({ slug }) => slug === board.slug)) continue
+    const path = join(pending, board.slug)
+    const added = addBoard(home, stage, path, media, board, reconcile, deferred)
+    if (added) additions.push(listing(added, shared, Date.now()))
+    if (deferred.has(path)) {
+      console.warn(`Showcase @${handle}/${board.slug} is private and absent from Discover. To list it, explicitly publish the board in the showcase library and restart Pour.`)
+    }
+  }
+  if (!additions.length) return
+  profile.boards.push(...additions)
+  const updated = join(stage, handle + "-updated.json")
+  writeFileSync(updated, JSON.stringify(entry), { mode:0o600 })
+  if (readFileSync(record, "utf8") !== initial) throw Error("Showcase registry changed during startup")
+  renameSync(updated, record)
 }
 
 export function seed(data, nodes) {
-  const marker = join(data, "seed-v1")
-  if (existsSync(marker)) return
+  const legacy = join(data, "seed-v1")
+  const marker = join(data, "seed-v2")
+  const progress = join(data, ".seed-v2-pending")
+  const reconcile = existsSync(marker)
+  if (reconcile && !existsSync(progress)) return
+  const media = join(process.env.POUR_APP_DIR, "examples", "showcase")
+  const collections = readJson(join(media, "collections.json"))
   const registry = join(data, "registry", "registry")
   mkdirSync(registry, { recursive:true })
   mkdirSync(join(data, "nodes"), { recursive:true })
+  const showcases = nodes.filter(({ handle }) => Object.hasOwn(libraries, handle))
   const stage = mkdtempSync(join(data, ".seed-"))
+  const deferred = new Set()
   try {
-    for (const { handle, url, home } of nodes) {
-      const record = join(registry, handle + ".json")
-      if (!existsSync(home)) {
-        if (existsSync(record)) throw Error("Showcase handle already registered")
-        const temp = join(stage, handle)
-        mkdirSync(temp)
-        publish(temp, handle, url.origin)
-        renameSync(temp, home)
-      }
-      if (!existsSync(record)) {
-        const path = join(stage, handle + ".json")
-        writeFileSync(path, JSON.stringify(account(home, url.href.replace(/\/$/, ""))))
-        renameSync(path, record)
-      }
+    if (!existsSync(legacy)) {
+      bootstrap(showcases, registry, stage)
+      writeFileSync(legacy, "")
     }
-    writeFileSync(marker, "")
+    for (const node of showcases) enrich(node, registry, stage, progress, media, collections[node.handle], reconcile, deferred)
+    if (!reconcile) writeFileSync(marker, "")
+    if (deferred.size) {
+      for (const { handle } of showcases) {
+        for (const { slug } of collections[handle]) {
+          const path = join(progress, handle, slug)
+          if (deferred.has(path)) rmSync(join(path, "board.pourpack"), { force:true })
+          else rmSync(path, { recursive:true, force:true })
+        }
+      }
+    } else {
+      rmSync(progress, { recursive:true, force:true })
+    }
   } finally {
     rmSync(stage, { recursive:true, force:true })
   }

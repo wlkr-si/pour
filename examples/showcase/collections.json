@@ -1,0 +1,295 @@
+{
+  "atelier": [
+    {
+      "slug": "weather-in-ink",
+      "title": "Weather in ink",
+      "description": "Japanese woodblock prints that give rain a direction, snow a surface and fog a distance.",
+      "tags": [
+        "printmaking",
+        "ukiyo-e",
+        "weather"
+      ],
+      "items": [
+        {
+          "file": "shin-ohashi.webp",
+          "title": "Sudden Shower over Shin Ōhashi Bridge",
+          "caption": "Rain scores the print at a steeper angle than the bridge. The two diagonals make the people look as though they are hurrying out of the picture. Utagawa Hiroshige, 1857.",
+          "source": "https://www.artic.edu/artworks/64447",
+          "tags": [
+            "rain",
+            "blue"
+          ]
+        },
+        {
+          "file": "below-the-summit.webp",
+          "title": "Shower Below the Summit",
+          "caption": "A fork of lightning in the lower corner is enough to turn the dark foothills into a storm, even as Fuji’s summit stays in clear air. Katsushika Hokusai, c. 1830/33.",
+          "source": "https://www.artic.edu/artworks/87008",
+          "tags": [
+            "lightning",
+            "mountains"
+          ]
+        },
+        {
+          "file": "kanbara.webp",
+          "title": "Kanbara: Evening Snow",
+          "caption": "Unprinted paper carries the snow from the footpath to the roofline. The silhouettes of three travellers show how deep the white space runs. Utagawa Hiroshige, c. 1833/34.",
+          "source": "https://www.artic.edu/artworks/25613",
+          "tags": [
+            "snow",
+            "negative-space"
+          ]
+        },
+        {
+          "file": "mishima.webp",
+          "title": "Mishima: Morning Mist",
+          "caption": "The closest figures keep their outlines and colour. Behind them, each successive traveller and roof is printed lighter until both are almost lost. Utagawa Hiroshige, c. 1833/34.",
+          "source": "https://www.artic.edu/artworks/10926",
+          "tags": [
+            "fog",
+            "depth"
+          ]
+        },
+        {
+          "file": "karasaki.webp",
+          "title": "Night Rain at Karasaki",
+          "caption": "The pine reads as a dark, solid mass at the top and dissolves into close vertical strokes above the blue lake. Utagawa Hiroshige, c. 1834.",
+          "source": "https://www.artic.edu/artworks/25254",
+          "tags": [
+            "rain",
+            "night"
+          ]
+        },
+        {
+          "file": "cranes.webp",
+          "title": "Cranes on Snow-Covered Pine",
+          "caption": "The slender format holds a stack of opposites. White snow rests on dark branches, while the white wings are drawn with tight black lines. Katsushika Hokusai, c. 1834.",
+          "source": "https://www.artic.edu/artworks/21720",
+          "tags": [
+            "snow",
+            "birds"
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "window-light",
+      "title": "Window light",
+      "description": "A room changes shape when daylight comes through glass, a curtain or a door.",
+      "tags": [
+        "painting",
+        "interiors",
+        "light",
+        "printmaking"
+      ],
+      "items": [
+        {
+          "file": "girl-by-the-window.webp",
+          "title": "The Girl by the Window",
+          "caption": "Blue from the window falls across the boards in a broad patch and catches on the girl’s white dress. The room beyond that patch barely resolves. Edvard Munch, 1893.",
+          "source": "https://www.artic.edu/artworks/154235",
+          "tags": [
+            "blue",
+            "twilight"
+          ]
+        },
+        {
+          "file": "music-room.webp",
+          "title": "Interior. The Music Room, Strandgade 30",
+          "caption": "Light grazes the panels from the left. The window stays mostly outside the composition, while the piano’s shadow describes the floor. Vilhelm Hammershøi, 1907.",
+          "source": "https://www.artic.edu/artworks/270002",
+          "tags": [
+            "shadow",
+            "wood"
+          ]
+        },
+        {
+          "file": "madame-escudier.webp",
+          "title": "Madame Paul Escudier",
+          "caption": "The pulled curtain makes a narrow, almost white shape against the dark upholstery. Her face catches some of that light and her dress gives it back to the room. John Singer Sargent, 1882.",
+          "source": "https://www.artic.edu/artworks/191183",
+          "tags": [
+            "curtains",
+            "portrait"
+          ]
+        },
+        {
+          "file": "window-overlooking-the-woods.webp",
+          "title": "Landscape: Window Overlooking the Woods",
+          "caption": "The dark bands at the top and bottom give away the window frame. The view itself is a spread of yellow and green that almost fills the print. Édouard Vuillard, 1899.",
+          "source": "https://www.artic.edu/artworks/109926",
+          "tags": [
+            "yellow",
+            "printmaking"
+          ]
+        },
+        {
+          "file": "sunshine-in-an-interior.webp",
+          "title": "Sunshine in an Interior",
+          "caption": "The panes project a slanting grid onto the door and floor. The squares bend at the join, measuring the two surfaces with light. Peter Vilhelm Ilsted, 1920.",
+          "source": "https://clevelandart.org/art/2001.58",
+          "tags": [
+            "geometry",
+            "mezzotint"
+          ]
+        },
+        {
+          "file": "woman-at-her-toilette.webp",
+          "title": "Woman at Her Toilette",
+          "caption": "Pale strokes move between dress, mirror and wallpaper. Small dark accents at the choker and hair bring the figure into focus. Berthe Morisot, 1875–80.",
+          "source": "https://www.artic.edu/artworks/11723",
+          "tags": [
+            "reflection",
+            "brushwork"
+          ]
+        }
+      ]
+    }
+  ],
+  "mono": [
+    {
+      "slug": "lettering-at-street-scale",
+      "title": "Lettering at street scale",
+      "description": "Parisian lithographs that ask the eye to find a name, a place and a reason to look again.",
+      "tags": [
+        "typography",
+        "posters",
+        "lithography"
+      ],
+      "items": [
+        {
+          "file": "palais-de-glace.webp",
+          "title": "Palais de Glace",
+          "caption": "The dark blue title follows the skaters’ turn. The venue and the street address sit on opposite edges, so the largest letters frame the movement. Jules Chéret, 1891.",
+          "source": "https://www.artic.edu/artworks/218856",
+          "tags": [
+            "hierarchy",
+            "blue"
+          ]
+        },
+        {
+          "file": "a-la-bodiniere.webp",
+          "title": "À la Bodinière",
+          "caption": "The black cat gives the poster a silhouette you could spot across the street. The orange capitals on the left hold the exhibition details in one block. Théophile-Alexandre Steinlen, 1894.",
+          "source": "https://www.artic.edu/artworks/16858",
+          "tags": [
+            "hierarchy",
+            "silhouette"
+          ]
+        },
+        {
+          "file": "divan-japonais.webp",
+          "title": "Divan Japonais",
+          "caption": "The title runs just above the hats. The dark silhouette below does most of the work of pulling the eye back up to the name. Henri de Toulouse-Lautrec, 1893.",
+          "source": "https://www.artic.edu/artworks/67166",
+          "tags": [
+            "silhouette",
+            "display-type"
+          ]
+        },
+        {
+          "file": "etendard-francais.webp",
+          "title": "L’Étendard Français",
+          "caption": "The red brand name runs down the frame at the angle of the bicycle. Smaller blue type stays upright and separates what is sold from who sells it. Jules Chéret, 1891.",
+          "source": "https://www.artic.edu/artworks/218854",
+          "tags": [
+            "diagonals",
+            "red"
+          ]
+        },
+        {
+          "file": "the-chap-book.webp",
+          "title": "The Chap Book",
+          "caption": "The magazine name is split across the image. The same deep blue brings the two halves together across the gap. Henri de Toulouse-Lautrec, 1895.",
+          "source": "https://www.artic.edu/artworks/7631",
+          "tags": [
+            "contrast",
+            "magazines"
+          ]
+        },
+        {
+          "file": "la-samaritaine.webp",
+          "title": "La Samaritaine",
+          "caption": "The play’s title caps a tall, narrow sheet. Sarah Bernhardt’s name follows the arc above her head so you read what is on and who is in it in two movements. Alphonse Marie Mucha, 1897.",
+          "source": "https://www.artic.edu/artworks/16907",
+          "tags": [
+            "borders",
+            "display-type"
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "designed-to-pour",
+      "title": "Designed to pour",
+      "description": "Six vessels, six grips. Follow the hand from lifting a full vessel to tipping it at the spout.",
+      "tags": [
+        "industrial-design",
+        "objects",
+        "ceramics"
+      ],
+      "items": [
+        {
+          "file": "claret-jug.webp",
+          "title": "Claret Jug",
+          "caption": "A slim handle stands clear of the glass column. The foot flares at the bottom, giving the tall jug a wider stance when it returns to the table. Probably designed by Christopher Dresser, c. 1892-c. 1893.",
+          "source": "https://www.artic.edu/artworks/117274",
+          "tags": [
+            "glass",
+            "handle"
+          ]
+        },
+        {
+          "file": "gourd-shaped-ewer.webp",
+          "title": "Gourd-Shaped Ewer with Twisted Rope Handle",
+          "caption": "The cord is modelled in clay. Its turns add knuckles to the inside of the grip and a visible twist opposite the clean arc of the spout. Korea, Goryeo dynasty, 12th–13th century.",
+          "source": "https://www.artic.edu/artworks/21930",
+          "tags": [
+            "celadon",
+            "handle"
+          ]
+        },
+        {
+          "file": "kettle.webp",
+          "title": "Kettle",
+          "caption": "The wire bail opens a wide space over the lid. Its thicker grip marks where to lift, while the long spout reaches past the rolled body. Charles Robert Ashbee, 1900.",
+          "source": "https://clevelandart.org/art/1976.23",
+          "tags": [
+            "silver",
+            "kettle"
+          ]
+        },
+        {
+          "file": "figural-teapot.webp",
+          "title": "Figural Teapot",
+          "caption": "One hand becomes a spout and the other arm becomes a handle. A small opening between elbow and waist is the only place to take hold. Royal Worcester Porcelain Factory, 1882.",
+          "source": "https://www.artic.edu/artworks/202468",
+          "tags": [
+            "porcelain",
+            "handle"
+          ]
+        },
+        {
+          "file": "suichu.webp",
+          "title": "Ewer (Suichū)",
+          "caption": "The broad loop rises directly above the body. The short spout starts near the shoulder, leaving the heavy-looking base underneath the grip. Japan, early 1600s.",
+          "source": "https://clevelandart.org/art/1958.336",
+          "tags": [
+            "stoneware",
+            "handle"
+          ]
+        },
+        {
+          "file": "bianhu.webp",
+          "title": "Flattened Teapot (Bianhu)",
+          "caption": "The almost flat body reads as a disc. The rounded handle projects clear of it and mirrors the upright curve of the spout. China, Qing dynasty, mid-17th century.",
+          "source": "https://www.artic.edu/artworks/12763",
+          "tags": [
+            "ceramics",
+            "geometry"
+          ]
+        }
+      ]
+    }
+  ]
+}

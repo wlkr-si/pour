@@ -8,6 +8,10 @@
 !vendor/
 vendor/*
 !vendor/psychoscript/
+!examples/
+examples/*
+!examples/showcase/
+!examples/showcase/**
 !site/
 !web/
 !recipes/
