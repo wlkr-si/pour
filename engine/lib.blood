@@ -1,6 +1,6 @@
 namespace pour.engine
 
-pub bundle World = { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Net, std.sys.Unix, std.sys.Stdio, std.sys.Random, std.sys.Poll }
+pub bundle World = { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Net, std.sys.Unix, std.sys.Stdio, std.sys.Random, std.sys.Poll, std.sys.Dns }
 
 @derive(std.Json)
 pub struct Problem { pub code: str, pub message: str, pub changed: bool = false }
@@ -72,12 +72,13 @@ pub fn parse(argv: Vec<str>) -> Args fails { Problem } {
             "--dry-run" => a.dry = true,
             "--yes" => a.yes = true,
             "--public" => a.opts.insert("--public","true"),
+            "--cache" => a.opts.insert("--cache","true"),
             "--help" | "-h" => a.words = ["help"],
             "--version" | "-V" => a.words = ["version"],
             _ => {
                 if !v.starts_with("--") { a.words.push(v.clone()) }
                 else {
-                    if !["--port","--static","--into","--handle","--display-name","--bio","--node-url","--claim-token","--title","--description","--visibility","--tags","--board","--source-url","--app","--app-name","--caption","--screen-name","--interaction","--color","--tag","--kind","--item","--name"].any({ k => k == v }) { fail usage("Unknown option $v") }
+                    if !["--registry","--sort","--port","--static","--into","--handle","--display-name","--bio","--node-url","--claim-token","--title","--description","--visibility","--tags","--board","--source-url","--app","--app-name","--caption","--screen-name","--interaction","--color","--tag","--kind","--item","--name"].any({ k => k == v }) { fail usage("Unknown option $v") }
                     if i == argv.len() || argv[i].starts_with("--") { fail usage("Missing value for $v") }
                     a.opts.insert(v.clone(), argv[i].clone())
                     i += 1

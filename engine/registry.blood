@@ -1,0 +1,224 @@
+namespace pour.engine
+
+@derive(std.Json)
+pub struct Listing {
+    pub handle: str
+    pub node_url: str
+    pub slug: str
+    pub title: str
+    pub description: str
+    pub tags: Vec<str>
+    pub kinds: Vec<str> = []
+    pub palette: Vec<pour.Swatch> = []
+    pub thumbnails: Vec<str> = []
+    pub item_count: u64
+    pub flow_count: u64
+    pub updated_at: u64
+    pub repours: u64 = 0
+}
+
+@derive(std.Json)
+priv struct Profile {
+    handle: str
+    verified: bool = false
+    node_url: str = ""
+    display_name: str = ""
+    bio: str = ""
+    boards: Vec<Listing> = []
+    changed: bool = false
+}
+
+@derive(std.Json)
+priv struct Account {
+    subject: str
+    challenge: str
+    profile: Profile
+    credits: Vec<str> = []
+}
+
+priv fn account(dir: str, name: str) -> Account needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let record = read("$dir/${handle_name(name)?}.json")?
+    std.json.decode<Account>(record) ?? { fail failed("Damaged registry record") }
+}
+
+priv fn index_board(m: pour.NodeManifest, b: pour.Board, mut credits: Vec<str>) -> Listing fails { Problem } {
+    let l = Listing { handle: m.handle.clone(), node_url:m.node_url.clone(),slug:b.slug.clone(), title:b.title.clone(), description:b.description.clone(), tags:b.tags.clone(), item_count:b.items.len(), flow_count:b.flows.len(), updated_at:m.updated_at }
+    if !b.flows.is_empty() { l.kinds.push("flow") }
+    for f in b.flows {
+        for tag in f.tags { if !l.tags.contains(tag) { l.tags.push(tag.clone()) } }
+    }
+    for item in b.items {
+        check_hash(item.hash)?
+        if item.source is .Some(src) && src.handle != m.handle { credits.push("${base_url(src.node_url)?}/${valid(src.board_slug)?}") }
+        if !l.kinds.contains(item.kind) { l.kinds.push(item.kind.clone()) }
+        if item.kind == "save" && l.thumbnails.len() < 6 { l.thumbnails.push("${m.node_url}/thumbs/${item.hash}") }
+        for tag in item.tags { if !l.tags.contains(tag) && l.tags.len() < 256 { l.tags.push(tag.clone()) } }
+        for sw in item.palette {
+            if l.palette.len() >= 256 { break }
+            if sw.weight > 0.0 && pour.color(sw.hex) is .Some(c) && pour.closest(l.palette,c) > 0.01 {
+                let color = c.clone()
+                color.weight = sw.weight
+                l.palette.push(color)
+            }
+        }
+    }
+    l
+}
+
+priv fn verify(node: Claim, mut acc: Account) needs { World } fails { Problem, std.sys.IoError } {
+    let url = base_url(node.node_url)?
+    let local = clerk_key()?.is_empty()
+    let raw = node_request(url,"/.well-known/pour.json",local)?
+    let m = std.json.decode<pour.NodeManifest>(raw) ?? { fail refused("No Pour manifest at this origin") }
+    if m.protocol != 1 || m.handle != node.handle || m.claim_token != acc.challenge || base_url(m.node_url)? != url { fail refused("Node handle, origin or ownership token did not match") }
+    m.node_url = url.clone()
+    if m.boards.len() > 100 { fail refused("Index at most 100 public boards per node") }
+    let profile = Profile { handle:m.handle.clone(),verified:true,node_url:url.clone(),display_name:m.display_name.clone(),bio:m.bio.clone() }
+    let credits: Vec<str> = []
+    let bytes: u64 = 0
+    for slug in m.boards {
+        let json = node_request(url,"/boards/${valid(slug)?}/board.json",local)?
+        bytes += json.len()
+        if bytes > 32_000_000 { fail refused("Metadata exceeds 32 MB") }
+        let b = std.json.decode<pour.Board>(json) ?? { fail refused("Invalid board metadata") }
+        if b.visibility != "public" || b.slug != slug || profile.boards.any({ old => old.slug == slug }) { fail refused("Expected unique public boards") }
+        profile.boards.push(index_board(m,b,mut credits)?)
+    }
+    acc.profile = profile
+    acc.credits = credits
+}
+
+priv fn reservation(dir: str, name: str, subject: str, verifying: bool) -> Account needs { World } fails { Problem, std.sys.IoError } {
+    let path = "$dir/$name.json"
+    let present = std.sys.Fs.exists(path)?
+    if !present && verifying { fail missing("Claim this handle first") }
+    let acc = if present { account(dir,name)? } else { Account { subject:subject.clone(),challenge:random_id()?,profile:Profile { handle:name.clone() } } }
+    if acc.subject != subject { fail Problem { code:"taken",message:"That handle is taken" } }
+    if !present { std.sys.Fs.write_durable(path,std.json.encode(acc),.Ordered)? }
+    acc
+}
+
+priv fn reserve(dir: str, req: http.Request, op: str) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
+    let subject = identity(req)?
+    let fields = req.json<Claim>() ?? { fail usage("Expected handle and optional node_url") }
+    let name = handle_name(fields.handle)?
+    fields.handle = name.clone()
+    let lock = "$dir/.$name.lock"
+    let path = "$dir/$name.json"
+    let present = std.sys.Fs.exists(path)?
+    let acc = std.sys.Fs.with_lock(lock,.Exclusive,|| -> Account { reservation(dir,name,subject,op == "verify")? })?
+    if op == "claim" {
+        let body = "{\"handle\":${std.json.encode(name)},\"claim_token\":${std.json.encode(acc.challenge)},\"changed\":${!present},\"verified\":${acc.profile.verified}}"
+        return http.Response.text(200,body).with_content_type("application/json").with_header("Cache-Control","no-store")
+    }
+    let before = std.json.encode(acc)
+    verify(fields,mut acc)?
+    let after = std.json.encode(acc)
+    if before != after {
+        std.sys.Fs.with_lock(lock,.Exclusive,|| -> () {
+            let current = account(dir,name)?
+            if current.subject != subject || current.challenge != acc.challenge || std.json.encode(current) != before { fail refused("Reservation changed. Verify again.") }
+            std.sys.Fs.write_durable(path,after,.Ordered)?
+        })?
+    }
+    acc.profile.changed = before != after
+    http.Response.json(200,acc.profile)
+}
+
+priv fn query(req: http.Request, name: str) -> str fails { Problem } {
+    let pairs = http.parse_query_pairs(std.text.from_utf8_slice(req.query()) ?? "") ?? { fail usage("Invalid query") }
+    for pair in pairs { if pair.0 == name { return pair.1.clone() } }
+    ""
+}
+
+priv fn discover(dir: str, req: http.Request) -> http.Response needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let hex = query(req,"color")?
+    let color = pour.color(hex)
+    if !hex.is_empty() && color.is_none() { fail usage("Use #rrggbb") }
+    let tag = query(req,"tag")?
+    let kind = query(req,"kind")?
+    let q = std.text.ascii_lower_str(query(req,"q")?)
+    let recent = query(req,"sort")? == "recent"
+    let out: Vec<Listing> = []
+    let counts: Map<str,u64> = Map.new()
+    for d in std.sys.Fs.list(dir)? {
+        if !(d.kind is .File) || !d.name.ends_with(".json") { continue }
+        let acc = account(dir,d.name[0..d.name.len()-5].clone())?
+        if !acc.profile.verified { continue }
+        for key in acc.credits {
+            let n = counts.lookup(key) ?? 0
+            counts.insert(key.clone(),n+1)
+        }
+        for b in acc.profile.boards {
+            if !tag.is_empty() && !b.tags.contains(tag) { continue }
+            if !kind.is_empty() && !b.kinds.contains(kind) { continue }
+            if color is .Some(c) && pour.closest(b.palette,c) > 0.14 { continue }
+            if !std.text.ascii_lower_str("${b.handle} ${b.title} ${b.description} ${std.text.join(b.tags," ")}").contains(q) { continue }
+            out.push(b.clone())
+        }
+    }
+    for b in mut out { b.repours = counts.lookup("${b.node_url}/${b.slug}") ?? 0 }
+    out.sort_by { x,y =>
+        if !recent && x.repours != y.repours { if x.repours > y.repours { .Less } else { .Greater } }
+        else if x.updated_at > y.updated_at { .Less } else if x.updated_at < y.updated_at { .Greater } else { .Equal }
+    }
+    http.Response.text(200,reply(false,false,"boards",std.json.encode(out))).with_content_type("application/json")
+}
+
+pub fn registry_request(root: str, path: str, req: http.Request) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
+    let dir = "$root/registry"
+    if req.method() is .Post && (path == "/api/handles/claim" || path == "/api/handles/verify") {
+        let op = std.path.file_name(path) ?? ""
+        return reserve(dir,req,op)?
+    }
+    if !(req.method() is .Get) { fail missing("Unknown endpoint") }
+    for name in ["mark.svg","styles/pour.css","pour.js","claim.js","discover.js"] { if path == "/$name" { return asset(name)? } }
+    if path == "/" || path.starts_with("/u/") || path.starts_with("/@") { return asset("claim.html")? }
+    if path == "/discover" { return asset("discover.html")? }
+    if path == "/api/config" { return http.Response.text(200,"{\"clerk_publishable_key\":${std.json.encode(clerk_key()?)}}").with_content_type("application/json") }
+    if path == "/api/discover" { return discover(dir,req)? }
+    if path == "/api/handles/check" {
+        let name = query(req,"name")?
+        let reason = try {
+            let key = handle_name(name)?
+            if std.sys.Fs.exists("$dir/$key.json")? { "That handle is taken." } else { "" }
+        } catch { Problem { message,.. } => message, _ => ? }
+        return http.Response.text(200,"{\"handle\":${std.json.encode(name)},\"available\":${reason.is_empty()},\"reason\":${std.json.encode(reason)}}").with_content_type("application/json").with_header("Cache-Control","no-store")
+    }
+    if path.starts_with("/api/handles/") { return http.Response.json(200,account(dir,path[13..path.len()].clone())?.profile) }
+    fail missing("Unknown registry endpoint")
+}
+
+@derive(std.Json)
+priv struct Feed { boards: Vec<Listing> }
+
+pub fn discover_command(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let url = "${base_url(a.opt("registry",registry_url()?))?}/api/discover?"
+    for key in ["tag","color","kind","sort","q"] {
+        let value = if key == "q" { a.word(1) } else { a.get(key) }
+        if value.is_empty() { continue }
+        url.push("$key=")
+        std.enc.push_percent(mut url,value,.Component)
+        url.push("&")
+    }
+    let data = remote_text(url)?
+    let feed = std.json.decode<Feed>(data) ?? { fail failed("Invalid discovery response") }
+    let changed = false
+    if a.opts.contains("--cache") {
+        for b in feed.boards {
+            let dir = "$root/discover/${handle_name(b.handle)?}/thumbs"
+            let .Some(link) = b.thumbnails.get_cloned(0) else { continue }
+            let hash = std.path.file_name(link) ?? ""
+            check_hash(hash)?
+            if link != "${base_url(b.node_url)?}/thumbs/$hash" || std.sys.Fs.exists("$dir/$hash.png")? { continue }
+            changed = true
+            if !a.dry {
+                let bytes = fetch(link,8_000_000) ?? { continue }
+                if image.probe(bytes,image.Caps { max_pixels:8_000_000 }).is_none() { continue }
+                std.sys.Fs.make_dir_all(dir)?
+                put_bytes("$dir/$hash.png",bytes)?
+            }
+        }
+    }
+    reply(changed,a.dry,"boards",std.json.encode(feed.boards))
+}

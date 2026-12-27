@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Discover · Pour</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/styles/pour.css">
+  <script defer src="/pour.js"></script>
+  <script defer src="/discover.js"></script>
+</head>
+<body>
+<header>
+  <a class="logo" href="/">Pour</a>
+  <nav><a href="/">Claim pour.sh/@handle</a><button id="theme" aria-label="Toggle color theme"></button></nav>
+</header>
+<main>
+  <section class="intro">
+    <div><h1>Discover</h1><p class="muted">Public boards from across Pour.</p></div>
+    <div class="actions">
+      <input id="search" type="search" placeholder="Search boards" aria-label="Search boards">
+      <select id="sort" aria-label="Sort by"><option value="trending">Trending</option><option value="recent">Recent</option></select>
+    </div>
+  </section>
+  <section id="filters" aria-label="Filter boards">
+    <div class="row">
+      <div class="actions">
+        <select id="kind" aria-label="Content kind"><option value="">All kinds</option><option value="save">Saves</option><option value="flow">Flows</option><option value="styleguide">Style guides</option></select>
+        <div class="actions" id="tags"></div>
+      </div>
+      <div id="hues"></div>
+    </div>
+  </section>
+  <div id="wall" class="wall"></div>
+  <p id="state" role="status">Loading boards…</p>
+  <button id="reset" hidden>Clear filters</button>
+</main>
+<div id="notice" role="status"></div>
+<footer><a href="/">Pour</a><p>©2026 <a href="https://wlkr.si">WLKR.SI</a> · <a href="https://github.com/wlkr-si/pour">GitHub</a> · <a href="https://x.com/wlkrsi">X</a></p></footer>
+</body>
+</html>

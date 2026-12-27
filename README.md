@@ -81,3 +81,29 @@ pour repour @gallery/studio --into inbox
 Export to an empty directory and serve it at a domain root. Preserve `.well-known`. Serve extensionless thumbnails as PNG and configure safe content types and sandbox headers for original blobs. Dynamic serving reads the repository's `web` directory next to `build`. Set `POUR_WEB` to its absolute path if moving the executable.
 
 Follow keeps board manifests and thumbnails offline. Repour downloads the original, checks SHA-256 and saves attribution. Append an item ID to `@gallery/studio` to copy one save. A direct board URL also works. Set `POUR_REGISTRY` to resolve handles outside the local cache. Claiming a handle and setting a local display name are separate actions.
+
+## Claim and discover
+
+Start a development registry in a separate library. With all Clerk variables unset it accepts local development sessions on loopback only. Keep it off public networks, including reverse proxies.
+
+```sh
+POUR_HOME="$HOME/.pour-registry" pour registry serve --port 4191
+```
+
+In the creator library, run the following while your node serves port 4190. The claim challenge is public once added to the manifest. Keep the development session in the same library for verification.
+
+```sh
+export POUR_REGISTRY=http://127.0.0.1:4191
+challenge=$(pour claim @gallery --node-url http://127.0.0.1:4190 --json | jq -r .claim_token)
+pour init --handle gallery --claim-token "$challenge" --node-url http://127.0.0.1:4190
+pour verify @gallery
+pour discover --color '#dc1f3a'
+pour discover --tag onboarding --kind flow
+pour follow @gallery
+```
+
+Visit the registry at `/`, `/u/gallery` or `/discover`. Run verify again to refresh metadata. The registry keeps handle records, board metadata and links. Images load from creators. `pour discover --cache` downloads cover thumbnails to the viewer's library. Claim and discovery commands accept `--registry URL`. Browser and CLI development sessions are separate.
+
+### Optional Clerk adapter
+
+For a configured instance use Node 22 or newer, run `npm ci --prefix engine/clerk --ignore-scripts`, and set `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `CLERK_JWKS_URL` and the HTTPS origin in `POUR_REGISTRY`. Use the JWKS endpoint on the Clerk frontend domain. The isolated adapter uses the Clerk backend SDK to verify session tokens and check the active session. Set `POUR_SESSION` to a valid session token for authenticated CLI calls. The local development flow has been exercised. Live Clerk sign-in and public deployment remain unverified. Use a trusted proxy with rate limits and HTTPS. Configured node indexing accepts HTTPS hosts with public IPv4 addresses, no redirects, up to 100 boards and 32 MB of board metadata per verification.

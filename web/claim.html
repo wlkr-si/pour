@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Claim your @handle · Pour</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/styles/pour.css">
+  <script defer src="/pour.js"></script>
+  <script defer src="/claim.js"></script>
+</head>
+<body>
+<header>
+  <a class="logo" href="/">Pour</a>
+  <nav><a href="/discover">Discover</a><button id="theme" aria-label="Toggle color theme"></button></nav>
+</header>
+<main class="landing">
+  <section id="claim">
+    <h1>Claim your<br><em>@handle</em><br>before it’s gone.</h1>
+    <p class="lead">Collect what catches your eye. Share your boards under one name, hosted on your own site.</p>
+    <form id="reserve">
+      <div class="address">
+        <label for="handle">pour.sh/@</label>
+        <input id="handle" aria-label="Your handle" placeholder="yourname" maxlength="24" required autocomplete="off" autocapitalize="none" spellcheck="false">
+        <button class="primary" id="submit" disabled>Claim ↗</button>
+      </div>
+      <p id="availability" role="status"></p>
+    </form>
+  </section>
+  <section id="connect" hidden>
+    <p class="meta">Handle reserved</p>
+    <h1 id="reserved"></h1>
+    <h2>01 &nbsp; Publish the token</h2>
+    <p>Add <code>claim_token</code> to your node’s <code>/.well-known/pour.json</code> and publish the change.</p>
+    <div class="row"><code id="token"></code><button id="copy-token">Copy token</button></div>
+    <h2>02 &nbsp; Verify your node</h2>
+    <form id="verify">
+      <div class="address">
+        <input type="url" id="node-url" required aria-label="Node URL" placeholder="https://your.site">
+        <button class="primary" id="verify-node">Verify</button>
+      </div>
+      <p role="status" id="result"></p>
+    </form>
+    <button id="share">Copy profile link</button>
+  </section>
+  <section id="profile" hidden>
+    <p class="meta" id="verified"></p>
+    <h1 id="name"></h1>
+    <p class="lead" id="bio"></p>
+    <div class="actions" id="profile-actions"></div>
+  </section>
+  <figure id="print">
+    <canvas id="art" width="880" height="980" aria-hidden="true"></canvas>
+    <figcaption><strong id="printed">@yourname</strong><span id="permalink">pour.sh/@yourname</span></figcaption>
+  </figure>
+</main>
+<div id="notice" role="status"></div>
+<footer><a href="/">Pour</a><p>©2026 <a href="https://wlkr.si">WLKR.SI</a> · <a href="https://github.com/wlkr-si/pour">GitHub</a> · <a href="https://x.com/wlkrsi">X</a></p></footer>
+</body>
+</html>

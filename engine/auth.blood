@@ -1,0 +1,120 @@
+namespace pour.engine
+
+pub fn random_id() -> str needs { std.sys.Random } fails { Problem } {
+    let data = std.sys.Random.bytes(32) ?? { fail failed("Cannot get system randomness") }
+    std.enc.hex_str(data)
+}
+
+priv fn pipe(program: str, args: Vec<str>, input: str) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let child = std.sys.spawn_stdin(std.sys.Command { program: program.clone(), args: args.clone(), cwd: "", stdout: .Capture, stderr: .Null, timeout_ns: 18_000_000_000 })?
+    if (try child.write_all(input)).is_err() {
+        std.sys.PipeChild.abort(move child)
+        fail failed("Unable to send request")
+    }
+    let out = std.sys.PipeChild.close(move child)?
+    if !(out.status is .Code { code } && code == 0) { fail refused("Request or authentication failed") }
+    out.stdout.trim()
+}
+
+priv fn env(key: str) -> str needs { std.sys.Env } { std.sys.Env.var(key) ?? "" }
+
+pub fn clerk_key() -> str needs { std.sys.Env } fails { Problem } {
+    let key = env("CLERK_PUBLISHABLE_KEY")
+    let secret = env("CLERK_SECRET_KEY")
+    let jwks = env("CLERK_JWKS_URL")
+    if key.is_empty() && secret.is_empty() && jwks.is_empty() { return "" }
+    if !key.starts_with("pk_") || !secret.starts_with("sk_") || !jwks.starts_with("https://") || !env("POUR_REGISTRY").starts_with("https://") {
+        fail refused("Set all three Clerk variables and the HTTPS POUR_REGISTRY origin, or clear all three for local development")
+    }
+    key
+}
+
+priv fn loopback(url: str) -> bool {
+    let endpoint = http.parse_url(url) ?? { return false }
+    endpoint.host == "127.0.0.1" || endpoint.host == "localhost"
+}
+
+pub fn identity(req: http.Request) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let token = req.bearer() ?? ""
+    if token.len() < 20 || token.len() > 16384 { fail Problem { code: "unauthorized", message: "Sign in first" } }
+    if clerk_key()?.is_empty() {
+        if !token.starts_with("dev-") { fail refused("Use a local development session") }
+        return "dev-${pour.digest(token)}"
+    }
+    let program = std.sys.Fs.resolve(std.sys.Process.self_path()?)?
+    let base = std.path.parent(std.path.parent(program) ?? ".") ?? "."
+    let script = std.sys.Env.var("POUR_CLERK_ADAPTER") ?? "$base/engine/clerk/verify.mjs"
+    let id = pipe("node",[script],token)?
+    if !id.starts_with("user_") { fail refused("Invalid Clerk session") }
+    id
+}
+
+pub fn node_request(url: str, path: str, local: bool) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let origin = base_url(url)?
+    let target = http.parse_url(origin) ?? { fail refused("Invalid node origin") }
+    let args: Vec<str> = ["-q","--noproxy","*","--globoff","--silent","--fail","--proto","=http,https","--max-time","8","--max-filesize","8000000"]
+    if !local || !loopback(origin) {
+        if !origin.starts_with("https://") || target.port != 443 || !target.host.contains(".") { fail refused("Use a public HTTPS node") }
+        for i in 0..target.host.len() {
+            let c = target.host.byte(i)
+            if !std.text.is_ascii_alnum(c) && c != '.' && c != '-' { fail refused("Expected a DNS hostname") }
+        }
+        let addresses = std.sys.Dns.resolve(target.host) ?? { fail refused("Cannot resolve node") }
+        let ip: str = ""
+        for address in addresses {
+            if http.parse_ip(address).is_some() && !http.is_private(address) && !address.contains(":") { ip = address.clone() }
+        }
+        if ip.is_empty() { fail refused("No public IPv4 address for this node") }
+        args.append_move(["--resolve","${target.host}:443:$ip"])
+    }
+    args.append_move(["--","$origin$path"])
+    let out = std.sys.run_bytes(std.sys.Command { program: "curl",args,cwd:"",stdout:.Capture,stderr:.Null,timeout_ns:10_000_000_000 },8_000_000)?
+    if out.truncated || !(out.status is .Code { code } && code == 0) { fail refused("Cannot read node document") }
+    std.text.from_utf8(out.stdout) ?? { fail refused("Expected JSON text from node") }
+}
+
+priv fn session(root: str, registry: str) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let provided = env("POUR_SESSION")
+    if !provided.is_empty() {
+        if provided.contains("\r") || provided.contains("\n") { fail refused("Invalid session") }
+        if !loopback(registry) && (!registry.starts_with("https://") || registry != env("POUR_REGISTRY")) { fail refused("Set POUR_REGISTRY to your HTTPS registry origin") }
+        return provided
+    }
+    if !loopback(registry) { fail refused("Set POUR_SESSION to a Clerk session token") }
+    let path = "$root/run/registry-session"
+    if !std.sys.Fs.exists(path)? { std.sys.Fs.write_durable(path,"dev-${random_id()?}",.Ordered)? }
+    read(path)?
+}
+
+@derive(std.Json)
+pub struct Claim { pub handle: str, pub node_url: str = "" }
+
+pub fn claim_command(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let registry = base_url(a.opt("registry",registry_url()?))?
+    let op = a.word(0)
+    let handle = handle_name(a.word(1))?
+    let url = a.opt("node-url",config(root)?.node_url)
+    if !url.is_empty() { let _ = base_url(url)? }
+    if a.dry { return reply(true,true,"handle",std.json.encode(handle)) }
+    let token = session(root,registry)?
+    let body = std.json.encode(Claim { handle, node_url:url })
+    let args: Vec<str> = ["-q","--silent","--globoff","--max-time","16","--max-filesize","8000000","--header","@-","--header","Content-Type: application/json","--write-out","\n%{http_code}","--data-binary",body,"--","$registry/api/handles/$op"]
+    let response = pipe("curl",args,"Authorization: Bearer $token\n")?
+    let lines = response.lines()
+    if lines.len() < 2 { fail failed("No registry status") }
+    let status = std.num.parse_u64(lines[lines.len()-1]) ?? 0
+    let result = std.text.join(lines.slice(0,lines.len()-1),"\n")
+    if status < 200 || status >= 300 {
+        if (try std.json.decode<Problem>(result)) is .Ok(problem) { fail refused(problem.message) }
+        fail failed("Registry returned HTTP $status")
+    }
+    let _ = std.json.Value.parse(result) ?? { fail failed("Invalid registry response") }
+    result
+}
+
+pub fn handle_name(raw: str) -> str fails { Problem } {
+    let name = if raw.starts_with("@") { raw[1..raw.len()].clone() } else { raw.clone() }
+    if name.len() < 3 || name.len() > 24 || !pour.slug(name) { fail usage("Use 3–24 lowercase letters, digits, underscores or internal hyphens") }
+    if ["admin","root","api","pour","help","support","discover","claim","registry","settings","login","system","www","official","security","staff","wlkr"].any({ reserved => reserved == name }) { fail refused("This handle is reserved") }
+    name
+}

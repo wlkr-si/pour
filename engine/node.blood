@@ -121,22 +121,23 @@ priv fn serve_node(root: str, path: str) -> http.Response needs { World } fails 
     fail missing("No public resource at this address")
 }
 
-priv fn handle_request(root: str, req: http.Request, public: bool) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
+priv fn handle_request(root: str, req: http.Request, public: bool, registry: bool) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
     let path = std.text.from_utf8_slice(req.path()) ?? { fail usage("Invalid path") }
+    if registry { return registry_request(root,path,req)? }
     if !(req.method() is .Get) { fail missing("Unknown endpoint") }
     let _ = public
     serve_node(root,path)?
 }
 
-priv layer Site(move root: str, public: bool): http.App needs { World } {
+priv layer Site(move root: str, public: bool, registry: bool): http.App needs { World } {
     fn routes(mut router: http.RouterBuilder) fails { http.RouteConflict } {
         router.add(.Get,"/",0)?
         router.add(.Get,"/*path",1)?
         router.add(.Post,"/*path",2)?
     }
     fn handle(mut req: http.Request) -> http.Response {
-        let response = try { handle_request(root,req,public)? } catch {
-            Problem { code, message, .. } => http.Response.json(match code { "not-found" => 404, "usage" => 400, "refused" => 403, _ => 500 },Problem { code, message }),
+        let response = try { handle_request(root,req,public,registry)? } catch {
+            Problem { code, message, .. } => http.Response.json(match code { "not-found" => 404, "usage" => 400, "refused" => 403, "unauthorized" => 401, "taken" => 409, _ => 500 },Problem { code, message }),
             std.sys.IoError { .. } => http.Response.error_json(500,"failed","Cannot read resource"),
         }
         response.with_header("X-Content-Type-Options","nosniff")
@@ -144,17 +145,24 @@ priv layer Site(move root: str, public: bool): http.App needs { World } {
 }
 
 pub fn serve(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
-    let port = std.num.parse_u64(a.opt("port","4190")) ?? 0
+    let registry = a.word(0) == "registry"
+    let port = std.num.parse_u64(a.opt("port",if registry { "4191" } else { "4190" })) ?? 0
     if port == 0 || port > 65535 { fail usage("Invalid port") }
     let public = a.opts.contains("--public")
     let addr = if public { http.ANY_ADDR } else { http.LOOPBACK }
-    let _ = config(root)?
+    if registry {
+        if clerk_key()?.is_empty() && public { fail refused("Development auth requires loopback") }
+        if !a.dry {
+            std.sys.Fs.make_dir_all(root)?
+            if !std.sys.Fs.exists("$root/registry")? { std.sys.Fs.create_dir_mode("$root/registry",448)? }
+        }
+    } else { let _ = config(root)? }
     let info = reply(true,a.dry,"port","$port")
     if a.dry { return info }
     let listener = http.listen_on(addr,port.to_u16()) ?? { fail refused("Cannot listen on requested port") }
     defer std.sys.Net.close_quiet(move listener)
     std.sys.Stdio.write_out("$info\n")?
-    provide { Site(root.clone(),public) } {
+    provide { Site(root.clone(),public,registry) } {
         http.serve_on(listener,http.ServeOptions { addr, config: http.Config { max_body: 32_000_000, read_progress_ms: 10_000 } },{ _ => .Continue }) ?? { fail failed("Cannot start HTTP server. Check port and address.") }
     }
     info

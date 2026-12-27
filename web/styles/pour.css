@@ -100,3 +100,49 @@ footer p { margin-top: 7px }
 @media (max-width: 360px) {
   .wall { columns: 1 }
 }
+.landing { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: center; gap: 8%; padding: 68px 3% 88px; max-width: 1550px; margin: auto }
+.landing h1 { font-size: clamp(46px, 5.65vw, 94px); line-height: 1; letter-spacing: -.057em }
+.landing em { font-family: Georgia, serif; letter-spacing: -.055em; font-weight: 400 }
+.lead { max-width: 43ch; color: var(--muted); font-size: clamp(16px, 1.4vw, 20px); margin: 24px 0 32px; line-height: 1.5 }
+.address { display: flex; align-items: center; padding: 7px 7px 7px 22px; max-width: 570px; border: 1px solid var(--line); background: light-dark(white, #171718); border-radius: 42px; font-size: clamp(17px, 1.55vw, 24px); letter-spacing: -.04em }
+.address:focus-within { border-color: var(--ink) }
+.address label { color: var(--muted) }
+.address input { border: 0; padding: 0; min-width: 0; flex: 1; outline: none; letter-spacing: inherit }
+.address button { font-size: 16px; padding: 13px 23px; margin-left: 8px }
+#availability, #result { min-height: 38px; margin: 10px 0 0 17px; color: var(--muted); font-size: 14px }
+#print { width: 88%; max-width: 460px; justify-self: center; background: #151516; padding: 12px; border-radius: 16px; transform: rotate(5deg); box-shadow: 0 24px 40px -24px #0005; color: #f7f6f3; position: relative }
+#print canvas { width: 100%; display: block; border-radius: 8px }
+#print figcaption { padding: 20px 8px 10px; display: grid; gap: 6px }
+#print figcaption strong { font-weight: 500; letter-spacing: -.045em; font-size: clamp(21px, 2.2vw, 34px); line-height: 1.1; overflow-wrap: anywhere }
+#print figcaption span { color: #bdbdbd; font: 12px var(--mono) }
+#connect .meta, #profile .meta { margin-bottom: 12px }
+#connect h2 { margin: 30px 0 14px; font-size: 22px }
+#connect .row { background: var(--soft); padding: 12px 14px; border-radius: 12px; margin-top: 12px }
+#connect code { font: 13px/1.5 var(--mono); overflow-wrap: anywhere; flex: 1 }
+#tags { gap: 5px }
+#tags button, #kind { font-size: 13px; padding: 8px 13px }
+#search { width: min(230px, 50vw) }
+#sort, #kind { background-color: var(--paper) }
+.board-cover { display: flex; overflow: hidden; gap: 2px; min-height: 170px }
+.board-cover img, .board-cover div { border-radius: 0; min-width: 0; flex: 1 }
+.board-cover img:not(:only-child) { height: 260px }
+.credit { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; font-size: 13px; gap: 6px }
+.credit button { padding: 5px 10px; font-size: 12px }
+#reset { margin-top: 18px }
+@media (max-width: 900px) {
+  .landing { padding-inline: 0; gap: 4% }
+  #print { width: 94% }
+  .address button { font-size: 14px; padding: 11px 15px }
+}
+@media (max-width: 720px) {
+  .landing { grid-template-columns: minmax(0, 1fr); padding: 44px 0 74px; gap: 28px }
+  .landing h1 { font-size: clamp(40px, 11.8vw, 68px) }
+  .lead { margin: 18px 0 24px }
+  #print { width: 72%; max-width: 330px; padding: 9px }
+  #print figcaption { padding-top: 14px }
+  .address { padding-left: 15px }
+  nav { font-size: 13px }
+  .board-cover img:not(:only-child) { height: 170px }
+  .board-cover img:nth-child(n+3) { display: none }
+  .wall:has(article) { columns: 1 }
+}
