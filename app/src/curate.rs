@@ -14,6 +14,13 @@ pub enum Undo {
     Live(Vec<(String, String)>),
 }
 
+#[derive(Default)]
+pub struct LinkDraft {
+    pub url: TextEdit,
+    pub title: TextEdit,
+    pub caption: TextEdit,
+}
+
 pub struct Caption {
     pick: Pick,
     draft: TextEdit,
@@ -686,6 +693,63 @@ impl Pour {
         });
     }
 
+    pub fn open_link(&mut self, url: &str, trigger: &str) -> bool {
+        if self.busy || self.demo || self.dialog.is_some() || self.caption.is_some() {
+            return false;
+        }
+        self.open_dialog(Dialog::Link, trigger);
+        self.link.url = TextEdit::new(url);
+        true
+    }
+
+    pub fn save_link(&mut self) {
+        let url = self.link.url.text.trim().to_owned();
+        if self.busy || self.demo || self.choosing_draft_board() || url.is_empty() {
+            return;
+        }
+        if !url.starts_with("https://") && !url.starts_with("http://") {
+            self.message = "Start the address with https:// or http://".into();
+            return;
+        }
+        let title = self.link.title.text.trim().to_owned();
+        let caption = self.link.caption.text.trim().to_owned();
+        if title.starts_with("--") || caption.starts_with("--") {
+            self.message = "The title and caption can’t start with --.".into();
+            return;
+        }
+        let dest = match self.destination() {
+            Ok(dest) => dest,
+            Err(error) => {
+                self.message = error.into();
+                return;
+            }
+        };
+        let slug = dest.map_or_else(|| "inbox".to_owned(), |b| self.boards[b].slug.clone());
+        self.update_library(
+            move |socket| {
+                let mut args = vec!["link", &url];
+                if dest.is_some() {
+                    args.extend(["--board", &slug]);
+                }
+                if !title.is_empty() {
+                    args.extend(["--title", &title]);
+                }
+                if !caption.is_empty() {
+                    args.extend(["--caption", &caption]);
+                }
+                let reply = library::call(socket, &args).map_err(|e| library::feature_error(e, "save links"))?;
+                let different_title = !title.is_empty() && reply["item"]["title"] != title;
+                let different_caption = !caption.is_empty() && reply["item"]["caption"] != caption;
+                if reply["changed"] == false && (different_title || different_caption) {
+                    return Err("This link is already on the board with different details. The original is unchanged.".into());
+                }
+                let id = reply["item"]["id"].as_str().ok_or("Couldn’t confirm the link")?.to_owned();
+                Ok((slug, id, reply["changed"] == true))
+            },
+            Self::show_save,
+        );
+    }
+
     pub fn submit_save(&mut self, source: String, capture: bool) {
         let batch = self.dialog == Some(Dialog::Batch);
         let mut title = if batch { String::new() } else { self.title.text.trim().to_owned() };
@@ -800,6 +864,7 @@ impl Pour {
             return;
         }
         let draft = [&self.draft, &self.title, &self.tags, &self.note_section].map(|edit| edit.text.clone());
+        let link = std::mem::take(&mut self.link);
         let destination = self.draft_targets.take();
         let page = self.page;
         let board = self.board.map(|i| self.boards[i].slug.clone());
@@ -812,6 +877,7 @@ impl Pour {
                     s.dialog = Some(Dialog::Save);
                     s.layer_trigger = if s.searching { "search-input" } else { "btn-new-save" }.into();
                     s.draft_targets = destination;
+                    s.link = link;
                     [s.draft, s.title, s.tags, s.note_section] = draft.map(|value| TextEdit::new(&value));
                     s.message = error;
                     tx.focus("save-source", false);
@@ -1098,6 +1164,9 @@ pub fn picker(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
         line.child(label(title, "body", k.ink).min_w(0.).truncate().a11y_hidden())
     };
     if choosing {
+        if d == Dialog::Link && !s.boards.iter().any(|b| b.slug == "inbox") {
+            list = list.child(option("draft-board-inbox".into(), "Inbox", None, Box::new(|s, _| s.choose_draft_board("inbox"))));
+        }
         for board in s.boards.iter().filter(|b| b.private_destination()) {
             let slug = board.slug.clone();
             list = list.child(option(

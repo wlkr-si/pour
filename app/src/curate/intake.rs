@@ -6,6 +6,13 @@ use crate::{
     view::{button, composer, link},
 };
 use rune::{El, Pixels, ScrollSpec, SurfaceFit, TextEdit, Tx, col, el, row};
+#[cfg(target_os = "macos")]
+use std::{
+    fs::{OpenOptions, symlink_metadata},
+    io::Read,
+    os::unix::fs::OpenOptionsExt,
+    process::{Command, Stdio},
+};
 use std::{
     io::Write,
     path::{Path, PathBuf},
@@ -50,6 +57,54 @@ pub struct Review {
     flow: Option<NewFlow>,
 }
 
+fn is_link_url(url: &str) -> bool {
+    let Some(address) = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")) else { return false };
+    let authority = address.split(['/', '?', '#']).next().unwrap_or_default();
+    url.len() <= 8192
+        && !authority.is_empty()
+        && !authority.contains('@')
+        && !url.contains(['\\', '<', '>'])
+        && !url.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
+#[cfg(target_os = "macos")]
+fn is_webloc(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("webloc"))
+}
+
+#[cfg(target_os = "macos")]
+fn read_webloc(path: &Path) -> Option<String> {
+    const MAX_BYTES: u64 = 64 * 1024;
+    const O_NOFOLLOW: i32 = 0x100;
+    const O_NONBLOCK: i32 = 0x4;
+    let meta = symlink_metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_BYTES {
+        return None;
+    }
+    let file = OpenOptions::new().read(true).custom_flags(O_NOFOLLOW | O_NONBLOCK).open(path).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return None;
+    }
+    let mut parser = Command::new("/usr/bin/plutil")
+        .args(["-extract", "URL", "raw", "-expect", "string", "-n", "-o", "-", "--", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let sent = parser.stdin.take().is_some_and(|mut input| input.write_all(&bytes).is_ok());
+    let output = parser.wait_with_output().ok()?;
+    if !sent || !output.status.success() {
+        return None;
+    }
+    String::from_utf8(output.stdout).ok().filter(|url| is_link_url(url))
+}
+
 fn preview(path: &str) -> Option<Pixels> {
     let meta = std::fs::symlink_metadata(path).ok()?;
     if !meta.is_file() || meta.len() > 16_000_000 {
@@ -90,6 +145,65 @@ fn save(socket: &Path, now: i64, paths: &[String], slug: &str, tags: &str, secti
 }
 
 impl Pour {
+    fn can_review_link_drop(&self) -> bool {
+        self.page == 0
+            && !self.demo
+            && !self.busy
+            && !self.lightbox
+            && !self.show_boards
+            && self.caption.is_none()
+            && self.dialog.is_none()
+            && self.intake.is_none()
+            && self.bulk.is_none()
+            && self.studio.is_none()
+            && self.share.is_none()
+            && self.commands.is_none()
+            && self.brief.is_none()
+    }
+
+    pub fn review_link_text(&mut self, text: &str, tx: &mut Tx) {
+        if !self.can_review_link_drop() {
+            return;
+        }
+        tx.instant();
+        let url = text.trim();
+        if is_link_url(url) {
+            self.open_link(url, "tab-wall");
+        } else {
+            self.message = "Drop one HTTP or HTTPS link without credentials.".into();
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn review_webloc(&mut self, paths: &[PathBuf]) {
+        if !self.can_review_link_drop() {
+            return;
+        }
+        let [path] = paths else {
+            self.message = "Drop one web location at a time, separately from other files.".into();
+            return;
+        };
+        let path = path.clone();
+        let board = self.board;
+        let handle = self.handle.clone();
+        self.busy = true;
+        std::thread::spawn(move || {
+            let url = read_webloc(&path);
+            handle.update(move |s, tx| {
+                s.busy = false;
+                tx.instant();
+                if s.board != board || !s.can_review_link_drop() {
+                    return;
+                }
+                if let Some(url) = url {
+                    s.open_link(&url, "tab-wall");
+                } else {
+                    s.message = "Couldn’t read an HTTP or HTTPS link from that web location.".into();
+                }
+            });
+        });
+    }
+
     pub fn review_files(&mut self, paths: &[PathBuf], tx: &mut Tx) {
         if self.demo || self.busy || paths.is_empty() || self.intake.is_some() || !matches!(self.dialog, None | Some(Dialog::Save)) {
             return;
@@ -101,6 +215,11 @@ impl Pour {
         }
         if paths.iter().any(|p| !p.is_absolute() || p.to_str().is_none_or(|v| v.trim_end() != v || v.contains(['\r', '\n', '\0']))) {
             self.message = "Choose local files with absolute UTF-8 paths, without line breaks or trailing spaces.".into();
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        if self.dialog.is_none() && paths.iter().any(|p| is_webloc(p)) {
+            self.review_webloc(paths);
             return;
         }
         if !paths.iter().any(|p| references::is_json(p)) {

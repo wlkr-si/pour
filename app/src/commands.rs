@@ -119,7 +119,12 @@ impl Pour {
         if self.has_search() {
             add("cmd-save-smart".into(), "Save as smart board", "Current search", Command::New(Dialog::SaveSearch));
         }
-        add("cmd-new-save".into(), "New save", "File, URL, batch list or tokens", Command::New(Dialog::Save));
+        if self.caption.is_none() {
+            add("cmd-new-save".into(), "New save", "File, URL, batch list or tokens", Command::New(Dialog::Save));
+            if !self.demo {
+                add("cmd-new-link".into(), "Save a link", "Private bookmark · No download", Command::New(Dialog::Link));
+            }
+        }
         if !self.demo {
             add("cmd-import-web".into(), "Import from web", "Saved · pour-references.json", Command::New(Dialog::WebImport));
         }

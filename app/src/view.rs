@@ -163,7 +163,7 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
         if w >= 940. && !(welcome && s.boards.is_empty()) {
             right = right.child(link(k, "btn-new-board", "+ Board", true, |s, _| s.open_dialog(Dialog::Board, "btn-new-board")));
         }
-        if !s.read_only() && !welcome {
+        if !s.read_only() && !welcome && s.caption.is_none() {
             right = right.child(link(k, "btn-new-save", "+ Save", true, |s, _| s.open_dialog(Dialog::Save, "btn-new-save")));
         }
         right = right.child(
@@ -233,14 +233,19 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
     if let Some(review) = &s.intake {
         return review.view(s, k, h);
     }
-    let save = matches!(d, Dialog::Save | Dialog::Batch | Dialog::Tokens);
+    let save = matches!(d, Dialog::Save | Dialog::Link | Dialog::Batch | Dialog::Tokens);
+    let bookmark = d == Dialog::Link;
+    let draft = if bookmark { &s.link.url } else { &s.draft };
+    let url = draft.text.trim();
+    let web = url.starts_with("https://") || url.starts_with("http://");
     let batch = d == Dialog::Batch;
     let tokens = d == Dialog::Tokens;
     let promote = d == Dialog::SaveSearch;
     let (title, input, placeholder, send) = match d {
         Dialog::WebImport => return crate::references::view(s, k, h),
         Dialog::Tag => ("Add tags", "bulk-tags", "Tags, separated by commas", "Add tags"),
-        Dialog::Save => ("New save", "save-source", "Image path or URL", "Save"),
+        Dialog::Save => ("New save", "save-source", "File path or media URL", if web && !s.demo { "Save media" } else { "Save" }),
+        Dialog::Link => ("New save", "link-url", "Web address", "Save link"),
         Dialog::Batch => ("New save", "save-list-path", "File list (.txt)", "Save list"),
         Dialog::Tokens => ("New save", "save-tokens-path", "CSS or DTCG file (.css, .json)", if s.demo { "Preview tokens" } else { "Import tokens" }),
         Dialog::Move | Dialog::Copy | Dialog::AddStep => unreachable!(),
@@ -251,15 +256,24 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
         Dialog::Follow => ("Follow node", "node-input", "@handle or node URL", "Follow"),
     };
     let invalid = !s.message.is_empty();
-    let field = text_input(&s.draft, font(if batch || tokens { "code" } else { "body" }))
+    let field = text_input(draft, font(if batch || tokens { "code" } else { "body" }))
         .key(input)
         .label(placeholder)
         .w_full()
         .color(k.ink)
         .selection_color(k.selected)
-        .placeholder(if save || promote { "" } else { placeholder }, k.soft)
+        .placeholder(
+            if bookmark {
+                "https://"
+            } else if save || promote {
+                ""
+            } else {
+                placeholder
+            },
+            k.soft,
+        )
         .disabled(s.busy)
-        .on_edit(|s: &mut Pour| &mut s.draft)
+        .on_edit(move |s: &mut Pour| if bookmark { &mut s.link.url } else { &mut s.draft })
         .on_input_change(Pour::draft_changed)
         .on_submit(|s: &mut Pour, tx| {
             tx.instant();
@@ -274,21 +288,31 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
         head = head.child(label(if s.demo { "Private · Demo" } else { "Private" }, "caption", k.soft));
     }
     let stale = (d == Dialog::Note || save) && s.draft_targets.is_some() && s.destination().is_err();
-    if stale {
+    let choose_board = |s: &mut Pour, _: &mut Tx| {
+        if let Some(targets) = &mut s.draft_targets {
+            targets.choosing = true;
+        }
+    };
+    if bookmark {
+        let name = if stale { "Choose a private board".into() } else { format!("Private · {}", s.destination_name()) };
         head = head.child(
-            button(k, "draft-destination", "Choose a board", true, |s, _| {
-                if let Some(targets) = &mut s.draft_targets {
-                    targets.choosing = true;
-                }
-            })
-            .disabled(s.busy),
+            action("draft-destination", name.clone(), choose_board)
+                .h(36.)
+                .gap(8.)
+                .min_w(0.)
+                .hover_group()
+                .disabled(s.busy)
+                .child(label(name, "label", k.soft).max_w(204.).truncate().group_color(k.ink))
+                .child(label("⌄", "body", k.soft).a11y_hidden()),
         );
+    } else if stale {
+        head = head.child(button(k, "draft-destination", "Choose a board", true, choose_board).disabled(s.busy));
     } else if d == Dialog::Note || save {
         head = head.child(label(format!("In {}", s.destination_name()), "body", k.soft).min_w(0.).truncate());
     }
     let labeled = |title: &str, field: El| col().w_full().gap(2.).child(label(title, "caption", k.soft)).child(field);
     let key = match d {
-        Dialog::Save | Dialog::Batch | Dialog::Tokens => "save-modal",
+        Dialog::Save | Dialog::Link | Dialog::Batch | Dialog::Tokens => "save-modal",
         Dialog::Smart => "smart-modal",
         Dialog::SaveSearch => "save-smart-modal",
         _ => "composer",
@@ -298,13 +322,25 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
     if save {
         let mut modes = row().gap(24.).role("tablist").label("Save mode");
         for (mode, key, name, field_key) in [
-            (Dialog::Save, "save-single", if s.demo { "Single" } else { "Files or URL" }, "save-source"),
+            (Dialog::Save, "save-single", if s.demo { "Single" } else { "Media" }, "save-source"),
+            (Dialog::Link, "save-link", "Link", "link-url"),
             (Dialog::Batch, "save-batch", "Batch list", "save-list-path"),
             (Dialog::Tokens, "save-tokens", "Tokens", "save-tokens-path"),
         ] {
+            if (mode == Dialog::Link && (s.demo || s.caption.is_some())) || (mode != Dialog::Link && s.read_only()) {
+                continue;
+            }
             let active = mode == d;
             let mut tab = link(k, key, name, active, move |s, tx| {
                 if !s.busy {
+                    if mode == Dialog::Save && !active {
+                        s.check_capture();
+                    } else if mode == Dialog::Link && d == Dialog::Save && web && s.link.url.text.is_empty() {
+                        s.link.url = TextEdit::new(s.draft.text.trim());
+                        if s.link.title.text.is_empty() {
+                            s.link.title = TextEdit::new(s.title.text.trim());
+                        }
+                    }
                     s.dialog = Some(mode);
                     s.message.clear();
                     tx.focus(field_key, false);
@@ -317,13 +353,13 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
             }
             modes = modes.child(tab);
         }
-        let choose = if d == Dialog::Save && !s.demo { "Choose files…" } else { "Choose file…" };
-        let source = row()
-            .w_full()
-            .center_y()
-            .justify_between()
-            .child(label(placeholder, "caption", k.soft))
-            .child(link(k, "save-choose-file", choose, true, Pour::choose_file).disabled(s.busy));
+        let trailing = if bookmark {
+            label("No page download", "caption", k.soft)
+        } else {
+            let choose = if d == Dialog::Save && !s.demo { "Choose files…" } else { "Choose file…" };
+            link(k, "save-choose-file", choose, true, Pour::choose_file).disabled(s.busy)
+        };
+        let source = row().w_full().center_y().justify_between().child(label(placeholder, "caption", k.soft)).child(trailing);
         form = form.child(modes).child(col().w_full().child(source).child(field));
     } else if promote {
         let slug = text_input(&s.promotion.slug, font("code"))
@@ -369,7 +405,14 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
             let field = field_rule(field, s, k, key, false);
             if save { labeled(name, field) } else { field }
         };
-        if save {
+        if bookmark {
+            form = form.child(extra(&s.link.title, "link-title", "Title (optional)", |s| &mut s.link.title)).child(extra(
+                &s.link.caption,
+                "link-caption",
+                "Caption (optional)",
+                |s| &mut s.link.caption,
+            ));
+        } else if save {
             if !batch {
                 form = form.child(extra(&s.title, "save-title", "Title", |s| &mut s.title));
             }
@@ -394,15 +437,14 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
     if invalid {
         form = form.child(label(&s.message, "body", k.danger).role("alert").wrap().max_w(350.));
     }
-    let disabled = s.busy || stale || s.draft.text.trim().is_empty() || (promote && (s.promotion.matches.is_none() || invalid));
+    let disabled = s.busy || stale || url.is_empty() || (promote && (s.promotion.matches.is_none() || invalid));
     let submit = if disabled {
         action("submit-draft", send, |_, _| {}).disabled(true).px(14.).h(36.).child(label(if s.busy { "Saving…" } else { send }, "label", k.disabled))
     } else {
         button(k, "submit-draft", send, true, |s, _| s.submit())
     };
     let mut buttons = row().w_full().justify_end().gap(8.);
-    let url = s.draft.text.trim();
-    if d == Dialog::Save && !s.demo && (url.starts_with("https://") || url.starts_with("http://")) {
+    if d == Dialog::Save && !s.demo && web {
         match &s.capture {
             Some(Ok(())) => {
                 buttons = buttons
@@ -655,28 +697,43 @@ pub fn picture_name(item: &Item) -> String {
 fn note_plate(item: &Item, w: f32, h: f32, k: Theme) -> El {
     let pad = (w * 0.10).min(h * 0.15).min(48.);
     let inner = w - pad * 2.;
-    let body = if item.note.is_empty() { &item.title } else { &item.note };
-    let size = (w * match body.chars().take(112).count() {
+    let mut body = if item.note.is_empty() { item.title.as_str() } else { item.note.as_str() };
+    let mut byline = item.author.as_str();
+    let mut address_only = false;
+    if byline.is_empty()
+        && let Some((_, address)) = item.source_url.split_once("://")
+    {
+        if body == item.source_url {
+            (body, byline) = address.split_at(address.find(['/', '?', '#']).unwrap_or(address.len()));
+            address_only = true;
+        } else {
+            byline = address;
+        }
+    }
+    let mut size = (w * match body.chars().take(112).count() {
         0..=48 => 0.108,
         49..=110 => 0.081,
         _ => 0.066,
     })
     .min(h * 0.22)
     .min(56.);
+    if address_only {
+        let style = rune::TextStyle { size, tracking: -size * 0.035, ..font("body") };
+        let width = rune::text::measure(body, &[], style, None).0;
+        let fit = inner * 0.97 / width.max(1.);
+        size *= if fit >= 0.62 { fit.min(1.) } else { (fit * 2.).clamp(0.56, 0.78) };
+    }
     let line = size * 1.15;
     let credit = (w * 0.053).min(h * 0.15).min(16.);
-    let reserve = if item.author.is_empty() { 0. } else { credit * 1.9 };
+    let reserve = if byline.is_empty() { 0. } else { credit * 1.9 };
     let lines = ((h - pad * 2. - reserve) / line).floor().max(1.) as usize;
     let face = rune::TextStyle { size, line_height: line, tracking: -size * 0.035, ..font("body") };
-    let mut plate = el()
-        .size(w, h)
-        .fill(k.raised)
-        .border(1., k.line)
-        .clip_rounded(0.)
-        .child(text(body).font(face).color(k.ink).w(inner).max_lines(lines).absolute(pad, pad));
-    if !item.author.is_empty() {
-        let mono = rune::TextStyle { size: credit, line_height: credit * 1.35, ..font("code") };
-        plate = plate.child(text(&item.author).font(mono).color(k.soft).max_w(inner).truncate().absolute(pad, h - pad - credit * 1.35));
+    let heading = text(body).font(face).color(k.ink).w(inner).max_lines(lines).absolute(pad, pad);
+    let mut plate =
+        el().size(w, h).fill(k.raised).border(1., k.line).clip_rounded(0.).child(if address_only { heading.wrap_anywhere() } else { heading });
+    if !byline.is_empty() {
+        let face = rune::TextStyle { size: credit, line_height: credit * 1.35, ..font(if item.author.is_empty() { "caption" } else { "code" }) };
+        plate = plate.child(text(byline).font(face).color(k.soft).max_w(inner).truncate().absolute(pad, h - pad - credit * 1.35));
     }
     plate
 }
@@ -823,20 +880,29 @@ fn welcome(s: &Pour, k: Theme, width: f32, height: f32, margin: f32) -> El {
     } else {
         "title"
     };
-    let mut actions = row().gap(20.).center_y();
+    let actions = row()
+        .gap(8.)
+        .center_y()
+        .child(button(k, "btn-new-link", "Save a link", true, |s, _| {
+            s.open_link("", "btn-new-link");
+        }))
+        .child(button(k, "btn-new-save", "Save images", false, |s, _| s.open_dialog(Dialog::Save, "btn-new-save")));
+    let mut more = col();
     if first {
-        actions = actions.child(button(k, "btn-new-board", "Create a board", true, |s, _| s.open_dialog(Dialog::Board, "btn-new-board")));
+        more = more.child(link(k, "btn-new-board", "Create a board", false, |s, _| s.open_dialog(Dialog::Board, "btn-new-board")).justify_start());
     }
-    actions = actions.child(button(k, "btn-new-save", "Save images", !first, |s, _| s.open_dialog(Dialog::Save, "btn-new-save")));
-    let intro =
-        if first { "Drop images here or make a board. Your library stays on this device." } else { "Drop images here or choose files to save." };
+    let intro = if first {
+        "Drop images, URL text or .webloc files here. Your library stays on this device."
+    } else {
+        "Drop images, URL text or .webloc files here."
+    };
     let words = col()
         .w(copy)
         .gap(16.)
         .child(label(title, heading, k.ink).max_w(copy).truncate())
         .child(label(intro, "body", k.soft).max_w(copy.min(336.)).wrap())
         .child(actions.mt(8.))
-        .child(col().child(link(k, "welcome-discover", "Browse community boards →", false, |s, _| s.refresh_discover()).justify_start()).child(
+        .child(more.child(link(k, "welcome-discover", "Browse community boards →", false, |s, _| s.refresh_discover()).justify_start()).child(
             link(k, "welcome-import-web", "Import from web", false, |s, _| s.open_dialog(Dialog::WebImport, "welcome-import-web")).justify_start(),
         ));
     row().key("welcome").label("Start collecting").size(width, height).center().gap(gap).child(figure).child(words)
@@ -1134,10 +1200,11 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, h: f32, now: i64) -> El {
     }
     if !item.source_url.is_empty() {
         let url = item.source_url.clone();
-        let domain = url.split_once("://").map_or(url.as_str(), |(_, rest)| rest).split('/').next().unwrap_or_default();
-        let name = if copied("copy-source") { "Copied" } else { domain }.to_string();
+        let address = url.split_once("://").map_or(url.as_str(), |(_, rest)| rest);
+        let source = if item.kind == "note" { address } else { address.split(['/', '?', '#']).next().unwrap_or_default() };
+        let name = if copied("copy-source") { "Copied" } else { source }.to_string();
         contents = contents.child(field(
-            "From",
+            if item.kind == "note" { "Link" } else { "From" },
             action("copy-source", format!("Copy {url}"), move |s, tx| s.copy("copy-source", url.clone(), tx))
                 .min_h(24.)
                 .min_w(24.)
@@ -1205,6 +1272,7 @@ fn lightbox(s: &Pour, k: Theme, p: Pick, width: f32, height: f32) -> El {
     let h = w * item.aspect();
     let pic = if item.kind == "note" {
         let width = (width - 96.).min(760.);
+        let credit = if item.author.is_empty() && item.source_url != item.note { &item.source_url } else { &item.author };
         col()
             .w(width)
             .max_h(available)
@@ -1215,7 +1283,7 @@ fn lightbox(s: &Pour, k: Theme, p: Pick, width: f32, height: f32) -> El {
             .border(1., k.line)
             .scroll(ScrollSpec::default())
             .child(label(&item.note, "title", k.ink).wrap().w(width - 80.))
-            .child(label(&item.author, "code", k.soft).wrap().w(width - 80.))
+            .child(label(credit, if item.author.is_empty() { "body" } else { "code" }, k.soft).wrap().w(width - 80.))
     } else if let Some(original) = &s.original {
         el().key("lightbox-file").role("image").label(&item.title).size(w, h).pixels_fit(original, SurfaceFit::Fit).border(1., k.edge)
     } else {
@@ -1327,7 +1395,7 @@ fn workspace(s: &Pour, k: Theme, cx: &Cx<Pour>) -> El {
         body = body.child(drawer(s, k, p, dw, h - top, cx.unix_ms()).absolute(w - dw, top));
     }
     if s.page == 0 && !s.demo && s.dialog.is_none() && s.bulk.is_none() && s.studio.is_none() && s.share.is_none() && s.commands.is_none() {
-        body = body.key("wall-drop").on_drop_files(Pour::review_files);
+        body = body.key("wall-drop").on_drop_files(Pour::review_files).on_drop_text(Pour::review_link_text);
     }
     root = root.child(bar(s, k, cx, g)).child(body);
     if s.scrolled {

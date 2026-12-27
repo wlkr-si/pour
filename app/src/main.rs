@@ -71,6 +71,7 @@ enum Dialog {
     Note,
     Follow,
     Save,
+    Link,
     Batch,
     Tokens,
     WebImport,
@@ -82,6 +83,7 @@ enum Dialog {
 
 struct DraftTargets {
     regular: (String, bool),
+    link: String,
     tokens: (String, bool),
     choosing: bool,
 }
@@ -109,6 +111,7 @@ struct Pour {
     min_width: TextEdit,
     promotion: search::Promotion,
     draft: TextEdit,
+    link: curate::LinkDraft,
     author: TextEdit,
     title: TextEdit,
     tags: TextEdit,
@@ -210,6 +213,7 @@ impl Pour {
             min_width: TextEdit::new(""),
             promotion: Default::default(),
             draft: TextEdit::new(""),
+            link: Default::default(),
             author: TextEdit::new(""),
             title: TextEdit::new(""),
             tags: TextEdit::new(""),
@@ -351,8 +355,8 @@ impl Pour {
                             }
                             if s.intake.is_some() {
                                 tx.focus("cancel-draft", false);
-                            } else if dialog == Dialog::Save {
-                                tx.focus("save-source", false);
+                            } else if matches!(dialog, Dialog::Save | Dialog::Link) {
+                                tx.focus(if dialog == Dialog::Link { "link-url" } else { "save-source" }, false);
                             }
                         } else if recovered {
                             s.message.clear();
@@ -488,6 +492,18 @@ impl Pour {
         self.pan = [0., 0.];
         self.zoom = 1.;
     }
+    fn check_capture(&mut self) {
+        if !self.demo && self.capture.is_none() {
+            let handle = self.handle.clone();
+            std::thread::spawn(move || {
+                let result = share::capture_ready();
+                handle.update(move |s, tx| {
+                    s.capture = Some(result);
+                    tx.instant();
+                });
+            });
+        }
+    }
     fn open_dialog(&mut self, dialog: Dialog, trigger: &str) {
         if self.busy {
             return;
@@ -497,23 +513,18 @@ impl Pour {
             return;
         }
         self.intake = None;
-        self.draft_targets = if matches!(dialog, Dialog::Note | Dialog::Save | Dialog::Batch | Dialog::Tokens) && !self.demo {
+        self.draft_targets = if matches!(dialog, Dialog::Note | Dialog::Save | Dialog::Link | Dialog::Batch | Dialog::Tokens) && !self.demo {
             let target = |board: Option<usize>| {
                 board.map_or_else(|| ("inbox".into(), true), |i| (self.boards[i].slug.clone(), self.boards[i].private_destination()))
             };
-            Some(DraftTargets { regular: target(self.writable_board()), tokens: target(self.token_board()), choosing: false })
+            let regular = target(self.writable_board());
+            let link = if regular.1 { regular.0.clone() } else { "inbox".into() };
+            Some(DraftTargets { regular, link, tokens: target(self.token_board()), choosing: false })
         } else {
             None
         };
-        if dialog == Dialog::Save && !self.demo && self.capture.is_none() {
-            let handle = self.handle.clone();
-            std::thread::spawn(move || {
-                let result = share::capture_ready();
-                handle.update(move |s, tx| {
-                    s.capture = Some(result);
-                    tx.instant();
-                });
-            });
+        if dialog == Dialog::Save {
+            self.check_capture();
         }
         if dialog == Dialog::WebImport {
             if let Some(message) = self.transfer {
@@ -535,6 +546,7 @@ impl Pour {
         self.undo = None;
         self.field_focus = None;
         self.draft = TextEdit::new("");
+        self.link = Default::default();
         self.title = TextEdit::new("");
         self.tags = TextEdit::new("");
         self.author = TextEdit::new("");
@@ -575,6 +587,10 @@ impl Pour {
         }
         if self.dialog == Some(Dialog::SaveSearch) {
             self.save_search();
+            return;
+        }
+        if self.dialog == Some(Dialog::Link) {
+            self.save_link();
             return;
         }
         let name = self.draft.text.trim().to_string();
@@ -1111,14 +1127,18 @@ impl Pour {
     }
 
     fn choose_draft_board(&mut self, slug: &str) {
-        if self.busy || !self.boards.iter().any(|b| b.slug == slug && b.private_destination()) {
+        let new_inbox = self.dialog == Some(Dialog::Link) && slug == "inbox" && !self.boards.iter().any(|b| b.slug == slug);
+        if self.busy || !(new_inbox || self.boards.iter().any(|b| b.slug == slug && b.private_destination())) {
             return;
         }
         if let Some(targets) = &mut self.draft_targets
             && targets.choosing
         {
-            let target = if self.dialog == Some(Dialog::Tokens) { &mut targets.tokens } else { &mut targets.regular };
-            *target = (slug.into(), true);
+            match self.dialog {
+                Some(Dialog::Link) => targets.link = slug.into(),
+                Some(Dialog::Tokens) => targets.tokens = (slug.into(), true),
+                _ => targets.regular = (slug.into(), true),
+            }
             targets.choosing = false;
             self.message.clear();
         }
@@ -1126,13 +1146,17 @@ impl Pour {
 
     fn destination(&self) -> Result<Option<usize>, &'static str> {
         let tokens = self.dialog == Some(Dialog::Tokens);
-        if matches!(self.dialog, Some(Dialog::Note | Dialog::Save | Dialog::Batch | Dialog::Tokens))
+        if matches!(self.dialog, Some(Dialog::Note | Dialog::Save | Dialog::Link | Dialog::Batch | Dialog::Tokens))
             && let Some(targets) = &self.draft_targets
         {
-            let (slug, private) = if tokens { &targets.tokens } else { &targets.regular };
+            let (slug, private) = match self.dialog {
+                Some(Dialog::Link) => (&targets.link, true),
+                Some(Dialog::Tokens) => (&targets.tokens.0, targets.tokens.1),
+                _ => (&targets.regular.0, targets.regular.1),
+            };
             return match self.boards.iter().position(|b| b.slug == *slug) {
                 Some(i) if !self.boards[i].smart() && (!private || self.boards[i].private_destination()) => Ok(Some(i)),
-                None if slug == "inbox" && *private => Ok(None),
+                None if slug == "inbox" && private => Ok(None),
                 _ => Err("The destination changed. Choose a private board."),
             };
         }
