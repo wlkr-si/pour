@@ -396,3 +396,25 @@ pour palette-diff compare-blue compare-red --out "$work/palette-comparison-dark.
 pour palette-diff compare-blue compare-red --out "$work/palette-comparison-dark.png" --theme dark --json
 pour palette-diff compare-blue compare-red --out "$work/palette-comparison-light.png" --theme light --json
 ```
+
+## 15. Figma Vector SVG & Search Promotion
+
+Tag two saves, review the ranked search and check `matches` in the dry run. Save the same search as a private smart board that updates when matching saves change.
+
+```sh
+export POUR_HOME="$work/library"
+pour board create figma-references --visibility private
+pour save examples/demo/assets/editorial-objects/blue-hour.png --board figma-references --title "Material in cobalt" --tags figma-study
+pour save examples/demo/assets/editorial-objects/chalk-cast.png --board figma-references --title "Material in plaster" --tags figma-study
+pour search material --tag figma-study --kind save --json | jq '.results[].item.title'
+pour search material --tag figma-study --kind save --save-smart figma-picks --title "Figma picks" --dry-run --json
+pour search material --tag figma-study --kind save --save-smart figma-picks --title "Figma picks" --json
+```
+
+Preview the width, height, item count and bytes, then write both themes. Bring either SVG into Figma for layout work. The sheet carries vector swatches and SVG text with embedded PNG previews, so review any private material before sharing. Pass `--replace` to regenerate an existing file.
+
+```sh
+pour export --svg figma-picks --out "$work/figma-picks-light.svg" --theme light --dry-run --json
+pour export --svg figma-picks --out "$work/figma-picks-light.svg" --theme light --json
+pour export --svg figma-picks --out "$work/figma-picks-dark.svg" --theme dark --json
+```

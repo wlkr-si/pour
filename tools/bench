@@ -33,6 +33,7 @@ import sqlite3
 import struct
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 import zlib
 from math import ceil
 from pathlib import Path
@@ -405,6 +406,25 @@ for theme in ("light", "dark"):
         samples.append(seconds)
     print(f"Lookbook PDF {theme} export median {median(samples) * 1000:.3f} ms "
           f"({len(sample)} saves, 1 flow, {report['pages']} pages, {report['bytes']} bytes)")
+
+svg_ns = "{http://www.w3.org/2000/svg}"
+for theme in ("dark", "light"):
+    samples = []
+    for i in range(10):
+        path = f"vector-{theme}-{i}.svg"
+        seconds, report = run("export", "--svg", "sample", "--out", path, "--theme", theme, "--json")
+        document = Path(path).read_bytes()
+        svg = ET.fromstring(document)
+        images = list(svg.iter(f"{svg_ns}image"))
+        height = report["height"]
+        require(report == dict(changed=True, dry_run=False, board="sample", file=path, theme=theme,
+                               width=1600, height=height, items=18, bytes=len(document)) and
+                svg.tag == f"{svg_ns}svg" and svg.get("viewBox") == f"0 0 1600 {height}" and height > 0 and
+                len(images) == 18 and all(image.get("href", "").startswith("data:image/png;base64,") for image in images),
+                f"Incomplete {theme} SVG export")
+        samples.append(seconds)
+    print(f"Board SVG {theme} export median {median(samples) * 1000:.3f} ms "
+          f"(1600 × {height}, {report['items']} of {len(sample)} saves, {report['bytes']} bytes)")
 
 tokens = {
     "colors": ["#F3F2EF", "#FEFEFC", "#17181B", "#5F626B", "#D7D8D6", "#D5EE66"],

@@ -2282,6 +2282,99 @@ COLORS
   cmp -s "$run/palette-diff-light.png" "$path" || die 'Palette diff replacement did not write the light PNG.'
 }
 
+prove_v112() {
+  local library=atelier board=fold-studies title='Paper & <Plaster>' theme path preview receipt
+  local matches="$run/search-fold.json" stored="$run/$library/boards/$board/board.json" status=0
+  local filters=(fold --tag fold --kind save)
+  pour "$library" search "${filters[@]}" > "$matches"
+  require_json '(.results | length) >= 2' 'The fold search did not find the seeded saves' "$matches"
+  pour "$library" search "${filters[@]}" --save-smart "$board" --title "$title" --dry-run > "$run/promote-preview.json"
+  require_json '.changed and .dry_run and .matches == ($search[0].results | length) and
+    (.board | .slug == $board and .title == $title and .visibility == "private" and
+      (.smart | .ranked and .query == "fold" and .tag == "fold" and .kind == "save") and
+      ([.items[].id] | sort) == ([$search[0].results[].item.id] | sort))' \
+    'Search promotion did not preview the matching private smart board' "$run/promote-preview.json" \
+    --slurpfile search "$matches" --arg board "$board" --arg title "$title"
+  [ ! -e "$stored" ] || die 'Search promotion dry run wrote a board.'
+  pour "$library" search "${filters[@]}" --save-smart "$board" --title "$title" > "$run/promote.json"
+  require_json '. == ($preview[0] | .dry_run = false)' 'Search promotion differed from its preview' "$run/promote.json" \
+    --slurpfile preview "$run/promote-preview.json"
+
+  POUR_HOME="$run/$library" "$binary" search --tag cobalt --save-smart "$board" --title Collision --json \
+    > "$run/promote-collision.json" || status=$?
+  [ "$status" -eq 4 ] || die "Search promotion slug collision returned exit $status."
+  require_json '.code == "refused" and .changed == false and (.message | contains("already exists"))' \
+    'Search promotion did not explain the slug collision' "$run/promote-collision.json"
+  status=0
+  POUR_HOME="$run/$library" "$binary" search --save-smart empty-search --title Empty --json \
+    > "$run/promote-empty.json" || status=$?
+  [ "$status" -eq 2 ] || die "Search promotion without a query or filter returned exit $status."
+  require_json '.code == "usage" and .changed == false and (.message | contains("query or filter"))' \
+    'Search promotion did not explain the missing query or filter' "$run/promote-empty.json"
+  [ ! -e "$run/$library/boards/empty-search" ] || die 'Search promotion without filters wrote a board.'
+  require_json '.visibility == "private" and .smart.ranked and .items == [] and .flows == []' \
+    'The promoted smart board stored copies instead of a live query' "$stored"
+  pour "$library" board show "$board" > "$run/promoted-board.json"
+  require_json '.board == $promotion[0].board' 'Reading the promoted board did not resolve the original hits' \
+    "$run/promoted-board.json" --slurpfile promotion "$run/promote.json"
+
+  for theme in dark light; do
+    path="$run/vector-$theme.svg"
+    preview="$run/vector-$theme-preview.json"
+    receipt="$run/vector-$theme.json"
+    pour "$library" export --svg "$board" --out "$path" --theme "$theme" --dry-run > "$preview"
+    require_json '.changed and .dry_run and .board == $board and .file == $file and .theme == $theme and
+      .width == 1600 and .height > 0 and .items == ($search[0].results | length) and .bytes > 0' \
+      'SVG dry run did not report the expected sheet' "$preview" --arg board "$board" --arg file "$path" \
+      --arg theme "$theme" --slurpfile search "$matches"
+    [ ! -e "$path" ] || die 'SVG dry run wrote a file.'
+    pour "$library" export --svg "$board" --out "$path" --theme "$theme" > "$receipt"
+    require_json '. == ($preview[0] | .dry_run = false)' 'SVG export differed from its preview' "$receipt" \
+      --slurpfile preview "$preview"
+    python3 - "$path" "$receipt" "$title" <<'PY'
+import base64
+import json
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+path, receipt, title = sys.argv[1:]
+document = Path(path).read_bytes()
+report = json.loads(Path(receipt).read_text())
+svg = ET.fromstring(document)
+ns = "{http://www.w3.org/2000/svg}"
+assert svg.tag == f"{ns}svg" and len(document) == report["bytes"], "Invalid SVG root or byte count"
+assert svg.attrib["viewBox"] == f"0 0 {report['width']} {report['height']}", "Unexpected SVG dimensions"
+assert any(text.text == title for text in svg.iter(f"{ns}text")), "Missing editable board title"
+assert svg.find(f"{ns}g[@id='Palette']") is not None, "Missing editable palette"
+ground = {"dark": "#181817", "light": "#F5F4F1"}
+assert svg.find(f"{ns}rect").get("fill") == ground[report["theme"]], "Unexpected SVG theme"
+images = list(svg.iter(f"{ns}image"))
+assert len(images) == report["items"], "Missing SVG thumbnails"
+prefix = "data:image/png;base64,"
+for image in images:
+    href = image.get("href", "")
+    assert href.startswith(prefix), "SVG thumbnail is not embedded"
+    png = base64.b64decode(href[len(prefix):], validate=True)
+    assert png.startswith(b"\x89PNG\r\n\x1a\n") and png.endswith(b"IEND\xaeB\x60\x82"), "Incomplete embedded PNG"
+PY
+  done
+
+  path="$run/vector-replace.svg"
+  cp "$run/vector-dark.svg" "$path"
+  status=0
+  POUR_HOME="$run/$library" "$binary" export --svg "$board" --out "$path" --theme light --json \
+    > "$run/vector-refused.json" || status=$?
+  [ "$status" -eq 4 ] || die "SVG overwrite without --replace returned exit $status."
+  require_json '.code == "refused" and .changed == false and (.message | contains("--replace"))' \
+    'SVG export did not explain the overwrite refusal' "$run/vector-refused.json"
+  cmp -s "$run/vector-dark.svg" "$path" || die 'Refused SVG export changed the existing file.'
+  pour "$library" export --svg "$board" --out "$path" --theme light --replace > "$run/vector-replaced.json"
+  require_json '. == ($light[0] | .file = $file)' 'SVG replacement returned a different light sheet' \
+    "$run/vector-replaced.json" --slurpfile light "$run/vector-light.json" --arg file "$path"
+  cmp -s "$run/vector-light.svg" "$path" || die 'SVG replacement did not write the light sheet.'
+}
+
 prove_milestone() {
   local issue=$1 proof=$2 requirement name flag
   shift 2
@@ -2379,6 +2472,7 @@ else
   prove_milestone 89 prove_v19 'sample:--count' 'digest:--days'
   prove_milestone 94 prove_token_roundtrip 'export:--tokens' 'import:--css' 'import:--tokens'
   prove_milestone 96 prove_v111 color 'palette-diff:--out'
+  prove_milestone 100 prove_v112 'export:--svg' 'search:--save-smart'
   jq -n --slurpfile diff "$run/issue-13.json" --slurpfile migration "$run/issue-14.json" \
     --slurpfile portability "$run/issue-15.json" --slurpfile curation "$run/issue-18.json" \
     --slurpfile v05 "$run/issue-24.json" --slurpfile v06 "$run/issue-28.json" --slurpfile recipes "$run/issue-32.json" \
@@ -2387,10 +2481,11 @@ else
     --slurpfile v13 "$run/issue-60.json" --slurpfile v14 "$run/issue-71.json" --slurpfile v15 "$run/issue-74.json" \
     --slurpfile v16 "$run/issue-78.json" --slurpfile v17 "$run/issue-81.json" --slurpfile v18 "$run/issue-84.json" \
     --slurpfile v19 "$run/issue-89.json" --slurpfile v110 "$run/issue-94.json" --slurpfile v111 "$run/issue-96.json" \
+    --slurpfile v112 "$run/issue-100.json" \
     '{"13": $diff[0], "14": $migration[0], "15": $portability[0], "18": $curation[0], "24": $v05[0],
       "28": $v06[0], "32": $recipes[0], "33": $v07[0], "38": $v08[0], "42": $v09[0], "46": $v10[0], "50": $v11[0],
       "55": $v12[0], "60": $v13[0], "71": $v14[0], "74": $v15[0], "78": $v16[0], "81": $v17[0], "84": $v18[0],
-      "89": $v19[0], "94": $v110[0], "96": $v111[0]}' > "$run/milestones.json"
+      "89": $v19[0], "94": $v110[0], "96": $v111[0], "100": $v112[0]}' > "$run/milestones.json"
 fi
 pour atelier status > "$run/atelier-status.json"
 pour mono status > "$run/mono-status.json"

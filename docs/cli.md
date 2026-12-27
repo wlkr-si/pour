@@ -9,7 +9,7 @@ pour describe
 pour skill
 ```
 
-Each entry in `describe.commands` contains `name`, `request`, `flags` and `mutates`. The rest of the response contains `name`, `version`, `pages`, `socket_aliases`, `request`, `error`, `error_codes`, `exit_codes` and `mcp`. The five `export` forms and the two `save` forms have separate entries.
+Each entry in `describe.commands` contains `name`, `request`, `flags` and `mutates`. The rest of the response contains `name`, `version`, `pages`, `socket_aliases`, `request`, `error`, `error_codes`, `exit_codes` and `mcp`. The six `export` forms, two `save` forms and two `search` forms have separate entries.
 
 - `--json` requests compact JSON. Errors also go to stdout as `{"code":"usage","message":"…","changed":false}`. `watch` emits multiple JSON lines, servers emit a startup receipt and `mcp` uses its own stdio protocol. `skill` without `--json` prints Markdown. A token export without `--out`, `--json` or `--dry-run` prints the token text directly.
 - `--dry-run` previews the supported mutating commands. A response with `dry_run: true` can report `changed: true` when the operation would make a change. Network-backed previews can still fetch input.
@@ -87,6 +87,7 @@ Flow commands return `flow` with ordered `steps`. Use `--item` to select an item
 
 ```text
 pour search [QUERY] [--board SLUG] [--color HEX_CSV] [--tag TAG] [--kind save|note|flow|styleguide] [--section NAME] [--mood warm|cool|dark|light|vivid|muted] [--orientation portrait|landscape|square] [--camera TEXT] [--min-width N] [--limit N] [--sort recent|lightness|hue]
+pour search [QUERY] --save-smart SLUG [--title TEXT] [--color HEX_CSV] [--tag TAG] [--kind save|note|flow|styleguide] [--section NAME] [--mood warm|cool|dark|light|vivid|muted] [--orientation portrait|landscape|square] [--camera TEXT] [--min-width N] [--dry-run]
 pour similar ITEM_ID [--board SLUG] [--tag TAG]
 pour color COLOR
 pour sample FILE [--count 1..8]
@@ -100,6 +101,8 @@ pour related BOARD [--include-following] [--limit N]
 ```
 
 `search` and `similar` return `results` with `board`, `item`, `distance` and `hamming` per hit. Search ranks all query terms, including matches in captions, tolerates typos and compares requested `#rrggbb` colors in OkLab. `similar` uses visual hashes with palette distance and excludes the source ID. Quote color arguments in a shell.
+
+`search --save-smart` creates a private smart board that reruns the ranked search across regular boards. Supply a query or at least one filter and omit `--board`, `--sort` and `--limit`. The title defaults to the destination slug. The response contains `changed`, `dry_run`, the resolved `board` and `matches` counting items and flows. Use `--dry-run` to preview the result before creating the board. A missing query and filters returns `usage` with exit code 2. A slug already in use or held in trash returns `refused` with exit code 4.
 
 `color` inspects a quoted `#rgb`, `#rrggbb`, `rgb(...)` or `hsl(...)` value without an initialized library. It returns `changed: false`, normalized `hex`, `rgb` channels (0–255), `hsl` (degrees and percentages), `oklab` (`l`, `a`, `b`), `oklch` (`l`, `c`, `h`) and `mood`. It reports WCAG ratios and grades against Paper and Obsidian in `contrast_paper`, `contrast_obsidian`, `grade_paper` and `grade_obsidian`, plus a suggested `ink` and its `contrast_ink`.
 
@@ -229,6 +232,7 @@ pour audit BOARD [--dry-run]
 pour deck BOARD --out DIRECTORY [--format portrait|square|landscape] [--theme dark|light] [--replace] [--dry-run]
 pour export --single-file BOARD --out FILE.html [--theme light|dark] [--replace] [--dry-run]
 pour export --pdf BOARD --out FILE.pdf [--theme light|dark] [--replace] [--dry-run]
+pour export --svg BOARD --out FILE.svg [--theme light|dark] [--replace] [--dry-run]
 pour font FILE.ttf|FILE.otf
 ```
 
@@ -243,6 +247,8 @@ The response contains `changed`, `dry_run`, `board`, `dir`, `format`, `theme`, `
 `export --single-file` writes one self-contained HTML file with inline styles, PNG previews, notes, style-guide cards and flow steps. Open it locally in a browser. The theme defaults to `light`, and the file is limited to 32 MB. The response returns `changed`, `dry_run`, `board`, `file`, `theme`, `items`, `flows` and `bytes`. Use `--dry-run` to check the contents count and size before writing and `--replace` to overwrite an existing file. Review private previews, notes and captions before sharing the HTML.
 
 `export --pdf` writes a PDF 1.4 lookbook on US Letter pages with a board palette, saved previews, quotes and flow storyboards. The theme defaults to `light`. The export is limited to 12 pages and 32 MB and can include private board content. The response returns `changed`, `dry_run`, `board`, `file`, `theme`, `pages` and `bytes`. Use `--dry-run` to render and measure the lookbook without writing it. An existing output is refused with exit code 4 unless you supply `--replace`.
+
+`export --svg` writes a self-contained 1600px-wide vector sheet from a regular or smart board. It includes editable SVG text and palette swatches, plus embedded PNG previews among the first 18 items. It defaults to `light` and is limited to 16 MB. The response contains `changed`, `dry_run`, `board`, `file`, `theme`, `width`, `height`, `items` and `bytes`. Use `--dry-run` to measure the sheet without writing it. An existing output returns `refused` with exit code 4 unless you supply `--replace`. Review the sheet before sharing because it can include private previews and captions.
 
 `font` inspects a local TrueType or OpenType file up to 16 MB and can run without a library. The response includes `format`, family and style names, `version`, license and copyright text when present, `weight_class`, `width_class`, `italic`, `bold`, `regular`, `glyphs`, `bytes` and `tables` (table tags). Invalid or truncated font data returns `refused` with exit code 4.
 
@@ -341,7 +347,7 @@ Open a new connection for each request. Send one UTF-8 JSON object with a newlin
 
 The reply is one newline-terminated JSON object with the command's result, such as `{"events":[]}`, or a problem with `code`, `message` and `changed`. The daemon limits requests to 64,000,000 bytes and uses a three-second read timeout. `pour stop` sends the literal `{"args":["stop"]}` frame and receives `{"running":false,"changed":true}`.
 
-Supported command groups are `status`, `history`, `trash list`, `profile`, `snapshot`, `sheet`, `deck`, `portfolio`, `diff`, `board` (including `board edit`), `dedupe`, `doctor`, `tag`, `section`, `palette`, `palette-diff`, `contrast`, `harmony`, `cluster`, `related`, `stats`, `digest`, `facets`, `audit`, `verify-node`, `move`, `copy`, `bundle create`, `export --tokens`, `export --single-file`, `export --pdf`, `save`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search`, `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. The aliases accept the same arguments as the following forms.
+Supported command groups are `status`, `history`, `trash list`, `profile`, `snapshot`, `sheet`, `deck`, `portfolio`, `diff`, `board` (including `board edit`), `dedupe`, `doctor`, `tag`, `section`, `palette`, `palette-diff`, `contrast`, `harmony`, `cluster`, `related`, `stats`, `digest`, `facets`, `audit`, `verify-node`, `move`, `copy`, `bundle create`, `export --tokens`, `export --single-file`, `export --pdf`, `export --svg`, `save`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search` (including `search --save-smart`), `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. The aliases accept the same arguments as the following forms.
 
 | Socket alias | Command |
 | --- | --- |
@@ -360,7 +366,7 @@ Supported command groups are `status`, `history`, `trash list`, `profile`, `snap
 pour mcp
 ```
 
-Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tool array as `pour describe --json` under `mcp.tools`. The table covers all 68 v1.11 tools.
+Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tool array as `pour describe --json` under `mcp.tools`. The table covers all 70 v1.12 tools.
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"library_history","arguments":{"board":"studio","limit":10}}}
@@ -381,6 +387,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `gro
 | `contrast_matrix` | `board` | `out`, `theme`, `replace`, `dry_run` | Grade [foreground and background pairs](#searching-and-visual-intelligence) and optionally render a 1600 × 900 matrix PNG. |
 | `export_board_deck` | `board`, `out` | `format`, `theme`, `replace`, `dry_run` | Export a [numbered PNG carousel](#board-audits-and-offline-handoff) from a regular or smart board. |
 | `export_board_pdf` | `board`, `out` | `theme`, `replace`, `dry_run` | Write a [US Letter PDF lookbook](#board-audits-and-offline-handoff) with previews, quotes and flow storyboards. |
+| `export_board_svg` | `board`, `out` | `theme`, `replace`, `dry_run` | Write a [vector SVG sheet](#board-audits-and-offline-handoff) with editable text, swatches and embedded PNG previews. |
 | `export_single_file_board` | `board`, `out` | `theme`, `replace`, `dry_run` | Write one [offline HTML file](#board-audits-and-offline-handoff) with embedded previews, notes and flows. |
 | `inspect_font` | `path` | — | Read [font metadata and table tags](#board-audits-and-offline-handoff) from a local TrueType or OpenType file. |
 | `inspect_color` | `color` | — | [Inspect a color](#searching-and-visual-intelligence) without a library. Returns OkLab, OkLCh, WCAG grades, simulated colors and five harmonies. |
@@ -398,6 +405,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `gro
 | `import_css_styleguide` | `path`, `board` | `title`, `tags`, `section`, `dry_run` | Import local CSS or Tailwind v4 tokens as one style guide. Creates a local board if needed. |
 | `import_dtcg_tokens` | `path`, `board` | `title`, `tags`, `section`, `dry_run` | Import local DTCG JSON tokens as one style guide. Creates a local board if needed. |
 | `import_moodboard` | `from`, `path`, `board` | `dry_run` | Import `arena`, `markdown` or `feed` from a local file. |
+| `promote_search_smart_board` | `board` | `query`, `title`, `color`, `mood`, `tag`, `kind`, `section`, `orientation`, `camera`, `min_width`, `dry_run` | [Save a ranked search](#searching-and-visual-intelligence) as a private smart board using `board` as the new slug. |
 | `search_saves` | — | `query`, `color`, `board`, `tag`, `kind`, `section`, `mood`, `sort`, `orientation`, `camera`, `min_width`, `limit` | Rank local references using search filters. |
 | `search_visual` | — | `query`, `item_id`, `board`, `tag`, `kind`, `section`, `mood`, `sort` | Search text or find saves similar to `item_id`. |
 | `search_by_color` | `color` | `board`, `tag`, `kind`, `section`, `mood`, `sort` | Find saves close to the requested colors. |
@@ -443,7 +451,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `gro
 
 The search tools return `total` and `results`, with at most 20 returned hits by default. An explicit `search_saves.limit` applies before `total` is calculated. `dedupe` returns `clusters` of references with `board`, `id` and `title`. `list_boards` without `board` gives summaries with `slug`, `title`, `visibility`, `cover_item_id`, `items`, `flows` and `smart` when applicable. `repour` returns a board summary.
 
-The history, harmony, cluster, related, stats, facets, color inspection, image sampling, library digest, palette simulation, palette diff, backup, board edit, audit, contrast matrix, deck export, PDF export, single-file HTML export, font inspection, vault export, batch save, copy, trash, portfolio and Starter Pack tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
+The history, harmony, cluster, related, stats, facets, color inspection, image sampling, library digest, palette simulation, palette diff, backup, board edit, audit, contrast matrix, deck export, PDF export, SVG export, single-file HTML export, search promotion, font inspection, vault export, batch save, copy, trash, portfolio and Starter Pack tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
 
 `import_css_styleguide` and `import_dtcg_tokens` return the token-import receipt in `structuredContent`. Use `dry_run: true` to preview the style guide before saving it.
 
