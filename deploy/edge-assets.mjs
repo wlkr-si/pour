@@ -9,7 +9,7 @@ const root = realpathSync(fileURLToPath(new URL("../", import.meta.url)))
 const binary = resolve(process.env.POUR_BIN || join(root, "build/pour"))
 const web = ["mark.svg", "styles/pour.css", "pour.js", "claim.js", "discover.js", "node.js"]
 const site = [
-  "index.html", "docs/index.html", "docs/agents.html", "docs/protocol.html", "favicon.svg", "og.png",
+  "index.html", "docs/index.html", "docs/agents.html", "docs/protocol.html", "docs/chair.html", "portfolio/chair.jpg", "favicon.svg", "og.png",
   "pour-mark-dark.svg", "pour-mark-light.svg", "styles/site.css", "scripts/site.js",
   "fonts/OFL.txt", "fonts/geist-400.ttf", "fonts/geist-500.ttf", "fonts/geist-mono-400.ttf"
 ]

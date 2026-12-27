@@ -110,6 +110,7 @@ h2 { text-wrap: balance; font-size: 28px; line-height: 32px; font-weight: 500; l
 .hero { display: grid; grid-template-columns: 1.1fr 1fr; gap: clamp(48px,6vw,96px); align-items: end; padding-block: 32px 96px }
 .hero figure { position: relative }
 .hero figcaption { position: absolute; top: 100%; padding-top: 8px; font-size: 12px; line-height: 16px }
+.hero figcaption a + a { margin-left: 6px; color: var(--text-primary); display: inline-block }
 #claim { min-width: 0; max-width: 640px }
 .pitch { max-width: 40ch; text-wrap: balance; font-size: 16px; line-height: 24px; margin-bottom: 32px }
 .address { display: flex; align-items: baseline; margin-top: 8px; height: calc(var(--leading) + 8px); border-bottom: 1px solid var(--text-secondary); font-size: min(4.5vw,1em); letter-spacing: -.04em }

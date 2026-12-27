@@ -129,6 +129,7 @@ async function route(req, res) {
   }
   if (path === "/install") return asset(res, "deploy/install.sh")
   if (path === "/") return asset(res, "site/index.html")
+  if (path === "/chair" || path === "/chair/") return asset(res, "site/docs/chair.html")
   if (path === "/docs" || path === "/docs/") return asset(res, "site/docs/index.html")
   if (web.test(path)) return asset(res, "web" + path)
   if (site.test(path)) return asset(res, "site" + path)
