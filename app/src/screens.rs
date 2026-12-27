@@ -321,6 +321,12 @@ pub fn pinboard(s: &Pour, k: Theme, w: f32, h: f32) -> El {
         .child(canvas)
 }
 
+impl Pour {
+    pub fn split_discovery(&self, width: f32) -> bool {
+        !self.demo && !self.following && width < 1280.
+    }
+}
+
 pub fn discover(s: &Pour, k: Theme, width: f32, height: f32, reduced: bool) -> El {
     let g = Grid::new(width);
     let mut tabs = row().gap(if width < 980. { 12. } else { 24. }).px(g.margin).h(64.).center_y().w_full();
@@ -338,9 +344,18 @@ pub fn discover(s: &Pour, k: Theme, width: f32, height: f32, reduced: bool) -> E
         tabs = tabs
             .child(link(k, "follow-node", "Follow node", false, |s, _| s.open_dialog(Dialog::Follow, "follow-node")).disabled(s.transfer.is_some()));
     }
-    tabs = tabs
-        .child(link(k, "btn-starter-packs", "Starter packs", false, |s, _| s.open_starter("btn-starter-packs")).disabled(s.busy))
-        .child(colors(s, k));
+    tabs = tabs.child(link(k, "btn-starter-packs", "Starter packs", false, |s, _| s.open_starter("btn-starter-packs")).disabled(s.busy));
+    let split = s.split_discovery(width);
+    let search = !s.following && !s.demo;
+    if search && !split {
+        tabs = tabs.child(crate::discovery::field(s, k));
+    }
+    if !split && !s.pictures.active() {
+        tabs = tabs.child(colors(s, k));
+    }
+    if !search || split {
+        tabs = tabs.child(el().grow(1.));
+    }
     let title = if s.destination().is_ok() { format!("Repour to {}", s.destination_name()) } else { "Choose a board".into() };
     let destination = action("repour-destination", &title, |s, _| s.show_boards = !s.show_boards)
         .h(36.)
@@ -352,9 +367,24 @@ pub fn discover(s: &Pour, k: Theme, width: f32, height: f32, reduced: bool) -> E
         .disabled(s.busy)
         .child(label(if width < 900. { s.destination_name() } else { title }, "label", k.soft).group_color(k.ink).min_w(0.).truncate())
         .child(label("⌄", "body", k.soft).a11y_hidden());
-    tabs = tabs.child(el().grow(1.)).child(destination);
+    tabs = tabs.child(destination.max_w(if search { 172. } else { width }));
     let mut page = col().w_full().h_full().child(tabs);
     let mut available = height - 64.;
+    if split {
+        let mut bar = row().h(48.).center_y().w_full().gap(24.).px(g.margin).child(crate::discovery::field(s, k));
+        if !s.pictures.active() {
+            bar = bar.child(colors(s, k));
+        }
+        page = page.child(bar);
+        available -= 48.;
+    }
+    if let Some(message) = s.pictures.status() {
+        return page
+            .child(col().size(width, available).center().child(label(message, "heading", k.soft).key("discover-search-status").role("status")));
+    }
+    if s.pictures.results.is_some() {
+        return page.child(gallery::explore(s, k, width, available, reduced));
+    }
     if s.following && !s.peers.is_empty() {
         page = page.child(crate::peers::view(s, k, width, g.margin));
         available -= crate::peers::HEIGHT;

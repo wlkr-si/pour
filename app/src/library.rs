@@ -425,6 +425,7 @@ pub fn call(socket: &Path, args: &[&str]) -> Result<Value, String> {
 fn exchange(socket: &Path, args: &[&str]) -> Option<Value> {
     let mut stream = UnixStream::connect(socket).ok()?;
     let timeout = Some(Duration::from_secs(match args.first().copied().unwrap_or_default() {
+        "discover" if args.contains(&"--items") => 25,
         "starter-pack" | "follow" | "repour" | "sync" | "discover" => 300,
         "save" if args.get(1) == Some(&"--from-list") => 300,
         "import" if args.windows(2).any(|pair| pair == ["--from", "pour"]) => 300,
@@ -556,7 +557,7 @@ fn sized_thumbnail(root: &Path, owner: &str, hash: &str, large: bool) -> Option<
     })
 }
 
-fn discovery_thumbnail(root: &Path, owner: &str, hash: &str) -> Option<Pixels> {
+pub fn discovery_thumbnail(root: &Path, owner: &str, hash: &str) -> Option<Pixels> {
     let path = root.join("discover").join(owner).join("thumbs").join(format!("{hash}.png"));
     let data = read_json(&path, 8_000_000, "").ok()?;
     let (w, h, bytes) = rune::image::png_rgba_bytes_srgb(&data)?;

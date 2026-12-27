@@ -19,7 +19,7 @@ fn eligible(item: &Item) -> bool {
 
 impl Pour {
     fn pictures(&self, remote: bool) -> impl Iterator<Item = Pick> + '_ {
-        let boards = if remote { &self.network } else { &self.boards };
+        let boards = if remote { self.remote_boards() } else { &self.boards };
         boards
             .iter()
             .enumerate()

@@ -330,7 +330,7 @@ impl Pour {
                 s.message = if refreshed { String::new() } else { "Refresh Following to see the latest peers.".into() };
                 if fresh && s.page == 3 && !s.following {
                     s.following = true;
-                    s.covers.take();
+                    s.filter_feed(None, tx);
                     s.refresh_peers();
                 }
                 tx.focus("starter-close", true);

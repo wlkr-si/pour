@@ -146,7 +146,13 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
             );
         }
         if !s.boards.is_empty() {
-            right = right.child(link(k, "search-input", "Search", false, |s, tx| s.open_search(tx, false)));
+            right = right.child(link(
+                k,
+                "search-input",
+                if s.page == 3 && !s.following && !s.demo { "Search library" } else { "Search" },
+                false,
+                |s, tx| s.open_search(tx, false),
+            ));
         }
         if !s.boards.is_empty() || s.selection.is_some_and(|p| p.remote) {
             right = right.child(link(k, "btn-share", "Share", false, |s, _| s.open_share("btn-share")));
@@ -1143,12 +1149,12 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, h: f32, now: i64) -> El {
     }
     let mut actions = row().w_full().gap(24.).center_y();
     if p.remote {
-        let disabled = s.busy || s.transfer.is_some() || (board.listed && s.offline);
+        let disabled = s.busy || s.transfer.is_some() || (board.listed && s.offline && !s.pictures.active());
         let saved = s.already_saved(p.b, p.i);
         let name = if saved { "Saved" } else { "Repour" };
         let mut buttons =
             row().center_y().gap(20.).child(button(k, "repour-item", name, !saved, move |s, _| s.repour(p.b, Some(p.i))).disabled(saved || disabled));
-        if !board.following {
+        if !board.following && !s.network.iter().any(|b| b.following && b.owner == board.owner && b.node_url == board.node_url) {
             buttons = buttons.child(link(k, "follow-creator", "Follow", true, move |s, _| s.follow(p.b)).disabled(disabled));
         }
         contents = contents.child(buttons);
@@ -1303,6 +1309,7 @@ fn workspace(s: &Pour, k: Theme, cx: &Cx<Pour>) -> El {
             0 => 48.,
             1 => screens::PIN_BAR,
             3 if s.following && !s.peers.is_empty() => 64. + crate::peers::HEIGHT,
+            3 if s.split_discovery(w) => 112.,
             3 => 64.,
             _ => 0.,
         };

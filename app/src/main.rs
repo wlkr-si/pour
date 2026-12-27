@@ -12,6 +12,7 @@ mod curate;
 mod demo;
 mod diff;
 mod digest;
+mod discovery;
 mod duplicates;
 mod flows;
 mod font;
@@ -93,6 +94,7 @@ struct Pour {
     managed: bool,
     startup_error: Option<String>,
     discovering: bool,
+    pictures: discovery::Search,
     transfer: Option<&'static str>,
     completed: Option<FinishedTransfer>,
     offline: bool,
@@ -192,6 +194,7 @@ impl Pour {
             managed,
             startup_error,
             discovering: false,
+            pictures: Default::default(),
             transfer: None,
             completed: None,
             offline: false,
@@ -277,6 +280,7 @@ impl Pour {
     }
 
     fn replace_library(&mut self, boards: Vec<Board>, network: Vec<Board>) {
+        let inspected_match = self.selection.filter(|p| p.remote && self.pictures.results.is_some());
         let slug = self.board.map(|i| self.boards[i].slug.clone());
         let flow = self.current_flow().map(|(b, f)| (self.boards[b].slug.clone(), f.slug.clone()));
         let selected = self.bulk.as_ref().map(|ps| ps.iter().map(|&p| (self.group(p).slug.clone(), self.item(p).id.clone())).collect::<Vec<_>>());
@@ -298,6 +302,7 @@ impl Pour {
             self.select_board(self.board);
         }
         self.close_preview();
+        self.selection = inspected_match;
         if let Some(i) = flow.and_then(|(board, slug)| self.flow_index(&board, &slug)) {
             self.flow = i;
             self.step = self.step.min(self.current_flow().unwrap().1.steps.len().saturating_sub(1));
@@ -358,7 +363,7 @@ impl Pour {
     }
 
     fn refresh_network(&mut self, boards: Vec<Board>, following: bool) {
-        let inspecting = self.selection.filter(|p| p.remote && !following).map(|p| {
+        let inspecting = self.selection.filter(|p| p.remote && !following && !self.pictures.active()).map(|p| {
             let board = self.group(p);
             (board.owner.clone(), board.slug.clone(), board.node_url.clone(), self.item(p).id.clone())
         });
@@ -429,6 +434,7 @@ impl Pour {
     }
 
     fn go_cached(&mut self, page: usize) {
+        self.pictures.clear();
         self.undo = None;
         self.bulk = None;
         self.editor = None;
@@ -751,16 +757,16 @@ impl Pour {
         }
     }
     fn find_similar(&mut self, p: Pick) {
+        let target = self.item(p).clone();
         self.go(0);
         self.select_board(None);
         self.wall.center();
-        let target = self.item(p);
         let visual = target.kind == "save";
         let mut ranking = self
             .visible()
             .into_iter()
             .filter(|q| self.item(*q).id != target.id)
-            .map(|q| (self.item(q).distance(target), q))
+            .map(|q| (self.item(q).distance(&target), q))
             .filter(|(d, _)| d.is_finite())
             .collect::<Vec<_>>();
         ranking.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -828,7 +834,7 @@ impl Pour {
         out
     }
     fn group(&self, p: Pick) -> &Board {
-        if p.remote { &self.network[p.b] } else { &self.boards[p.b] }
+        if p.remote { &self.remote_boards()[p.b] } else { &self.boards[p.b] }
     }
     fn item(&self, p: Pick) -> &library::Item {
         &self.group(p).items[p.i]
@@ -1014,7 +1020,7 @@ impl Pour {
         });
     }
     fn follow(&mut self, b: usize) {
-        let who = self.network[b].owner.clone();
+        let who = self.remote_boards()[b].owner.clone();
         if self.demo {
             self.covers.take();
             for board in &mut self.network {
@@ -1023,7 +1029,7 @@ impl Pour {
                 }
             }
         } else {
-            let origin = self.network[b].listed_origin().map(str::to_owned);
+            let origin = self.remote_boards()[b].listed_origin().map(str::to_owned);
             self.follow_creator(format!("@{who}"), origin, false);
         }
     }
@@ -1141,7 +1147,7 @@ impl Pour {
                 let id = format!("repour-{b}-{i}");
                 return items.iter().any(|it| it.id == id);
             }
-            let board = &self.network[b];
+            let board = &self.remote_boards()[b];
             let key = board.items[i].published_key(board);
             items.iter().any(|it| it.repour_key() == Some(key))
         })
@@ -1154,8 +1160,8 @@ impl Pour {
                 return;
             }
         };
-        let board = &self.network[b];
         if self.demo {
+            let board = &self.network[b];
             let Some(target) = dest else { return };
             for (i, source) in board.items.iter().enumerate() {
                 if index.is_some_and(|n| n != i) || self.already_saved(b, i) {
@@ -1173,6 +1179,13 @@ impl Pour {
             self.covers.take();
             self.message = format!("Saved to {}", self.boards[target].title);
         } else {
+            let board = &self.remote_boards()[b];
+            let search = self.pictures.results.is_some();
+            let revision = self.pictures.revision;
+            let hash = index.filter(|_| search).map(|i| board.items[i].hash.clone());
+            if search && hash.is_none() {
+                return;
+            }
             let owner = board.owner.trim_start_matches('@').to_owned();
             let origin = board.listed_origin().map(str::to_owned);
             let mut reference = match &origin {
@@ -1188,6 +1201,9 @@ impl Pour {
                 "Repouring…",
                 move |socket| {
                     let mut args = vec!["repour", &reference, "--require-private"];
+                    if let Some(hash) = &hash {
+                        args.extend(["--hash", hash]);
+                    }
                     if origin.is_some() {
                         args.extend(["--handle", &owner]);
                     }
@@ -1201,7 +1217,7 @@ impl Pour {
                     }
                     Ok((expected.to_owned(), reply["changed"] == true))
                 },
-                |s, tx, (slug, changed), fresh| {
+                move |s, tx, (slug, changed), fresh| {
                     if !fresh {
                         return;
                     }
@@ -1209,7 +1225,7 @@ impl Pour {
                         s.message = "Couldn’t find the destination. Refresh the library.".into();
                         return;
                     };
-                    if s.page == 3 {
+                    if s.page == 3 && !search && revision == s.pictures.revision {
                         s.go(0);
                         s.select_board(Some(b));
                         tx.scroll_to_instant("wall-scroll", 0., 0.);
@@ -1293,10 +1309,11 @@ fn keys(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
         }
         Key::Escape if s.selection.is_some() => s.close_inspector(tx),
         Key::Escape if s.searching => s.close_search(tx),
+        Key::Escape if s.page == 3 && s.pictures.has_query() => s.clear_pictures(tx),
         Key::Escape if s.page == 3 && s.feed_color.is_some() => s.filter_feed(None, tx),
-        Key::Text(ref ch) if ch == "/" && !tx.text_focused() && !s.lightbox => s.open_search(tx, true),
+        Key::Text(ref ch) if ch == "/" && !tx.text_focused() && !s.lightbox => s.find(tx),
         Key::Command(n @ '1'..='4') if !tx.text_focused() => s.go(n as usize - '1' as usize),
-        Key::Command('f') if !tx.text_focused() && !s.lightbox => s.open_search(tx, true),
+        Key::Command('f') if !tx.text_focused() && !s.lightbox => s.find(tx),
         Key::Escape if s.page == 0 => s.reset(),
         _ if matches!(s.page, 0 | 3) && !tx.text_focused() => return gallery::key(s, &e.key, tx),
         _ => return false,
@@ -1369,7 +1386,8 @@ fn main() {
         fonts: FONTS,
         families: ("Geist", "Geist Mono"),
         on_key: Some(keys),
-        poll: Some(|s, now, tx| s.finish_transfer(tx) || s.poll_promotion(tx) || gallery::poll(s, now, tx)),
+        setup: Some(|s, waker| s.pictures.request.set_waker(waker)),
+        poll: Some(|s, now, tx| s.poll_pictures(tx) || s.finish_transfer(tx) || s.poll_promotion(tx) || gallery::poll(s, now, tx)),
         scenes: &[("wall", |s| s.go(0)), ("pinboard", |s| s.go(1)), ("flows", |s| s.go(2)), ("discover", |s| s.go(3))],
         ..AppSpec::without_init("Pour", (1280., 800.), view::view)
     };

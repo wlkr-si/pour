@@ -33,6 +33,7 @@ pub struct Explorer {
     dragged: bool,
     list: bool,
     row: usize,
+    offset: f32,
     hovered: Option<Pick>,
     focused: Option<Pick>,
 }
@@ -87,6 +88,7 @@ impl Explorer {
         self.camera.x = 0.;
         self.camera.y = 0.;
         self.row = 0;
+        self.offset = 0.;
     }
 
     fn clicked(&self, tx: &Tx) -> bool {
@@ -109,11 +111,23 @@ pub struct Cover {
 
 impl Pour {
     fn explorer(&self) -> &Explorer {
-        if self.page == 3 { &self.discover } else { &self.wall }
+        if self.pictures.active() {
+            &self.pictures.explorer
+        } else if self.page == 3 {
+            &self.discover
+        } else {
+            &self.wall
+        }
     }
 
     fn explorer_mut(&mut self) -> &mut Explorer {
-        if self.page == 3 { &mut self.discover } else { &mut self.wall }
+        if self.pictures.active() {
+            &mut self.pictures.explorer
+        } else if self.page == 3 {
+            &mut self.discover
+        } else {
+            &mut self.wall
+        }
     }
 
     pub fn toggle_layout(&mut self, tx: &mut Tx) {
@@ -140,7 +154,15 @@ impl Pour {
         }
     }
 
+    pub fn restore_feed(&mut self, tx: &mut Tx) {
+        self.scrolled = self.discover.list && self.discover.offset > 0.;
+        if self.discover.list {
+            tx.scroll_to_instant("discover-stream", 0., self.discover.offset);
+        }
+    }
+
     pub fn filter_feed(&mut self, color: Option<&'static str>, tx: &mut Tx) {
+        self.pictures.clear();
         self.feed_color = color;
         self.covers.take();
         self.discover.center();
@@ -214,12 +236,30 @@ impl Pour {
         })
     }
 
+    pub fn inspect_first_match(&mut self, tx: &mut Tx) -> bool {
+        let Some(&pick) = self.pictures.results.as_ref().and_then(|results| results.picks.first()) else { return false };
+        let trigger = if self.explorer().list { "entry-0".into() } else { format!("remote-{}-{}", self.group(pick).owner, self.key(pick)) };
+        self.inspect(pick, trigger, tx);
+        tx.instant();
+        true
+    }
+
     fn length(&self) -> usize {
-        if self.page == 3 { self.covers().len() } else { self.saves().len() }
+        if let Some(results) = &self.pictures.results {
+            results.picks.len()
+        } else if self.pictures.active() {
+            0
+        } else if self.page == 3 {
+            self.covers().len()
+        } else {
+            self.saves().len()
+        }
     }
 
     fn entry(&self, index: usize) -> Pick {
-        if self.page == 3 {
+        if let Some(results) = &self.pictures.results {
+            results.picks[index]
+        } else if self.page == 3 {
             let cover = &self.covers()[index];
             Pick { remote: true, b: cover.board, i: cover.pictures.first().copied().unwrap_or(0) }
         } else {
@@ -240,6 +280,9 @@ impl Pour {
         }
         self.inspector_trigger = trigger;
         self.show_pick(p, tx);
+        if self.pictures.active() {
+            tx.focus("close-inspector", tx.by_keys());
+        }
     }
 
     fn show_pick(&mut self, p: Pick, tx: &mut Tx) {
@@ -259,6 +302,9 @@ pub fn key(s: &mut Pour, key: &Key, tx: &mut Tx) -> bool {
         let p = if s.lightbox && s.page == 2 {
             let Some(pick) = s.step_preview(back, tx) else { return true };
             pick
+        } else if let Some(results) = &s.pictures.results {
+            let Some(index) = results.picks.iter().position(|&pick| pick == p) else { return false };
+            results.picks[next(index, results.picks.len())]
         } else if p.remote {
             Pick { i: next(p.i, s.group(p).items.len()), ..p }
         } else {
@@ -268,6 +314,15 @@ pub fn key(s: &mut Pour, key: &Key, tx: &mut Tx) -> bool {
         };
         if s.selection == Some(p) {
             return true;
+        }
+        if let Some(results) = &s.pictures.results {
+            if s.explorer().list {
+                let i = results.picks.iter().position(|&pick| pick == p).unwrap();
+                s.inspector_trigger = format!("entry-{i}");
+                tx.scroll_into_view(s.inspector_trigger.clone());
+            } else {
+                s.inspector_trigger = format!("remote-{}-{}", s.group(p).owner, s.key(p));
+            }
         }
         s.show_pick(p, tx);
         if s.lightbox {
@@ -440,9 +495,16 @@ fn minimap(s: &Pour, k: Theme, [w, h]: [f32; 2], aspect: impl Fn(usize) -> f32, 
 pub fn explore(s: &Pour, k: Theme, w: f32, h: f32, reduced: bool) -> El {
     let explorer = s.explorer();
     let community = s.page == 3;
-    let key = if community { "discover-stream" } else { "wall-scroll" };
+    let matches = s.pictures.results.is_some();
+    let key = if matches {
+        "discover-results"
+    } else if community {
+        "discover-stream"
+    } else {
+        "wall-scroll"
+    };
     let mut outer = el().size(w, h);
-    if community && !s.following && s.discovering && !s.offline {
+    if community && !matches && !s.following && s.discovering && !s.offline {
         outer = outer.label("Loading community previews");
     }
     let visible = canvas_width(s, w);
@@ -461,14 +523,17 @@ pub fn explore(s: &Pour, k: Theme, w: f32, h: f32, reduced: bool) -> El {
             .key(key)
             .size(available, (h - 80.).max(0.))
             .scroll(ScrollSpec::default())
-            .on_scroll_offset_state(|s: &mut Pour, pos, _| s.scrolled = pos.offset[1] > 0.)
+            .on_scroll_offset_state(|s: &mut Pour, pos, _| {
+                s.scrolled = pos.offset[1] > 0.;
+                s.explorer_mut().offset = pos.offset[1];
+            })
             .child(entries);
         return outer.child(list).child(controls);
     }
     let cam = explorer.camera;
     let aspect = |i| {
         let p = s.entry(i);
-        if !community {
+        if !community || matches {
             s.item(p).aspect()
         } else if s.group(p).listed {
             0.78
@@ -510,7 +575,13 @@ pub fn explore(s: &Pour, k: Theme, w: f32, h: f32, reduced: bool) -> El {
         });
     let caption = w >= shared("wall", "captionFrom") && cam.zoom >= 0.8;
     for card in cards {
-        let tile = if community { collage(s, k, card, viewport) } else { save(s, k, card, caption) };
+        let tile = if matches {
+            picture(s, k, card)
+        } else if community {
+            collage(s, k, card, viewport)
+        } else {
+            save(s, k, card, caption)
+        };
         let outside = outside_canvas(viewport, card.x, card.y, card.w, card.h);
         let tile = if outside { tile.inert() } else { tile };
         canvas = canvas.child(tile.absolute(card.x, card.y));
@@ -573,6 +644,52 @@ fn palette(colors: &[Swatch], k: Theme, w: f32, h: f32) -> El {
         strip = strip.child(el().grow(1.).h(h).fill(rgb(&sw.hex)).border(1., k.edge));
     }
     strip
+}
+
+fn picture_details(s: &Pour, k: Theme, p: Pick, w: f32) -> El {
+    let board = s.group(p);
+    let item = s.item(p);
+    let saved = s.already_saved(p.b, p.i);
+    let key = format!("repour-{}-{}", board.owner, s.key(p));
+    let mut save = link(k, key, if saved { "Saved" } else { "Repour" }, !saved, move |s, tx| {
+        if s.explorer().clicked(tx) {
+            s.repour(p.b, Some(p.i));
+        }
+    })
+    .disabled(saved || s.busy || s.transfer.is_some());
+    if !s.explorer().list {
+        save = save.click_slop(6.).on_drag(drag);
+    }
+    let credit = format!("@{} · {}", board.owner, board.title);
+    let name = label(&item.title, "heading", k.ink).min_w(0.).truncate();
+    let by = label(credit, "body", k.soft).max_w(w).truncate();
+    if s.explorer().list {
+        return row().size(w, 64.).center_y().gap(8.).child(col().min_w(0.).grow(1.).gap(4.).child(name).child(by)).child(save);
+    }
+    let title = row().size(w, 36.).center_y().justify_between().gap(8.).child(name).child(save);
+    col().size(w, 64.).child(title).child(by)
+}
+
+fn picture(s: &Pour, k: Theme, card: Card) -> El {
+    let Card { item: index, w, h, .. } = card;
+    let p = s.entry(index);
+    let item = s.item(p);
+    let board = s.group(p);
+    let captions = w >= 176. && h >= 156. && s.explorer().camera.zoom >= 0.72;
+    let high = if captions { h - 68. } else { h };
+    let width = w.min(high / item.aspect());
+    let key = format!("remote-{}-{}", board.owner, s.key(p));
+    let name = format!("{} · @{} · {}", item.title, board.owner, board.title);
+    let selected = s.selection == Some(p);
+    let mut photo = target(image(item, width, width * item.aspect(), k), key, name, p).a11y_selected(selected);
+    if selected {
+        photo = photo.outline(2., 3., k.focus);
+    }
+    let mut tile = col().size(w, h).center().child(row().size(w, high).center().child(photo));
+    if captions {
+        tile = tile.child(picture_details(s, k, p, width.max(208.).min(w)));
+    }
+    tile
 }
 
 fn social(s: &Pour, k: Theme, cover: &Cover, w: f32) -> El {
@@ -701,11 +818,17 @@ fn list_row(s: &Pour, k: Theme, index: usize, w: f32) -> El {
         },
     );
     if let Some(it) = board.items.get(p.i) {
-        let name = if p.remote { board.title.clone() } else { picture_name(it) };
+        let name = if p.remote && !s.pictures.active() { board.title.clone() } else { picture_name(it) };
         let key = if p.remote { format!("remote-{}-{}", board.owner, s.key(p)) } else { format!("save-{}", s.key(p)) };
         let is_note = !p.remote && it.kind == "note";
         let width = if is_note { w - 2. * margin - 204. } else { 104. };
-        let mut pic = action(key, &name, move |s, tx| s.inspect(p, format!("entry-{index}"), tx)).focusable(false).child(image(it, width, 80., k));
+        let picture = if s.pictures.active() {
+            let fitted = width.min(80. / it.aspect());
+            row().size(width, 80.).center().child(image(it, fitted, fitted * it.aspect(), k))
+        } else {
+            image(it, width, 80., k)
+        };
+        let mut pic = action(key, &name, move |s, tx| s.inspect(p, format!("entry-{index}"), tx)).focusable(false).child(picture);
         if let Some(n) = s.ordinal(p) {
             line = line.a11y_selected(true);
             pic = marked(pic.a11y_selected(true), k, n);
@@ -722,6 +845,9 @@ fn list_row(s: &Pour, k: Theme, index: usize, w: f32) -> El {
                 false
             })
             .child(pic);
+        if s.pictures.active() {
+            return line.child(picture_details(s, k, p, w - margin * 2. - 128.));
+        }
         if is_note {
             return line.child(label(&board.title, "body", k.soft).max_w(180.).truncate());
         }
