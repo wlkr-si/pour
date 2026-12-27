@@ -333,7 +333,8 @@ dialog::backdrop { background: var(--over-picture-scrim) }
 .palette-head button { margin-right: -12px }
 #board-palette > p { margin-top: 8px }
 .palette-modes { gap: 4px; margin-block: 16px }
-.palette-modes [aria-pressed=false], .harmony-controls label { color: var(--text-secondary) }
+.palette-modes [aria-selected=false], .harmony-controls label { color: var(--text-secondary) }
+.palette-modes [aria-selected=true] { background: var(--control-pressed) }
 .palette-modes button:hover { color: var(--text-primary) }
 .palette-audit {
   display: grid;
@@ -418,14 +419,40 @@ dialog::backdrop { background: var(--over-picture-scrim) }
   font-variant-numeric: tabular-nums;
 }
 .taste-moods { display: grid; gap: 16px }
-.palette-audit h3, .taste-moods h3, .related h3 { margin: 0; font: 500 16px/24px var(--sans); letter-spacing: -.16px }
+.palette-audit h3, .taste-moods h3, .cvd-report h3, .related h3 { margin: 0; font: 500 16px/24px var(--sans); letter-spacing: -.16px }
 .taste-mood { display: grid; grid-template-columns: 48px 1fr 64px; align-items: center; gap: 12px }
 .taste-mood > :last-child { text-align: right }
 .taste-track { height: 8px; background: var(--control-pressed) }
 .taste-track span { display: block; height: 100%; background: var(--text-primary) }
 .taste dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 24px 32px; overflow-wrap: anywhere }
 .taste dd { margin: 0; text-wrap: pretty }
+.cvd-chart { display: grid; gap: 8px }
+.cvd-row { display: grid; grid-template-columns: 136px repeat(var(--samples), minmax(0, 1fr)); align-items: center }
+.cvd-row figcaption { font-weight: 500 }
+.cvd-row code {
+  position: relative;
+  height: clamp(64px, 11svh, 120px);
+  display: grid;
+  place-items: end center;
+  padding-bottom: 12px;
+  outline: 1px solid var(--over-picture-edge);
+  outline-offset: -1px;
+}
+.cvd-marker {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.cvd-report { display: grid; gap: 4px; margin-block: 20px }
+.color-vision .palette-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 40px }
+.color-vision .palette-command { justify-content: space-between }
+.color-vision .palette-command button { border: 1px solid var(--line-strong) }
 @media (max-width: 899px) {
+  .color-vision .palette-actions { grid-template-columns: minmax(0, 1fr) }
   .taste-layout { grid-template-columns: minmax(0, 1fr); margin-block: 24px }
   .taste-moods { gap: 12px }
   .taste dl { gap: 16px }
@@ -462,7 +489,15 @@ dialog::backdrop { background: var(--over-picture-scrim) }
   .color-sheet { grid-template-columns: repeat(min(var(--samples), 2), minmax(0, 1fr)); margin-block: 16px }
   .palette-head { gap: 8px }
   .palette-head h2 { font-size: 24px }
-  .palette-modes { margin-block: 4px 12px }
+  .palette-modes { margin-block: 4px 12px; gap: 0; justify-content: space-between }
+  .palette-modes button { padding-inline: 6px }
+  .cvd-chart { gap: 12px }
+  .cvd-row { grid-template-columns: repeat(var(--samples), minmax(0, 1fr)); row-gap: 4px }
+  .cvd-row figcaption { grid-column: 1 / -1 }
+  .cvd-row code { height: 60px; padding-bottom: 8px }
+  .cvd-marker { top: 8px; right: 8px }
+  .cvd-report { margin-block: 16px }
+  .color-vision .palette-actions { padding-top: 12px }
   .harmony-controls .swatch { width: 34px }
   .harmony-controls > .actions { width: 100%; justify-content: space-between }
   .harmony-controls .palette { flex: 1; justify-content: space-between }

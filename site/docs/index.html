@@ -102,7 +102,14 @@ pour search --board studio --mood warm --sort hue</code></pre>
       <p>Use a board slug or the path to a local image. Pour combines similar colors in OkLab and arranges the swatches from dark to light. Each one shows its mood, lightness, chroma, hue and contrast against Paper and Obsidian.</p>
       <pre id="palette-card"><code>pour palette studio --out card.png
 pour palette poster.png --count 8 --theme dark --out poster-colors.png</code></pre>
-      <p>The 1600 × 900 card defaults to five swatches. Add <code>--count 8</code> for up to eight, as in the public board viewer. Omit <code>--out</code> to inspect the colors without writing a PNG. For a stylesheet or a contrast report, try a <a href="/docs/agents.html#recipes">built-in recipe</a>.</p>
+      <p>The 1600 × 900 card defaults to five swatches. Add <code>--count 8</code> for up to eight, as in the board viewer’s <strong>Specimen</strong> tab. Omit <code>--out</code> to inspect the colors without writing a PNG. For a stylesheet or a contrast report, try a <a href="/docs/agents.html#recipes">built-in recipe</a>.</p>
+      <h3 id="color-vision">Check which colors look alike</h3>
+      <p>Open <strong>Palette</strong> → <strong>Color vision</strong> to see up to five board colors. Read down each column to compare the original with simulations of protanopia, deuteranopia and tritanopia. Dots mark colors that become hard to tell apart. The list below names each pair by its original hex codes.</p>
+      <p>Run <code>pour palette &lt;board&gt; --cvd [--out FILE.png]</code> to inspect the pairs or save all four rows as a PNG. Use <code>pour palette-diff &lt;board-a&gt; &lt;board-b&gt;</code> to find each color’s closest match on another board.</p>
+      <pre id="color-vision-commands"><code>pour palette studio --cvd
+pour palette studio --cvd --out cvd.png
+pour palette-diff studio print</code></pre>
+      <p>Both commands are available to copy from the tab. Replace <code>&lt;other&gt;</code> in the comparison command with your second board’s slug.</p>
       <h3 id="audit">Check a board before sharing</h3>
       <p>In Pour v1.5, open <strong>Palette</strong> → <strong>Specimen</strong> on a board. The <strong>Accessibility check</strong> counts distinct swatches across the board before Pour groups similar colors. It names colors that fall below WCAG 2.1 AA for normal text on both Paper and Obsidian and points out pairs that look alike.</p>
       <p>Choose <strong>Copy audit command</strong> and run it in a library containing that board. The full report also flags missing captions, sources and broken flow steps.</p>
@@ -234,7 +241,8 @@ pour serve --port 4190</code></pre>
       <p>The <a href="https://github.com/wlkr-si/pour/blob/main/docs/self-hosting.md">self-hosting guide</a> covers release installation, a Linux service, GitHub Pages and Cloudflare Pages.</p>
       <p>Once the files are live, <a href="/docs/protocol.html#verify-node">check the public node</a>. To keep a copy of another creator’s originals, <a href="/docs/protocol.html#mirror">mirror their node</a>.</p>
       <h2 id="agents">Work with a coding agent</h2>
-      <p>Pour v1.5 includes <a href="/docs/agents.html#mcp">57 MCP tools</a>. Ask an agent to check your board with <code>audit_board</code>, preview an offline copy with <code>export_single_file_board</code> or read a typeface’s details with <code>inspect_font</code>.</p>
+      <p>Pour v1.6 includes <a href="/docs/agents.html#mcp">59 MCP tools</a>. Ask an agent to find color collisions with <a href="/docs/agents.html#color-vision"><code>simulate_palette_cvd</code></a> or compare two boards with <a href="/docs/agents.html#palette-diff"><code>diff_palettes</code></a>.</p>
+      <p>Use <code>audit_board</code> to check a board, <code>export_single_file_board</code> to preview an offline copy or <code>inspect_font</code> to read a typeface’s details.</p>
       <p>For a custom export, choose from <a href="/docs/agents.html#recipes">14 bundled Psychoscript recipes</a>. Try <code>svg-palette.js</code> for a swatch sheet, <code>css-theme.js</code> for light and dark colors, or <code>design-brief.js</code> and <code>taste-report.js</code> for Markdown reports.</p>
       <p><a href="/docs/protocol.html">Connect your domain and handle →</a></p>
     </article>

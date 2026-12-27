@@ -229,7 +229,7 @@ function copyButton(label, value, cls, key, title) {
 }
 const weightedSwatch = s => s.weight == null || Number.isFinite(s.weight) && s.weight > 0
 const labDistanceSquared = (u, v) => (u[0]-v[0])**2 + (u[1]-v[1])**2 + (u[2]-v[2])**2
-function unifiedPalette(items) {
+function unifiedPalette(items, count = 8) {
   const photos = items.some(item => itemKind(item) === "save" && Array.isArray(item.palette) && item.palette.some(validSwatch))
   const samples = new Map()
   for (const item of items) {
@@ -246,7 +246,7 @@ function unifiedPalette(items) {
   const points = [...samples.values()]
   if (!points.length) return []
   const centers = [points[0]]
-  while (centers.length < Math.min(points.length, 8)) {
+  while (centers.length < Math.min(points.length, count)) {
     let farthest, best = -1
     for (const p of points) {
       const d = labDistanceSquared(p.lab, centers.at(-1).lab)
@@ -287,12 +287,22 @@ function unifiedPalette(items) {
   }
   return centers.filter(c => c.members?.size).sort((a,b) => a.lab[0] - b.lab[0] || a.hex.localeCompare(b.hex))
 }
-function luminance(hex) {
-  const [r,g,b] = hex.slice(1).match(/../g).map(v => {
+function linearRgb(hex) {
+  return hex.slice(1).match(/../g).map(v => {
     const channel = parseInt(v, 16) / 255
     return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4
   })
+}
+function luminance(hex) {
+  const [r,g,b] = linearRgb(hex)
   return .2126*r + .7152*g + .0722*b
+}
+function srgbHex(channels) {
+  return "#" + channels.map(channel => {
+    const v = Math.max(0, Math.min(1, channel))
+    const value = v <= .0031308 ? 12.92*v : 1.055*v ** (1/2.4) - .055
+    return Math.round(value*255).toString(16).padStart(2, "0")
+  }).join("")
 }
 const auditPaper = "#F5F4F1", auditObsidian = "#181817"
 function contrastRatio(light, base) {
@@ -366,10 +376,7 @@ function gamutHex(l, c, h) {
     }
     c = low
   }
-  return "#" + rgb(c).map(v => {
-    const value = v <= .0031308 ? 12.92*v : 1.055*v ** (1/2.4) - .055
-    return Math.round(Math.max(0, Math.min(1, value))*255).toString(16).padStart(2, "0")
-  }).join("")
+  return srgbHex(rgb(c))
 }
 const schemes = {
   complementary:[0,180], analogous:[-30,0,30], triadic:[0,120,240], split:[0,150,210], ramp:[]
@@ -622,6 +629,98 @@ function paletteAudit(items) {
   }
   return section
 }
+const machado = {
+  Protanopia: [
+     .152286,  1.052583, -.204868,
+     .114503,   .786281,  .099216,
+    -.003882,  -.048116, 1.051998
+  ],
+  Deuteranopia: [
+     .367322,  .860646, -.227968,
+     .280085,  .672501,  .047413,
+    -.011820,  .042940,  .968881
+  ],
+  Tritanopia: [
+    1.255528, -.076749, -.178779,
+    -.078411,  .930809,  .147602,
+     .004733,  .691367,  .303900
+  ]
+}
+function simulateColorVision(samples) {
+  const normal = samples.map(s => s.hex.toLowerCase())
+  const rows = [{name:"Normal", colors:normal, marked:new Set()}]
+  const rgb = samples.map(s => linearRgb(s.hex))
+  const collisions = []
+  for (const [name, matrix] of Object.entries(machado)) {
+    const colors = rgb.map(([r,g,b]) => srgbHex([0,3,6].map(i => matrix[i]*r + matrix[i+1]*g + matrix[i+2]*b)))
+    const simulated = colors.map(lab)
+    const marked = new Set()
+    for (let i = 0; i < samples.length; i++) {
+      for (let j = i + 1; j < samples.length; j++) {
+        if (Math.sqrt(labDistanceSquared(samples[i].lab, samples[j].lab)) < .08) continue
+        if (Math.sqrt(labDistanceSquared(simulated[i], simulated[j])) < .05) {
+          marked.add(i)
+          marked.add(j)
+          collisions.push({name, a:normal[i], b:normal[j]})
+        }
+      }
+    }
+    rows.push({name, colors, marked})
+  }
+  return {rows, collisions}
+}
+function colorVisionPanel(board) {
+  const samples = unifiedPalette(board.items, 5)
+  if (!samples.length) return el("p", "muted", "No visible colors in this board.")
+  const {rows, collisions} = simulateColorVision(samples)
+  const panel = el("div", "color-vision")
+  const chart = el("div", "cvd-chart")
+  chart.style.setProperty("--samples", samples.length)
+  const paper = luminance(auditPaper), obsidian = luminance(auditObsidian)
+  for (const {name, colors, marked} of rows) {
+    const row = el("figure", "cvd-row")
+    row.append(el("figcaption", "", name))
+    for (const [index, hex] of colors.entries()) {
+      const swatch = el("code", "", hex.slice(1))
+      swatch.title = hex
+      swatch.style.backgroundColor = hex
+      const light = luminance(hex)
+      swatch.style.color = contrastRatio(light, obsidian) >= contrastRatio(light, paper) ? auditObsidian : auditPaper
+      if (marked.has(index)) {
+        const marker = el("span", "cvd-marker")
+        marker.setAttribute("role", "img")
+        marker.setAttribute("aria-label", "Collision")
+        swatch.append(marker)
+      }
+      row.append(swatch)
+    }
+    chart.append(row)
+  }
+  const count = collisions.length
+  const report = el("div", "cvd-report")
+  report.append(el("h3", "", count + " CVD collision" + (count === 1 ? "" : "s") + (count ? " detected" : "")))
+  for (const {name, a, b} of collisions) {
+    const pair = el("p")
+    pair.append(el("code", "", a), " and ", el("code", "", b), " look alike with " + name.toLowerCase() + ".")
+    report.append(pair)
+  }
+  panel.append(chart, report)
+  if (validSlug(slug)) {
+    const actions = el("div", "palette-actions")
+    for (const [key, title, command] of [
+      ["copy-cvd-command", "Copy color vision card command", "pour palette " + slug + " --cvd --out cvd.png"],
+      ["copy-palette-diff-command", "Copy palette comparison command", "pour palette-diff " + slug + " <other>"]
+    ]) {
+      const line = el("div", "palette-command")
+      const button = copyButton("Copy", command, "", key, title)
+      button.setAttribute("aria-live", "polite")
+      line.append(el("code", "", command), button)
+      actions.append(line)
+    }
+    panel.append(actions)
+  }
+  return panel
+}
 function paletteButton(board, samples) {
   const dialog = el("dialog")
   dialog.id = "board-palette"
@@ -671,27 +770,46 @@ function paletteButton(board, samples) {
     close.setAttribute("aria-keyshortcuts", "Escape")
     header.append(title, el("span", "muted", board.title || slug), close)
     const modes = el("div", "actions palette-modes")
-    modes.setAttribute("role", "group")
+    modes.setAttribute("role", "tablist")
     modes.setAttribute("aria-label", "Palette view")
+    modes.onkeydown = event => {
+      const tabs = [...modes.querySelectorAll("button:enabled")]
+      const index = tabs.indexOf(event.target)
+      const next = {ArrowLeft:(index + tabs.length - 1) % tabs.length, ArrowRight:(index + 1) % tabs.length,
+        Home:0, End:tabs.length - 1}[event.key]
+      if (next == null) return
+      event.preventDefault()
+      tabs[next].focus({preventScroll:true})
+      tabs[next].click()
+    }
     dialog.append(header, modes)
     const views = new Map()
     function mode(name, buildPanel) {
+      const key = "palette-" + name.toLowerCase().replaceAll(" ", "-")
+      const panel = el("div")
+      panel.id = key + "-panel"
+      panel.setAttribute("role", "tabpanel")
+      panel.setAttribute("aria-labelledby", key)
       const button = action(name, () => {
-        if (!views.has(button)) {
-          const panel = buildPanel()
-          views.set(button, panel)
-          dialog.append(panel)
+        if (!panel.childElementCount) panel.append(buildPanel())
+        for (const [tab, view] of views) {
+          tab.setAttribute("aria-selected", tab === button)
+          view.hidden = tab !== button
         }
-        for (const view of modes.children) view.setAttribute("aria-pressed", view === button)
-        for (const [view, panel] of views) panel.hidden = view !== button
         dialog.scrollTop = 0
-      }, "", "palette-" + name.toLowerCase())
+      }, "", key)
+      button.id = key
+      button.setAttribute("role", "tab")
+      button.setAttribute("aria-controls", panel.id)
+      views.set(button, panel)
       modes.append(button)
+      dialog.append(panel)
       return button
     }
     const specimen = mode("Specimen", specimenPanel)
     mode("Harmonies", () => harmonyPanel(board, samples, dialog)).disabled = !samples.length
     mode("Taste", () => tastePanel(board, samples))
+    mode("Color vision", () => colorVisionPanel(board))
     specimen.click()
   }
   $("exporter").before(dialog)
@@ -1477,6 +1595,10 @@ if (!embedded) quickJump(add => {
       palette.click()
       document.querySelector('[data-key="palette-taste"]').click()
     }, "Stats moods orientation cameras sources")
+    add("Action", "Color vision", "palette-color-vision", () => {
+      palette.click()
+      $("palette-color-vision").click()
+    }, "Palette CVD collisions protanopia deuteranopia tritanopia")
   }
   if (hasFilters()) add("Action", "Clear filters", "clear-filters", resetFilters)
   for (const button of $("filters").querySelectorAll("[data-filter]")) {

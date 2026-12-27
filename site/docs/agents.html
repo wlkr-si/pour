@@ -145,6 +145,15 @@ pour following --status --json</code></pre>
       <pre id="inspect-palette"><code>pour palette studio --count 8 --json
 pour palette studio --count 8 --out card.png --theme dark --json</code></pre>
       <p>The palette card’s <code>contrast_paper</code> and <code>contrast_obsidian</code> use <code>#F7F6F3</code> and <code>#0B0B0C</code>. Use the unrounded ratios for WCAG 2.1 text ratings. AAA starts at 7:1, AA at 4.5:1 and AA for large text at 3:1. The <a href="#recipes">contrast audit recipe</a> compares the swatches with each other.</p>
+      <h3 id="color-vision">Find color vision collisions</h3>
+      <p>Give <code>simulate_palette_cvd</code> a regular or smart board slug as <code>board</code>. The CLI equivalent is <code>pour palette &lt;board&gt; --cvd [--out FILE.png]</code>. The default <code>count</code> of 5 matches the <a href="/docs/#color-vision">Color vision tab</a>. Choose 5 to 8 for a custom report.</p>
+      <pre id="simulate-palette"><code>pour palette studio --cvd --json
+pour palette studio --cvd --out cvd.png --theme light --dry-run --json</code></pre>
+      <p>Compare <code>normal</code> with the full-severity Machado simulations in <code>protanopia</code>, <code>deuteranopia</code> and <code>tritanopia</code>. Each row keeps the same swatch order. A pair counts once per mode when its OkLab distance falls from at least 0.08 to below 0.05. Read <code>collision_count</code> and check <code>collisions</code> for the mode, original and simulated hex codes and distances. Remove <code>--dry-run</code> to write the 1600 × 900 PNG.</p>
+      <h3 id="palette-diff">Compare palettes offline</h3>
+      <p>Run <code>pour palette-diff &lt;board-a&gt; &lt;board-b&gt;</code> or pass <code>board_a</code> and <code>board_b</code> to <code>diff_palettes</code>. Either board can be a local slug, a smart board or a cached <code>@handle/slug</code>.</p>
+      <pre id="compare-palettes"><code>pour palette-diff studio print --json</code></pre>
+      <p>Read <code>pairs</code> and <code>reverse_pairs</code> for nearest matches in both directions. Pour averages the two mean OkLab distances to get <code>distance</code>. Identical palettes score 1 for <code>similarity</code>. A distance of 0.5 or more scores 0. The lightness, chroma and warm-share changes are board B minus board A.</p>
       <h3 id="harmonies">Match a color harmony</h3>
       <p>In v0.9, the MCP tool <code>color_harmony</code> accepts a hex code or board slug as <code>source</code>. Set <code>scheme</code> to a <a href="/docs/#harmonies">harmony scheme</a> and optionally scope matches with <code>board</code>.</p>
       <pre id="inspect-harmony"><code>pour harmony '#dc1f3a' --scheme triadic --board studio --json</code></pre>
@@ -234,7 +243,7 @@ pour recipe studio "$recipes/css-theme.js" --out studio.css</code></pre>
 pour window press tab-flows
 pour window tree --json</code></pre>
       <h2 id="mcp">Connect over MCP</h2>
-      <p>Pour v1.5 exposes 57 MCP tools, including <a href="#audit"><code>audit_board</code></a>, <a href="#single-file"><code>export_single_file_board</code></a> and <a href="#font"><code>inspect_font</code></a>. Use <code>tools/list</code> to inspect the names and input schemas in your installed version.</p>
+      <p>Pour v1.6 exposes 59 MCP tools. The two new tools are <a href="#color-vision"><code>simulate_palette_cvd</code></a> and <a href="#palette-diff"><code>diff_palettes</code></a>. Use <code>tools/list</code> to inspect the names and input schemas in your installed version.</p>
       <p>The client starts <code>pour mcp</code> over standard input and output. It needs access to the Pour executable and your library. Use a separate <code>POUR_HOME</code> if you want to share only a subset of references.</p>
       <h3>Codex</h3>
       <pre id="codex"><code>codex mcp add pour -- pour mcp</code></pre>
