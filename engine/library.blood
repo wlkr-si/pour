@@ -279,6 +279,7 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
         "related" => related_command(root,a)?,
         "harmony" => harmony_command(root,a)?,
         "palette" => palette_command(root,a,false)?,
+        "palette-diff" => palette_diff_command(root,a)?,
         "sheet" => sheet(root,a,view_board(root,a.word(1))?,.None)?,
         "recipe" => recipe(root,a)?,
         "pin" => pin(root,a)?,
@@ -306,7 +307,7 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
 priv fn read_only(a: Args) -> bool {
     let cmd = a.word(0)
     if cmd == "trash" { return a.word(1) == "list" }
-    if cmd == "portfolio" || cmd == "audit" { return true }
+    if cmd == "portfolio" || cmd == "audit" || cmd == "palette-diff" { return true }
     if cmd == "styleguide" { return a.word(1) == "sheet" }
     if cmd == "cluster" { return !a.opts.contains("--apply-sections") }
     if cmd == "starter-pack" || cmd == "export" || cmd == "backup" || cmd == "harmony" || cmd == "related" || cmd == "stats" { return true }
@@ -328,7 +329,7 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
     if root.is_empty() || root == "/" { fail refused("Choose a private library directory") }
     let cmd = a.word(0)
     if cmd == "backup" && a.word(1) != "create" { return backup_read(a)? }
-    if cmd == "palette" && (!pour.slug(a.word(1)) || (!std.sys.Fs.exists("$root/boards/${a.word(1)}/board.json")? && std.sys.Fs.exists(a.word(1))?)) {
+    if cmd == "palette" && !a.opts.contains("--cvd") && (!pour.slug(a.word(1)) || (!std.sys.Fs.exists("$root/boards/${a.word(1)}/board.json")? && std.sys.Fs.exists(a.word(1))?)) {
         return palette_command(root,a,true)?
     }
     if cmd == "verify-node" { return verify_node(a)? }
@@ -353,7 +354,7 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
         return export_site(root,a)?
     }
     if cmd == "version" { return "{\"version\":\"${pour.VERSION}\"}" }
-    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status history trash list profile snapshot create|list|diff|restore board create|edit|list|show|cover|publish|delete|restore|purge save [--from-list FILE] annotate import backup create|verify|restore bundle create|import merge watch clip-url crawl diff note styleguide FILE|sheet flow create|add-step|edit-step|move-step|show|sheet tag add|remove|list|rename section list|rename move copy dedupe doctor gc item delete|restore|purge search similar reindex serve export --static|--tokens|--markdown|--single-file audit font sheet portfolio palette harmony cluster related stats follow following starter-pack create|follow sync verify-node repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
+    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status history trash list profile snapshot create|list|diff|restore board create|edit|list|show|cover|publish|delete|restore|purge save [--from-list FILE] annotate import backup create|verify|restore bundle create|import merge watch clip-url crawl diff note styleguide FILE|sheet flow create|add-step|edit-step|move-step|show|sheet tag add|remove|list|rename section list|rename move copy dedupe doctor gc item delete|restore|purge search similar reindex serve export --static|--tokens|--markdown|--single-file audit font sheet portfolio palette [--cvd] palette-diff harmony cluster related stats follow following starter-pack create|follow sync verify-node repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
     if cmd == "status" || (a.dry && cmd == "init") { return dispatch(root, a)? }
     if cmd == "init" && !std.sys.Fs.exists(root)? {
         std.sys.Fs.make_dir_all(std.path.parent(root) ?? ".")?
@@ -368,7 +369,7 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
         return std.sys.Fs.with_lock("$root/run/follow.lock",.ExclusiveNonBlocking,|| -> str { sync_peers(root,a)? })?
     }
     let mode: std.os.FlockMode = if a.dry || read_only(a) { .SharedNonBlocking } else { .ExclusiveNonBlocking }
-    if (cmd == "trash" && read_only(a)) || cmd == "audit" || cmd == "export" && a.opts.contains("--single-file") {
+    if (cmd == "trash" && read_only(a)) || cmd == "audit" || cmd == "palette-diff" || cmd == "export" && a.opts.contains("--single-file") {
         if !present("$root/.lock",false)? { return dispatch(root,a)? }
         let fd = std.sys.Fs.open("$root/.lock",.ReadNonBlockNoFollow)?
         defer std.sys.Fs.close_quiet(move fd)

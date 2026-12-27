@@ -436,13 +436,18 @@ priv fn contrast_badge(font: Map<u32,Glyph>, x: u64, ratio: f64, light: bool, ed
     badge
 }
 
-priv fn specimen_card(title: str, colors: Vec<pour.Specimen>, theme: Paper) -> Vec<u8> fails { Problem } {
-    let font = lettering()?
-    let edge = if theme.page == "#0B0B0C" { "#3D3D40" } else { "#C9C5BB" }
+priv fn specimen_header(font: Map<u32,Glyph>, title: str, theme: Paper) -> str {
     let art = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1600\" height=\"900\"><rect width=\"1600\" height=\"900\" fill=\"${theme.page}\"/>"
     art.push(label(font,title,64,121,78,1180,theme.ink))
     art.push("<g transform=\"translate(1376 72) scale(0.9)\"><path fill=\"${theme.ink}\" d=\"M16 0h24v32H15V1h1z\"/><path fill=\"#98904A\" d=\"M16 0v56H0V16A16 16 0 0 1 16 0z\"/></g>")
     art.push(label(font,"Pour",1426,121,52,110,theme.ink))
+    art
+}
+
+priv fn specimen_card(title: str, colors: Vec<pour.Specimen>, theme: Paper) -> Vec<u8> fails { Problem } {
+    let font = lettering()?
+    let edge = if theme.page == "#0B0B0C" { "#3D3D40" } else { "#C9C5BB" }
+    let art = specimen_header(font,title,theme)
     for i in 0..colors.len() {
         let x = 64+1472*i/colors.len()
         let w = 64+1472*(i+1)/colors.len()-x
@@ -465,6 +470,56 @@ priv fn specimen_card(title: str, colors: Vec<pour.Specimen>, theme: Paper) -> V
     image.png_encode(canvas) ?? { fail failed("Cannot encode palette PNG") }
 }
 
+priv fn cvd_row(font: Map<u32,Glyph>, mode: str, colors: Vec<pour.CvdSwatch>, palette: pour.CvdPalette, y: u64, theme: Paper) -> str {
+    let art = label(font,pour.capitalized(mode),64,y+80,32,218,theme.ink)
+    for i in 0..colors.len() {
+        let x = 304+1232*i/colors.len()
+        let w = 304+1232*(i+1)/colors.len()-x
+        let c = colors[i]
+        art.push("<rect x=\"$x\" y=\"$y\" width=\"$w\" height=\"140\" fill=\"${c.hex}\"/>")
+        art.push(label(font,c.hex,x+18,y+116,26,w-32,c.ink))
+        let hex = palette.normal[i].hex
+        if palette.collisions.any({ pair => pair.mode == mode && (pair.a_hex == hex || pair.b_hex == hex) }) {
+            art.push("<circle cx=\"${x+24}\" cy=\"${y+24}\" r=\"6\" fill=\"${c.ink}\"/>")
+        }
+    }
+    art
+}
+
+priv fn cvd_card(title: str, data: pour.CvdPalette, theme: Paper) -> Vec<u8> fails { Problem } {
+    let font = lettering()?
+    let art = specimen_header(font,title,theme)
+    art.push(cvd_row(font,"normal",data.normal,data,172,theme))
+    art.push(cvd_row(font,"protanopia",data.protanopia,data,324,theme))
+    art.push(cvd_row(font,"deuteranopia",data.deuteranopia,data,476,theme))
+    art.push(cvd_row(font,"tritanopia",data.tritanopia,data,628,theme))
+    let edge = if theme.page == "#0B0B0C" { "#3D3D40" } else { "#C9C5BB" }
+    art.push("<rect x=\"64\" y=\"797\" width=\"1472\" height=\"1\" fill=\"$edge\"/>")
+    art.push(label(font,"Color vision specimen",64,851,25,560,theme.ink))
+    let n = data.collision_count
+    let status = if n == 0 { "0 CVD collisions" } else if n == 1 { "1 CVD collision detected" } else { "$n CVD collisions detected" }
+    let x = 1536-measure(font,status,25)
+    if n > 0 { art.push("<circle cx=\"${x-20}\" cy=\"842\" r=\"6\" fill=\"${theme.ink}\"/>") }
+    art.push(label(font,status,x,851,25,780,theme.ink))
+    art.push("</svg>")
+    image.png_encode(rendered(art)?) ?? { fail failed("Cannot encode CVD specimen PNG") }
+}
+
+@derive(std.Json)
+priv struct CvdReport {
+    board: str
+    changed: bool
+    dry_run: bool
+    @std.Json(flatten: true)
+    palette: pour.CvdPalette
+    @std.Json(omit_empty: true)
+    file: str = ""
+    @std.Json(omit_empty: true)
+    width: Option<u64> = .None
+    @std.Json(omit_empty: true)
+    height: Option<u64> = .None
+}
+
 priv fn file_palette(path: str, count: u64) -> Vec<pour.Swatch> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     let bytes = disk_bytes(path,PART_LIMIT)?
     let caps = image.Caps { max_pixels:40_000_000 }
@@ -484,7 +539,12 @@ priv fn palette_command(root: str, a: Args, from_file: bool) -> str needs { std.
     let count = std.num.parse_u64(a.opt("count","5")) ?? 0
     if a.words.len() != 2 || source.is_empty() || count < 5 || count > 8 { fail usage("Use palette BOARD_OR_IMAGE [--count 5..8] [--out FILE.png]") }
     if output && !std.text.ascii_lower_str(path).ends_with(".png") { fail usage("Choose a PNG destination") }
-    let theme = paper_theme(a)?
+    let cvd = a.opts.contains("--cvd")
+    if cvd && (a.yes || !a.steps.is_empty() || a.opts.keys_view().any({ k => k != "--cvd" && k != "--out" && k != "--theme" && k != "--count" && k != "--replace" })) {
+        fail usage("Use palette BOARD --cvd [--count 5..8] [--out FILE.png] [--theme dark|light] [--replace]")
+    }
+    if cvd && !output && a.opts.contains("--replace") { fail usage("Use --replace with --out") }
+    let theme = if cvd { poster_theme(a)? } else { paper_theme(a)? }
     let exists = output && present(path,false)?
     if exists && !a.opts.contains("--replace") { fail refused("Use --replace to overwrite the PNG") }
     let title = std.path.file_name(source) ?? source.clone()
@@ -501,6 +561,15 @@ priv fn palette_command(root: str, a: Args, from_file: bool) -> str needs { std.
             check_hash(item.hash)?
             samples = file_palette("$root/thumbs/${item.hash}_400.png",count) ?? samples
         }
+    }
+    if cvd {
+        let palette = pour.simulate_palette_cvd(samples)
+        if palette.normal.is_empty() { fail refused("No visible colors in this board") }
+        if output && !a.dry { write_png(path,cvd_card(title,palette,theme)?,exists)? }
+        return std.json.encode(CvdReport {
+            board:source,changed:output,dry_run:a.dry,palette,file:path,
+            width:if output { .Some(1600) } else { .None },height:if output { .Some(900) } else { .None },
+        })
     }
     let colors = pour.specimens(samples)
     if colors.is_empty() { fail refused("No visible colors in this source") }

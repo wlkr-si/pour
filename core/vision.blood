@@ -232,3 +232,9 @@ pub fn specimens(colors: Vec<Swatch>) -> Vec<Specimen> {
     out.sort_by { x,y => if x.l < y.l { .Less } else if x.l > y.l { .Greater } else { x.hex.cmp(y.hex) } }
     out
 }
+
+priv fn visible_swatches(colors: Vec<Swatch>) -> Vec<Swatch> {
+    let out = [c.clone() for c in colors if c.weight > 0.0]
+    out.sort_by { x,y => if x.l < y.l { .Less } else if x.l > y.l { .Greater } else { x.hex.cmp(y.hex) } }
+    out
+}

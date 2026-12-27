@@ -552,6 +552,30 @@ priv fn cached_board(dir: str, slug: str) -> pour.Board needs { std.sys.Fs } fai
     b
 }
 
+@derive(std.Json)
+priv struct PaletteComparison {
+    board_a: str
+    board_b: str
+    changed: bool = false
+    dry_run: bool
+    @std.Json(flatten: true)
+    comparison: pour.PaletteDiff
+}
+
+priv fn palette_diff_command(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if a.words.len() != 3 || !a.opts.is_empty() || !a.steps.is_empty() || a.yes {
+        fail usage("Use palette-diff BOARD_A BOARD_B [--dry-run]")
+    }
+    let board_a = a.word(1)
+    let board_b = a.word(2)
+    let left = comparison_board(root,board_a)?
+    let right = comparison_board(root,board_b)?
+    let .Some(comparison) = pour.diff_palettes(pour.unified_palette(left.items,5),pour.unified_palette(right.items,5)) else {
+        fail refused("Choose two boards with visible colors")
+    }
+    std.json.encode(PaletteComparison { board_a,board_b,dry_run:a.dry,comparison })
+}
+
 priv fn diff_boards(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     if a.words.len() != 3 { fail usage("Choose two boards to compare") }
     let left = comparison_board(root,a.word(1))?

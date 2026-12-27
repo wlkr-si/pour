@@ -101,3 +101,75 @@ pub fn diff(a: Board, b: Board) -> BoardDiff {
         items:changes([it.hash.clone() for it in a.items],[it.hash.clone() for it in b.items]),
     }
 }
+
+@derive(std.Json)
+pub struct PalettePair {
+    pub from_hex: str
+    pub to_hex: str
+    pub delta_oklab: f64
+}
+
+@derive(std.Json)
+pub struct PaletteDiff {
+    pub distance: f64
+    pub similarity: f64
+    pub delta_l: f64
+    pub delta_c: f64
+    pub delta_warm_share: f64
+    pub shared_moods: Vec<str>
+    pub pairs: Vec<PalettePair>
+    pub reverse_pairs: Vec<PalettePair>
+}
+
+priv struct PaletteMeans {
+    l: f64 = 0.0
+    c: f64 = 0.0
+    warm: f64 = 0.0
+    moods: Vec<str> = []
+}
+
+priv fn palette_means(colors: Vec<Swatch>) -> PaletteMeans {
+    let means = PaletteMeans {}
+    for c in specimens(colors) {
+        means.l += c.l
+        means.c += c.c
+        means.moods.push(c.mood.clone())
+    }
+    for c in colors {
+        if matches_mood([c.clone()],"warm") { means.warm += 1.0 }
+    }
+    let n = colors.len().to_f64()
+    means.l /= n
+    means.c /= n
+    means.warm /= n
+    means
+}
+
+priv fn nearest_pairs(a: Vec<Swatch>, b: Vec<Swatch>, mut pairs: Vec<PalettePair>) -> f64 {
+    let total = 0.0
+    for d in drift(a,b) {
+        let .Some(to) = d.nearest else { continue }
+        let .Some(delta) = d.delta_e else { continue }
+        pairs.push(PalettePair { from_hex:d.hex.clone(),to_hex:to.clone(),delta_oklab:delta })
+        total += delta
+    }
+    total / a.len().to_f64()
+}
+
+pub fn diff_palettes(left: Vec<Swatch>, right: Vec<Swatch>) -> Option<PaletteDiff> {
+    let a = visible_swatches(left)
+    let b = visible_swatches(right)
+    if a.is_empty() || b.is_empty() { return .None }
+    let x = palette_means(a)
+    let y = palette_means(b)
+    let pairs: Vec<PalettePair> = []
+    let reverse_pairs: Vec<PalettePair> = []
+    let forward = nearest_pairs(a,b,mut pairs)
+    let reverse = nearest_pairs(b,a,mut reverse_pairs)
+    let d = (forward+reverse)/2.0
+    .Some(PaletteDiff {
+        distance:d,similarity:std.num.clamp(1.0-d/0.5,0.0,1.0),
+        delta_l:y.l-x.l,delta_c:y.c-x.c,delta_warm_share:y.warm-x.warm,
+        shared_moods:changes(x.moods,y.moods).shared,pairs,reverse_pairs,
+    })
+}

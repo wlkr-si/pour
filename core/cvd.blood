@@ -1,0 +1,99 @@
+namespace pour
+
+@derive(std.Json)
+pub struct CvdSwatch {
+    pub hex: str
+    pub ink: str
+    pub contrast_ink: f64
+}
+
+@derive(std.Json)
+pub struct Collision {
+    pub mode: str
+    pub a_hex: str
+    pub b_hex: str
+    pub sim_a: str
+    pub sim_b: str
+    pub normal_delta: f64
+    pub sim_delta: f64
+}
+
+@derive(std.Json)
+pub struct CvdPalette {
+    pub normal: Vec<CvdSwatch>
+    pub protanopia: Vec<CvdSwatch>
+    pub deuteranopia: Vec<CvdSwatch>
+    pub tritanopia: Vec<CvdSwatch>
+    pub collisions: Vec<Collision>
+    pub collision_count: u64
+}
+
+priv fn cvd_swatch(hex: str, r: u8, g: u8, b: u8) -> CvdSwatch {
+    let y = luminance(r,g,b)
+    let dark = contrast(y,luminance(11,11,12))
+    let light = contrast(y,luminance(247,246,243))
+    if std.num.max(dark,light) >= 4.5 {
+        return CvdSwatch { hex:hex.clone(),ink:if dark >= light { "#0B0B0C" } else { "#F7F6F3" },contrast_ink:std.num.max(dark,light) }
+    }
+    let black = contrast(y,0.0)
+    let white = contrast(y,1.0)
+    CvdSwatch { hex:hex.clone(),ink:if black >= white { "#000000" } else { "#FFFFFF" },contrast_ink:std.num.max(black,white) }
+}
+
+priv fn machado(mode: str, matrix: [f64; 9], normal: Vec<Swatch>, rgb: Vec<LinearRgb>, mut collisions: Vec<Collision>) -> Vec<CvdSwatch> {
+    let row: Vec<CvdSwatch> = []
+    let simulated: Vec<Swatch> = []
+    for v in rgb {
+        let r = srgb_byte(matrix[0]*v.red + matrix[1]*v.green + matrix[2]*v.blue)
+        let g = srgb_byte(matrix[3]*v.red + matrix[4]*v.green + matrix[5]*v.blue)
+        let b = srgb_byte(matrix[6]*v.red + matrix[7]*v.green + matrix[8]*v.blue)
+        let c = swatch(r,g,b)
+        row.push(cvd_swatch(c.hex,r,g,b))
+        simulated.push(c)
+    }
+    for i in 0..normal.len() {
+        for j in (i+1)..normal.len() {
+            let normal_delta = distance(normal[i],normal[j])
+            if normal_delta < 0.08 { continue }
+            let sim_delta = distance(simulated[i],simulated[j])
+            if sim_delta < 0.05 {
+                collisions.push(Collision {
+                    mode:mode.clone(),a_hex:normal[i].hex.clone(),b_hex:normal[j].hex.clone(),
+                    sim_a:simulated[i].hex.clone(),sim_b:simulated[j].hex.clone(),normal_delta,sim_delta,
+                })
+            }
+        }
+    }
+    row
+}
+
+pub fn simulate_palette_cvd(colors: Vec<Swatch>) -> CvdPalette {
+    let normal: Vec<CvdSwatch> = []
+    let samples: Vec<Swatch> = []
+    let rgb: Vec<LinearRgb> = []
+    for c in visible_swatches(colors) {
+        if c.hex.len() != 7 || !c.hex.starts_with("#") { continue }
+        let bytes = std.enc.hex_decode_vec(c.hex[1..7]) ?? { continue }
+        if bytes.len() != 3 { continue }
+        samples.push(c.clone())
+        normal.push(cvd_swatch(c.hex,bytes[0],bytes[1],bytes[2]))
+        rgb.push(LinearRgb { red:linear(bytes[0]),green:linear(bytes[1]),blue:linear(bytes[2]) })
+    }
+    let collisions: Vec<Collision> = []
+    let protanopia = machado("protanopia",[
+         0.152286,  1.052583, -0.204868,
+         0.114503,  0.786281,  0.099216,
+        -0.003882, -0.048116,  1.051998,
+    ],samples,rgb,mut collisions)
+    let deuteranopia = machado("deuteranopia",[
+         0.367322,  0.860646, -0.227968,
+         0.280085,  0.672501,  0.047413,
+        -0.011820,  0.042940,  0.968881,
+    ],samples,rgb,mut collisions)
+    let tritanopia = machado("tritanopia",[
+         1.255528, -0.076749, -0.178779,
+        -0.078411,  0.930809,  0.147602,
+         0.004733,  0.691367,  0.303900,
+    ],samples,rgb,mut collisions)
+    CvdPalette { normal,protanopia,deuteranopia,tritanopia,collision_count:collisions.len(),collisions }
+}
