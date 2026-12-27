@@ -23,6 +23,7 @@ mod peers;
 mod phone;
 mod portfolio;
 mod profile;
+mod sample;
 mod screens;
 mod search;
 mod share;

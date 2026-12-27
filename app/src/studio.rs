@@ -1,7 +1,7 @@
 use crate::{
     Pour, activity, board,
     brand::*,
-    cluster, color, diff, digest, duplicates, font, health, palette, profile, snapshots, starter, taste, taxonomy, trash,
+    cluster, color, diff, digest, duplicates, font, health, palette, profile, sample, snapshots, starter, taste, taxonomy, trash,
     view::{link, notice},
 };
 use rune::{El, Tx, col, row};
@@ -21,6 +21,7 @@ pub enum Studio {
     Palette(Box<palette::Studio>),
     Color(Box<color::Inspector>),
     Font(Box<font::Inspector>),
+    Sample(Box<sample::Inspector>),
     Taste(Box<taste::Taste>),
     Digest(Box<digest::Digest>),
     Cluster(Box<cluster::Studio>),
@@ -70,6 +71,7 @@ impl Pour {
                         | Studio::Palette(_)
                         | Studio::Color(_)
                         | Studio::Font(_)
+                        | Studio::Sample(_)
                         | Studio::Taste(_)
                         | Studio::Digest(_)
                         | Studio::Cluster(_)
@@ -150,6 +152,7 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
         Studio::Taxonomy(_) => ("taxonomy", "Manage tags & sections"),
         Studio::Palette(_) => ("palette", "Palette studio"),
         Studio::Color(_) => ("color", "Color inspector"),
+        Studio::Sample(_) => ("sample", "Image sampler"),
         Studio::Font(_) => ("font", "Font inspector"),
         Studio::Taste(_) => ("taste", "Library taste"),
         Studio::Digest(_) => ("digest", "Weekly digest"),
@@ -172,7 +175,7 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
         });
     }
     let close = link(k, format!("{key}-close"), "Close", false, |s, _| s.close_studio());
-    let close = if matches!(studio, Studio::Color(_) | Studio::Font(_)) { close } else { close.autofocus() };
+    let close = if matches!(studio, Studio::Color(_) | Studio::Font(_) | Studio::Sample(_)) { close } else { close.autofocus() };
     if matches!(studio, Studio::Health(_) | Studio::Activity(_)) {
         let width = w.min(408.);
         panel = panel
@@ -207,6 +210,9 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
     }
     if let Studio::Color(c) = studio {
         heading = heading.child(color::controls(s, c, k));
+    }
+    if let Studio::Sample(i) = studio {
+        heading = heading.child(sample::controls(s, i, k, width));
     }
     if let Studio::Font(f) = studio {
         heading = heading.child(font::controls(s, f, k, width));
@@ -244,6 +250,7 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
         Studio::Taste(t) => taste::view(s, t, k, width, h - 128., now),
         Studio::Digest(d) => digest::view(s, d, k, width, h - 128., now),
         Studio::Cluster(c) => cluster::view(s, c, k, width, h - 128.),
+        Studio::Sample(i) => sample::view(s, i, k, width, h - 128., now),
         Studio::Font(f) => font::view(s, f, k, width, h - 128., now),
         Studio::Color(c) => color::view(s, c, k, width, h - 128., now),
         Studio::Palette(p) => palette::view(s, p, k, width, h - 128., now),

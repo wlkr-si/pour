@@ -90,8 +90,8 @@ impl Exif {
         if model.to_lowercase().starts_with(&make.to_lowercase()) { model.into() } else { format!("{make} {model}").trim().to_owned() }
     }
 
-    pub fn caption(&self) -> String {
-        let mut parts = vec![self.camera()];
+    pub fn exposure(&self) -> String {
+        let mut parts = Vec::new();
         if let Some(mm) = self.focal_mm.filter(|&n| n > 0.) {
             parts.push(format!("{mm}mm"));
         }
@@ -101,6 +101,11 @@ impl Exif {
         if let Some(iso) = self.iso.filter(|&n| n > 0) {
             parts.push(format!("ISO {iso}"));
         }
+        parts.join(" · ")
+    }
+
+    pub fn caption(&self) -> String {
+        let mut parts = vec![self.camera(), self.exposure()];
         parts.extend([self.lens.clone(), self.taken_at.clone()].into_iter().flatten());
         parts.retain(|s| !s.trim().is_empty());
         parts.join(" · ")
@@ -322,7 +327,7 @@ fn exchange(socket: &Path, args: &[&str]) -> Option<Value> {
     let mut stream = UnixStream::connect(socket).ok()?;
     let timeout = Some(Duration::from_secs(match args.first().copied().unwrap_or_default() {
         "starter-pack" => 300,
-        "audit" | "color" | "font" | "import" | "contrast" | "palette-diff" | "export" | "deck" | "digest" | "facets" => 60,
+        "audit" | "color" | "font" | "sample" | "import" | "contrast" | "palette-diff" | "export" | "deck" | "digest" | "facets" => 60,
         "portfolio" | "trash" | "item" => 20,
         "board" if args.get(1) == Some(&"restore") => 20,
         "save" if args.get(1) == Some(&"--from-list") => 300,

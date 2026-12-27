@@ -84,6 +84,7 @@ name = "pour-app"
 version = "0.1.0"
 dependencies = [
  "rune",
+ "rune-sha",
  "rune-time",
  "serde",
  "serde_json",
@@ -593,6 +594,11 @@ dependencies = [
  "rune-spell",
  "rune-text",
 ]
+
+[[package]]
+name = "rune-sha"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=6e57ad774e94b3409cd24ba138678b43e7e9ff5a#6e57ad774e94b3409cd24ba138678b43e7e9ff5a"
 
 [[package]]
 name = "rune-shape"
