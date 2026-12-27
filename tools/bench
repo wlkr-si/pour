@@ -190,6 +190,14 @@ seconds, status = run("status", "--json", repeats=15)
 require(status["initialized"] and status["items"] == 0, "Expected an empty library")
 print(f"status --json median {seconds * 1000:.3f} ms")
 generate()
+source = Path("images", f"000 {subjects[0]}.png")
+seconds, report = run("sample", str(source), "--json", home="no-library", repeats=10)
+require(not report["changed"] and report["file"] == str(source) and report["format"] == "png" and
+        report["bytes"] == source.stat().st_size and (report["width"], report["height"]) == (480, 360) and
+        report["orientation"] == "landscape" and 0 < report["dhash"] < 2**64 and
+        len(report["swatches"]) == 5 and report["exif"] is None and not Path("no-library").exists(),
+        "Unexpected standalone image sample")
+print(f"Image sample median {seconds * 1000:.3f} ms (480 × 360 PNG, {len(report['swatches'])} swatches)")
 run("board", "create", "gallery")
 print("Importing 500 PNGs")
 seconds, report = run("import", "images", "--from", "folder", "--board", "gallery", "--json")
@@ -317,6 +325,22 @@ seconds, report = run("flow", "sheet", "sample", "study", "--out", "storyboard.p
 require(report["width"] == 2400 and report["items"] == len(screens) and report["palette"], "Unexpected storyboard report")
 check_png("storyboard.png", 2400, report["height"])
 print(f"Storyboard render {seconds * 1000:.3f} ms (2400 × {report['height']}, {report['items']} annotated steps)")
+
+digest = run("digest", "--days", "7", "--json")[1]
+require(not digest["changed"] and not digest["dry_run"] and digest["days"] == 7 and
+        digest["saves"] == len(items) + len(sample) and digest["boards_touched"] == 2 and
+        digest["flows"] == 1 and len(digest["highlights"]) == 6 and digest["swatches"],
+        "Unexpected weekly digest")
+for theme in ("dark", "light"):
+    samples = []
+    for i in range(10):
+        path = f"digest-{theme}-{i}.png"
+        seconds, report = run("digest", "--days", "7", "--out", path, "--theme", theme, "--json")
+        require(report == dict(digest, file=path, changed=True), f"Unexpected {theme} digest export")
+        check_png(path, 1600, 900)
+        samples.append(seconds)
+    print(f"Weekly digest {theme} export median {median(samples) * 1000:.3f} ms "
+          f"(1600 × 900, {digest['saves']} saves, {digest['flows']} flow)")
 
 slides = ["01-cover.png", "02-palette.png", *(f"{n:02}-saves.png" for n in range(3, 9)),
           "09-flow.png", "10-colophon.png"]

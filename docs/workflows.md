@@ -313,3 +313,27 @@ Preview the numbered portrait slides, then render them into a new folder. Review
 pour deck carousel-picks --out "$work/carousel slides" --format portrait --theme light --dry-run --json
 pour deck carousel-picks --out "$work/carousel slides" --format portrait --theme light --json
 ```
+
+## 12. Image Sampling & Weekly Digest
+
+Inspect two local images before saving them. Point `POUR_HOME` at an absent path to try standalone sampling. The camera fixture includes synthetic EXIF. The JSON shows camera details with GPS excluded.
+
+```sh
+png=examples/demo/assets/editorial-objects/blue-hour.png
+jpeg=examples/demo/migrations/camera-study.jpg
+POUR_HOME="$work/no-sample-library" pour sample "$png" --json | jq '{width, height, orientation, dhash, swatches}'
+POUR_HOME="$work/no-sample-library" pour sample "$jpeg" --count 3 --json | jq '{orientation, dhash, swatches, exif}'
+```
+
+Save the images to a private board and review recent activity across the disposable library. Preview the export before writing the light and dark cards. Review the cards before sharing because they can include private previews, titles, tags and source domains. Use `--replace` to regenerate an existing card.
+
+```sh
+export POUR_HOME="$work/library"
+pour board create weekly-studies --title "Weekly studies" --visibility private
+pour save "$png" --board weekly-studies --tags weekly,color
+pour save "$jpeg" --board weekly-studies --tags weekly,photography
+pour digest --days 7 --json | jq '{days, saves, boards_touched, flows, top_tags, top_domains, swatches, highlights}'
+pour digest --days 7 --out "$work/weekly-light.png" --theme light --dry-run --json
+pour digest --days 7 --out "$work/weekly-light.png" --theme light --json
+pour digest --days 7 --out "$work/weekly-dark.png" --theme dark --json
+```

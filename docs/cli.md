@@ -82,6 +82,7 @@ Flow commands return `flow` with ordered `steps`. Use `--item` to select an item
 ```text
 pour search [QUERY] [--board SLUG] [--color HEX_CSV] [--tag TAG] [--kind save|note|flow|styleguide] [--section NAME] [--mood warm|cool|dark|light|vivid|muted] [--orientation portrait|landscape|square] [--camera TEXT] [--min-width N] [--limit N] [--sort recent|lightness|hue]
 pour similar ITEM_ID [--board SLUG] [--tag TAG]
+pour sample FILE [--count 1..8]
 pour facets [BOARD] [--dry-run]
 pour harmony HEX_OR_BOARD [--scheme complementary|analogous|triadic|split|ramp] [--board SLUG]
 pour palette (BOARD [--cvd] | IMAGE) [--count 5..8] [--out FILE.png] [--theme light|dark] [--replace]
@@ -92,6 +93,10 @@ pour related BOARD [--include-following] [--limit N]
 ```
 
 `search` and `similar` return `results` with `board`, `item`, `distance` and `hamming` per hit. Search ranks all query terms, including matches in captions, tolerates typos and compares requested `#rrggbb` colors in OkLab. `similar` uses visual hashes with palette distance and excludes the source ID. Quote color arguments in a shell.
+
+`sample` reads a local PNG, JPEG, WebP or GIF without an initialized library. The file must have a matching extension, fit within 32,000,000 bytes and contain at most 40 million pixels. The result includes `changed: false`, `file`, `format`, `bytes`, `width`, `height`, `aspect_ratio`, `orientation` and a 64-bit integer `dhash`. Orientation is `portrait`, `landscape` or `square` based on the image dimensions. Malformed images are refused.
+
+`--count` requests 1–8 swatches and defaults to 5. Each entry in `swatches` has `hex`, `weight`, OkLCh values `l`, `c`, `h`, `mood`, `contrast_paper`, `contrast_obsidian`, `ink` and `contrast_ink`. JPEG `exif` contains available camera fields from `make`, `model`, `lens`, `focal_mm`, `aperture`, `iso` and `taken_at`. GPS is excluded. `exif` is null when no camera metadata is available.
 
 `facets` counts available filters across regular boards in the local library. Supply a regular board slug to count its contents or a smart board slug to count its current matches. The response includes `changed: false`, `dry_run`, `boards`, `items` and `flows`. `boards` counts all local boards when unscoped and is 1 for a board request. `items` excludes flows, which have their own total and appear under `kinds`.
 
@@ -117,6 +122,7 @@ Add `--out FILE.png` to render the 1600 × 900 matrix. The response adds `file`.
 
 ```text
 pour stats [--public] [--board SLUG] [--out FILE.png] [--theme dark|light] [--replace] [--dry-run]
+pour digest [--days 1..365] [--out FILE.png] [--theme dark|light] [--replace] [--dry-run]
 ```
 
 `stats` summarizes all regular boards or one regular board with `--board`. `--public` limits the analytics to public boards and reports zero for storage bytes and snapshots. With `--public --board SLUG`, the slug must identify a public board. A public scope with no matching board returns `not-found`.
@@ -133,6 +139,12 @@ pour stats [--public] [--board SLUG] [--out FILE.png] [--theme dark|light] [--re
 | `file`, `width`, `height` | Present with `--out`, including in a dry run. The dimensions are 1600 × 900. |
 
 `--out` renders a Pour Taste Card PNG. The default theme is `light`. Use `--replace` with `--out` to overwrite an existing PNG. Use `--dry-run` to return the analytics and output metadata without writing the file.
+
+`digest` summarizes a rolling period of 1–365 days, defaulting to 7. It uses creation times for items on local regular boards, including private boards. The `saves` total counts every recent board item, including notes and style guides. `boards_touched` counts boards containing recent items. `flows` counts flows with at least one step referencing a recent item.
+
+The report includes `days`, `changed`, `dry_run`, up to eight `top_tags` and five `top_domains` as `{value, count}` rows, up to six palette `swatches` and six recent `highlights`. Each highlight contains `board`, `id`, `title`, `kind` and `created_at` in Unix milliseconds.
+
+Add `--out` to write a 1600 × 900 PNG card. The default theme is `light`. The receipt adds `file` and reports `changed: true` when a write is requested. Use `--dry-run` to preview the receipt without writing and `--replace` to overwrite an existing PNG. Review the card before sharing because it can include private previews, titles, tags and source domains.
 
 ## Curation and maintenance
 
@@ -316,7 +328,7 @@ Open a new connection for each request. Send one UTF-8 JSON object with a newlin
 
 The reply is one newline-terminated JSON object with the command's result, such as `{"events":[]}`, or a problem with `code`, `message` and `changed`. The daemon limits requests to 64,000,000 bytes and uses a three-second read timeout. `pour stop` sends the literal `{"args":["stop"]}` frame and receives `{"running":false,"changed":true}`.
 
-Supported command groups are `status`, `history`, `trash list`, `profile`, `snapshot`, `sheet`, `deck`, `portfolio`, `diff`, `board` (including `board edit`), `dedupe`, `doctor`, `tag`, `section`, `palette`, `palette-diff`, `contrast`, `harmony`, `cluster`, `related`, `stats`, `facets`, `audit`, `verify-node`, `move`, `copy`, `bundle create`, `export --tokens`, `export --single-file`, `export --pdf`, `save`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search`, `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. The aliases accept the same arguments as the following forms.
+Supported command groups are `status`, `history`, `trash list`, `profile`, `snapshot`, `sheet`, `deck`, `portfolio`, `diff`, `board` (including `board edit`), `dedupe`, `doctor`, `tag`, `section`, `palette`, `palette-diff`, `contrast`, `harmony`, `cluster`, `related`, `stats`, `digest`, `facets`, `audit`, `verify-node`, `move`, `copy`, `bundle create`, `export --tokens`, `export --single-file`, `export --pdf`, `save`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search`, `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. The aliases accept the same arguments as the following forms.
 
 | Socket alias | Command |
 | --- | --- |
@@ -335,7 +347,7 @@ Supported command groups are `status`, `history`, `trash list`, `profile`, `snap
 pour mcp
 ```
 
-Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tool array as `pour describe --json` under `mcp.tools`. The table covers all 63 v1.8 tools.
+Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tool array as `pour describe --json` under `mcp.tools`. The table covers all 65 v1.9 tools.
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"library_history","arguments":{"board":"studio","limit":10}}}
@@ -343,7 +355,7 @@ Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimit
 
 Tool results carry `structuredContent`, a `content` array with the same payload as JSON text and `isError`. Engine errors set `isError: true` and put the problem object in `structuredContent`. Protocol errors use JSON-RPC `error`. These include `-32700` for parse errors, `-32600` for invalid or oversized requests, `-32601` for unknown methods and `-32602` for unknown tools or invalid tool arguments. Request frames are capped at 1,048,576 bytes.
 
-Tool arguments are objects. The integer fields are `cols`, `count`, `groups`, `limit`, `min_width`, `pages` and `threshold`. The boolean fields include `all`, `apply_sections`, `clear`, `dry_run`, `fix`, `headless`, `include_following`, `mirror`, `mobile`, `palette`, `public`, `replace` and `styleguide`. Use comma-separated strings where the corresponding CLI uses CSV. Unknown fields are rejected.
+Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `groups`, `limit`, `min_width`, `pages` and `threshold`. The boolean fields include `all`, `apply_sections`, `clear`, `dry_run`, `fix`, `headless`, `include_following`, `mirror`, `mobile`, `palette`, `public`, `replace` and `styleguide`. Use comma-separated strings where the corresponding CLI uses CSV. Unknown fields are rejected.
 
 | Tool | Required | Optional | Operation |
 | --- | --- | --- | --- |
@@ -358,6 +370,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `groups`, `l
 | `export_board_pdf` | `board`, `out` | `theme`, `replace`, `dry_run` | Write a [US Letter PDF lookbook](#board-audits-and-offline-handoff) with previews, quotes and flow storyboards. |
 | `export_single_file_board` | `board`, `out` | `theme`, `replace`, `dry_run` | Write one [offline HTML file](#board-audits-and-offline-handoff) with embedded previews, notes and flows. |
 | `inspect_font` | `path` | — | Read [font metadata and table tags](#board-audits-and-offline-handoff) from a local TrueType or OpenType file. |
+| `sample_image` | `path` | `count` | [Sample a local image](#searching-and-visual-intelligence) without a library for dimensions, dHash, swatches and camera metadata without GPS. |
 | `export_markdown_vault` | `out` | `board`, `dry_run` | Write a [Markdown vault](#markdown-vaults) to a new or empty directory. |
 | `save_from_list` | `path`, `board` | `tags`, `section`, `dry_run` | Ingest a [local file list](#saving-and-ingesting) with per-path results. |
 | `create_smart_board` | `board` | `query`, `color`, `mood`, `tag`, `kind`, `section`, `orientation`, `camera`, `min_width`, `title`, `description`, `dry_run` | Save a private live search. |
@@ -376,6 +389,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `groups`, `l
 | `cluster_board` | `board` | `groups`, `by`, `apply_sections`, `replace`, `dry_run` | [Cluster](#searching-and-visual-intelligence) a board's saves and optionally assign sections. |
 | `related_boards` | `board` | `include_following`, `limit` | Rank [related boards](#searching-and-visual-intelligence). |
 | `library_facets` | — | `board`, `dry_run` | Count [available filters](#searching-and-visual-intelligence) across the library or on a regular or smart board. |
+| `library_digest` | — | `days`, `out`, `theme`, `replace`, `dry_run` | Summarize [recent library activity](#taste-analytics), including private saves, and optionally render a digest card. |
 | `library_stats` | — | `board`, `public`, `out`, `theme`, `replace`, `dry_run` | Read [taste analytics](#taste-analytics) and optionally render a Taste Card. Set `public: true` for published data. |
 | `extract_palette` | `source` | `count`, `theme`, `out`, `replace`, `dry_run` | Extract a palette and optionally render a PNG. |
 | `simulate_palette_cvd` | `board` | `count`, `theme`, `out`, `replace`, `dry_run` | Simulate three types of color vision deficiency, list collisions and optionally render a specimen PNG. |
@@ -413,7 +427,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `groups`, `l
 
 The search tools return `total` and `results`, with at most 20 returned hits by default. An explicit `search_saves.limit` applies before `total` is calculated. `dedupe` returns `clusters` of references with `board`, `id` and `title`. `list_boards` without `board` gives summaries with `slug`, `title`, `visibility`, `cover_item_id`, `items`, `flows` and `smart` when applicable. `repour` returns a board summary.
 
-The history, harmony, cluster, related, stats, facets, palette simulation, palette diff, backup, board edit, audit, contrast matrix, deck export, PDF export, single-file HTML export, font inspection, vault export, batch save, copy, trash, portfolio and Starter Pack tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
+The history, harmony, cluster, related, stats, facets, image sampling, library digest, palette simulation, palette diff, backup, board edit, audit, contrast matrix, deck export, PDF export, single-file HTML export, font inspection, vault export, batch save, copy, trash, portfolio and Starter Pack tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
 
 ## Environment variables
 

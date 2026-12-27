@@ -2082,6 +2082,91 @@ prove_v18() {
   prove_facets
 }
 
+prove_sample() {
+  local library=sample-no-library png="$demo/assets/editorial-objects/blue-hour.png"
+  local jpeg="$demo/migrations/camera-study.jpg" malformed="$run/damaged.png" status=0
+  [ ! -e "$run/$library" ] || die 'The standalone sample library path must be absent.'
+  pour "$library" sample "$png" > "$run/sample-png.json"
+  pour "$library" sample "$jpeg" --count 3 > "$run/sample-jpeg.json"
+  require_json '.changed == false and .file == $path and .format == "png" and
+    .width == 640 and .height == 840 and .orientation == "portrait" and
+    .dhash > 0 and .dhash == $saved[0].item.phash and .exif == null and
+    (.swatches | length) == 5 and all(.swatches[]; (.hex | test("^#[0-9a-f]{6}$")) and .weight > 0)' \
+    'PNG sample did not report the expected dimensions, orientation, hash and swatches' "$run/sample-png.json" \
+    --arg path "$png" --slurpfile saved "$run/camera-portrait.json"
+  require_json '.changed == false and .file == $path and .format == "jpeg" and
+    .width == 320 and .height == 240 and .orientation == "landscape" and
+    .dhash > 0 and .dhash == $saved[0].item.phash and
+    (.swatches | length) == 3 and all(.swatches[]; (.hex | test("^#[0-9a-f]{6}$")) and .weight > 0) and
+    .exif == {make:"Leica Camera AG",model:"Leica Q3",lens:"Summilux 28mm f/1.7",
+      focal_mm:28,aperture:2,iso:200,taken_at:"2025:07:01 12:00:00"} and
+    ([.. | objects | keys[] | select(test("gps|latitude|longitude"; "i"))] | length) == 0' \
+    'JPEG sample lost visual or camera metadata or exposed GPS' "$run/sample-jpeg.json" \
+    --arg path "$jpeg" --slurpfile saved "$run/camera-save.json"
+
+  head -c 24 "$png" > "$malformed"
+  POUR_HOME="$run/$library" "$binary" sample "$malformed" --json \
+    > "$run/sample-refused.json" 2> "$run/logs/sample-refused.stderr" || status=$?
+  [ "$status" -eq 4 ] || die "Sampling a truncated PNG returned $status instead of 4."
+  require_json '.code == "refused" and .changed == false' \
+    'Sampling a truncated PNG did not return a structured refusal' "$run/sample-refused.json"
+  [ ! -e "$run/$library" ] || die 'Standalone sampling created a library.'
+}
+
+prove_digest() {
+  local library=digest board=weekly-studies item theme out status=0
+  pour "$library" init >/dev/null
+  pour "$library" board create "$board" --visibility private >/dev/null
+  item=$(pour "$library" save "$demo/assets/editorial-objects/blue-hour.png" --board "$board" \
+    --title 'Blue Hour' --tags weekly,color --source-url https://atelier.example/blue-hour | jq -er '.item.id')
+  pour "$library" note 'Compare the blues' --board "$board" --tags weekly >/dev/null
+  pour "$library" flow create "$board" study >/dev/null
+  pour "$library" flow add-step "$board" study "$item" --screen-name 'Blue Hour' >/dev/null
+  pour "$library" board create weekly-picks --smart --tag weekly >/dev/null
+  pour "$library" digest --days 7 > "$run/digest.json"
+  require_json '.changed == false and .dry_run == false and (has("file") | not) and
+    .days == 7 and .saves == 2 and .boards_touched == 1 and .flows == 1 and
+    .top_tags == [{value:"weekly",count:2},{value:"color",count:1}] and
+    .top_domains == [{value:"atelier.example",count:1}] and (.swatches | length) > 0 and
+    ([.highlights[] | .kind] | sort) == ["note","save"] and
+    all(.highlights[]; .board == $board and .created_at > 0) and
+    any(.highlights[]; .id == $item and .title == "Blue Hour")' \
+    'The seven-day digest did not report the expected private board activity' "$run/digest.json" \
+    --arg board "$board" --arg item "$item"
+  for theme in dark light; do
+    out="$run/digest $theme.png"
+    pour "$library" digest --days 7 --out "$out" --theme "$theme" --dry-run > "$run/digest-$theme-preview.json"
+    require_json '. == ($report[0] + {file:$out,changed:true,dry_run:true})' \
+      "The $theme digest dry-run did not match the JSON report" "$run/digest-$theme-preview.json" \
+      --slurpfile report "$run/digest.json" --arg out "$out"
+    [ ! -e "$out" ] || die "The $theme digest dry-run wrote a PNG."
+    pour "$library" digest --days 7 --out "$out" --theme "$theme" > "$run/digest-$theme.json"
+    require_json '. == ($preview[0] + {dry_run:false})' \
+      "The $theme digest export did not match its dry-run" "$run/digest-$theme.json" \
+      --slurpfile preview "$run/digest-$theme-preview.json"
+    require_png "$out" 1600 900
+  done
+
+  out="$run/digest replacement.png"
+  cp "$run/digest dark.png" "$out"
+  POUR_HOME="$run/$library" "$binary" digest --days 7 --out "$out" --theme light --json \
+    > "$run/digest-refused.json" 2> "$run/logs/digest-refused.stderr" || status=$?
+  [ "$status" -eq 4 ] || die "Digest overwrite returned $status instead of 4."
+  require_json '.code == "refused" and .changed == false and (.message | contains("--replace"))' \
+    'Digest overwrite did not explain the refusal' "$run/digest-refused.json"
+  cmp -s "$run/digest dark.png" "$out" || die 'The refused digest overwrite changed the existing PNG.'
+  pour "$library" digest --days 7 --out "$out" --theme light --replace > "$run/digest-replaced.json"
+  require_json '. == ($light[0] + {file:$out})' 'Digest replacement did not report the resulting file' \
+    "$run/digest-replaced.json" --slurpfile light "$run/digest-light.json" --arg out "$out"
+  cmp -s "$run/digest light.png" "$out" && ! cmp -s "$run/digest dark.png" "$out" \
+    || die 'Digest replacement did not change the dark card to the light card.'
+}
+
+prove_v19() {
+  prove_sample
+  prove_digest
+}
+
 prove_milestone() {
   local issue=$1 proof=$2 requirement name flag
   shift 2
@@ -2176,6 +2261,7 @@ else
   prove_v17
   printf '{"status":"passed"}\n' > "$run/issue-81.json"
   prove_milestone 84 prove_v18 'deck:--format' facets
+  prove_milestone 89 prove_v19 'sample:--count' 'digest:--days'
   jq -n --slurpfile diff "$run/issue-13.json" --slurpfile migration "$run/issue-14.json" \
     --slurpfile portability "$run/issue-15.json" --slurpfile curation "$run/issue-18.json" \
     --slurpfile v05 "$run/issue-24.json" --slurpfile v06 "$run/issue-28.json" --slurpfile recipes "$run/issue-32.json" \
@@ -2183,9 +2269,11 @@ else
     --slurpfile v10 "$run/issue-46.json" --slurpfile v11 "$run/issue-50.json" --slurpfile v12 "$run/issue-55.json" \
     --slurpfile v13 "$run/issue-60.json" --slurpfile v14 "$run/issue-71.json" --slurpfile v15 "$run/issue-74.json" \
     --slurpfile v16 "$run/issue-78.json" --slurpfile v17 "$run/issue-81.json" --slurpfile v18 "$run/issue-84.json" \
+    --slurpfile v19 "$run/issue-89.json" \
     '{"13": $diff[0], "14": $migration[0], "15": $portability[0], "18": $curation[0], "24": $v05[0],
       "28": $v06[0], "32": $recipes[0], "33": $v07[0], "38": $v08[0], "42": $v09[0], "46": $v10[0], "50": $v11[0],
-      "55": $v12[0], "60": $v13[0], "71": $v14[0], "74": $v15[0], "78": $v16[0], "81": $v17[0], "84": $v18[0]}' > "$run/milestones.json"
+      "55": $v12[0], "60": $v13[0], "71": $v14[0], "74": $v15[0], "78": $v16[0], "81": $v17[0], "84": $v18[0],
+      "89": $v19[0]}' > "$run/milestones.json"
 fi
 pour atelier status > "$run/atelier-status.json"
 pour mono status > "$run/mono-status.json"
