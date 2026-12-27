@@ -1828,7 +1828,7 @@ function feedExports(board) {
   if (board && hasPublicSheets(board)) {
     $("export-feed").prepend(sheetLink(boardLink(board) + "sheet.png", "Open moodboard PNG", "open-sheet"),
       tasteLink(board, "export-taste-png"))
-  } else if (!board && manifest.sheets === true && boards.length) {
+  } else if (!board && manifest?.sheets === true && boards.length) {
     $("export-feed").prepend(sheetLink(nodePath("taste.png"), "Open Taste Card PNG", "export-taste-png"))
   }
   if (board && slug) {
@@ -1948,7 +1948,54 @@ function showEmbed(board) {
   showWall(items)
   $("state").textContent = items.length ? "" : slug ? "This board has no saves yet." : "No public boards yet."
 }
+function nodeWall(featured, cards = []) {
+  const preview = new WeakMap()
+  const wall = spatialWall($("wall"), item => preview.get(item)?.cloneNode(true) || (slug ? tile(boards[0], item) : boardCard(item)), slug ? 0 : 56,
+    {canvasOnly:embedded, startInGrid:!slug && featured, toggleHost:slug && !embedded ? $("node-view") : undefined})
+  if (cards.length) wall(cards.map(card => {
+    const image = card.querySelector("img")
+    const id = card.dataset.key.slice(slug ? 5 : 6)
+    const entry = slug ? {id} : {board:{slug:id}, cover:{id:card.dataset.cover || undefined}}
+    entry.width = Number(image?.getAttribute("width"))
+    entry.height = Number(image?.getAttribute("height"))
+    preview.set(entry, card)
+    return entry
+  }))
+  return wall
+}
+function initialWall() {
+  const fallback = $("fallback")
+  if (!fallback || embedded) return
+  if (fallback.dataset.boardSlug !== (slug || "")) {
+    fallback.hidden = true
+    return
+  }
+  const gallery = fallback.querySelector(".fallback-art")
+  const cards = [...gallery.querySelectorAll(".tile")]
+  if (!cards.length) return
+  if (!slug) {
+    const controls = el("div", "actions node-board-actions")
+    controls.append(shareButton(undefined, undefined, true))
+    fallback.querySelector(".intro").append(controls)
+    const bar = fallback.querySelector(".fallback-bar")
+    $("count").textContent = bar.textContent
+    flowToggle.hidden = true
+    bar.remove()
+    const samples = el("div", "palette")
+    for (const hex of selection(cards.flatMap(card => card.dataset.colors?.split(" ") || []))) {
+      const dot = el("span", "swatch")
+      dot.style.setProperty("--color", hex)
+      samples.append(dot)
+    }
+    $("hues").append(samples)
+    $("filters").hidden = false
+  }
+  document.body.classList.toggle("node-board", !!slug)
+  gallery.remove()
+  return nodeWall(!!gallery.querySelector(".featured"), cards)
+}
 async function loadNode() {
+  const preview = initialWall()
   manifest = await request(nodePath(".well-known/pour.json")).catch(error => {
     if (error.status !== 404) throw error
     return request(nodePath("profile.json"))
@@ -1966,13 +2013,13 @@ async function loadNode() {
   boards = results.filter(r => r.status === "fulfilled").map(r => r.value)
   if (results.length && !boards.length) throw results[0].reason
   if (!slug) boards = profileBoards(boards, manifest.pinned_boards)
-  showWall = spatialWall($("wall"), slug ? item => tile(boards[0], item) : boardCard, slug ? 0 : 56,
-    {canvasOnly:embedded, startInGrid:!slug && boards.some(board => board.featured),
-      toggleHost:slug && !embedded ? $("node-view") : undefined})
+  showWall = preview || nodeWall(boards.some(board => board.featured))
   const board = boards[0]
   const title = slug ? board.title : manifest.display_name || handle || location.host
   document.title = title + " · Pour"
+  const focused = document.activeElement.closest("#fallback, #fallback-notes, #wall") && document.activeElement.dataset.key
   $("fallback")?.remove()
+  $("fallback-notes")?.remove()
   if (embedded) {
     showEmbed(board)
     if (slug) setupPrint(board)
@@ -2009,6 +2056,7 @@ async function loadNode() {
   } else hues = selection(boards.flatMap(boardColors))
   $("intro").append(text, controls)
   render()
+  if (focused) (document.querySelector(`[data-key="${CSS.escape(focused)}"]`) || $("main")).focus({preventScroll:true})
   if (slug) {
     setupPrint(board)
     openAddressedSave()
@@ -2032,6 +2080,7 @@ async function loadNode() {
 }
 loadNode().catch(error => $("state").textContent = error.message)
 
+$("jump").hidden = embedded
 if (!embedded) quickJump(add => {
   const follow = document.querySelector('[data-key="follow"]')
   if (follow) add("Action", "Follow " + (handle || location.host), "follow", () => follow.click())

@@ -1513,6 +1513,73 @@ button.picture-link:not(:disabled):is(:hover, :active) { background: transparent
   [data-board] body footer { break-inside: avoid; padding: 6mm 0 0 }
 }
 
+.node-page #fallback ~ #intro:empty,
+[data-embed=true] .node-page #fallback-notes { display: none }
+.node-page #fallback:not([data-board-slug=""]) > .intro {
+  align-items: end;
+  gap: 12px 24px;
+  padding-block: clamp(10px, 2.3vw, 36px) 20px;
+}
+.node-page #fallback .fallback-bar {
+  display: flex;
+  align-items: center;
+  min-height: calc(var(--control-height) + 16px);
+  padding-bottom: 16px;
+}
+.node-page #fallback:not([data-board-slug=""]) .fallback-bar {
+  min-height: calc(var(--control-height) + 21px);
+  border-top: 1px solid var(--line-hairline);
+  padding-top: 4px;
+}
+.node-page #fallback:not([data-board-slug=""]):has(~ .field:not(.grid, [hidden])) .fallback-bar {
+  min-height: calc(var(--control-height) + 23px);
+}
+.node-page #fallback ~ #filters #mood { display: none }
+.node-page #fallback ~ #filters #summary,
+.node-page #fallback ~ #filters .swatch { min-height: var(--control-height) }
+.node-page #fallback ~ #filters .swatch { align-content: center }
+.node-page #fallback .fallback-art {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  align-items: start;
+  gap: var(--gap);
+}
+.node-page #fallback .tile { margin: 0; min-width: 0 }
+.node-page #fallback .tile > img,
+.node-page #fallback ~ .field.grid .tile > img { height: auto }
+.node-page #fallback .fallback-art:has(.board) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+}
+.node-page #fallback .board > :is(img, .specimen, .unavailable, .note) {
+  aspect-ratio: 1.28;
+  max-height: 52svh;
+  min-height: 0;
+}
+.node-page #fallback .board h2 { margin-top: 12px }
+.node-page #fallback .tile,
+.node-page #fallback-notes,
+.node-page #fallback-notes article { scroll-margin-top: calc(var(--header-height) + 16px) }
+.node-page #fallback-notes {
+  max-width: 64ch;
+  margin-block: 40px;
+  overflow-wrap: anywhere;
+}
+.node-page #fallback-notes ol { padding-left: 24px }
+.node-page #fallback-notes article { padding-block: 16px; border-bottom: 1px solid var(--line-hairline) }
+.node-page #fallback-notes h3 { margin: 0 0 4px; font-weight: 500 }
+.node-page #fallback-notes :is(p, li) { color: var(--text-secondary); white-space: pre-line }
+.node-page #fallback-notes a {
+  display: inline-block;
+  margin-right: 12px;
+  padding-block: 10px;
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (max-width: 599px) {
+  .node-page #fallback:not([data-board-slug=""]) > .intro { padding-block: 10px 12px }
+  .node-page #fallback:not([data-board-slug=""]) .fallback-bar { min-height: 65px }
+}
 .node-page .node-board-link {
   width: fit-content;
   color: var(--text-secondary);

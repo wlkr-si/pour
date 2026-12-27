@@ -73,41 +73,154 @@ pub fn manifest(root: str, list: Vec<pour.Board>) -> pour.NodeManifest needs { s
     m
 }
 
-priv fn tile(it: pour.Item, title: str) -> str fails { Problem } {
+priv fn gallery_count(count: u64, label: str) -> str {
+    if count == 1 { "1 $label" } else { "$count ${label}s" }
+}
+
+priv fn gallery_media(it: pour.Item, root: str) -> str fails { Problem } {
     check_hash(it.hash)?
-    let html: str = "<figure class=\"tile\">"
-    if it.kind != "styleguide" { html.push("<img loading=\"lazy\" src=\"/thumbs/${it.hash}\" alt=\"${escape(it.title)}\">") }
-    html.push("<figcaption class=\"caption\">${escape(title)}")
-    for c in it.palette {
-        if pour.color(c.hex).is_some() { html.push("<i style=\"background:${c.hex}\"></i>") }
+    if it.kind == "note" {
+        let note = if it.note.is_empty() { it.title.clone() } else { it.note.clone() }
+        let author = if it.author.is_empty() { "" } else { "<span class=\"author\">${escape(it.author)}</span>" }
+        return "<span class=\"note\"><span class=\"note-text\">${escape(note)}</span>$author</span>"
     }
-    html.push("</figcaption></figure>")
+    if it.kind == "styleguide" {
+        let band: str = ""
+        if it.styleguide is .Some(guide) {
+            for hex in guide.colors {
+                if pour.color(hex).is_some() { band.push("<span style=\"background:$hex\"></span>") }
+            }
+        }
+        return "<span class=\"specimen\"><span class=\"meta\">${escape(it.title)}</span><span class=\"sample\">Aa</span><span class=\"band\">$band</span></span>"
+    }
+    let size = if it.width > 0 && it.height > 0 { " width=\"${it.width}\" height=\"${it.height}\"" } else { "" }
+    "<img loading=\"lazy\" src=\"${root}thumbs/${it.hash}\"$size alt=\"${escape(it.title)}\">"
+}
+
+priv fn gallery_cover(b: pour.Board, root: str, featured: bool) -> str fails { Problem } {
+    let cover: u64 = 0
+    for i in 0..b.items.len() {
+        let it = b.items[i]
+        if it.id == b.cover_item_id { cover = i; break }
+        if it.kind == "save" && b.items[cover].kind != "save" { cover = i }
+    }
+    let image = if b.items.is_empty() { "<span class=\"unavailable\">Empty board</span>" } else { gallery_media(b.items[cover],root)? }
+    let id = if b.items.is_empty() { "" } else { escape(b.items[cover].id) }
+    let palette: Vec<str> = []
+    for it in b.items {
+        for swatch in it.palette {
+            if pour.color(swatch.hex).is_some() { palette.push(swatch.hex.clone()) }
+            if palette.len() >= 32 { break }
+        }
+        if palette.len() >= 32 { break }
+    }
+    let pin = if featured { "<span class=\"featured\">Featured</span> · " } else { "" }
+    let credit = "$pin${gallery_count(b.items.len(), "save")} · ${gallery_count(b.flows.len(), "flow")}"
+    "<a class=\"tile board\" data-cover=\"$id\" data-colors=\"${std.text.join(palette," ")}\" data-key=\"board-${b.slug}\" href=\"${root}b/${b.slug}/\">$image<h2>${escape(b.title)}</h2><span class=\"muted\">$credit</span></a>"
+}
+
+priv fn gallery_link(url: str, key: str, website: bool) -> str {
+    if !http_url(url) || url.contains("\\") || url.split("/")[2].contains("@") { return "" }
+    let parsed = http.parse_url(url) ?? { return "" }
+    let label = if website { escape(parsed.host) } else { "Original source ↗" }
+    let style = if website { " class=\"website\"" } else { "" }
+    "<a href=\"${escape(url)}\"$style data-key=\"$key\" rel=\"noreferrer\">$label</a>"
+}
+
+priv fn gallery_credit(source: pour.Source, label: str, key: str) -> str {
+    let base = credit_base(source) ?? { return "" }
+    if !pour.slug(source.board_slug) { return "" }
+    let url = "$base/b/${source.board_slug}/"
+    if pour.slug(source.item_id) { url.push("?item=${source.item_id}") }
+    let name = if source.handle.is_empty() { "Original board" } else { "$label @${escape(source.handle)}" }
+    "<a href=\"${escape(url)}\" rel=\"noreferrer\" data-key=\"$key\">$name ↗</a>"
+}
+
+priv fn gallery_notes(b: pour.Board, root: str) -> str {
+    if b.items.is_empty() { return "" }
+    let html = "<section id=\"fallback-notes\" aria-label=\"Board details\">"
+    let indices: Map<str,u64> = Map.new()
+    for i in 0..b.items.len() { indices.insert(b.items[i].id.clone(),i) }
+    for f in b.flows {
+        html.push("<h2>${escape(f.title)}</h2><ol>")
+        for j in 0..f.steps.len() {
+            let step = f.steps[j]
+            let .Some(index) = indices.lookup(step.item_id) else { continue }
+            let name = if step.screen_name.is_empty() { b.items[index].title.clone() } else { step.screen_name.clone() }
+            html.push("<li><a href=\"#art-$index\" data-key=\"flow-${escape(f.id)}-$j\">${escape(name)}</a> ${escape(step.caption)} ${escape(step.interaction)}</li>")
+        }
+        html.push("</ol>")
+    }
+    html.push("<h2>Credits</h2>")
+    for i in 0..b.items.len() {
+        let it = b.items[i]
+        html.push("<article id=\"credit-$i\"><h3>${escape(it.title)}</h3>")
+        if it.kind == "note" && it.note != it.title { html.push("<p>${escape(it.note)}</p>") }
+        if it.styleguide is .Some(guide) {
+            html.push("<p>${escape(std.text.join(guide.fonts, " · "))}</p><p>${escape(std.text.join(guide.colors, " · "))}</p>")
+        }
+        if !it.author.is_empty() { html.push("<p>${escape(it.author)}</p>") }
+        if !it.caption.is_empty() { html.push("<p>${escape(it.caption)}</p>") }
+        if it.kind == "save" { html.push("<a href=\"${root}blobs/${it.hash}\" data-key=\"original-$i\">Full size ↗</a>") }
+        html.push(gallery_link(it.source_url,"original-source-$i",false))
+        if it.source is .Some(src) { html.push(gallery_credit(src,"From","source-board-$i")) }
+        if it.original_source is .Some(src) { html.push(gallery_credit(src,"Originally by","original-board-$i")) }
+        html.push("</article>")
+    }
+    html.push("</section>")
     html
 }
 
-priv fn page(m: pour.NodeManifest, list: Vec<pour.Board>, slug: str) -> str needs { World } fails { Problem, std.sys.IoError } {
-    let target = if m.handle.is_empty() { m.node_url.clone() } else { "@${m.handle}" }
-    let title = if m.handle.is_empty() { m.display_name.clone() } else { "@${m.handle}" }
-    let html = "<div id=\"fallback\"><h1>${escape(m.display_name)}</h1><code>pour follow ${escape(target)}</code>"
-    for b in list {
-        if !slug.is_empty() && slug != b.slug { continue }
-        if !slug.is_empty() { title = b.title.clone() }
-        html.push("<h2><a href=\"/b/${b.slug}/\">${escape(b.title)}</a></h2><p>${escape(b.description)}</p><code>pour repour ${escape(target)}${if m.handle.is_empty() { "/b" } else { "" }}/${b.slug} --into inbox</code>")
-        for f in b.flows {
-            html.push("<section class=\"flow\"><h2>${escape(f.title)}</h2><div class=\"strip\">")
-            for s in f.steps {
-                for it in b.items {
-                    if it.id == s.item_id { html.push(tile(it,s.screen_name)?) }
-                }
-            }
-            html.push("</div></section>")
+priv fn page(m: pour.NodeManifest, list: Vec<pour.Board>, slug: str, root: str) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let handle = if m.handle.is_empty() { "" } else { "@${m.handle}" }
+    let creator = if !m.display_name.is_empty() { m.display_name.clone() } else if !handle.is_empty() { handle.clone() } else { "Library" }
+    let title = creator.clone()
+    let html = "<div id=\"fallback\" data-board-slug=\"$slug\">"
+    let notes: str = ""
+    if slug.is_empty() {
+        let by = if handle.is_empty() || title == handle { "" } else { "<span class=\"muted\">${escape(handle)}</span>" }
+        html.push("<div class=\"intro\"><div class=\"identity\"><h1>${escape(title)}$by</h1><p class=\"muted\">${escape(m.bio)}</p>")
+        html.push(gallery_link(m.website,"profile-website",true))
+        if m.sheets == .Some(true) && !list.is_empty() {
+            html.push("<a class=\"sheet-link\" href=\"${root}taste.png\" data-key=\"profile-taste-png\">Taste Card PNG</a>")
         }
-        html.push("<div class=\"wall\">")
-        for it in b.items { html.push(tile(it,it.title)?) }
-        html.push("</div>")
+        html.push("</div></div>")
+        html.push("<p class=\"fallback-bar muted\">${gallery_count(list.len(),"board")}</p><div class=\"fallback-art\">")
+        let pinned: Set<str> = Set.new()
+        for pin in m.pinned_boards {
+            if pinned.contains(pin) { continue }
+            for b in list {
+                if pin == b.slug { html.push(gallery_cover(b,root,true)?); pinned.insert(pin.clone()); break }
+            }
+        }
+        for b in list { if !pinned.contains(b.slug) { html.push(gallery_cover(b,root,false)?) } }
+        if list.is_empty() { html.push("<p class=\"muted\">No public boards yet.</p>") }
+    } else {
+        for b in list {
+            if slug != b.slug { continue }
+            title = b.title.clone()
+            let by = if handle.is_empty() { creator.clone() } else { handle.clone() }
+            html.push("<div class=\"intro\"><div class=\"node-board-heading\"><a class=\"node-board-link\" href=\"$root\" data-key=\"board-creator\">${escape(by)}</a><h1>${escape(title)}</h1><p class=\"muted\">${escape(b.description)}</p></div>")
+            if !b.items.is_empty() {
+                let details = if b.flows.is_empty() { "Credits ↓" } else { "Flow steps and credits ↓" }
+                html.push("<div class=\"actions node-board-actions\"><a class=\"node-action\" href=\"#fallback-notes\" data-key=\"board-credits\">$details</a></div>")
+            }
+            let unit = if b.items.any({ item => item.kind != "save" }) { "item" } else { "save" }
+            html.push("</div><p class=\"fallback-bar muted\">${gallery_count(b.items.len(),unit)}</p><div class=\"fallback-art\">")
+            for i in 0..b.items.len() {
+                let item = b.items[i]
+                let dest = if item.kind == "save" { "${root}blobs/${item.hash}" } else { "#credit-$i" }
+                html.push("<a id=\"art-$i\" class=\"tile\" href=\"$dest\" data-key=\"save-${escape(item.id)}\" aria-label=\"${escape(item.title)}\">${gallery_media(item,root)?}</a>")
+            }
+            if b.items.is_empty() { html.push("<p class=\"muted\">This board has no saves yet.</p>") }
+            notes = gallery_notes(b,root)
+            break
+        }
     }
-    html.push("</div>")
-    social(web("node.html")?,Share { origin:m.node_url.clone(),slug:slug.clone(),title }).replace("<div id=\"fallback\"></div>",html).replace("Loading library…","")
+    html.push("</div></div>")
+    let shell = web("node.html")?.replace("href=\"/","href=\"$root").replace("src=\"/","src=\"$root")
+    shell = shell.replace("<title>Pour</title>","<title>${escape(title)} · Pour</title>")
+    social(shell,Share { origin:m.node_url.clone(),slug:slug.clone(),title }).replace("<div id=\"fallback\"></div>",html).replace("<div id=\"fallback-notes\"></div>",notes)
 }
 
 priv fn export_media(root: str, dir: str, mut b: pour.Board, strip: bool, dry: bool) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
@@ -178,7 +291,7 @@ pub fn export_site(root: str, a: Args) -> str needs { World } fails { Problem, s
         put("$dir/profile.json",std.json.encode(profile))?
         put("$dir/feed.xml",atom_feed(m,list))?
         put_bytes("$dir/og.png",card_png(root,m,source,true)?)?
-        put("$dir/index.html",page(m,list,"")?)?
+        put("$dir/index.html",page(m,list,"","./")?)?
         if m.sheets == .Some(true) && !list.is_empty() {
             put_bytes("$dir/taste.png",taste_card(stats_public(list)?,m.display_name,m.handle,Paper {})?)?
         }
@@ -193,7 +306,7 @@ pub fn export_site(root: str, a: Args) -> str needs { World } fails { Problem, s
                 put_bytes("$dir/b/${b.slug}/sheet.png",contact_sheet(root,source[i])?)?
                 put_bytes("$dir/b/${b.slug}/taste.png",taste_card(stats_public([b.clone()])?,b.title,m.handle,Paper {})?)?
             }
-            put("$dir/b/${b.slug}/index.html",page(m,list,b.slug)?)?
+            put("$dir/b/${b.slug}/index.html",page(m,list,b.slug,"../../")?)?
             let design = "$root/boards/${b.slug}/design.md"
             if designs.contains(b.slug) { put("$target/design.md",read(design)?)? }
         }
@@ -293,14 +406,14 @@ priv fn serve_node(root: str, path: str, req: http.Request, port: u64) -> http.R
         return public_read(http.Response.json(200,m))
     }
     if path == "/oembed.json" { return public_read(embed_response(m,list,req,embed_origin(m,req,port)?)?) }
-    if path == "/" || path == "/index.html" { return http.Response.text(200,page(m,list,"")?).with_content_type("text/html; charset=utf-8") }
+    if path == "/" || path == "/index.html" { return http.Response.text(200,page(m,list,"","/")?).with_content_type("text/html; charset=utf-8") }
     for b in list {
         let slug = b.slug.clone()
         if path == "/b/$slug/taste.png" { return public_read(taste_response([b.clone()],b.title,m.handle)?) }
         if path == "/b/$slug/og.png" { return public_read(http.Response.bytes(200,card_png(root,m,[b.clone()],false)?).with_content_type("image/png")) }
         if path == "/b/$slug/sheet.png" { return public_read(http.Response.bytes(200,contact_sheet(root,b)?).with_content_type("image/png")) }
         if path == "/b/$slug" || path == "/b/$slug/" || path == "/b/$slug/index.html" {
-            let html = page(m,list,slug)?
+            let html = page(m,list,slug,"/")?
             let origin = embed_origin(m,req,port) ?? ""
             if !origin.is_empty() {
                 let endpoint = "$origin/oembed.json?url="
