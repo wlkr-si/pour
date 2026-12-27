@@ -53,14 +53,18 @@ pub fn refresh(root: str, slug: str) needs { std.sys.Fs } fails { Problem, std.s
     std.sys.Fs.remove("$root/.dirty")?
 }
 
-pub fn persist(root: str, b: pour.Board) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
-    let dir = "$root/boards/${valid(b.slug)?}"
+priv fn write_board_files(dir: str, b: pour.Board) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     std.sys.Fs.make_dir_all("$dir/flows")?
-    put("$root/.dirty", b.slug)?
     for flow in b.flows { put("$dir/flows/${valid(flow.slug)?}.json", std.json.encode(flow))? }
     let styles = [it.clone() for it in b.items if it.kind == "styleguide"]
     put("$dir/styleguide.json", std.json.encode(styles))?
     put("$dir/board.json", std.json.encode(b))?
+}
+
+pub fn persist(root: str, b: pour.Board) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let dir = "$root/boards/${valid(b.slug)?}"
+    put("$root/.dirty", b.slug)?
+    write_board_files(dir,b)?
     refresh(root, b.slug)?
 }
 

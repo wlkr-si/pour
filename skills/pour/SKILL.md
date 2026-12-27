@@ -15,6 +15,8 @@ Run `pour status --json` to identify the library and `pour describe --json` for 
 - Watch only a chosen directory with `pour watch DIR --board BOARD --timeout 30` or use `--once` for existing files. Capture a public page with `pour clip-url URL --board BOARD --styleguide --flow FLOW` or MCP `clip_url`. Captures use an isolated browser and never sign in.
 - Discover with `pour discover --tag typography --json`. Use `pour follow @handle`, `pour sync` and `pour repour @handle/board/ID --into BOARD` for attributed copies.
 - Follow a domain directly with `pour follow @design.example.org`. Read a node's public Atom feed at `/feed.xml`. After publishing on a verified node, use `pour registry refresh`. Only run `pour registry refresh --all` in the registry library.
+- Create a portable board with `pour bundle create BOARD --out FILE.pourpack`. Import privately with `pour bundle import FILE.pourpack --into SLUG --dry-run`. Bundles include original media, URLs and notes.
+- Merge another library with `pour merge DIRECTORY --board BOARD --dry-run`. Check retained local edits, renamed flows and destination visibility. Omit the board selector to include every board.
 - Preview a migration with `pour import PATH --from folder --board BOARD --dry-run`. Use `eagle` for a .library directory or `bookmarks` for browser HTML. Duplicates retain local metadata.
 - Export native tokens with `pour export --tokens css BOARD --out tokens.css`. Formats include tailwind, dtcg, swiftui and rune. Inspect existing files before using `--replace`.
 - Preview a design brief with `pour pack BOARD --dry-run --json`. Run `pour pack BOARD` to save it locally. Inspect custom scripts before running `pour recipe BOARD SCRIPT.js --json`.

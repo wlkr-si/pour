@@ -1,0 +1,181 @@
+namespace pour.engine
+
+priv const PART_LIMIT: u64 = 128_000_000
+priv const PACK_LIMIT: u64 = 256_000_000
+priv const FILE_LIMIT: u64 = 264_000_000
+priv const ENTRY_LIMIT: u64 = 8192
+
+priv fn limits_zip() -> zip.Options {
+    zip.Options { max_entries:ENTRY_LIMIT,max_archive_bytes:FILE_LIMIT,max_entry_bytes:PART_LIMIT,max_inflated_bytes:PACK_LIMIT,max_inflate_bytes:PART_LIMIT }
+}
+
+@derive(std.Json)
+priv struct Member { path: str, size: u64, sha256: str }
+
+@derive(std.Json)
+priv struct Manifest { version: u64, files: Vec<Member> = [] }
+
+priv struct Transfer {
+    board: pour.Board
+    design: Option<str> = .None
+    manifest: Manifest = Manifest { version:1 }
+    payloads: Vec<Vec<u8>> = []
+    total: u64 = 0
+}
+
+priv fn present(path: str, directory: bool) -> bool needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let st = std.sys.Fs.lstat(path) catch {
+        std.sys.IoError { kind:.NotFound,.. } => return false,
+        std.sys.IoError { kind,.. } => fail std.sys.IoError { kind,path:path.clone() },
+    }
+    if (directory && !(st.kind is .Dir)) || (!directory && !(st.kind is .File)) { fail refused("Unexpected file type or symbolic link at $path") }
+    true
+}
+
+priv fn validate_board(b: pour.Board) fails { Problem } {
+    if !pour.slug(b.slug) || b.items.len()+b.flows.len() > ENTRY_LIMIT { fail refused("Invalid board slug or excessive item count") }
+    let ids: Map<str,str> = Map.new()
+    for it in b.items {
+        check_hash(it.hash)?
+        if it.id != pour.short(it.hash) || ids.contains(it.id) { fail refused("Duplicate or inconsistent item ID") }
+        let _ = extension(it.mime)?
+        if it.kind != "styleguide" && (it.palette.len() > 32 || it.styleguide.is_some()) { fail refused("Invalid visual metadata") }
+        if it.kind == "styleguide" {
+            if it.mime != "application/json" || it.styleguide.is_none() { fail refused("Invalid style guide") }
+        } else if it.kind == "note" {
+            if it.mime != "image/svg+xml" { fail refused("Invalid note") }
+        } else if it.kind != "save" || it.mime == "application/json" { fail refused("Unknown save kind") }
+        ids.insert(it.id.clone(),it.kind.clone())
+    }
+    if !b.cover_item_id.is_empty() && !ids.contains(b.cover_item_id) { fail refused("Missing board cover") }
+    let slugs: Vec<str> = []
+    let count: u64 = 0
+    for flow in b.flows {
+        if !pour.slug(flow.slug) || flow.id != "${b.slug}-${flow.slug}" || slugs.contains(flow.slug) { fail refused("Duplicate or invalid flow") }
+        slugs.push(flow.slug.clone())
+        count += flow.steps.len()
+        if count > 50_000 { fail refused("Too many flow steps") }
+        for step in flow.steps {
+            if ids.lookup(step.item_id) != .Some("save") { fail refused("Unknown screen in flow") }
+        }
+    }
+}
+
+priv fn record(mut data: Transfer, path: str, move bytes: Vec<u8>, expected: str) fails { Problem } {
+    data.total += bytes.len()
+    if data.total > PACK_LIMIT || bytes.len() > PART_LIMIT || data.payloads.len()+2 > ENTRY_LIMIT { fail refused("Board exceeds bundle limits") }
+    let sha256 = pour.digest(bytes)
+    if !expected.is_empty() && expected != sha256 { fail refused("Blob SHA-256 mismatch for $path") }
+    data.manifest.files.push(Member { path:path.clone(),size:bytes.len(),sha256 })
+    data.payloads.push(move bytes)
+}
+
+priv fn member_bytes(z: zip.Archive, path: str, limit: u64) -> Vec<u8> fails { Problem } {
+    let .Some(idx) = z.find(path) else { fail refused("Missing bundle member $path") }
+    if z.entries()[idx].uncompressed_size > limit { fail refused("Oversized bundle member $path") }
+    z.bytes_at(idx,limits_zip()) ?? { fail refused("Invalid bundle member $path") }
+}
+
+priv fn disk_bytes(path: str, limit: u64) -> Vec<u8> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if !present(path,false)? { fail missing("Missing $path") }
+    let raw = std.sys.Fs.read_regular_bounded_nofollow(path,limit) ?? { fail refused("File unavailable or too large at $path") }
+    std.bytes.Bytes.into_vec(move raw)
+}
+
+priv fn collect_board(root: str, slug: str, z: zip.Archive) -> Transfer needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let archived = root.is_empty()
+    let base = "$root/boards/$slug"
+    if !archived {
+        require_dir("$root/boards")?
+        require_dir(base)?
+        require_dir("$root/blobs")?
+        require_dir("$root/thumbs")?
+    }
+    let raw = if archived { member_bytes(z,"board.json",16_000_000)? } else { disk_bytes("$base/board.json",16_000_000)? }
+    let json = std.text.from_utf8_slice(raw) ?? { fail refused("Invalid board text") }
+    let b = std.json.decode<pour.Board>(json) ?? { fail refused("Invalid board JSON") }
+    validate_board(b)?
+    if !archived && b.slug != slug { fail refused("Mismatched board slug") }
+    let data = Transfer { board:b.clone() }
+    record(mut data,"board.json",move raw,"")?
+    for flow in b.flows {
+        let path = "flows/${flow.slug}.json"
+        let encoded = std.json.encode(flow)
+        if archived {
+            let entry = member_bytes(z,path,16_000_000)?
+            let text = std.text.from_utf8_slice(entry) ?? { fail refused("Invalid flow text") }
+            if text != encoded { fail refused("Flow does not match board") }
+        }
+        record(mut data,path,std.slice.to_vec(encoded),"")?
+    }
+    let design = if archived { z.find("design.md").is_some() } else { present("$base/design.md",false)? }
+    if design {
+        let file = if archived { member_bytes(z,"design.md",8_000_000)? } else { disk_bytes("$base/design.md",8_000_000)? }
+        data.design = .Some(std.text.from_utf8_slice(file) ?? { fail refused("Expected UTF-8 design.md") })
+        record(mut data,"design.md",move file,"")?
+    }
+    for it in b.items {
+        let prefix = it.hash[0..2].clone()
+        let path = "blobs/$prefix/${it.hash}.${extension(it.mime)?}"
+        if !archived { require_dir("$root/blobs/$prefix")? }
+        let bytes = if archived { member_bytes(z,path,PART_LIMIT)? } else { disk_bytes("$root/$path",PART_LIMIT)? }
+        if it.styleguide is .Some(style) {
+            let text = std.text.from_utf8_slice(bytes) ?? { fail refused("Invalid style guide bytes") }
+            let source = std.json.decode<pour.StyleGuide>(text) ?? { fail refused("Invalid style guide file") }
+            if std.json.encode(style) != std.json.encode(source) { fail refused("Mismatched style guide") }
+        }
+        record(mut data,path,move bytes,it.hash)?
+        if it.kind == "styleguide" { continue }
+        for size in [400u64,960u64] {
+            let thumb = "thumbs/${it.hash}_$size.png"
+            let png = if archived { member_bytes(z,thumb,PART_LIMIT)? } else { disk_bytes("$root/$thumb",PART_LIMIT)? }
+            let header = image.probe(png,image.Caps { max_pixels:16_000_000 }) ?? { fail refused("Invalid preview") }
+            if !(header.format is .Png) || header.w.to_u64() != size { fail refused("Unexpected preview format or size") }
+            record(mut data,thumb,move png,"")?
+        }
+    }
+    data
+}
+
+priv fn unpack(file: str) -> Transfer needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let bytes = disk_bytes(file,FILE_LIMIT)?
+    let z = zip.Archive.from_bytes_with(bytes,limits_zip()) ?? { fail refused("Invalid ZIP or exceeded bundle limits") }
+    for entry in z.entries() {
+        let mode = entry.external_attrs & 0xf0000000
+        if (mode != 0 && mode != 0x80000000) || (entry.external_attrs & 0x410) != 0 { fail refused("Only regular bundle members are accepted") }
+        if entry.path.len() > 256 || entry.path.starts_with("/") || entry.path.contains("..") || entry.path.contains("\\") || entry.path.contains(":") {
+            fail refused("Unsafe bundle path")
+        }
+    }
+    let raw = member_bytes(z,"manifest.json",4_000_000)?
+    let text = std.text.from_utf8_slice(raw) ?? { fail refused("Invalid bundle manifest") }
+    let manifest = std.json.decode<Manifest>(text) ?? { fail refused("Invalid bundle manifest") }
+    if manifest.version != 1 || manifest.files.len()+1 != z.entries().len { fail refused("Unexpected bundle version or member count") }
+    let data = collect_board("","",z)?
+    if std.json.encode(manifest) != std.json.encode(data.manifest) { fail refused("Bundle member list, sizes or SHA-256 hashes do not match") }
+    data
+}
+
+priv fn bundle_create(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let path = a.get("out")
+    if !path.ends_with(".pourpack") { fail usage("Choose --out FILE.pourpack") }
+    let data = collect_board(root,valid(a.word(2))?,zip.Archive.new())?
+    let manifest = std.json.encode(data.manifest)
+    if manifest.len() > 4_000_000 || data.total+manifest.len() > PACK_LIMIT { fail refused("Bundle exceeds size limit") }
+    let z = zip.Archive.new()
+    z.put("manifest.json",manifest,.Stored) ?? { fail failed("Cannot write manifest") }
+    for i in 0..data.payloads.len() {
+        z.put(data.manifest.files[i].path,data.payloads[i],.Stored) ?? { fail failed("Cannot encode bundle member") }
+    }
+    let bytes = z.to_bytes()
+    if bytes.len() > FILE_LIMIT { fail refused("Bundle exceeds size limit") }
+    let exists = present(path,false)?
+    let same = exists && std.sys.Fs.lstat(path)?.len == bytes.len() && pour.digest(disk_bytes(path,FILE_LIMIT)?) == pour.digest(bytes)
+    if !same && !a.dry {
+        if exists && !a.opts.contains("--replace") { fail refused("Use --replace to update this bundle") }
+        let dir = std.path.parent(path) ?? "."
+        if !std.sys.Fs.exists(dir)? { std.sys.Fs.make_dir_all(dir)? }
+        put_bytes(path,bytes)?
+    }
+    "{\"changed\":${!same},\"dry_run\":${a.dry},\"file\":${std.json.encode(path)},\"entries\":${data.payloads.len()+1},\"bytes\":${bytes.len()}}"
+}

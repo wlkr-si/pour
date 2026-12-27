@@ -1,0 +1,206 @@
+namespace pour.engine
+
+@derive(std.Json)
+priv struct Applied {
+    slug: str
+    changed: bool = false
+    new_board: bool = false
+    added_items: u64 = 0
+    added_flows: u64 = 0
+    copied_files: u64 = 0
+    kept_local_items: u64 = 0
+    kept_local_design: bool = false
+    renamed_flows: Vec<str> = []
+}
+
+priv fn alternate_slug(original: str, n: u64) -> str {
+    let suffix = if n == 1 { "-import" } else { "-import-$n" }
+    let end = std.num.min(original.len(),80-suffix.len())
+    while end > 0 && original.byte(end-1) == '-' { end -= 1 }
+    "${original[0..end]}$suffix"
+}
+
+priv fn alternate_name(original: str, name: str) -> bool {
+    let pos = std.text.rfind(name,"-import") ?? { return false }
+    let suffix = name[pos..name.len()].clone()
+    let n = if suffix == "-import" { 1u64 } else if suffix.starts_with("-import-") {
+        std.num.parse_u64(suffix[8..suffix.len()]) ?? { return false }
+    } else { return false }
+    n > 0 && n <= ENTRY_LIMIT && alternate_slug(original,n) == name
+}
+
+priv fn combine_flow(mut b: pour.Board, incoming: pour.Flow, mut info: Applied) fails { Problem } {
+    let f = incoming.clone()
+    let original = f.slug.clone()
+    for old in b.flows {
+        if old.title != f.title || old.steps.len() != f.steps.len() { continue }
+        if !alternate_name(original,old.slug) && !alternate_name(old.slug,original) { continue }
+        let variant = old.clone()
+        variant.slug = original.clone()
+        variant.id = f.id.clone()
+        if std.json.encode(variant) == std.json.encode(f) { return }
+    }
+    let n: u64 = 0
+    loop {
+        let conflict = for old in b.flows {
+            if old.slug != f.slug { continue }
+            if std.json.encode(old) == std.json.encode(f) { return }
+            break true
+        } else { false }
+        if !conflict { break }
+        n += 1
+        if n > ENTRY_LIMIT { fail refused("Too many conflicting flow names") }
+        f.slug = alternate_slug(original,n)
+        f.id = "${b.slug}-${f.slug}"
+    }
+    if f.slug != original { info.renamed_flows.push(f.slug.clone()) }
+    b.flows.push(f)
+    info.added_flows += 1
+}
+
+priv fn combine(mut b: pour.Board, incoming: pour.Board, mut info: Applied) fails { Problem } {
+    let seen: Map<str,u64> = Map.new()
+    for i in 0..b.items.len() { seen.insert(b.items[i].id.clone(),i) }
+    for it in incoming.items {
+        if seen.lookup(it.id) is .Some(idx) {
+            let old = b.items[idx].clone()
+            if old.hash != it.hash || old.mime != it.mime || old.kind != it.kind { fail refused("Conflicting local item identity") }
+            if std.json.encode(old) != std.json.encode(it) { info.kept_local_items += 1 }
+            continue
+        }
+        b.items.push(it.clone())
+        info.added_items += 1
+    }
+    for f in incoming.flows { combine_flow(mut b,f,mut info)? }
+    for tag in incoming.tags { if !b.tags.contains(tag) { b.tags.push(tag.clone()) } }
+    if b.cover_item_id.is_empty() { b.cover_item_id = incoming.cover_item_id.clone() }
+    validate_board(b)?
+}
+
+priv fn install_new(root: str, b: pour.Board, design: Option<str>) needs { World } fails { Problem, std.sys.IoError } {
+    let stage = "$root/boards/.incoming-${random_id()?}"
+    std.sys.Fs.create_dir_mode(stage,448)?
+    errdefer { std.sys.Fs.remove_tree(stage) ?? () }
+    write_board_files(stage,b)?
+    if design is .Some(text) { put("$stage/design.md",text)? }
+    put("$root/.dirty",b.slug)?
+    std.sys.Fs.rename(stage,"$root/boards/${b.slug}")?
+    refresh(root,b.slug)?
+}
+
+priv fn prepare_assets(root: str, data: Transfer) -> Vec<u64> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    require_dir("$root/blobs")?
+    require_dir("$root/thumbs")?
+    let pending: Vec<u64> = []
+    for i in 0..data.manifest.files.len() {
+        let file = data.manifest.files[i].clone()
+        let media = file.path.starts_with("blobs/")
+        if !media && !file.path.starts_with("thumbs/") { continue }
+        let path = "$root/${file.path}"
+        if media { let _ = present(std.path.parent(path) ?? "",true)? }
+        if !present(path,false)? { pending.push(i); continue }
+        if media && pour.digest(disk_bytes(path,PART_LIMIT)?) != file.sha256 { fail refused("Conflicting local blob at ${file.path}") }
+    }
+    pending
+}
+
+priv fn apply_board(root: str, data: Transfer, slug: str, merge: bool, dry: bool) -> Applied needs { World } fails { Problem, std.sys.IoError } {
+    require_dir("$root/boards")?
+    require_dir("$root/trash")?
+    let _ = present("$root/index.sqlite",false)?
+    let dir = "$root/boards/$slug"
+    let exists = present(dir,true)?
+    if !exists && present("$root/trash/board-$slug",true)? { fail refused("Restore or purge the trashed board first") }
+    let b = data.board.clone()
+    b.slug = slug.clone()
+    b.visibility = "private"
+    b.owner = ""
+    b.node_url = ""
+    for f in mut b.flows { f.id = "$slug-${f.slug}" }
+    let info = Applied { slug:slug.clone(),new_board:!exists }
+    let before: str = ""
+    let design = data.design.clone()
+    if exists {
+        if !present("$dir/board.json",false)? { fail refused("Incomplete destination board") }
+        let local = board(root,slug)?
+        validate_board(local)?
+        before = std.json.encode(local)
+        if merge {
+            combine(mut local,b,mut info)?
+            b = local
+        } else if before != std.json.encode(b) { fail refused("Board already exists. Choose --into with a new slug.") }
+        let _ = present("$dir/flows",true)?
+        let _ = present("$dir/styleguide.json",false)?
+        for f in b.flows { let _ = present("$dir/flows/${f.slug}.json",false)? }
+        if design is .Some(text) && present("$dir/design.md",false)? {
+            info.kept_local_design = text != source_text("$dir/design.md",8_000_000)?
+            if !merge && info.kept_local_design { fail refused("Local design differs. Choose another --into slug.") }
+            design = .None
+        }
+    } else {
+        info.added_items = b.items.len()
+        info.added_flows = b.flows.len()
+    }
+    let trash = "$root/trash/items/$slug"
+    if present("$root/trash/items",true)? && present(trash,true)? {
+        for it in data.board.items {
+            if present("$trash/${it.id}.json",false)? { fail refused("Restore or purge trashed item ${it.id} first") }
+        }
+    }
+    let pending = prepare_assets(root,data)?
+    info.copied_files = pending.len()
+    let updated = !exists || before != std.json.encode(b)
+    info.changed = updated || design.is_some() || !pending.is_empty()
+    if dry || !info.changed { return info }
+    for idx in pending {
+        let path = "$root/${data.manifest.files[idx].path}"
+        std.sys.Fs.make_dir_all(std.path.parent(path) ?? ".")?
+        put_bytes(path,data.payloads[idx])?
+    }
+    if !exists { install_new(root,b,design)? }
+    else {
+        if design is .Some(text) { put("$dir/design.md",text)? }
+        if updated { persist(root,b)? }
+    }
+    info
+}
+
+priv fn bundle_command(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    if a.words.len() != 3 { fail usage("Use bundle create BOARD --out FILE.pourpack or bundle import FILE.pourpack") }
+    if a.word(1) == "create" { return bundle_create(root,a)? }
+    if a.word(1) != "import" { fail usage("Use bundle create or bundle import") }
+    let data = unpack(a.word(2))?
+    let slug = valid(a.opt("into",data.board.slug))?
+    let info = apply_board(root,data,slug,false,a.dry)?
+    reply(info.changed,a.dry,"board",std.json.encode(info))
+}
+
+priv fn merge_library(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let other = a.word(1)
+    if a.words.len() != 2 || other.is_empty() { fail usage("Choose another Pour library directory") }
+    require_dir(other)?
+    if std.sys.Fs.resolve(root)? == std.sys.Fs.resolve(other)? { fail refused("Choose a different library") }
+    if !present("$other/pour.json",false)? { fail missing("Expected a Pour library") }
+    let _ = config(other)?
+    require_dir("$other/boards")?
+    let names: Vec<str> = []
+    if a.opts.contains("--board") { names.push(valid(a.get("board"))?) }
+    else {
+        for entry in std.sys.Fs.list("$other/boards")? {
+            if pour.slug(entry.name) && entry.kind is .Dir { names.push(entry.name.clone()) }
+        }
+        names.sort()
+    }
+    let results: Vec<Applied> = []
+    if !a.dry && names.len() > 1 {
+        for slug in names {
+            let data = collect_board(other,slug,zip.Archive.new())?
+            let _ = apply_board(root,data,slug,true,true)?
+        }
+    }
+    for slug in names {
+        let data = collect_board(other,slug,zip.Archive.new())?
+        results.push(apply_board(root,data,slug,true,a.dry)?)
+    }
+    reply(results.any({ r => r.changed }),a.dry,"boards",std.json.encode(results))
+}

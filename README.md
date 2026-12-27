@@ -107,6 +107,22 @@ Add `--dry-run` to preview a mutation. Use `--json` for compact output. Exit cod
 
 [Contributor guide](AGENTS.md) · [Issues](https://github.com/wlkr-si/pour/issues) · [MIT license](LICENSE)
 
+## Move boards between machines
+
+```sh
+pour bundle create studio --out studio.pourpack
+pour bundle import studio.pourpack --into studio-copy --dry-run
+pour bundle import studio.pourpack --into studio-copy
+pour merge ./other-library --board studio --dry-run
+pour merge ./other-library --board studio
+```
+
+A `.pourpack` is a deterministic ZIP with a versioned SHA-256 manifest, board, ordered flow files, original media, both preview sizes and optional `design.md`. Notes and styles travel with the board. Share it only with people who may see the original files, notes and source URLs. Hashes check integrity. They do not establish who made the bundle.
+
+Create accepts `-o` or `--out` and requires `--replace` for different output. Import verifies the entire bundle before installing a private board, refuses links and unexpected paths, and never replaces a different board. The limits are 8,192 entries, 128 MB per entry and 256 MB uncompressed per bundle, including up to 16 MB of board JSON and 8 MB of design text.
+
+Merge reads another initialized library. Omit `--board` for all boards. Each source board must fit the transfer limits. New boards are private. Existing boards keep their visibility, title, item edits and design file. Review the destination before merging into a published board. Equal hashes share media. Conflicting flow names receive `-import`, then `-import-2` and so on. A dry run previews additions and conflicts. Multi-board merges preflight every board and commit one board at a time. A repeated merge can resume after an interruption.
+
 ## Share a board
 
 ```sh
