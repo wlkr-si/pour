@@ -81,6 +81,14 @@ def require(condition, message):
         sys.exit(message)
 
 
+def check_png(path, width, height):
+    with Path(path).open("rb") as image:
+        header = b"\x89PNG\r\n\x1a\n" + struct.pack(">I4sII", 13, b"IHDR", width, height)
+        require(image.read(24) == header, f"Unexpected PNG dimensions for {path}")
+        image.seek(-12, os.SEEK_END)
+        require(image.read(12) == b"\0\0\0\0IEND\xaeB\x60\x82", f"Incomplete PNG at {path}")
+
+
 def check_library(home, slug, count):
     root = Path(home)
     items = run("board", "show", slug, "--json", home=home)[1]["board"]["items"]
@@ -92,7 +100,7 @@ def check_library(home, slug, count):
             with (root / "thumbs" / f"{digest}_{width}.png").open("rb") as image:
                 require(image.read(24)[16:] == struct.pack(">II", width, width * 3 // 4), "Unexpected preview size")
     with sqlite3.connect(f"file:{root}/index.sqlite?mode=ro", uri=True) as db:
-        indexed = db.execute("SELECT hash FROM items WHERE board = ?", (slug,))
+        indexed = db.execute("SELECT hash FROM items WHERE board = ? AND kind = 'save'", (slug,))
         require({row[0] for row in indexed} == hashes, "Incomplete SQLite index")
     return items
 
@@ -212,15 +220,32 @@ run("import", "subset", "--from", "folder", "--board", "sample")
 sample = check_library("library", "sample", 50)
 seconds, report = run("sheet", "sample", "--out", "sample.png", "--theme", "light", "--cols", "5", "--palette", "--json")
 require(report["width"] == 2400 and report["items"] == len(sample) and report["palette"], "Unexpected sheet report")
-with Path("sample.png").open("rb") as poster:
-    require(poster.read(24) == b"\x89PNG\r\n\x1a\n" + struct.pack(">I4sII", 13, b"IHDR", 2400, report["height"]),
-            "Unexpected sheet PNG")
+check_png("sample.png", 2400, report["height"])
 print(f"Sheet render {seconds * 1000:.3f} ms (2400 × {report['height']}, {report['items']} saves)")
+
+seconds, report = run("palette", "sample", "--out", "palette.png", "--theme", "light", "--json")
+require(report["width"] == 1600 and report["height"] == 900 and len(report["swatches"]) == 5,
+        "Unexpected palette card report")
+check_png("palette.png", 1600, 900)
+print(f"Palette card render {seconds * 1000:.3f} ms (1600 × 900, {len(report['swatches'])} swatches)")
+
+screens = sample[:5]
+run("flow", "create", "sample", "study", "--title", "Material Study", "--app-name", "Pour")
+for item in screens:
+    run("flow", "add-step", "sample", "study", item["id"], "--screen-name", item["title"],
+        "--caption", "Compare these colors and shapes", "--interaction", "Open the next reference")
+seconds, report = run("flow", "sheet", "sample", "study", "--out", "storyboard.png", "--theme", "light", "--cols", "5", "--json")
+require(report["width"] == 2400 and report["items"] == len(screens) and report["palette"], "Unexpected storyboard report")
+check_png("storyboard.png", 2400, report["height"])
+print(f"Storyboard render {seconds * 1000:.3f} ms (2400 × {report['height']}, {report['items']} annotated steps)")
+
 seconds, report = run("bundle", "create", "sample", "--out", "./sample.pourpack", "--json")
 print(f"Bundle create {seconds * 1000:.3f} ms ({report['bytes']} bytes)")
 run("init", home="target")
 seconds, report = run("bundle", "import", "./sample.pourpack", "--json", home="target")
 require(check_library("target", "sample", 50) == sample, "Bundle round trip changed items")
+require(run("flow", "show", "sample", "study", home="target")[1]["flow"] ==
+        run("flow", "show", "sample", "study")[1]["flow"], "Bundle round trip changed the flow")
 print(f"Bundle import {seconds * 1000:.3f} ms")
 run("board", "publish", "sample", home="target")
 seconds, report = run("export", "--static", "site", "--json", home="target")

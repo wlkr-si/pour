@@ -1,6 +1,6 @@
 # Pour benchmarks
 
-On Apple M1 Max, 64 GB RAM, macOS, Pour imported 500 generated PNGs in **4.353 seconds**. Fuzzy search took **6.627 ms median** with CLI startup and JSON output. The Blood CLI rendered a 2400 × 3960 poster from 50 saves in **369.882 ms**.
+On Apple M1 Max, 64 GB RAM, macOS, Pour imported 500 generated PNGs in **4.454 seconds**. Fuzzy search took **7.008 ms median** with CLI startup and JSON output. The CLI rendered a 2400 × 3960 contact sheet in **392.581 ms**, a 1600 × 900 palette card in **16.585 ms** and a 2400 × 1178 storyboard in **45.425 ms**.
 
 ## Reproduce the run
 
@@ -19,26 +19,28 @@ Measured 2026-12-26 with a development build reporting Pour 0.1.0. These are obs
 
 | Operation | Workload | Result |
 | --- | --- | ---: |
-| `build/pour` | CLI executable | 11,486,481 bytes |
-| `app/target/release/Pour` | Release Rune executable on disk | 34,854,704 bytes |
-| `pour --version` | 15 fresh processes | 3.604 ms median |
-| `pour status --json` | 15 fresh processes, initialized empty library | 3.463 ms median |
-| `pour import images --from folder --board gallery` | 500 unique 480 × 360 RGB PNGs | 4.353 s · 114.87 images/s |
-| `pour search --color '#dc1f3a'` | 393 results | 7.871 ms median |
-| `pour search --mood warm` | 49 results | 6.729 ms median |
-| `pour similar 90747921ffa282a9` | First imported save, 499 results | 7.747 ms median |
-| `pour board show gallery` | All 500 items | 6.296 ms median |
-| `pour search QUERY --kind save --limit 20` | 30 misspelled queries, 20 results each | 6.627 ms median |
-| `pour sheet sample --out sample.png --theme light --cols 5 --palette` | 50 saves, 2400 × 3960 PNG | 369.882 ms |
-| `pour bundle create` | 50 saves, 1,723,774-byte archive | 9.796 ms |
-| `pour bundle import` | Same archive into an empty library | 70.372 ms |
-| `pour export --static` | One public board with those 50 saves | 90.396 ms |
+| `build/pour` | CLI executable | 11,850,161 bytes |
+| `app/target/release/Pour` | Release Rune executable on disk | 35,186,272 bytes |
+| `pour --version` | 15 fresh processes | 3.859 ms median |
+| `pour status --json` | 15 fresh processes, initialized empty library | 4.139 ms median |
+| `pour import images --from folder --board gallery` | 500 unique 480 × 360 RGB PNGs | 4.454 s · 112.25 images/s |
+| `pour search --color '#dc1f3a'` | 393 results | 7.902 ms median |
+| `pour search --mood warm` | 49 results | 7.181 ms median |
+| `pour similar 90747921ffa282a9` | First imported save, 499 results | 8.302 ms median |
+| `pour board show gallery` | All 500 items | 7.437 ms median |
+| `pour search QUERY --kind save --limit 20` | 30 misspelled queries, 20 results each | 7.008 ms median |
+| `pour sheet sample --out sample.png --theme light --cols 5 --palette` | 50 saves, 2400 × 3960 PNG | 392.581 ms |
+| `pour palette sample --out palette.png --theme light` | Five swatches from 50 saves, 1600 × 900 PNG | 16.585 ms |
+| `pour flow sheet sample study --out storyboard.png --theme light --cols 5` | Five annotated steps, 2400 × 1178 PNG | 45.425 ms |
+| `pour bundle create` | 50 saves and one flow, 1,729,843-byte archive | 10.074 ms |
+| `pour bundle import` | Same archive into an empty library | 71.809 ms |
+| `pour export --static` | One public board with those 50 saves and one flow | 92.838 ms |
 
 Each timed command starts a new process with no daemon. Python measures through process exit and stdout collection with `perf_counter`. JSON parsing and verification happen afterward. OS caches stay intact. Each ordinary query reports the median of 10 runs against the 500-item SQLite index. Fuzzy search uses the same index and pools 10 runs each of `lettrepress register`, `cermaic vessel` and `architecutral shadow`, verifying the expected subject in all 20 returned titles. The engine reads records from SQLite, then filters and ranks in memory.
 
 The generator uses seed 21 and fills each image with a different 12 × 9 grid of colored tiles. These compressible images exercise real decoding and resizing. Photographs and larger originals will have different costs. The timed import includes SHA-256, five OkLab swatches, a 64-bit dHash, 400 × 300 and 960 × 720 PNG previews, board persistence and SQLite indexing. Generation and board creation happen beforehand.
 
-Import, sheet render, bundle operations and static export each run once. The script builds a second board from the first 50 files after query timing. Sheet time includes loading those saves, rendering and writing the PNG with a palette strip. The script checks the PNG header and dimensions, compares the restored bundle items with the originals and checks the exported blob and thumbnail sets.
+Import, each render, both bundle operations and static export run once. The script builds the `sample` board from the first 50 images after query timing. It uses those saves for the contact sheet and palette card, then creates the `study` flow from the first five saves on that board, with a screen name, caption and interaction on each step. The render timings include loading the source, rendering and writing the PNG. The script checks each output's header, dimensions and end marker. It compares restored items and flow with the originals and checks the exported blob and thumbnail sets.
 
 ## Offscreen Rune run
 

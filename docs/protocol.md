@@ -1,0 +1,195 @@
+# Open Pour Protocol v1
+
+A Pour node serves public boards and their media from its own HTTP origin. Clients can follow that origin directly or resolve a handle through the metadata registry at `https://pour.sh`. A `.pourpack` transfers a regular board between libraries as a ZIP file.
+
+## Public node
+
+Start with `GET /.well-known/pour.json`. Require `protocol: 1`, then fetch the board documents identified by `boards`. Resolve paths against the node origin. A board or flow slug is 1–80 ASCII lowercase letters, digits, underscores or hyphens and may not start or end with a hyphen. A SHA-256 address is exactly 64 lowercase hexadecimal characters.
+
+| GET path | Live node response on success (HTTP 200) |
+| --- | --- |
+| `/.well-known/pour.json` | JSON `NodeManifest`, including the current `claim_token` value |
+| `/profile.json` | JSON `NodeManifest` with `claim_token` set to `""` |
+| `/boards/<slug>/board.json` | JSON `Board` for the published slug |
+| `/boards/<slug>/design.md` | Optional UTF-8 Markdown, `text/markdown; charset=utf-8` |
+| `/blobs/<sha256>` | Original bytes with the item's `mime`. The SHA-256 of the bytes is the URL digest. |
+| `/thumbs/<sha256>` | 400px-wide PNG preview, `image/png`. The URL uses the original's digest. When supplied, the item's `thumb_sha256` is the digest of the preview bytes. Style guides have no preview. |
+| `/og.png` | 1200 × 630 profile card, `image/png` |
+| `/b/<slug>/og.png` | 1200 × 630 board card, `image/png` |
+| `/b/<slug>/sheet.png` | 2400px-wide board contact sheet at variable height, `image/png`. Uses four columns, light theme and a palette strip when colors are available. |
+| `/feed.xml` | Atom feed, `application/atom+xml; charset=utf-8`. One entry per public board followed by up to 50 of the newest items across those boards. Board entries link to `/b/<slug>/`. Item entries link to the original blob. |
+| `/oembed.json?url=<encoded-board-url>` | JSON `Embed` describing a public board or a flow on it |
+| `/`, `/index.html`, `/b/<slug>`, `/b/<slug>/`, `/b/<slug>/index.html` | HTML profile or public board viewer |
+
+Live node responses carry `X-Content-Type-Options: nosniff`. Blob and thumbnail responses carry `Cache-Control: public, max-age=31536000, immutable`. Blob responses also carry `Content-Security-Policy: sandbox; default-src 'none'`. Board and media routes use the public board list. Media shared by several boards is accessible when any public board references it.
+
+The oEmbed request must contain exactly one `url` parameter. Its decoded value is the node's configured origin followed by `/b/<slug>` with an optional trailing slash. A board URL may carry `?embed=1`. To address a flow, append `?flow=<flow-slug>`, optionally with `embed=1` in either order. If a node has no configured origin, the live server supports oEmbed only when the request's `Host` matches `localhost` or `127.0.0.1` and the listening port. It also accepts either host without a port on port 80. The iframe always targets the trailing-slash board URL with `?embed=1` and appends `&flow=<flow-slug>` for a flow.
+
+A malformed oEmbed query, a URL outside the configured board origin and path prefix, or an unusable configured origin produce HTTP 400 `usage`. Unknown public boards and flows produce HTTP 404 `not-found`. The application returns 404 for missing public routes, 403 `refused` for refused operations and 500 for internal failures. Its JSON errors carry `code`, `message` and `changed` (false by default). Missing or unreadable backing files can return 500 `failed` even when a manifest advertises the resource.
+
+Static exports include the manifest, profile, board JSON, exported media, Atom feed, social cards, HTML and available design briefs. Use `pour export --static DIR --with-sheets` to include contact sheets and advertise `sheets: true`. Static exports omit `oembed` and have no oEmbed endpoint. A static host controls HTTP status and headers. Set the correct content types for extensionless media. With `--strip-exif`, the exporter clears item `exif` fields, strips metadata from JPEG blobs and recalculates their hashes and item IDs. It copies their preview bytes to the new hash paths and updates affected cover and flow step references.
+
+## JSON schemas
+
+JSON text is UTF-8. `string[]` is an array of strings, `number` is a floating-point value and `uint64` is an unsigned 64-bit JSON integer. Use an integer representation that preserves all 64 bits of fields such as `phash`. Fields in the tables are required unless a default or omission is listed. Defaults apply when a key is absent. Fields marked “omitted if empty” or “optional” are omitted by the writer when empty or unset. Times in `updated_at` and `created_at` are Unix milliseconds.
+
+### NodeManifest
+
+| Field | Type, default and meaning |
+| --- | --- |
+| `protocol` | `uint64`, default `1`. Reference peer clients require an explicit value of `1`. |
+| `handle`, `display_name` | Strings. An unclaimed node may use an empty `handle`. |
+| `bio`, `website` | Strings, default `""`, omitted if empty |
+| `pinned_boards` | `string[]`, default `[]`, omitted if empty. Pins are restricted to slugs in `boards`. |
+| `sheets` | Optional boolean, true on live nodes and static exports that include sheets |
+| `oembed` | Optional boolean, set on live nodes according to whether the request has a usable oEmbed origin |
+| `design_boards` | Optional `string[]`, public board slugs with a `design.md`. Live and static nodes emit an array, which may be empty. |
+| `node_url` | String containing the node origin. A node without a configured origin can emit `""`. |
+| `avatar_hash` | String, default `""` |
+| `claim_token` | String, default `""`. Registry ownership challenge. |
+| `updated_at` | `uint64`, default `0`. Live and static manifests use the maximum of the configured value and all public items' `created_at` values. |
+| `boards` | `string[]`, default `[]`. Reference peer clients require the field and reject duplicates. |
+
+### Board
+
+| Field | Type, default and meaning |
+| --- | --- |
+| `slug`, `title` | Strings |
+| `owner`, `node_url`, `description` | Strings, default `""`. When reading a board from a node, use the node origin and manifest for its identity. The cached Following view fills in the effective owner and origin. |
+| `visibility` | String, `local`, `private` (default), `unlisted` or `public`. The public protocol serves only `public`. |
+| `cover_item_id` | String, default `""`, omitted if empty. When present, it identifies an item on the board. |
+| `items` | `Item[]`, default `[]`. Reference peer clients require this field. Item IDs are unique within the board. |
+| `flows` | `Flow[]`, default `[]`. Flow slugs are unique within the board. |
+| `tags` | `string[]`, default `[]` |
+| `smart` | Optional local filter object. Smart boards are private and carry empty item and flow arrays and no cover. They are excluded from public nodes and `.pourpack` transfers. |
+
+### Item
+
+| Field | Type, default and meaning |
+| --- | --- |
+| `id` | String, first 16 characters of `hash` |
+| `kind` | String, `save`, `note` or `styleguide` |
+| `title` | String |
+| `hash` | String, SHA-256 of the original blob |
+| `mime` | String, media type from the table below. A `note` uses `image/svg+xml`. A `styleguide` uses `application/json` and carries a `StyleGuide` object. A `save` can use any listed type except `application/json`. |
+| `thumb_sha256` | String, default `""`, omitted if empty. SHA-256 of the 400px preview when present. |
+| `x`, `y` | Nullable numbers, default `null`. Pinboard coordinates. |
+| `width`, `height` | `uint64`, default `0`. Media pixel dimensions. |
+| `note`, `author`, `section` | Strings, default `""`, omitted if empty |
+| `source_url` | String, default `""`. Original reference URL. |
+| `tags` | `string[]`, default `[]` |
+| `palette` | `Swatch[]`, default `[]`. Up to 32 swatches for a save or note accepted by the reference peer and bundle readers. |
+| `exif` | Optional `Exif` |
+| `phash` | `uint64`, default `0`. Perceptual fingerprint. |
+| `styleguide` | Nullable `StyleGuide`, default `null`. Only style guide items carry an object. |
+| `source` | Nullable attribution object, default `null`. A repour records four strings, `handle`, `node_url`, `board_slug` and `item_id`. |
+| `created_at` | `uint64`, default `0` |
+
+| MIME type | File extension in caches and bundles |
+| --- | --- |
+| `image/jpeg` | `jpg` |
+| `image/png` | `png` |
+| `image/gif` | `gif` |
+| `image/webp` | `webp` |
+| `image/svg+xml` | `svg` |
+| `application/json` | `json` |
+| `text/html` | `html` |
+| `video/mp4` | `mp4` |
+| `video/webm` | `webm` |
+| `font/ttf` | `ttf` |
+| `font/otf` | `otf` |
+
+### Flow and Step
+
+| Schema | Field | Type, default and meaning |
+| --- | --- | --- |
+| Flow | `id` | String, `<board-slug>-<flow-slug>` |
+| Flow | `slug`, `title` | Strings |
+| Flow | `app_name` | String, default `""` |
+| Flow | `tags` | `string[]`, default `[]` |
+| Flow | `steps` | `Step[]`, default `[]`. Order is the sequence of screens. |
+| Step (`FlowStep` in code) | `item_id` | String referencing a `save` item on the board |
+| Step | `caption`, `interaction`, `screen_name` | Strings, default `""` |
+
+### Swatch, StyleGuide and Exif
+
+| Schema | Field | Type, default and meaning |
+| --- | --- | --- |
+| Swatch | `hex` | String, sRGB color in `#rrggbb` form |
+| Swatch | `l`, `a`, `b` | Numbers, OkLab coordinates |
+| Swatch | `weight` | Number, relative weight of the swatch |
+| StyleGuide | `colors`, `fonts`, `type_scale`, `radii`, `spacing` | `string[]`, default `[]` for each field |
+| StyleGuide | `shadows` | `string[]`, default `[]`, omitted if empty |
+| Exif | `make`, `model`, `lens`, `taken_at` | Strings, default `""`, omitted if empty. `taken_at` holds camera-supplied timestamp text. |
+| Exif | `focal_mm`, `aperture` | Optional numbers, focal length in millimeters and aperture f-number |
+| Exif | `iso` | Optional `uint64` |
+
+### Embed
+
+| Field | Type and meaning |
+| --- | --- |
+| `version`, `type`, `provider_name` | Strings with fixed values `"1.0"`, `"rich"`, `"Pour"` |
+| `provider_url` | String, node origin |
+| `title` | String, board or flow title |
+| `author_name` | String, node display name, otherwise `@handle` or `Pour` |
+| `width`, `height` | `uint64`, fixed at 960 and 640 |
+| `thumbnail_url` | String, absolute board `/b/<slug>/og.png` URL even for flow embeds |
+| `thumbnail_width`, `thumbnail_height` | `uint64`, fixed at 1200 and 630 |
+| `html` | String containing one lazy-loading iframe with the 960 × 640 dimensions and the embed URL |
+
+## Registry and handle ownership
+
+The registry stores handle reservations, profile and board metadata, and URLs for previews. Clients fetch media directly from the nodes. A claimable handle is a slug of 3–24 characters. The registry accepts a single leading `@` on input and stores the bare handle. Reserved names are `admin`, `root`, `api`, `pour`, `help`, `support`, `discover`, `claim`, `registry`, `settings`, `login`, `system`, `www`, `official`, `security`, `staff` and `wlkr`.
+
+| Method and path | Request | HTTP 200 response |
+| --- | --- | --- |
+| `GET /api/handles/check` | Query parameter `name`, optional Bearer | `handle` (input string), `available` (boolean), `reason` (string, empty when available). Invalid, reserved and taken names return `available: false` with a reason. |
+| `POST /api/handles/claim` | Bearer and JSON `{"handle":"example"}` | `handle`, `claim_token` (64 lowercase hex characters), `changed` and `verified`. A repeat by the owning account returns the existing challenge. The optional `node_url` field does not set the listing URL on claim. |
+| `POST /api/handles/verify` | Bearer and JSON with `handle` and `node_url` | Verified registry profile, with `changed` indicating whether reindexing changed the account record |
+| `POST /api/handles/refresh` | Bearer and JSON with `handle`. An optional nonempty `node_url` must match the stored origin. | Updated verified registry profile |
+| `GET /api/handles/<handle>` | Bare handle in the path | Stored registry profile. A reservation can return `verified: false`. |
+| `GET /api/discover` | Optional `tag`, `color`, `kind`, `sort` and `q` query parameters | `{"changed":false,"dry_run":false,"boards":[...]}`. Only verified entries appear. |
+| `GET /api/config` | None | `{"clerk_publishable_key":"..."}`. The value is empty in development mode. |
+
+Registry profiles have `handle`, `node_url` and `display_name` strings, `verified` and `changed` booleans, and a `boards` array of listings. `domain_alias`, `bio` and `website` are omitted when empty. `pinned_boards` is a string array omitted when empty. Lookup and discovery do not return the ownership challenge.
+
+A listing carries `handle`, `node_url`, `slug`, `title` and `description` strings, with `domain_alias` and `bio` omitted when empty. `tags`, `kinds` and `thumbnails` are string arrays. `palette` is a `Swatch[]`. `item_count`, `flow_count`, `updated_at` and `repours` are `uint64`. The index uses the node's `updated_at` for each listing, adds `flow` to `kinds` when a board has flows, and includes up to six thumbnail URLs with the cover first when it has a thumbnail. It merges board and flow tags and stops adding item tags once the list reaches 256. It collects up to 256 distinct-enough, positive-weight colors, accepting a new swatch when its nearest OkLab distance is greater than 0.01.
+
+Discovery matches exact `tag` and `kind` values. `color` is a percent-encoded `#rrggbb` matched within OkLab distance 0.14. `q` is a case-insensitive ASCII substring over the handle, domain alias, bio, title, description and tags. Results sort by descending repour count, then descending `updated_at`. `sort=recent` sorts only by descending `updated_at`. Discovery computes repour counts from stored external item attributions by source origin and board slug.
+
+The owner places the returned `claim_token` in the node's `/.well-known/pour.json`, then calls verify with the origin. The registry requires the manifest to decode with protocol 1 and match the reserved handle, normalized origin and challenge exactly. It checks profile fields, including a 280-byte bio limit, valid pinned slugs and a full HTTP(S) website URL when present. It fetches each listed board, checks that its slug matches and that it is public, and rejects duplicate boards. The limits are 100 public boards, 8,000,000 bytes per fetched JSON document, and 32,000,000 aggregate bytes of board JSON. Before fetching each board, the registry stops if at least 12 seconds have elapsed since verification started. A successful refresh replaces the listing. A failed refresh leaves the previous verified listing available from lookup and discovery. `pour registry refresh --all` skips nodes it cannot reindex.
+
+Production writes use an active Clerk session through `Authorization: Bearer <session>`. Loopback development supports `dev-` Bearer sessions when Clerk settings are unset. The reference registry accepts Bearer values of 20–16,384 bytes and configures a 16,384-byte request body limit (HTTP 413 when exceeded). Handled application errors include 400 `usage`, 401 `unauthorized` for a missing or out-of-length Bearer value, 403 `refused` for invalid sessions or rejected verification, 404 `not-found` for a missing reservation, 409 `taken` for another account's reservation, 429 `rate-limited` with `Retry-After` in seconds, and 500 for internal failures.
+
+Check and write operations have separate rate buckets per endpoint. The client bucket is shared by direct traffic. A registry bound to loopback with `POUR_TRUST_PROXY=1` keys it to the final comma-separated field of `X-Forwarded-For` when that field is a valid IP address. Check allows a burst of 30 per client key and replenishes one request every 500 ms. Each write allows a burst of 12 and replenishes one every 5 seconds. The authenticated subject bucket also applies to writes and to checks with a Bearer token. It allows a burst of 20 with 500 ms replenishment for check, or a burst of 6 with 10-second replenishment for each write.
+
+## Following, mirroring and auditing
+
+`pour follow @handle` resolves a verified registry profile. `pour follow @gallery.example` opens `https://gallery.example` directly. A domain alias is a lowercase dotted DNS hostname of up to 253 characters, with labels of up to 63 characters, internal hyphens allowed and no underscores. Its last label must contain a letter and the full name must not parse as an IP address. Registry listings provide `domain_alias` for verified HTTPS origins that have this form without an explicit port. Clients can also follow an origin directly. For a direct origin whose manifest has no handle, Pour uses `node-` followed by the first 16 hexadecimal characters of the SHA-256 of the origin string.
+
+The reference fetcher accepts public HTTPS on port 443 with a public IPv4 DNS result and permits HTTP loopback for local peer development. It fetches the requested path on that origin, requires HTTP 200 and does not follow redirects. Registry ownership fetches permit loopback only in development mode. A public registry cannot direct a resolving client to a loopback peer.
+
+The peer reader accepts at most 512 unique board slugs per manifest and 10,000 items per board. It fetches JSON documents up to 8,000,000 bytes each. It validates public board slugs, item IDs and hashes, allowed media types, cover references and flow step references. A sync accepts up to 128,000,000 bytes of re-encoded metadata and up to 50,000 unique media hashes per peer. It keeps validated previews as `thumbs/<hash>.png` under `$POUR_HOME/following/<handle>/`, alongside `manifest.json`, `boards/<slug>.json` and `peer.json`. Previews must decode as PNGs within an 8,000,000-pixel cap. Each preview is limited to 8,000,000 bytes and the preview cache is limited to 256,000,000 bytes per peer. The client verifies `thumb_sha256` when present.
+
+`pour follow --mirror` and `pour sync --mirror` enable mirroring and fetch the full-size blobs. The setting persists in the peer's sync record. Later syncs can reuse cached originals that still match their expected SHA-256. Originals are stored under `blobs/<hash>.<ext>` in the peer folder, once per unique hash, including style guide originals. Each original must match the SHA-256 advertised in `Item.hash`. The original limits are 32,000,000 bytes per blob and 256,000,000 bytes per peer, separate from the preview limit. The reference writer derives paths from validated identifiers and rejects unexpected file types and symlinks in the cache. A successful sync installs the staged peer cache. A failed sync leaves the previous board and media cache in place.
+
+`pour following --status --json` reports `peers` with `handle`, `node_url`, `synced_at` (last successful sync, in Unix milliseconds), `boards`, `items`, `mirror`, `mirrored_blobs`, `mirrored_bytes` and `last_error`. An empty `last_error` is the normal success value. Status counts cached files and bytes. Use the board hashes to reverify their contents offline. Cached boards and media can be read without the source node. Repour fetches its originals from the live source and checks their SHA-256 before ingestion.
+
+`pour verify-node <url-or-@handle> --json` checks the node manifest and each listed board. It samples up to eight unique originals, with a 32,000,000-byte limit per original, and checks their SHA-256. It checks samples' corresponding previews where applicable, parses `/feed.xml` for a well-formed `feed` root, and decodes `/og.png` as PNG. The feed and OG PNG each have an 8,000,000-byte fetch limit, and the PNG also has an 8,000,000-pixel cap. The audit yields `ok`, `boards`, `checked_blobs`, `checked_thumbs`, `checked_thumb_hashes` and `issues`. Inspect `ok` to determine whether the audit passed.
+
+## Portable .pourpack archive
+
+A version 1 bundle carries one regular board in a single-disk ZIP archive. The reader supports stored and deflated entries. Pour writes stored entries and places `manifest.json` first. The manifest is a UTF-8 JSON object of the form `{"version":1,"files":[{"path":"board.json","size":123,"sha256":"..."}]}`. Each member record names the relative ZIP path, the uncompressed byte length and the SHA-256 of those uncompressed bytes. The manifest lists every other member and excludes itself. The reference reader regenerates and checks the list, including its order.
+
+| Manifest order | Required members |
+| --- | --- |
+| 1 | `board.json`, UTF-8 board JSON |
+| 2 | `flows/<flow-slug>.json` for each embedded flow, in board order. The bytes must exactly match the reference encoder's compact Flow JSON in schema order (`id`, `slug`, `title`, `app_name`, `tags`, `steps`). Step fields are encoded in order `item_id`, `caption`, `interaction`, `screen_name`. Include the default fields. |
+| 3 | Optional `design.md`, UTF-8 |
+| 4 | For each item in board order, `blobs/<first-two-hash-characters>/<hash>.<ext>`, then `thumbs/<hash>_400.png` and `thumbs/<hash>_960.png` in that order. Omit both previews for a style guide. |
+
+Original bytes must hash to `Item.hash`. A style guide blob must decode to the same `StyleGuide` as the item's embedded object. Previews must probe as PNGs of their declared width under the 16,000,000-pixel cap. Their archive checksums come from the manifest.
+
+The reader allows only regular file members and rejects unexpected members, links, directory entries, absolute paths, paths over 256 bytes and paths containing `..`, a backslash or a colon. Limits are 8,192 ZIP entries including the manifest, 264,000,000 bytes for the ZIP file, 256,000,000 inflated bytes in total and 128,000,000 bytes per member. The manifest is limited to 4,000,000 bytes, board and flow JSON to 16,000,000 bytes each, and `design.md` to 8,000,000 bytes. The board may have at most 8,192 items and flows combined, and 50,000 flow steps in total, subject to the ZIP entry limit.
+
+`pour bundle create BOARD --out FILE.pourpack` writes an archive. `pour bundle import FILE.pourpack [--into SLUG]` validates it and can install the board under a different slug. Imported boards are private with empty `owner` and `node_url`. The importer rewrites each flow ID to match the destination slug.

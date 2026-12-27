@@ -85,7 +85,7 @@ capture_url="http://127.0.0.1:$capture_port"
 
 command_name() {
   case "$1" in
-    board|bundle|flow|item|registry|snapshot|tag) printf 'pour %s %s' "$1" "$2" ;;
+    board|bundle|flow|item|registry|section|snapshot|tag) printf 'pour %s %s' "$1" "$2" ;;
     *) printf 'pour %s' "$1" ;;
   esac
 }
@@ -464,9 +464,81 @@ prove_public_embeds() {
   require_sheet_png "$run/live-sheet.png"
 }
 
+prove_mirror_online() {
+  local followed=$1 slug hash
+  mkdir "$run/mirror-boards" "$run/mirror-originals"
+  while IFS= read -r slug; do
+    http_get "$atelier_url/boards/$slug/board.json" > "$run/mirror-boards/$slug.json"
+  done < <(jq -er '.boards[]' "$run/atelier-manifest.json")
+  jq -se 'map(.items) | add | map(.hash) | unique | select(length > 0)' \
+    "$run/mirror-boards/"*.json > "$run/mirror-hashes.json"
+  while IFS= read -r hash; do
+    [[ ${#hash} == 64 && "$hash" != *[!0-9a-f]* ]] || die 'Unexpected hash in the live board manifests.'
+    http_get "$atelier_url/blobs/$hash" > "$run/mirror-originals/$hash"
+  done < <(jq -r '.[]' "$run/mirror-hashes.json")
+
+  pour mono follow @atelier --mirror > "$run/follow.json"
+  require_json '.changed and .handle == "atelier"' 'Mirror follow did not change the cache' "$run/follow.json"
+  pour mono following --status > "$run/following-online.json"
+  python3 - "$run" "$followed" "$atelier_url" <<'PY'
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+run, followed = map(Path, sys.argv[1:3])
+boards = sorted((run / "mirror-boards").glob("*.json"))
+hashes = json.loads((run / "mirror-hashes.json").read_text())
+originals = {digest: (run / "mirror-originals" / digest).read_bytes() for digest in hashes}
+assert all(hashlib.sha256(data).hexdigest() == digest for digest, data in originals.items())
+items = sum(len(json.loads(board.read_text())["items"]) for board in boards)
+assert all(json.loads(board.read_text()) == json.loads((followed / "boards" / board.name).read_text()) for board in boards)
+peers = json.loads((run / "following-online.json").read_text())["peers"]
+assert len(peers) == 1, peers
+peer = peers[0]
+assert peer["synced_at"] > 0, peer
+assert peer == dict(handle="atelier", node_url=sys.argv[3], synced_at=peer["synced_at"], boards=len(boards),
+                    items=items, mirror=True, mirrored_blobs=len(hashes),
+                    mirrored_bytes=sum(map(len, originals.values())), last_error=""), peer
+PY
+}
+
+prove_mirror_offline() {
+  local followed="$run/mono/following/atelier"
+  kill "$atelier_pid"
+  wait "$atelier_pid" 2>/dev/null || true
+  forget_pid "$atelier_pid"
+  if http_get "$atelier_url/.well-known/pour.json" >/dev/null 2>&1; then die '@atelier should be offline.'; fi
+  pour mono following --status > "$run/following-offline.json"
+  cmp -s "$run/following-online.json" "$run/following-offline.json" || die 'Following status changed when @atelier stopped.'
+  pour mono following > "$run/following-offline-boards.json"
+  python3 - "$run" "$followed" <<'PY'
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+run, followed = map(Path, sys.argv[1:])
+blobs = list((followed / "blobs").iterdir())
+hashes = json.loads((run / "mirror-hashes.json").read_text())
+assert sorted(blob.stem for blob in blobs) == hashes, "Offline mirror has a missing or unexpected blob"
+for blob in blobs:
+    assert blob.is_file() and not blob.is_symlink(), blob.name
+    data = blob.read_bytes()
+    assert hashlib.sha256(data).hexdigest() == blob.stem, blob.name
+    assert data == (run / "mirror-originals" / blob.stem).read_bytes(), blob.name
+boards = json.loads((run / "following-offline-boards.json").read_text())["boards"]
+assert sorted(board["slug"] for board in boards) == sorted(path.stem for path in (run / "mirror-boards").glob("*.json"))
+PY
+  jq --slurpfile mirror "$run/following-offline.json" \
+    '.mirror = ($mirror[0].peers[0] + {offline_sha256: true})' "$run/network.json" > "$run/network-offline.json"
+  mv "$run/network-offline.json" "$run/network.json"
+}
+
 prove_network() {
   local editorial="editorial-objects" design_board="mono-design-system" target_board="material-references"
   local source_id hash mono_pid status path remote="$run/remote-board.json" exported="$run/static"
+  local followed="$run/mono/following/atelier"
   local bio='Atelier curates objects, color, and material studies.' website='https://example.com/atelier' private=unpublished
   pour registry init >/dev/null
   start_server registry "$POUR_REGISTRY" / registry serve --port "$registry_port"
@@ -480,6 +552,7 @@ prove_network() {
   pour atelier profile --bio "$bio" --website "$website" --pin-boards "$editorial,$private" > "$run/profile-edit.json"
   require_json '.changed' 'Pour did not update the creator profile' "$run/profile-edit.json"
   start_server atelier "$atelier_url" /.well-known/pour.json serve --port "$atelier_port"
+  atelier_pid=$server_pid
   start_server mono "$mono_url" /.well-known/pour.json serve --port "$mono_port"
   mono_pid=$server_pid
   prove_node atelier "$atelier_url"
@@ -499,8 +572,7 @@ prove_network() {
   http_get "$atelier_url/thumbs/$hash" > "$run/source-thumb.png" || die 'Cannot read the source thumbnail over HTTP.'
   [ -s "$run/source-thumb.png" ] || die 'The source thumbnail is empty.'
 
-  pour mono follow @atelier > "$run/follow.json"
-  local followed="$run/mono/following/atelier"
+  prove_mirror_online "$followed"
   require_json '.handle == "atelier" and .node_url == $url and (.boards | index("editorial-objects") != null)' \
     'Following @atelier did not cache the source manifest' "$followed/manifest.json" --arg url "$atelier_url"
   require_json 'any(.items[]; .id == $id and .hash == $hash)' \
@@ -534,14 +606,21 @@ prove_network() {
     || die 'The static export is missing a thumbnail or HTML viewer.'
 
   prove_cards_and_feed "$editorial"
+  pour mono verify-node @atelier > "$run/node-audit.json"
+  require_json '.ok == true and .issues == [] and .boards == ($manifest[0].boards | length) and
+    .checked_blobs == ([8, ($hashes[0] | length)] | min) and .checked_thumbs > 0 and
+    .checked_thumb_hashes == .checked_thumbs' 'The node audit failed to verify media, feed, or OG PNG' "$run/node-audit.json" \
+    --slurpfile manifest "$run/atelier-manifest.json" --slurpfile hashes "$run/mirror-hashes.json"
   prove_registry_refresh "$mono_pid" "$editorial" "$target_board"
   prove_ingest
   jq -n --arg registry "$POUR_REGISTRY" --arg atelier "$atelier_url" --arg mono "$mono_url" \
     --arg bundle "$exported" --arg hash "$hash" --arg item "$source_id" --arg target "$target_board" \
-    --slurpfile cover "$run/cover.json" --slurpfile clip "$run/clip-url.json" --slurpfile batch "$run/refresh-all.json" '{
+    --slurpfile cover "$run/cover.json" --slurpfile clip "$run/clip-url.json" --slurpfile batch "$run/refresh-all.json" \
+    --slurpfile audit "$run/node-audit.json" '{
       registry: $registry, registry_routes: {"/": 200, "/claim": 200},
       verified: {"@atelier": $atelier, "@mono": $mono},
       follow: {follower: "@mono", handle: "@atelier", cached_board: "editorial-objects"},
+      verify_node: $audit[0],
       repour: {from: "@atelier", into: ("@mono/" + $target), source_item: $item, hash: $hash, identical_blob: true},
       static_export: {handle: "@mono", path: $bundle, public_boards: 3},
       cards: {profile: "/og.png", board: "/b/editorial-objects/og.png", width: 1200, height: 630, cover: $cover[0].board.cover_item_id},
@@ -705,6 +784,92 @@ prove_storyboards() {
     require_sheet_png "$poster" "$(jq -er '.height' "$run/storyboard-$theme.json")"
   done
   if cmp -s "$run/storyboard-dark.png" "$run/storyboard-light.png"; then die 'Dark and light storyboards are identical.'; fi
+}
+
+prove_taxonomy() {
+  local library=taxonomy board=terms manifest id field
+  manifest="$run/$library/boards/$board/board.json"
+  pour "$library" init >/dev/null
+  pour "$library" board create "$board" >/dev/null
+  pour "$library" note 'First textile reference' --board "$board" --tags textile,fabric --section 'Raw Material' > "$run/taxonomy-note.json"
+  pour "$library" note 'Second textile reference' --board "$board" --tags textile --section 'Raw Material' >/dev/null
+  pour "$library" note 'Third textile reference' --board "$board" --tags fabric --section 'Material Studies' >/dev/null
+  id=$(jq -er '.item.id' "$run/taxonomy-note.json")
+  cp "$manifest" "$run/taxonomy-before.json"
+
+  pour "$library" tag list --board "$board" > "$run/tags-before.json"
+  require_json '.tags == [{tag:"fabric",count:2},{tag:"textile",count:2}]' 'Tag counts are incorrect' "$run/tags-before.json"
+  pour "$library" section list --board "$board" > "$run/sections-before.json"
+  require_json '.sections == [{section:"Raw Material",count:2},{section:"Material Studies",count:1}]' \
+    'Section counts are incorrect' "$run/sections-before.json"
+  pour "$library" tag rename textile fabric --board "$board" --dry-run > "$run/tag-plan.json"
+  pour "$library" section rename 'Raw Material' 'Material Studies' --board "$board" --dry-run > "$run/section-plan.json"
+  for field in tag section; do
+    require_json '.changed and .dry_run and .boards_updated == 1 and .items_updated == 2' \
+      "The $field dry run did not plan two changes" "$run/$field-plan.json"
+  done
+  cmp -s "$manifest" "$run/taxonomy-before.json" || die 'Taxonomy dry run changed board JSON.'
+  [ -s "$run/$library/index.sqlite" ] && [ ! -e "$run/$library/.dirty" ] || die 'SQLite index is unavailable after the dry run.'
+  pour "$library" search --kind note --tag textile --section 'Raw Material' > "$run/taxonomy-dry-run-search.json"
+  require_json '(.results | length) == 2 and any(.results[]; .item.id == $id)' \
+    'Taxonomy dry run changed the searchable values' "$run/taxonomy-dry-run-search.json" --arg id "$id"
+
+  pour "$library" tag rename textile fabric --board "$board" > "$run/tag-rename.json"
+  pour "$library" section rename 'Raw Material' 'Material Studies' --board "$board" > "$run/section-rename.json"
+  for field in tag section; do
+    require_json '.changed and (.dry_run | not) and .boards_updated == 1 and .items_updated == 2' \
+      "The $field rename did not apply two changes" "$run/$field-rename.json"
+  done
+  require_json '(.items | length) == 3 and all(.items[]; .tags == ["fabric"] and .section == "Material Studies")' \
+    'Board JSON did not merge tags and sections' "$manifest"
+  pour "$library" tag list --board "$board" > "$run/tags-after.json"
+  require_json '.tags == [{tag:"fabric",count:3}]' 'The renamed tag was not deduplicated' "$run/tags-after.json"
+  pour "$library" section list --board "$board" > "$run/sections-after.json"
+  require_json '.sections == [{section:"Material Studies",count:3}]' 'The renamed section did not merge' "$run/sections-after.json"
+  [ -s "$run/$library/index.sqlite" ] && [ ! -e "$run/$library/.dirty" ] || die 'SQLite index is unavailable after the rename.'
+  pour "$library" search --kind note --tag textile > "$run/taxonomy-old-tag.json"
+  require_json '.results == []' 'Search still finds the old tag' "$run/taxonomy-old-tag.json"
+  pour "$library" search --kind note --section 'Raw Material' > "$run/taxonomy-old-section.json"
+  require_json '.results == []' 'Search still finds the old section' "$run/taxonomy-old-section.json"
+  pour "$library" search --kind note --tag fabric --section 'Material Studies' > "$run/taxonomy-search.json"
+  require_json '([.results[].item.id] | sort) == ([$manifest[0].items[].id] | sort)' \
+    'SQLite search did not find all three retagged items' "$run/taxonomy-search.json" --slurpfile manifest "$manifest"
+}
+
+prove_palette() {
+  local theme poster
+  for theme in dark light; do
+    poster="$run/palette-$theme.png"
+    pour atelier palette editorial-objects --out "$poster" --theme "$theme" > "$run/palette-$theme.json"
+    require_json '.changed and (.dry_run | not) and .width == 1600 and .height == 900 and (.swatches | length) == 5' \
+      "The $theme palette card did not render five swatches at 1600 × 900" "$run/palette-$theme.json"
+  done
+  python3 - "$run/palette-dark.png" "$run/palette-light.png" <<'PY'
+from pathlib import Path
+import struct
+import sys
+import zlib
+
+def pixels(path):
+    raw = Path(path).read_bytes()
+    assert raw[:24] == b"\x89PNG\r\n\x1a\n" + struct.pack(">I4sII", 13, b"IHDR", 1600, 900), path
+    pos, compressed = 8, bytearray()
+    while pos + 12 <= len(raw):
+        size, kind = struct.unpack_from(">I4s", raw, pos)
+        end = pos + 8 + size
+        assert end + 4 <= len(raw), path
+        assert zlib.crc32(raw[pos + 4:end]) == struct.unpack_from(">I", raw, end)[0], path
+        if kind == b"IDAT":
+            compressed.extend(raw[pos + 8:end])
+        pos = end + 4
+        if kind == b"IEND":
+            assert size == 0 and pos == len(raw), path
+            return zlib.decompress(compressed)
+    sys.exit(f"Incomplete palette PNG: {path}")
+
+dark, light = map(pixels, sys.argv[1:])
+assert dark and light and dark != light, "The palette cards have empty or identical pixel data"
+PY
 }
 
 prove_snapshots() {
@@ -977,11 +1142,17 @@ else
   printf 'demo-network: verifying #32 recipes\n' >&2
   prove_recipes
   printf '{"status":"passed"}\n' > "$run/issue-32.json"
+  printf 'demo-network: verifying #33 offline mirror, taxonomy, and palette cards\n' >&2
+  prove_mirror_offline
+  prove_taxonomy
+  prove_palette
+  printf '{"status":"passed"}\n' > "$run/issue-33.json"
   jq -n --slurpfile diff "$run/issue-13.json" --slurpfile migration "$run/issue-14.json" \
     --slurpfile portability "$run/issue-15.json" --slurpfile curation "$run/issue-18.json" \
     --slurpfile v05 "$run/issue-24.json" --slurpfile v06 "$run/issue-28.json" --slurpfile recipes "$run/issue-32.json" \
+    --slurpfile v07 "$run/issue-33.json" \
     '{"13": $diff[0], "14": $migration[0], "15": $portability[0], "18": $curation[0], "24": $v05[0],
-      "28": $v06[0], "32": $recipes[0]}' > "$run/milestones.json"
+      "28": $v06[0], "32": $recipes[0], "33": $v07[0]}' > "$run/milestones.json"
 fi
 pour atelier status > "$run/atelier-status.json"
 pour mono status > "$run/mono-status.json"
