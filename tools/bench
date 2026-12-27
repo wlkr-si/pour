@@ -39,6 +39,9 @@ from statistics import median
 from time import perf_counter, sleep
 
 
+subjects = ("Letterpress Register", "Ceramic Vessel", "Architectural Shadow", "Paper Fold", "Glass Lens")
+
+
 def chunk(kind, data):
     return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 
@@ -54,7 +57,7 @@ def generate():
             row = b"".join(rng.getrandbits(24).to_bytes(3, "big") * 40 for _ in range(12))
             rows.append((b"\0" + row) * 40)
         data = chunk(b"IDAT", zlib.compress(b"".join(rows)))
-        file = Path(f"images/{i:03}.png")
+        file = Path("images", f"{i:03} {subjects[i % len(subjects)]}.png")
         file.write_bytes(b"\x89PNG\r\n\x1a\n" + header + data + chunk(b"IEND", b""))
         if i < 50:
             os.link(file, Path("subset") / file.name)
@@ -100,7 +103,7 @@ def spatial():
     inspector = home / "run/bench.sock"
     run("init", home=home)
     run("board", "create", "wall", home=home)
-    run("save", "images/000.png", "--board", "wall", home=home)
+    run("save", f"images/000 {subjects[0]}.png", "--board", "wall", home=home)
     path = home / "boards/wall/board.json"
     board = json.loads(path.read_bytes())
     seed = board["items"][0]
@@ -191,9 +194,28 @@ for query in [("search", "--color", "#dc1f3a"), ("search", "--mood", "warm"),
     require(hits, "Empty query result")
     print(f"{' '.join(query)} --json median {seconds * 1000:.3f} ms ({len(hits)} results)")
 
+fuzzy_queries = (("lettrepress register", subjects[0]),
+                 ("cermaic vessel", subjects[1]),
+                 ("architecutral shadow", subjects[2]))
+samples = []
+for _ in range(10):
+    for query, subject in fuzzy_queries:
+        seconds, result = run("search", query, "--kind", "save", "--limit", "20", "--json")
+        hits = result["results"]
+        require(len(hits) == 20 and all(subject in hit["item"]["title"] for hit in hits),
+                f"Unexpected fuzzy results for {query}")
+        samples.append(seconds)
+print(f"Fuzzy search median {median(samples) * 1000:.3f} ms ({len(samples)} queries, 20 results each)")
+
 run("board", "create", "sample")
 run("import", "subset", "--from", "folder", "--board", "sample")
 sample = check_library("library", "sample", 50)
+seconds, report = run("sheet", "sample", "--out", "sample.png", "--theme", "light", "--cols", "5", "--palette", "--json")
+require(report["width"] == 2400 and report["items"] == len(sample) and report["palette"], "Unexpected sheet report")
+with Path("sample.png").open("rb") as poster:
+    require(poster.read(24) == b"\x89PNG\r\n\x1a\n" + struct.pack(">I4sII", 13, b"IHDR", 2400, report["height"]),
+            "Unexpected sheet PNG")
+print(f"Sheet render {seconds * 1000:.3f} ms (2400 × {report['height']}, {report['items']} saves)")
 seconds, report = run("bundle", "create", "sample", "--out", "./sample.pourpack", "--json")
 print(f"Bundle create {seconds * 1000:.3f} ms ({report['bytes']} bytes)")
 run("init", home="target")

@@ -1,0 +1,80 @@
+{
+  "id": 540128,
+  "slug": "edges-of-daylight",
+  "title": "Edges of Daylight",
+  "status": "public",
+  "length": 4,
+  "user": {
+    "id": 10281,
+    "slug": "atelier-notebook",
+    "full_name": "Atelier Notebook"
+  },
+  "contents": [
+    {
+      "id": 824701,
+      "class": "Image",
+      "position": 1,
+      "title": "Blue Hour",
+      "description": "The last light settles at the rim of a cobalt lens.",
+      "image": {
+        "original": {
+          "url": "sample.library/images/LYQ7M5BLUEHRX.info/Blue Hour.png",
+          "content_type": "image/png"
+        }
+      },
+      "source": {
+        "url": "https://atelier.example/studies/blue-hour"
+      },
+      "user": {
+        "id": 10281,
+        "slug": "atelier-notebook",
+        "full_name": "Atelier Notebook"
+      }
+    },
+    {
+      "id": 824702,
+      "class": "Image",
+      "position": 2,
+      "title": "Paper Weight",
+      "image": {
+        "original": {
+          "url": "sample.library/images/LYQ7M6PAPERWX.info/Paper Weight.png",
+          "content_type": "image/png"
+        }
+      },
+      "user": {
+        "id": 10281,
+        "slug": "atelier-notebook",
+        "full_name": "Atelier Notebook"
+      }
+    },
+    {
+      "id": 824703,
+      "class": "Text",
+      "position": 3,
+      "title": "Working note",
+      "content": "Place the translucent and opaque studies side by side. Compare where their edges disappear.",
+      "user": {
+        "id": 10281,
+        "slug": "atelier-notebook",
+        "full_name": "Atelier Notebook"
+      }
+    },
+    {
+      "id": 824704,
+      "class": "Link",
+      "position": 4,
+      "title": "Courtyard Studies",
+      "description": "A reference for the way full sun breaks along the sides of a courtyard.",
+      "source": {
+        "url": "https://fieldnotes.example/courtyards",
+        "title": "Courtyard Studies"
+      },
+      "user": {
+        "id": 10281,
+        "slug": "atelier-notebook",
+        "full_name": "Atelier Notebook"
+      }
+    }
+  ]
+}

@@ -4,6 +4,7 @@ import json
 import shutil
 
 from PIL import Image, ImageColor, ImageDraw, ImageFilter, ImageFont
+from PIL.TiffImagePlugin import IFDRational
 
 
 DEMO = Path(__file__).resolve().parent
@@ -514,6 +515,79 @@ def migration_fixtures():
 """, encoding="utf-8")
 
 
+def camera_migrations():
+    migrations = DEMO / "migrations"
+    assets = "sample.library/images"
+    blue = f"{assets}/LYQ7M5BLUEHRX.info/Blue Hour.png"
+    paper = f"{assets}/LYQ7M6PAPERWX.info/Paper Weight.png"
+    clay = f"{assets}/LYQ7M7CLAYSX.info/Clay Study.png"
+    editor = {"id": 10281, "slug": "atelier-notebook", "full_name": "Atelier Notebook"}
+    write_json(migrations / "arena-channel.json", {
+        "id": 540128,
+        "slug": "edges-of-daylight",
+        "title": "Edges of Daylight",
+        "status": "public",
+        "length": 4,
+        "user": editor,
+        "contents": [
+            {
+                "id": 824701, "class": "Image", "position": 1, "title": "Blue Hour",
+                "description": "The last light settles at the rim of a cobalt lens.",
+                "image": {"original": {"url": blue, "content_type": "image/png"}},
+                "source": {"url": "https://atelier.example/studies/blue-hour"},
+                "user": editor,
+            },
+            {
+                "id": 824702, "class": "Image", "position": 2, "title": "Paper Weight",
+                "image": {"original": {"url": paper, "content_type": "image/png"}},
+                "user": editor,
+            },
+            {
+                "id": 824703, "class": "Text", "position": 3, "title": "Working note",
+                "content": "Place the translucent and opaque studies side by side. Compare where their edges disappear.",
+                "user": editor,
+            },
+            {
+                "id": 824704, "class": "Link", "position": 4, "title": "Courtyard Studies",
+                "description": "A reference for the way full sun breaks along the sides of a courtyard.",
+                "source": {"url": "https://fieldnotes.example/courtyards", "title": "Courtyard Studies"},
+                "user": editor,
+            },
+        ],
+    })
+    (migrations / "moodboard.md").write_text(f"""# Material and Light
+
+## Folded Surfaces
+
+![Paper Weight](<{paper}>)
+
+> The folded edge gives the paper its weight.
+> — Atelier Notebook
+
+## Fired Surfaces
+
+![Clay Study](<{clay}>)
+
+> A repeated rib catches a narrow line of afternoon light. — Materials Desk
+""", encoding="utf-8")
+
+    exif = Image.Exif()
+    exif[0x010F] = "Leica Camera AG"
+    exif[0x0110] = "Leica Q3"
+    exif[0x8769] = {
+        0x829D: IFDRational(2, 1),
+        0x8827: 200,
+        0x9003: "2025:07:01 12:00:00",
+        0x920A: IFDRational(28, 1),
+        0xA434: "Summilux 28mm f/1.7",
+    }
+    zero = (IFDRational(0, 1),) * 3
+    exif[0x8825] = {0: b"\x02\x03\x00\x00", 1: "N", 2: zero, 3: "E", 4: zero}
+    with Image.open(ASSETS / EDITORIAL / "paper-weight.png") as original:
+        image = original.convert("RGB").crop((40, 148, 600, 568)).resize((320, 240), Image.Resampling.LANCZOS)
+        image.save(migrations / "camera-study.jpg", quality=84, subsampling=0, exif=exif)
+
+
 def quote_fixtures():
     quotes = (
         (EDITORIAL, "Atelier Notebook", "A room gathers its character at the edges of the light.", "architecture"),
@@ -533,4 +607,5 @@ if __name__ == "__main__":
     onboarding()
     specimens()
     migration_fixtures()
+    camera_migrations()
     quote_fixtures()

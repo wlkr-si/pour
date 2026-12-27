@@ -434,9 +434,13 @@ prove_registry_refresh() {
 
 prove_network() {
   local editorial="editorial-objects" design_board="mono-design-system" target_board="material-references"
-  local source_id hash mono_pid remote="$run/remote-board.json" exported="$run/static"
+  local source_id hash mono_pid status path remote="$run/remote-board.json" exported="$run/static"
   pour registry init >/dev/null
   start_server registry "$POUR_REGISTRY" / registry serve --port "$registry_port"
+  for path in / /claim; do
+    status=$(http_get -o /dev/null -w '%{http_code}' "$POUR_REGISTRY$path")
+    [ "$status" = 200 ] || die "Registry $path returned HTTP $status."
+  done
   claim_node atelier "$atelier_url"
   claim_node mono "$mono_url"
   start_server atelier "$atelier_url" /.well-known/pour.json serve --port "$atelier_port"
@@ -496,7 +500,7 @@ prove_network() {
   jq -n --arg registry "$POUR_REGISTRY" --arg atelier "$atelier_url" --arg mono "$mono_url" \
     --arg bundle "$exported" --arg hash "$hash" --arg item "$source_id" --arg target "$target_board" \
     --slurpfile cover "$run/cover.json" --slurpfile clip "$run/clip-url.json" --slurpfile batch "$run/refresh-all.json" '{
-      registry: $registry,
+      registry: $registry, registry_routes: {"/": 200, "/claim": 200},
       verified: {"@atelier": $atelier, "@mono": $mono},
       follow: {follower: "@mono", handle: "@atelier", cached_board: "editorial-objects"},
       repour: {from: "@atelier", into: ("@mono/" + $target), source_item: $item, hash: $hash, identical_blob: true},
@@ -509,6 +513,141 @@ prove_network() {
       refresh: {post: true, batch: $batch[0], offline_cached: true},
       rate_limit_status: 429
     }' > "$run/network.json"
+}
+
+prove_offline_imports() {
+  local format source slug fixtures="$demo/migrations"
+  pour migrations init >/dev/null
+  for format in arena markdown; do
+    case "$format" in
+      arena) source=arena-channel.json ;;
+      markdown) source=moodboard.md ;;
+    esac
+    slug="$format-study"
+    pour migrations import "$fixtures/$source" --from "$format" --board "$slug" --dry-run > "$run/$slug-plan.json"
+    require_json '.changed and .dry_run and .board == $board and .imported == 4 and .duplicates == 0' \
+      "$format dry run did not plan four saves and notes" "$run/$slug-plan.json" --arg board "$slug"
+    [ ! -e "$run/migrations/boards/$slug" ] || die "$format dry run created a board."
+    pour migrations import "$fixtures/$source" --from "$format" --board "$slug" > "$run/$slug-import.json"
+    require_json '.changed and (.dry_run | not) and .board == $board and .imported == 4 and .duplicates == 0' \
+      "$format import did not store all planned items" "$run/$slug-import.json" --arg board "$slug"
+    pour migrations board show "$slug" > "$run/$slug-board.json"
+  done
+  require_json '.board.items |
+    ([.[] | select(.kind == "save" and .mime == "image/png") | .title] | sort) == ["Blue Hour","Paper Weight"] and
+    any(.[]; .kind == "note" and .title == "Working note" and .author == "Atelier Notebook" and
+      .note == "Place the translucent and opaque studies side by side. Compare where their edges disappear.") and
+    any(.[]; .kind == "note" and .title == "Courtyard Studies" and .source_url == "https://fieldnotes.example/courtyards")' \
+    'Are.na import lost an image, editorial note, or link' "$run/arena-study-board.json"
+  require_json '.board.items |
+    ([.[] | select(.kind == "save" and .mime == "image/png") | [.section,.title]] | sort) ==
+      [["Fired Surfaces","Clay Study"],["Folded Surfaces","Paper Weight"]] and
+    ([.[] | select(.kind == "note") | [.section,.author,.note]] | sort) ==
+      [["Fired Surfaces","Materials Desk","A repeated rib catches a narrow line of afternoon light."],
+       ["Folded Surfaces","Atelier Notebook","The folded edge gives the paper its weight."]]' \
+    'Markdown import lost an image, section, or quote attribution' "$run/markdown-study-board.json"
+}
+
+prove_camera_and_search() {
+  local board=camera-study fixture="$demo/migrations/camera-study.jpg"
+  local export="$run/static-stripped" jpeg
+  pour camera init >/dev/null
+  pour camera board create "$board" --title 'Camera Study' >/dev/null
+  pour camera save "$fixture" --board "$board" --title 'Camera Study' > "$run/camera-save.json"
+  require_json '.changed and (.item | .mime == "image/jpeg" and .width == 320 and .height == 240 and
+    .exif == {make:"Leica Camera AG",model:"Leica Q3",lens:"Summilux 28mm f/1.7",
+      focal_mm:28,aperture:2,iso:200,taken_at:"2025:07:01 12:00:00"})' \
+    'Camera save did not expose exactly the allowed EXIF fields' "$run/camera-save.json"
+  pour camera save "$demo/assets/editorial-objects/blue-hour.png" --board "$board" \
+    --title 'Blue Hour Study' --tags camera > "$run/camera-portrait.json"
+  pour camera note 'Camera Study from the contact sheet' --board "$board" >/dev/null
+  pour camera search 'camrea study' --kind save > "$run/fuzzy-search.json"
+  require_json '[.results[].item.title] == ["Camera Study","Blue Hour Study"] and all(.results[]; .item.kind == "save")' \
+    'Fuzzy search did not rank the title ahead of the tag or exclude notes' "$run/fuzzy-search.json"
+  pour camera search 'camrea study' --kind save --limit 1 > "$run/fuzzy-limit.json"
+  require_json '[.results[].item.title] == ["Camera Study"]' 'Search limit changed the first match' "$run/fuzzy-limit.json"
+  pour camera search 'camrea study' --kind save --orientation portrait > "$run/fuzzy-portrait.json"
+  require_json '[.results[].item.title] == ["Blue Hour Study"]' 'Portrait filter selected the wrong save' "$run/fuzzy-portrait.json"
+  pour camera search 'camrea study' --kind save --orientation landscape --camera 'LEICA q3' > "$run/fuzzy-camera.json"
+  require_json '[.results[].item.title] == ["Camera Study"]' 'Landscape and camera filters missed the Leica save' "$run/fuzzy-camera.json"
+  pour camera search 'camrea study' --kind save --orientation landscape --camera 'Leica M11' > "$run/fuzzy-other-camera.json"
+  require_json '.results == []' 'Camera filter matched an unrelated model' "$run/fuzzy-other-camera.json"
+  pour camera search 'camrea study' --kind note > "$run/fuzzy-note.json"
+  require_json '[.results[].item | [.title,.kind]] == [["Camera Study from the contact sheet","note"]]' \
+    'Kind filter missed the matching note' "$run/fuzzy-note.json"
+
+  pour camera board publish "$board" >/dev/null
+  pour camera export --static "$export" --strip-exif > "$run/export-stripped.json"
+  require_json '.items | length == 3 and all(.[]; .exif == null) and
+    any(.[]; .mime == "image/jpeg" and .hash != $camera[0].item.hash and .id == .hash[0:16])' \
+    'Stripped export retained camera metadata or the original JPEG hash' "$export/boards/$board/board.json" \
+    --slurpfile camera "$run/camera-save.json"
+  jpeg="$export/blobs/$(jq -er '.items[] | select(.mime == "image/jpeg") | .hash' "$export/boards/$board/board.json")"
+  python3 - "$fixture" "$jpeg" <<'PY'
+from hashlib import sha256
+from pathlib import Path
+from struct import unpack_from
+import sys
+
+fixture, exported = map(Path, sys.argv[1:])
+original = fixture.read_bytes()
+clean = exported.read_bytes()
+assert original.startswith(b"\xff\xd8") and original.endswith(b"\xff\xd9")
+assert sha256(clean).hexdigest() == exported.name
+expected = bytearray(original[:2])
+gps_found = False
+offset = 2
+while original[offset:offset + 2] != b"\xff\xda":
+    assert original[offset] == 0xff
+    marker = original[offset + 1]
+    end = offset + 2 + unpack_from(">H", original, offset + 2)[0]
+    assert offset + 4 <= end <= len(original)
+    payload = original[offset + 4:end]
+    if marker == 0xe1 and payload.startswith(b"Exif\0\0"):
+        tiff = payload[6:]
+        endian = {b"II": "<", b"MM": ">"}[tiff[:2]]
+        version, ifd = unpack_from(endian + "HI", tiff, 2)
+        assert version == 42
+        for i in range(unpack_from(endian + "H", tiff, ifd)[0]):
+            tag, kind, count, value = unpack_from(endian + "HHII", tiff, ifd + 2 + 12 * i)
+            if (tag, kind, count) == (0x8825, 4, 1):
+                gps_tags = unpack_from(endian + "H", tiff, value)[0]
+                gps_found = gps_tags >= 5 and value + 2 + 12 * gps_tags + 4 <= len(tiff)
+    if marker not in (0xe1, 0xed):
+        expected.extend(original[offset:end])
+    offset = end
+expected.extend(original[offset:])
+assert gps_found, "Fixture lacks a synthetic GPS IFD"
+assert clean == expected and b"Exif\0\0" not in clean, "Export must remove metadata markers only"
+PY
+  pour camera board create decoded >/dev/null
+  pour camera save "$jpeg" --board decoded > "$run/camera-decoded.json"
+  require_json '.changed and (.item | .mime == "image/jpeg" and .exif == null and (.palette | length) > 0 and
+    {width,height,phash,palette} == ($original[0].item | {width,height,phash,palette}))' \
+    'The stripped JPEG no longer decodes to the original visual metadata' "$run/camera-decoded.json" \
+    --slurpfile original "$run/camera-save.json"
+}
+
+prove_sheets() {
+  local theme height poster
+  for theme in dark light; do
+    poster="$run/sheet-$theme.png"
+    pour migrations sheet markdown-study --out "$poster" --theme "$theme" --cols 4 --palette > "$run/sheet-$theme.json"
+    require_json '.changed and (.dry_run | not) and .width == 2400 and .items == 4 and (.palette | length) > 0' \
+      "$theme sheet did not render the full board and palette" "$run/sheet-$theme.json"
+    height=$(jq -er '.height | select(. > 0)' "$run/sheet-$theme.json")
+    python3 - "$poster" "$height" <<'PY'
+from pathlib import Path
+from struct import pack
+import sys
+
+with Path(sys.argv[1]).open("rb") as poster:
+    assert poster.read(24) == b"\x89PNG\r\n\x1a\n" + pack(">I4sII", 13, b"IHDR", 2400, int(sys.argv[2]))
+    poster.seek(-12, 2)
+    assert poster.read(12) == b"\0\0\0\0IEND\xaeB\x60\x82"
+PY
+  done
+  if cmp -s "$run/sheet-dark.png" "$run/sheet-light.png"; then die 'Dark and light sheets are identical.'; fi
 }
 
 prove_diff_and_crawl() {
@@ -716,14 +855,20 @@ if $seed_only; then
   printf 'null\n' > "$run/network.json"
   printf 'null\n' > "$run/milestones.json"
 else
+  printf 'demo-network: verifying #24\n' >&2
+  prove_offline_imports
+  prove_camera_and_search
+  prove_sheets
   prove_network
+  printf '{"status":"passed"}\n' > "$run/issue-24.json"
   prove_milestone 13 prove_diff_and_crawl diff crawl
   prove_milestone 14 prove_migration_and_tokens import 'export:--tokens'
   prove_milestone 15 prove_bundle_and_merge 'bundle create' 'bundle import' merge
   prove_milestone 18 prove_curation 'board create:--smart' dedupe doctor gc 'tag add' move
   jq -n --slurpfile diff "$run/issue-13.json" --slurpfile migration "$run/issue-14.json" \
     --slurpfile portability "$run/issue-15.json" --slurpfile curation "$run/issue-18.json" \
-    '{"13": $diff[0], "14": $migration[0], "15": $portability[0], "18": $curation[0]}' > "$run/milestones.json"
+    --slurpfile v05 "$run/issue-24.json" \
+    '{"13": $diff[0], "14": $migration[0], "15": $portability[0], "18": $curation[0], "24": $v05[0]}' > "$run/milestones.json"
 fi
 pour atelier status > "$run/atelier-status.json"
 pour mono status > "$run/mono-status.json"
