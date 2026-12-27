@@ -1861,26 +1861,63 @@ button.picture-link:not(:disabled):is(:hover, :active) { background: transparent
 
 .community-page .saved-heading { min-width: 0; flex: 1 1 210px }
 .community-page .saved-heading + button { flex: none }
-#saved-share { width: min(600px, 100%); grid-template-columns: minmax(0, 1fr); gap: 12px }
+#saved-share { width: min(640px, 100%); grid-template-columns: minmax(0, 1fr); gap: 10px }
 #saved-share .row > :first-child { min-width: 0 }
 #saved-share .row:first-child { align-items: start }
-#saved-share .row:first-child button { margin-right: -12px; white-space: nowrap }
-#saved-share #saved-scope { margin-top: 4px }
-#saved-strip { display: flex; gap: 6px; margin-block: 4px }
-#saved-strip > * {
-  flex: 1 1 0;
-  min-width: 0;
-  height: clamp(80px, 15svh, 152px);
-  object-fit: cover;
+#saved-share .row:first-child button { white-space: nowrap }
+#saved-share .row:first-child p { margin-top: 4px }
+#saved-share h3 { margin: 0; font: 500 16px/22px var(--sans); letter-spacing: -.01em }
+#saved-share .saved-selection { margin-bottom: -8px }
+#saved-scope .pick-moved { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+#saved-share button:disabled { color: var(--text-tertiary); cursor: default }
+#saved-share .saved-visual button:disabled { background: var(--control-hover) }
+#saved-share:has(#copy-saved-brief:disabled) :is(.saved-transfer, .saved-text) { display: none }
+#saved-picks {
+  margin: 0 -6px;
+  padding: 0 6px;
+  min-height: 100px;
+  max-height: 44dvh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+#saved-picks li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(2, var(--control-height));
+  align-items: center;
+  gap: 2px 0;
+  padding-block: 8px;
+  border-top: 1px solid var(--line-hairline);
+}
+#saved-picks label {
+  display: grid;
+  grid-template-columns: 16px 72px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 500;
+}
+#saved-picks label > :nth-child(2) {
+  width: 100%;
+  height: 56px;
+  object-fit: contain;
+  background: var(--surface-sunken);
   outline: 1px solid var(--over-picture-edge);
   outline-offset: -1px;
+  overflow: hidden;
 }
-#saved-strip > :is(:only-child, .saved-note) { object-fit: contain; background: var(--surface-sunken) }
-#saved-strip .social-specimen > :first-child { font-size: min(36cqi, 9svh) }
-#saved-share label, #saved-share h3 { margin: 0; font: 500 16px/22px var(--sans); letter-spacing: -.01em }
-#saved-share #copy-saved-brief { flex: none }
-#saved-share .saved-visual { flex-wrap: wrap; gap: 8px; padding-bottom: 16px; border-bottom: 1px solid var(--line-hairline) }
-#saved-share #download-visual-brief { margin: 0 }
+#saved-picks .muted { display: block; margin-top: 2px; font-weight: 400 }
+#saved-picks [type=checkbox] { margin: 0; width: 16px; height: 16px; min-height: 0; accent-color: var(--action-rest); cursor: pointer }
+#saved-picks [type=checkbox]:focus-visible { outline: 2px solid var(--focus) }
+#saved-picks label:has([type=checkbox]:not(:checked)) { color: var(--text-secondary) }
+#saved-picks button { padding: 0; font-size: 18px }
+#saved-picks button:disabled { background: transparent }
+#saved-picks li:has(.pick-note[hidden]) button { visibility: hidden }
+#saved-picks .pick-note { grid-column: 1 / -1; margin-left: 112px }
+#saved-share .saved-visual { flex-wrap: wrap; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line-hairline) }
+#saved-share .saved-visual button { margin: 0 }
+#saved-share .saved-text { position: relative; min-height: var(--control-height) }
+#saved-share #copy-saved-brief { position: absolute; top: 0; right: -12px }
+#saved-preview summary { margin-right: 96px; cursor: pointer; min-height: var(--control-height); align-content: center; font-weight: 500 }
 #saved-share #visual-status:empty { display: none }
 #saved-share #visual-status[data-error] { color: var(--danger) }
 #saved-share textarea {
@@ -1898,7 +1935,7 @@ button.picture-link:not(:disabled):is(:hover, :active) { background: transparent
 #saved-share #saved-intro { padding: 4px 0; border: 0; border-bottom: 1px solid var(--text-secondary); background: transparent }
 #saved-share #saved-intro:focus { border-bottom: 2px solid var(--focus); padding-bottom: 3px; outline: none }
 #saved-share-status:empty { display: none }
-#saved-share .saved-transfer { gap: 4px 16px; flex-wrap: wrap; margin-top: 8px }
+#saved-share .saved-transfer { gap: 4px 16px; flex-wrap: wrap; border-top: 1px solid var(--line-hairline); padding-top: 12px }
 #saved-share .saved-transfer p { margin-top: 2px }
 #saved-files { display: flex; gap: 0 16px; flex-wrap: wrap }
 #saved-files a {
@@ -1910,6 +1947,10 @@ button.picture-link:not(:disabled):is(:hover, :active) { background: transparent
   text-underline-offset: 3px;
 }
 @media (max-width: 599px) {
-  #saved-share { gap: 10px; max-height: 96dvh }
+  #saved-share { gap: 8px; max-height: 96dvh }
+  #saved-picks label { grid-template-columns: 16px 48px minmax(0, 1fr); gap: 8px }
+  #saved-picks .pick-note { margin-left: 24px; font-size: 16px }
+  #saved-share .saved-visual button { padding-inline: 10px }
+  #saved-picks li { padding-block: 6px }
   #saved-share textarea { font-size: 16px; line-height: 23px; resize: none }
 }
