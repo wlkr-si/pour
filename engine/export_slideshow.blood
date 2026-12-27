@@ -1,0 +1,313 @@
+namespace pour.engine
+
+priv const SHOW_HEAD: str = """
+<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none';"><meta name="viewport" content="width=device-width,initial-scale=1">
+"""
+
+priv const SHOW_STYLE: str = """
+*{box-sizing:border-box}
+:root{color-scheme:light;--bg:#F5F4F1;--ink:#181817;--muted:#625F58;--line:#DAD7CF;--card:#FDFCFA;--edge:clamp(18px,4vw,84px)}
+:root.dark{color-scheme:dark;--bg:#181817;--ink:#F5F4F1;--muted:#B8B6AF;--line:#3D3D40;--card:#232321}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.45 Geist,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow-wrap:anywhere;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+header,footer,nav,.brand{display:flex;align-items:center}
+header,footer{margin:0 var(--edge);justify-content:space-between;min-height:68px;gap:8px}
+header{border-bottom:1px solid var(--line)}
+footer{border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+.brand{font-size:23px;letter-spacing:-.05em;font-weight:550;gap:6px}
+nav,.jump{display:none}
+.ready nav{display:flex;gap:4px}
+button{font-family:inherit;font-size:14px;font-weight:500;cursor:pointer;min-width:44px;min-height:44px;padding:0 12px;color:var(--ink);background:none;border:0;border-radius:6px}
+button:hover,button[aria-pressed=true]{background:var(--line)}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,main:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+button svg{vertical-align:middle;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5}
+#overview svg{margin-right:8px}
+output{min-width:72px;text-align:center;color:var(--ink);font-size:14px;font-variant-numeric:tabular-nums}
+main{overflow:auto;scroll-snap-type:y mandatory}
+section{scroll-snap-align:start;min-height:100%;padding:4dvh var(--edge);display:grid;align-content:center;gap:clamp(16px,3vw,64px);position:relative}
+section[aria-hidden=true]{display:none}
+section:focus{outline:none}
+.split{grid-template-columns:minmax(0,2fr) minmax(0,3fr);align-items:center}
+.save{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
+h1,h2,h3,p,blockquote,ol,figure{margin:0}
+h1,h2,h3,blockquote{font-weight:500;letter-spacing:-.04em;line-height:1.08;text-wrap:balance}
+h1{font-size:clamp(38px,5.3vw,100px)}
+h2{font-size:clamp(30px,3.8vw,80px)}
+h3{font-size:clamp(19px,1.7vw,32px);letter-spacing:-.02em}
+.copy,.card{display:grid;gap:clamp(12px,2.3dvh,28px);min-width:0}
+.copy p,li p{white-space:pre-wrap;font-size:clamp(16px,1.5vw,26px);letter-spacing:-.015em;max-width:48ch}
+small,figcaption{font-size:14px;color:var(--muted)}
+.bar{display:flex;height:clamp(24px,4dvh,56px)}
+.bar i{flex:1}
+.copy .bar{max-width:320px;margin-top:1.5dvh}
+img{display:block;width:100%;max-width:100%;max-height:clamp(180px,calc(90dvh - 136px),1100px);margin:auto;object-fit:contain}
+.cover img{margin-right:0}
+.card{align-content:center;background:var(--card);padding:clamp(24px,4vw,96px);min-height:48dvh}
+blockquote{font-size:clamp(27px,3.3vw,72px);white-space:pre-wrap;line-height:1.18}
+.card .bar{height:28dvh}
+.colors,ol{display:flex;list-style:none;padding:0}
+figure,li{flex:1;min-width:0}
+figure i{display:block;height:34dvh}
+figcaption{display:grid;gap:6px;margin-top:18px;font-variant-numeric:tabular-nums}
+code{font:500 clamp(18px,1.65vw,32px) "Geist Mono",ui-monospace,monospace;color:var(--ink)}
+ol{gap:2vw}
+li img{height:40dvh;width:100%;object-position:left center;margin-bottom:20px}
+li p{font-size:clamp(15px,1.25vw,22px);margin:8px 0}
+.grid main{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(285px,100%),1fr));grid-auto-rows:clamp(210px,28dvh,360px);align-content:start;gap:24px;padding:28px var(--edge);scroll-snap-type:none}
+.grid section{background:var(--card);min-height:0;grid-template-columns:1fr;grid-template-rows:minmax(0,1fr);align-content:stretch;padding:16px 16px 54px;gap:0;overflow:hidden;container-type:inline-size}
+.grid section:has(.jump:focus-visible),.grid section:hover{outline:2px solid var(--ink);outline-offset:4px}
+.grid .jump{position:absolute;inset:0;width:100%;height:100%;border-radius:0;display:flex;align-items:end;padding:14px 16px;background:none;outline:0}
+.jump span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.grid .copy,.grid h2,.grid li :not(img),.grid figcaption,.grid .card p,.grid .flow>small{display:none}
+.grid img,.grid .card,.grid ol,.grid .colors,.grid li,.grid figure,.grid .bar,.grid figure i{height:100%;min-height:0;max-height:100%;width:100%;object-fit:contain;margin:0;object-position:center}
+.grid .card{padding:0;overflow:hidden;align-content:stretch;grid-template-rows:1fr}
+.grid blockquote{font-size:7cqw;align-self:center}
+.grid .cover:not(.split) .copy{display:grid;align-content:center}
+.grid .cover:not(.split) .copy :not(h1){display:none}
+.grid h1{font-size:10cqw}
+.grid ol{gap:8px}
+@media(max-width:760px){
+header,footer{min-height:58px}
+button{padding:0 8px}
+#overview svg{margin-right:4px}
+section{padding-block:18px;gap:22px}
+.split{grid-template-columns:minmax(0,1fr)}
+.cover img{grid-row:1;margin:auto}
+img{max-height:36dvh}
+.copy{gap:12px}
+.copy .bar{margin-top:0}
+.card{min-height:30dvh}
+.colors{flex-direction:column;gap:12px}
+figure{display:flex;gap:16px;align-items:center}
+figure i{width:29%;height:11dvh}
+figcaption{margin:0;gap:2px;font-size:13px}
+ol{flex-direction:column;gap:20px}
+li img{width:34%;height:16dvh;float:left;margin:0 14px 0 0}
+.grid .colors,.grid ol{flex-direction:row;gap:0}
+.grid li img{float:none}
+.grid main{gap:18px;padding-block:20px}
+}
+"""
+
+priv const SHOW_CONTROLS: str = """
+<header><div class="brand"><svg width="17" height="24" viewBox="0 0 40 56" aria-hidden="true"><path fill="currentColor" d="M16 0h24v32H15V1h1z"/><path fill="#98904A" d="M16 0v56H0V16A16 16 0 0 1 16 0z"/></svg>Pour</div>
+<nav aria-label="Presentation"><button id="overview" title="Overview (G)" aria-pressed="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM2 12h6v6H2zM12 12h6v6h-6z"/></svg>Overview</button>
+<button id="theme" title="Toggle theme (T)" aria-label="Dark theme"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path fill="currentColor" d="M10 2a8 8 0 0 1 0 16z"/></svg></button>
+<button id="full" title="Fullscreen (F)" aria-label="Fullscreen"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 8V2h6m4 0h6v6m0 4v6h-6m-4 0H2v-6"/></svg></button></nav></header><main aria-label="Slides">
+"""
+
+priv const SHOW_FOOT: str = """
+</main><footer><span>Pour &nbsp; ©2026 WLKR.SI</span><nav aria-label="Slides"><button id="prev" aria-label="Previous slide"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4l-6 6 6 6"/></svg></button><output aria-live="polite"></output><button id="next" aria-label="Next slide"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 4l6 6-6 6"/></svg></button></nav></footer>
+"""
+
+priv const SHOW_SCRIPT: str = """
+const root = document.documentElement
+const slides = [...document.querySelectorAll('section')]
+const byId = id => document.getElementById(id)
+let current = 0, grid = false
+function show(index, overview = false) {
+  current = Math.max(0, Math.min(slides.length - 1, index))
+  grid = overview
+  root.classList.toggle('grid', grid)
+  byId('overview').setAttribute('aria-pressed', grid)
+  slides.forEach((slide, i) => slide.setAttribute('aria-hidden', !grid && i !== current))
+  byId('prev').disabled = current === 0
+  byId('next').disabled = current === slides.length - 1
+  document.querySelector('output').textContent = (current + 1) + ' / ' + slides.length
+  const slide = slides[current]
+  const target = grid ? slide.querySelector('button') : slide
+  target.focus({preventScroll:true})
+  slide.scrollIntoView({block:grid ? 'nearest' : 'start'})
+}
+function theme() {
+  byId('theme').setAttribute('aria-pressed', root.classList.toggle('dark'))
+}
+async function fullscreen() {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen()
+    else await root.requestFullscreen()
+  } catch { byId('full').disabled = true }
+}
+slides.forEach((slide, i) => slide.querySelector('button').onclick = () => show(i))
+byId('overview').onclick = () => show(current, !grid)
+byId('theme').onclick = theme
+byId('theme').setAttribute('aria-pressed', root.classList.contains('dark'))
+byId('full').onclick = fullscreen
+byId('full').hidden = !document.fullscreenEnabled
+byId('prev').onclick = () => show(current - 1)
+byId('next').onclick = () => show(current + 1)
+document.addEventListener('keydown', event => {
+  if (event.altKey || event.ctrlKey || event.metaKey) return
+  const key = event.key.toLowerCase()
+  if (key === ' ' && event.target.matches('button')) return
+  const at = grid && event.target.matches('.jump') ? slides.indexOf(event.target.parentElement) : current
+  switch (key) {
+    case 'arrowright': case ' ': show(at + 1, grid); break
+    case 'arrowleft': show(at - 1, grid); break
+    case 'home': show(0, grid); break
+    case 'end': show(slides.length - 1, grid); break
+    case 'g': show(current, !grid); break
+    case 'escape': if (!grid) return; show(current); break
+    case 't': theme(); break
+    case 'f': fullscreen(); break
+    default: return
+  }
+  event.preventDefault()
+})
+root.classList.add('ready')
+show(0)
+"""
+
+priv fn slide_end(mut html: str, number: u64, title: str) fails { Problem } {
+    html.push("<button class=\"jump\"><span>$number &nbsp; ${escape(title)}</span></button></section>")
+    html_size(html.len())?
+}
+
+priv fn slide_bar(mut html: str, palette: Vec<pour.Swatch>) fails { Problem } {
+    if palette.is_empty() { return }
+    html.push("<div class=\"bar\">")
+    for swatch in palette {
+        if swatch.weight <= 0.0 { continue }
+        let .Some(c) = pour.color(swatch.hex) else { continue }
+        html.push("<i style=\"background:${c.hex}\" title=\"${c.hex}\"></i>")
+        html_size(html.len())?
+    }
+    html.push("</div>")
+}
+
+priv fn slide_picture(root: str, it: pour.Item, large: bool, mut html: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let png = html_png(root,it,html.len(),large)?
+    if png.is_empty() { html.push("<div class=\"card\">Preview unavailable</div>"); return }
+    html.push("<img alt=\"${escape(it.title)}\" src=\"data:image/png;base64,")
+    html.push(png)
+    html.push("\">")
+}
+
+priv fn slide_tags(mut html: str, tags: Vec<str>) {
+    if tags.is_empty() { return }
+    let text = std.text.join(["#$tag" for tag in tags],"   ")
+    html.push("<small>${escape(text)}</small>")
+}
+
+priv fn slide_cover(root: str, b: pour.Board, colors: Vec<pour.Swatch>, mut html: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let images = [i for i in 0..b.items.len() if b.items[i].kind == "save"]
+    let layout = if images.is_empty() { "cover" } else { "cover split" }
+    html.push("<section tabindex=\"-1\" class=\"$layout\"><div class=\"copy\"><small>${saves_label(b.items.len())}</small><h1>${escape(b.title)}</h1>")
+    if !b.description.is_empty() { html.push("<p>${escape(b.description)}</p>") }
+    slide_tags(mut html,b.tags)
+    slide_bar(mut html,colors)?
+    html.push("</div>")
+    if !images.is_empty() {
+        let hero = images[0]
+        for i in images { if b.items[i].id == b.cover_item_id { hero = i; break } }
+        slide_picture(root,b.items[hero],true,mut html)?
+    }
+    slide_end(mut html,1,"Cover")?
+}
+
+priv fn slide_palette(colors: Vec<pour.Swatch>, mut html: str) fails { Problem } {
+    html.push("<section tabindex=\"-1\"><h2>Palette &amp; contrast</h2><div class=\"colors\">")
+    if colors.is_empty() { html.push("<p>No swatches on this board.</p>") }
+    for color in colors {
+        let .Some(pair) = pour.palette_check(color) else { continue }
+        let sample = pour.specimens([color.clone()])[0]
+        let ink = if pair.ink == "#181817" { "Obsidian" } else { "Paper" }
+        let grade = if pair.contrast_ink >= 7.0 { "AAA" } else if pair.passes { "AA" } else { "AA large" }
+        html.push("<figure><i style=\"background:${pair.hex}\"></i><figcaption><code>${pair.hex}</code><span>OkLCh ${thousandths(sample.l)} ${thousandths(sample.c)} ${(sample.h+0.5).to_u64()%360}°</span><span>$ink ${hundredths(pair.contrast_ink)}∶1 · $grade</span></figcaption></figure>")
+    }
+    html.push("</div>")
+    slide_end(mut html,2,"Palette & contrast")?
+}
+
+priv fn slide_metadata(it: pour.Item) -> str {
+    let fields: Vec<str> = []
+    if it.kind == "save" && it.width > 0 { fields.push("${it.width} × ${it.height}") }
+    fields.push(source_domain(it.source_url))
+    if it.source is .Some(source) { fields.push(source.handle.clone()) }
+    if it.exif is .Some(e) {
+        fields.push(camera_name(e))
+        fields.push(e.lens.clone())
+        if e.focal_mm is .Some(mm) { fields.push("$mm mm") }
+        if e.aperture is .Some(f) { fields.push("ƒ/$f") }
+        if e.shutter_seconds is .Some(s) { fields.push("$s s") }
+        if e.iso is .Some(iso) { fields.push("ISO $iso") }
+        fields.push(e.taken_at.clone())
+    }
+    std.text.join([v.clone() for v in fields if !v.is_empty()]," · ")
+}
+
+priv fn slide_save(root: str, it: pour.Item, number: u64, mut html: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    html.push("<section tabindex=\"-1\" class=\"save split\">")
+    let quote = it.kind == "note" || it.kind == "quote"
+    if quote {
+        html.push("<div class=\"card\"><blockquote>${escape(it.note)}</blockquote>")
+        if !it.author.is_empty() { html.push("<p>— ${escape(it.author)}</p>") }
+        html.push("</div>")
+    } else if it.styleguide is .Some(style) {
+        html.push("<div class=\"card\">")
+        let colors: Vec<pour.Swatch> = []
+        for raw in style.colors { if pour.color(raw) is .Some(c) { colors.push(c) } }
+        slide_bar(mut html,colors)?
+        let fonts = std.text.join(style.fonts,", ")
+        html.push("<p>${escape(fonts)}</p></div>")
+    } else { slide_picture(root,it,true,mut html)? }
+    html.push("<div class=\"copy\">")
+    if !it.section.is_empty() { html.push("<small>${escape(it.section)}</small>") }
+    let title = if quote && it.note.starts_with(it.title) { "Quotation" } else { it.title.clone() }
+    html.push("<h2>${escape(title)}</h2>")
+    if !it.caption.is_empty() { html.push("<p>${escape(it.caption)}</p>") }
+    slide_tags(mut html,it.tags)
+    let meta = slide_metadata(it)
+    if !meta.is_empty() { html.push("<small>${escape(meta)}</small>") }
+    if it.styleguide.is_none() { slide_bar(mut html,it.palette)? }
+    html.push("</div>")
+    slide_end(mut html,number,title)?
+}
+
+priv fn slide_flow(root: str, flow: pour.Flow, screens: Map<str,pour.Item>, start: u64, number: u64, mut html: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let end = std.num.min(start+3,flow.steps.len())
+    let label = if end == 0 { "No steps" } else { "Steps ${start+1}–$end of ${flow.steps.len()}" }
+    html.push("<section tabindex=\"-1\" class=\"flow\"><h2>${escape(flow.title)}</h2><small>$label &nbsp; ${escape(flow.app_name)}</small><ol start=\"${start+1}\">")
+    for i in start..end {
+        let step = flow.steps[i]
+        let .Some(it) = screens.get_view(step.item_id) else { fail refused("Missing flow screen. Run pour audit.") }
+        html.push("<li>")
+        slide_picture(root,it,false,mut html)?
+        let name = if step.screen_name.is_empty() { it.title.clone() } else { step.screen_name.clone() }
+        html.push("<h3>${i+1}. ${escape(name)}</h3><p>${escape(step.caption)}</p><small>${escape(step.interaction)}</small></li>")
+        html_size(html.len())?
+    }
+    html.push("</ol>")
+    slide_end(mut html,number,"${flow.title} · $label")?
+}
+
+priv fn export_slideshow(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let path = a.get("slideshow")
+    let theme = a.opt("theme","light")
+    if a.words.len() != 2 || a.yes || !a.steps.is_empty() || !std.text.ascii_lower_str(path).ends_with(".html") || path.contains("\0") || (theme != "dark" && theme != "light") || a.opts.keys_view().any({ k => k != "--slideshow" && k != "--theme" && k != "--force" }) {
+        fail usage("Use export BOARD --slideshow FILE.html [--theme dark|light] [--force] [--dry-run]")
+    }
+    let force = a.opts.contains("--force")
+    if present(path,false)? && !force { fail refused("Use --force to overwrite a slideshow.") }
+    let b = view_board(root,a.word(1))?
+    let screens = book_screens(root,b)?
+    if !screens.is_empty() || b.items.any({ it => it.kind == "save" }) { require_dir("$root/thumbs")? }
+    let colors = pour.visible_swatches(pour.unified_palette(b.items,5))
+    let mode = if theme == "dark" { "dark" } else { "" }
+    let html = "<!doctype html><html lang=\"en\" class=\"$mode\">$SHOW_HEAD<title>${escape(b.title)} · Pour</title><style>$SHOW_STYLE</style></head><body>$SHOW_CONTROLS"
+    slide_cover(root,b,colors,mut html)?
+    slide_palette(colors,mut html)?
+    let count = std.num.min(24u64,b.items.len())
+    for i in 0..count { slide_save(root,b.items[i],i+3,mut html)? }
+    let slides = count+2
+    for flow in b.flows {
+        for page in 0..std.num.max(1u64,(flow.steps.len()+2)/3) {
+            slides += 1
+            slide_flow(root,flow,screens,page*3,slides,mut html)?
+        }
+    }
+    html.push("$SHOW_FOOT<script>$SHOW_SCRIPT</script></body></html>")
+    html_size(html.len())?
+    if !a.dry { backup_write(path,html,force)? }
+    "{\"changed\":true,\"dry_run\":${a.dry},\"board\":${std.json.encode(b.slug)},\"file\":${std.json.encode(path)},\"theme\":\"$theme\",\"slides\":$slides,\"items\":$count,\"flows\":${b.flows.len()},\"bytes\":${html.len()}}"
+}

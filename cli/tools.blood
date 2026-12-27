@@ -14,6 +14,7 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"export_board_deck",description:"Export up to ten numbered PNG slides from a local or smart board. Choose portrait (default), square or landscape and dark (default) or light. Preview the output directory and filenames with dry_run. Replace only Pour slides.",required:["board","out"],optional:["format","theme","replace","dry_run"] },
         Tool { name:"export_board_pdf",description:"Export a light or dark US Letter lookbook with private previews, quotes and flow storyboards. Preview pages and bytes with dry_run. Limited to 12 pages and 32 MB.",required:["board","out"],optional:["theme","replace","dry_run"] },
         Tool { name:"export_board_svg",description:"Export a local or smart board as a 1600px light or dark SVG sheet with editable text, swatches and embedded PNG previews. Includes up to 18 items and 16 MB. Preview dimensions and bytes with dry_run.",required:["board","out"],optional:["theme","replace","dry_run"] },
+        Tool { name:"export_slideshow",description:"Export a private offline slideshow with a cover, palette, up to 24 saves and flow steps. Preview before overwriting. Limit 32 MB.",required:["board","out"],optional:["theme","force","dry_run"] },
         Tool { name:"export_single_file_board",description:"Export a private offline HTML board with embedded previews, notes and flows up to 32 MB. Preview before replacing a file.",required:["board","out"],optional:["theme","replace","dry_run"] },
         Tool { name:"inspect_font",description:"Read names, license, style flags, glyph count and table tags from a local TrueType or OpenType font up to 16 MB. Optionally export a 1600×900 PNG in light or dark. No library required.",required:["path"],optional:["out","theme","replace","dry_run"] },
         Tool { name:"inspect_color",description:"Inspect #rgb, #rrggbb, rgb(...) or hsl(...) without a library. Returns RGB, HSL, OkLab, OkLCh, mood, WCAG contrast and ink, color vision simulations and five harmonies.",required:["color"] },
@@ -84,7 +85,7 @@ priv fn tools() -> Vec<Tool> {
 }
 
 priv fn boolean_arg(key: str) -> bool {
-    ["clear","public","apply_sections","include_following","dry_run","all","styleguide","headless","mobile","fix","palette","cvd","replace","mirror"].any({ k => k == key })
+    ["clear","public","apply_sections","include_following","dry_run","all","styleguide","headless","mobile","fix","palette","cvd","replace","force","mirror"].any({ k => k == key })
 }
 
 priv fn integer_arg(key: str) -> bool {
@@ -151,6 +152,11 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
         "inspect_color" => ["color",a.opts.remove("--color") ?? ""],
         "sample_image" => ["sample",a.opts.remove("--path") ?? ""],
         "contrast_matrix" => ["contrast",a.opts.remove("--board") ?? ""],
+        "export_slideshow" => {
+            let path = a.opts.remove("--out") ?? ""
+            a.opts.insert("--slideshow",path)
+            ["export",a.opts.remove("--board") ?? ""]
+        },
         "export_single_file_board" | "export_board_pdf" | "export_board_svg" => {
             let mode = match tool.name { "export_board_pdf" => "--pdf", "export_board_svg" => "--svg", _ => "--single-file" }
             a.opts.insert(mode,"true")

@@ -126,19 +126,27 @@ priv fn html_start(b: pour.Board, theme: str) -> str {
     html
 }
 
-priv fn html_preview(root: str, it: pour.Item, index: u64, mut html: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+priv fn html_png(root: str, it: pour.Item, used: u64, large: bool) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     check_hash(it.hash)?
     let base = "$root/thumbs/${it.hash}"
-    let path = if present("$base.png",false)? { "$base.png" } else { "${base}_400.png" }
-    if !present(path,false)? { html.push("<div class=\"card\">Preview unavailable</div>"); return }
+    let full = large && present("${base}_960.png",false)?
+    let path = if full { "${base}_960.png" } else if present("$base.png",false)? { "$base.png" } else { "${base}_400.png" }
+    if !present(path,false)? { return "" }
     let size = std.sys.Fs.lstat(path)?.len
     html_size(size)?
-    html_size(html.len()+std.enc.base64_encoded_len(size,.Standard))?
+    html_size(used+std.enc.base64_encoded_len(size,.Standard))?
     let bytes = disk_bytes(path,size)?
-    if !valid_thumb(bytes,it) { fail refused("Damaged thumbnail for ${it.id}. Run pour doctor.") }
+    let valid = if full { valid_png(bytes) } else { valid_thumb(bytes,it) }
+    if !valid { fail refused("Damaged thumbnail for ${it.id}. Run pour doctor.") }
+    std.enc.base64_str(bytes,.Standard)
+}
+
+priv fn html_preview(root: str, it: pour.Item, index: u64, mut html: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let png = html_png(root,it,html.len(),false)?
+    if png.is_empty() { html.push("<div class=\"card\">Preview unavailable</div>"); return }
     let title = if it.title.trim().is_empty() { "Image ${index+1}" } else { escape(it.title) }
     html.push("<button class=\"picture\" id=\"image-$index\" aria-label=\"Enlarge $title\"><img alt=\"$title\" src=\"data:image/png;base64,")
-    html.push(std.enc.base64_str(bytes,.Standard))
+    html.push(png)
     html.push("\"></button>")
 }
 

@@ -308,6 +308,7 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
         },
         "export" if a.opts.contains("--svg") => export_svg(root,a)?,
         "export" if a.opts.contains("--pdf") => export_pdf(root,a)?,
+        "export" if a.opts.contains("--slideshow") => export_slideshow(root,a)?,
         "export" => export_html(root,a)?,
         "contrast" => contrast_command(root,a)?,
         "portfolio" => portfolio(root,a)?,
@@ -339,6 +340,10 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
         }
         _ => fail usage("Unknown command. Run pour --help"),
     }
+}
+
+priv fn offline_export(a: Args) -> bool {
+    a.opts.contains("--slideshow") || a.opts.contains("--single-file") || a.opts.contains("--pdf") || a.opts.contains("--svg")
 }
 
 priv fn read_only(a: Args) -> bool {
@@ -382,14 +387,14 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
     }
     if cmd == "discover" { return discover_command(root,a)? }
     if cmd == "export" {
-        let modes = ["--tokens","--static","--markdown","--single-file","--pdf","--svg"]
+        let modes = ["--tokens","--static","--markdown","--slideshow","--single-file","--pdf","--svg"]
         let selected = [key.clone() for key in modes if a.opts.contains(key)]
-        if selected.len() != 1 { fail usage("Choose one of --tokens, --static, --markdown, --single-file, --pdf or --svg") }
+        if selected.len() != 1 { fail usage("Choose one of --tokens, --static, --markdown, --slideshow, --single-file, --pdf or --svg") }
         if a.opts.contains("--tokens") { return token_export(root,a)? }
         if a.opts.contains("--static") { return export_site(root,a)? }
     }
     if cmd == "version" { return "{\"version\":\"${pour.VERSION}\"}" }
-    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status history trash list profile snapshot create|list|diff|restore board create|edit|list|show|cover|publish|delete|restore|purge save [--from-list FILE] annotate import --from|--css|--tokens backup create|verify|restore bundle create|import merge watch clip-url crawl diff note styleguide FILE|sheet flow create|add-step|edit-step|move-step|show|sheet tag add|remove|list|rename section list|rename move copy dedupe doctor gc item delete|restore|purge search [--save-smart SLUG] similar reindex serve export --static|--tokens|--markdown|--single-file|--pdf|--svg audit contrast color font [--out FILE.png] sample digest sheet deck portfolio palette [--all] [--cvd] palette-diff [--out FILE.png] harmony cluster related stats facets follow following starter-pack create|follow sync verify-node repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
+    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status history trash list profile snapshot create|list|diff|restore board create|edit|list|show|cover|publish|delete|restore|purge save [--from-list FILE] annotate import --from|--css|--tokens backup create|verify|restore bundle create|import merge watch clip-url crawl diff note styleguide FILE|sheet flow create|add-step|edit-step|move-step|show|sheet tag add|remove|list|rename section list|rename move copy dedupe doctor gc item delete|restore|purge search [--save-smart SLUG] similar reindex serve export --static|--tokens|--markdown|--slideshow|--single-file|--pdf|--svg audit contrast color font [--out FILE.png] sample digest sheet deck portfolio palette [--all] [--cvd] palette-diff [--out FILE.png] harmony cluster related stats facets follow following starter-pack create|follow sync verify-node repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
     if cmd == "status" || (a.dry && cmd == "init") { return dispatch(root, a)? }
     if cmd == "init" && !std.sys.Fs.exists(root)? {
         std.sys.Fs.make_dir_all(std.path.parent(root) ?? ".")?
@@ -405,7 +410,7 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
     }
     let shared = a.dry || read_only(a)
     let mode: std.os.FlockMode = if shared { .SharedNonBlocking } else { .ExclusiveNonBlocking }
-    if (cmd == "search" && shared) || (cmd == "palette" && a.opts.contains("--all")) || (cmd == "trash" && read_only(a)) || cmd == "digest" || cmd == "deck" || cmd == "facets" || cmd == "audit" || cmd == "contrast" || cmd == "palette-diff" || cmd == "export" && (a.opts.contains("--single-file") || a.opts.contains("--pdf") || a.opts.contains("--svg")) {
+    if (cmd == "search" && shared) || (cmd == "palette" && a.opts.contains("--all")) || (cmd == "trash" && read_only(a)) || cmd == "digest" || cmd == "deck" || cmd == "facets" || cmd == "audit" || cmd == "contrast" || cmd == "palette-diff" || cmd == "export" && offline_export(a) {
         if !present("$root/.lock",false)? { return dispatch(root,a)? }
         let fd = std.sys.Fs.open("$root/.lock",.ReadNonBlockNoFollow)?
         defer std.sys.Fs.close_quiet(move fd)
