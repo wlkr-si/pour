@@ -4,8 +4,8 @@
 
 - [Workflows](workflows.md) covers migration, flow capture, curation, design-token round trips, color and image inspection, accessibility checks and offline handoff.
 - [CLI and MCP reference](cli.md) lists commands, JSON responses, stable errors and the daemon socket protocol. Find all [70 MCP tools](cli.md#mcp-tools) there.
-- [Clipper](clipper.md) covers Chromium setup, screenshots, quotes, flow recording, recent clips, contrast badges and the offline queue.
-- [Recipes](recipes.md) lists the 17 shipped Psychoscript recipes for tokens, audits and exports, with instructions for writing your own.
+- [Clipper](clipper.md) covers Chromium setup, screenshots, quotes, flow recording, recent clips, contrast badges and the offline queue. See the [Clipper v1.0 feature summary](../README.md#chromium-clipper-v10) for the CSS round trip and capture options.
+- [Recipes](recipes.md) lists all 20 bundled Psychoscript recipes and explains how to write your own. It includes `ios-uikit.js` for adaptive Apple colors, `android-compose.js` for Material 3 color schemes and `changelog-md.js` for a Markdown design changelog.
 
 ## Publish a library
 

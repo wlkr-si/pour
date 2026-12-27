@@ -240,7 +240,7 @@ pour pack --all --out library-kit</code></pre>
       <p>Over MCP, give <code>compile_design_md</code> one slug or a comma-separated list in <code>board</code>, or set <code>all</code> to <code>true</code>. Use <code>dry_run</code> to preview. Combined packs stay local. Review source URLs and notes before sharing.</p>
       <p>For a single board, <code>--publish</code> also copies the brief to the board as <code>design.md</code>. Only public boards serve it.</p>
       <h2 id="recipes">Run a confined Psychoscript recipe</h2>
-      <p>Pour v1.7 bundles 17 confined <a href="https://github.com/wlkr-si/pour/tree/main/recipes">Psychoscript recipes</a>. Pass the board slug and a script path. These examples use the command-line installer. From a source checkout, set <code>recipes=./recipes</code> instead.</p>
+      <p>Pour v1.12 includes <a href="https://github.com/wlkr-si/pour/tree/main/recipes">20 bundled Psychoscript recipes</a>. Pass the board slug and a script path. These examples use the command-line installer. From a source checkout, set <code>recipes=./recipes</code> instead.</p>
       <pre id="run-recipe"><code>recipes=~/.local/pour/current/recipes
 pour recipe studio "$recipes/contrast-audit.js" --json
 pour recipe studio "$recipes/svg-palette.js" --out palette.svg
@@ -266,6 +266,9 @@ pour recipe studio "$recipes/react-tokens.js" --out tokens.ts</code></pre>
         <dt><code>accessibility-report.js</code></dt><dd>A Markdown report on text contrast, near-duplicate swatches and colors that look alike in color vision simulations.</dd>
         <dt><code>svg-contrast-grid.js</code></dt><dd>An SVG contrast matrix for up to six ranked palette colors plus Paper and Obsidian.</dd>
         <dt><code>react-tokens.js</code></dt><dd>A standalone TypeScript module with palette, typography and light and dark theme tokens.</dd>
+        <dt><code>ios-uikit.js</code></dt><dd>A SwiftUI palette with adaptive UIKit and AppKit colors and numbered swatches.</dd>
+        <dt><code>android-compose.js</code></dt><dd>Kotlin Material 3 color schemes with AA text pairings and numbered swatches.</dd>
+        <dt><code>changelog-md.js</code></dt><dd>A Markdown design changelog with palette contrast, typography, grouped references, attributed quotes and ordered flows.</dd>
       </dl>
       <p>To <a href="https://github.com/wlkr-si/pour/blob/main/docs/recipes.md">write a recipe</a>, define <code>function recipe(board, tokens)</code> and return text or a JSON value. Psychoscript has no host functions, filesystem access, network, clock or randomness. Pour reads the script and writes the output. Without <code>--out</code>, read <code>result</code> in the JSON response. Use <code>--dry-run</code> to preview a file and <code>--replace</code> to overwrite different contents.</p>
       <h2 id="ingest">Capture references from a script</h2>

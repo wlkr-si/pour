@@ -216,12 +216,18 @@ pour backup verify library.pourbackup</code></pre>
       <p>Verification checks file sizes, SHA-256 hashes and references to originals. Preview a restore into a new or empty folder.</p>
       <pre id="restore-backup"><code>pour backup restore library.pourbackup --into restored --dry-run</code></pre>
       <p>Remove <code>--dry-run</code> to restore the files and rebuild the thumbnails and index. Check the new copy with <code>POUR_HOME=restored pour doctor</code>.</p>
-      <h2 id="clipper">Set up the Chromium clipper</h2>
-      <p>Download the <a href="https://github.com/wlkr-si/pour/tree/main/clipper">Manifest V3 clipper</a> from the Pour source. In Chrome or Chromium, open <code>chrome://extensions</code>, turn on Developer mode and load the unpacked <code>clipper</code> folder.</p>
+      <h2 id="clipper">Set up Chromium Clipper v1.0</h2>
+      <p>Download the <a href="https://github.com/wlkr-si/pour/tree/main/clipper">Manifest V3 Clipper</a> from the Pour source. In Chrome or Chromium, open <code>chrome://extensions</code>, turn on Developer mode and load the unpacked <code>clipper</code> folder. The source extension reports version <code>0.1.0</code> in Chromium.</p>
       <pre id="start-clipper"><code>pour serve --port 4190</code></pre>
       <p>Open the extension popup, enter port <code>4190</code> and the token from <code>$POUR_HOME/clipper.token</code>, then select a board in <strong>Save to</strong>. With the default library the token is at <code>~/.pour/clipper.token</code>. Keep the token private and this server on loopback.</p>
-      <p>Highlight text and right-click <strong>Save selection as Pour quote</strong> to keep its source. Open <strong>Harvest page</strong> and choose <strong>Images</strong> or <strong>SVGs</strong>. Select the artwork you want and choose <strong>Save selected</strong>. The clipper strips scripts, event handlers and external links from inline SVGs.</p>
+      <p>With six or more boards, type a title or slug in <strong>Filter boards</strong>. <strong>Clipped earlier</strong> appears if this page was already saved to the selected board. Expand <strong>Recent</strong> to see the last eight clips, their boards and whether they were saved or queued.</p>
+      <h3>Capture screenshots, quotes and artwork</h3>
       <p>Choose <strong>Pick element / region</strong> and click a highlighted element, or drag a rectangle around the area you want. Press <kbd>Escape</kbd> to cancel. For a long page, choose <strong>Capture full page</strong> and leave the tab still while the Clipper scrolls, joins the screenshots and returns to your place.</p>
+      <p>Highlight text before opening the popup to edit it in the quote card. Press <kbd>Cmd+Enter</kbd> on macOS or <kbd>Ctrl+Enter</kbd> to save. You can also right-click the selected text and choose <strong>Save selection as Pour quote</strong>.</p>
+      <p>Open <strong>Harvest page</strong> and choose <strong>Images</strong> or <strong>SVGs</strong>. Select the artwork you want and choose <strong>Save selected</strong>. The Clipper strips scripts, event handlers and external links from inline SVGs.</p>
+      <h3>Copy a style guide as CSS</h3>
+      <p>Hover over or focus a palette or style guide swatch to read its WCAG 2.1 contrast against Paper and Obsidian. Open the <strong>Style guide</strong> preview and choose <strong>Copy CSS</strong> to copy the selected colors, detected font stacks, spacing and radii as CSS custom properties. Save the CSS as <code>theme.css</code> and import it into a board.</p>
+      <pre id="import-clipper-css"><code>pour import --css theme.css --board studio</code></pre>
       <h3>Record a Mobbin-style flow</h3>
       <p>In <strong>Flow recorder</strong>, name the flow and app, then select <strong>Start flow</strong>. Choose <strong>Capture step</strong> or press <kbd>Alt+Shift+F</kbd> on each screen. Edit each step’s <strong>Screen name</strong>, <strong>Caption</strong> and <strong>Interaction</strong> in the popup. Choose <strong>Finish flow</strong> to save the annotated sequence.</p>
       <h2 id="profile">Introduce your library</h2>
@@ -280,7 +286,7 @@ pour serve --port 4190</code></pre>
       <h2 id="agents">Work with a coding agent</h2>
       <p>Pour v1.12 includes <a href="/docs/agents.html#mcp-tools">70 MCP tools</a>. <a href="/docs/agents.html#svg">Export an editable SVG board sheet</a> or <a href="/docs/agents.html#save-smart">save a ranked search as a smart board</a>. Use <a href="/docs/agents.html#color"><code>inspect_color</code></a> for a single swatch or <a href="/docs/agents.html#palette-diff"><code>diff_palettes</code></a> for a comparison poster. Ask an agent to <a href="/docs/agents.html#design-tokens">import CSS or DTCG design tokens</a>, preview a <a href="/docs/agents.html#deck">carousel deck</a>, count <a href="/docs/agents.html#facets">library facets</a>, <a href="/docs/agents.html#sample">sample an image</a> or prepare a <a href="/docs/agents.html#digest">weekly digest</a>.</p>
       <p>Use <code>audit_board</code> to check a board, <code>export_single_file_board</code> to preview an offline copy or <code>inspect_font</code> to read a typeface’s details.</p>
-      <p>Choose from <a href="/docs/agents.html#recipes">17 bundled Psychoscript recipes</a>. Try <code>accessibility-report.js</code> for a Markdown review, <code>svg-contrast-grid.js</code> for a vector matrix or <code>react-tokens.js</code> for TypeScript themes.</p>
+      <p>Choose from <a href="/docs/agents.html#recipes">20 bundled Psychoscript recipes</a>. Use <code>ios-uikit.js</code> for adaptive Apple colors, <code>android-compose.js</code> for Material 3 color schemes or <code>changelog-md.js</code> for a Markdown design changelog. The catalog also includes accessibility reports, SVG contrast grids and TypeScript themes.</p>
       <p><a href="/docs/protocol.html">Connect your domain and handle →</a></p>
     </article>
   </main>
