@@ -19,7 +19,7 @@ priv fn documents(docs: Vec<Document>, a: Args) -> bool needs { std.sys.Fs } fai
     if !a.dry {
         for i in pending {
             let folder = std.path.parent(docs[i].path) ?? "."
-            if !std.sys.Fs.exists(folder)? { std.sys.Fs.make_dir_all(folder)? }
+            if !folder.is_empty() && !std.sys.Fs.exists(folder)? { std.sys.Fs.make_dir_all(folder)? }
             put(docs[i].path,docs[i].contents)?
         }
     }
@@ -37,7 +37,7 @@ priv struct Pack {
 }
 
 pub fn pack(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
-    let b = board(root,a.word(1))?
+    let b = view_board(root,a.word(1))?
     if b.items.is_empty() { fail refused("Save a reference before compiling this board") }
     let base = "$root/boards/${b.slug}"
     let dir = a.opt("out","$base/pack")
@@ -80,7 +80,7 @@ priv fn execute(code: str, b: pour.Board) -> str needs { std.sys.Clock } fails {
 }
 
 pub fn recipe(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
-    let b = board(root,a.word(1))?
+    let b = view_board(root,a.word(1))?
     let file = a.word(2)
     if !file.ends_with(".js") { fail usage("Choose a JS recipe") }
     if !std.sys.Fs.exists(file)? { fail missing("Recipe not found") }
@@ -102,7 +102,7 @@ priv fn token_export(root: str, a: Args) -> str needs { std.sys.Fs } fails { Pro
     if !["css","tailwind","dtcg","swiftui","rune"].any({ v => v == format }) || a.opts.contains("--static") || a.words.len() != 2 {
         fail usage("Use pour export --tokens css|tailwind|dtcg|swiftui|rune BOARD")
     }
-    let b = board(root,a.word(1))?
+    let b = view_board(root,a.word(1))?
     let output = pour.export_tokens(pour.tokens(b),format)
     let changed = false
     if a.opts.contains("--out") {

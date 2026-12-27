@@ -1,0 +1,139 @@
+namespace pour.engine
+
+@derive(std.Json)
+priv struct Diagnosis {
+    ok: bool = false
+    changed: bool = false
+    dry_run: bool = false
+    invalid_records: Vec<str> = []
+    checked_blobs: u64 = 0
+    missing_blobs: Vec<str> = []
+    corrupt_blobs: Vec<str> = []
+    missing_thumbs: Vec<str> = []
+    corrupt_thumbs: Vec<str> = []
+    repaired_thumbs: Vec<str> = []
+    pending_move: bool = false
+    index_ok: bool = false
+    index_rebuilt: bool = false
+    orphan_scan_complete: bool = false
+    orphan_blobs: u64 = 0
+    orphan_thumbs: u64 = 0
+    reclaimable_bytes: u64 = 0
+}
+
+priv fn text_column(rows: bsqlite.RowSet, i: u64, col: u64) -> str fails { Problem } {
+    if rows.cell(i,col) is .Some(v) && v is .Text(bytes) {
+        return std.text.from_utf8(bytes) ?? { fail failed("Invalid text in index") }
+    }
+    fail failed("Invalid column in index")
+}
+
+priv fn parity(path: str, live: Vec<pour.Board>) -> bool needs { std.sys.Fs } fails { Problem, bsqlite.Error } {
+    let db = bsqlite.Database.open(path)?
+    defer bsqlite.Database.close(move db)
+    let data = db.query("SELECT board,id,kind,hash,record FROM items")?
+    let expected: Map<str,str> = Map.new()
+    for b in live {
+        for it in flatten(b) {
+            let record = std.json.encode(Hit { board:b.slug.clone(),item:it.clone() })
+            expected.insert("${b.slug}/${it.id}",record)
+        }
+    }
+    if data.len() != expected.len() { return false }
+    for i in 0..data.len() {
+        let slug = text_column(data,i,0)?
+        let id = text_column(data,i,1)?
+        let .Some(raw) = expected.remove("$slug/$id") else { return false }
+        if text_column(data,i,4)? != raw { return false }
+        let h = std.json.decode<Hit>(raw) ?? { return false }
+        if slug != h.board || id != h.item.id || text_column(data,i,2)? != h.item.kind || text_column(data,i,3)? != h.item.hash { return false }
+    }
+    expected.len() == 0
+}
+
+priv fn replace_index(root: str, live: Vec<pour.Board>) needs { World } fails { Problem, std.sys.IoError } {
+    let path = "$root/index.sqlite"
+    for suffix in ["-wal","-shm","-journal"] {
+        if present("$path$suffix",false)? { fail refused("Close other SQLite writers and recover the journal first") }
+    }
+    let temp = "$root/.index-${random_id()?}.sqlite"
+    errdefer { std.sys.Fs.remove(temp) ?? () }
+    index_data(temp,live,false) ?? { fail failed("Cannot rebuild index.sqlite") }
+    if !(parity(temp,live) ?? false) { fail failed("Rebuilt index did not match the library") }
+    std.sys.Fs.rename(temp,path)?
+    if present("$root/.dirty",false)? { std.sys.Fs.remove("$root/.dirty")? }
+}
+
+priv fn valid_preview(path: str, it: pour.Item, size: u64) -> bool needs { std.sys.Fs } {
+    let bytes = disk_bytes(path,PART_LIMIT) ?? { return false }
+    let caps = image.Caps { max_pixels:16_000_000 }
+    let header = image.probe(bytes,caps) ?? { return false }
+    if !(header.format is .Png) || header.w.to_u64() != size { return false }
+    if it.width > 0 && it.height <= 40_000_000 && header.h.to_u64() != std.num.max(1u64,it.height*size/it.width) { return false }
+    (try image.decode(bytes,caps)).is_ok()
+}
+
+priv fn examine(root: str, it: pour.Item, fix: bool, mut report: Diagnosis) needs { World } fails { Problem, std.sys.IoError } {
+    let path = blob(root,it)?
+    let available = present("$root/blobs/${it.hash[0..2]}",true)? && present(path,false)?
+    let data: Vec<u8> = []
+    let valid = false
+    if !available { report.missing_blobs.push(it.hash.clone()) }
+    else {
+        data = disk_bytes(path,PART_LIMIT) ?? []
+        valid = pour.digest(data) == it.hash && !data.is_empty()
+        if !valid { report.corrupt_blobs.push(it.hash.clone()) }
+    }
+    report.checked_blobs += 1
+    if it.kind == "styleguide" { return }
+    let needs_repair: Vec<u64> = []
+    for size in [400u64,960u64] {
+        let name = "${it.hash}_$size.png"
+        let thumb = "$root/thumbs/$name"
+        if !present(thumb,false)? { report.missing_thumbs.push(name) }
+        else if !valid_preview(thumb,it,size) { report.corrupt_thumbs.push(name) }
+        else { continue }
+        needs_repair.push(size)
+    }
+    if valid && fix && !needs_repair.is_empty() {
+        if report.dry_run { report.changed = true; return }
+        if !present("$root/thumbs",true)? { std.sys.Fs.create_dir_mode("$root/thumbs",448)? }
+        let copy = it.clone()
+        let src = visual(root,data,mut copy,false) ?? { return }
+        if copy.mime != it.mime { return }
+        for size in needs_repair {
+            write_preview(root,it.hash,src,size)?
+            report.repaired_thumbs.push("${it.hash}_$size.png")
+            report.changed = true
+        }
+    }
+}
+
+priv fn doctor(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let fix = a.opts.contains("--fix")
+    if a.words.len() != 1 || !a.steps.is_empty() || a.opts.keys_view().any({ key => key != "--fix" }) { fail usage("Use doctor [--fix] [--dry-run]") }
+    let dirty = present("$root/.dirty",false)?
+    let pending = dirty && read("$root/.dirty")?.starts_with("{")
+    if pending && fix && !a.dry { recover_move(root)? }
+    let inv = inventory(root)?
+    let sweep = orphans(root,inv)?
+    let complete = inv.invalid.is_empty()
+    let report = Diagnosis { dry_run:a.dry,pending_move:pending,invalid_records:inv.invalid.clone(),orphan_scan_complete:complete,orphan_blobs:sweep.blobs,orphan_thumbs:sweep.thumbs,reclaimable_bytes:sweep.bytes }
+    for hash in inv.refs.keys_view() {
+        if inv.refs.get_view(hash) is .Some(it) { examine(root,it,fix && complete,mut report)? }
+    }
+    let path = "$root/index.sqlite"
+    report.index_ok = !dirty && complete && present(path,false)? && (parity(path,inv.live) ?? false)
+    if !report.index_ok && complete && fix {
+        report.changed = true
+        if !a.dry {
+            let _ = present(path,false)?
+            replace_index(root,inv.live)?
+            report.pending_move = false
+            report.index_rebuilt = true
+            report.index_ok = true
+        }
+    }
+    report.ok = report.index_ok && report.missing_blobs.is_empty() && report.corrupt_blobs.is_empty() && report.repaired_thumbs.len() == report.missing_thumbs.len()+report.corrupt_thumbs.len()
+    std.json.encode(report)
+}

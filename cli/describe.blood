@@ -20,7 +20,7 @@ priv fn describe() -> str {
         command("init","","[--handle NAME] [--display-name TEXT] [--bio TEXT] [--node-url URL] [--claim-token VALUE]",true),
         command("status","","",false),
         command("board list","","",false),
-        command("board create","SLUG","[--title TEXT] [--description TEXT] [--visibility private|unlisted|public] [--tags CSV]",true),
+        command("board create","SLUG","[--smart] [--query TEXT] [--color HEX] [--mood warm|cool|dark|light|vivid|muted] [--tag TAG] [--kind save|note|flow|styleguide] [--title TEXT] [--description TEXT] [--visibility private|unlisted|public] [--tags CSV]",true),
         command("board show","SLUG","",false),
         command("board cover","SLUG ITEM_ID","",true),
         command("board publish","SLUG","[--visibility private|unlisted|public]",true),
@@ -36,7 +36,15 @@ priv fn describe() -> str {
         command("styleguide","FILE_OR_URL","--board SLUG [--title TEXT] [--tags CSV] [--source-url URL]",true),
         command("flow create","BOARD SLUG","[--app NAME] [--app-name NAME] [--title TEXT] [--tags CSV]",true),
         command("flow add-step","BOARD SLUG [ITEM_ID]","[--item ID] [--screen-name TEXT] [--name TEXT] [--caption TEXT] [--interaction TEXT]",true),
+        command("flow edit-step","BOARD SLUG","--index N [--item ID] [--screen-name NAME] [--caption TEXT]",true),
+        command("flow move-step","BOARD SLUG","--index N --to M [--item ID]",true),
         command("flow show","BOARD SLUG","",false),
+        command("dedupe","","[--board SLUG] [--threshold 0-64]",false),
+        command("doctor","","[--fix]",true),
+        command("gc","","[--yes]",true),
+        command("tag add","BOARD ID,...","--tags CSV",true),
+        command("tag remove","BOARD ID,...","--tags CSV",true),
+        command("move","ID","--from BOARD --to BOARD [--section NAME]",true),
         command("search","[QUERY]","[--board SLUG] [--color HEX_CSV] [--tag TAG] [--kind save|note|flow|styleguide] [--section NAME] [--mood warm|cool|dark|light|vivid|muted] [--sort recent|lightness|hue]",false),
         command("similar","ITEM_ID","[--board SLUG] [--tag TAG]",false),
         command("reindex","","",true),
@@ -86,5 +94,5 @@ priv fn describe() -> str {
     let errors = """
 {"failed":1,"usage":2,"not-found":3,"refused":4,"busy":4,"rate-limited":4,"not-running":5}
 """
-    "{\"name\":\"pour\",\"version\":\"${pour.VERSION}\",\"commands\":${std.json.encode(list)},\"pages\":[\"wall\",\"pinboard\",\"flows\",\"discover\"],\"request\":{\"args\":[\"board\",\"show\",\"SLUG\"]},\"error\":{\"code\":\"string\",\"message\":\"string\",\"changed\":false},\"error_codes\":${errors.trim()},\"exit_codes\":{\"0\":\"ok\",\"1\":\"failed\",\"2\":\"usage\",\"3\":\"not-found\",\"4\":\"refused or busy\",\"5\":\"not-running\"},\"mcp\":${tool_list()}}"
+    "{\"name\":\"pour\",\"version\":\"${pour.VERSION}\",\"commands\":${std.json.encode(list)},\"pages\":[\"wall\",\"pinboard\",\"flows\",\"discover\"],\"socket_aliases\":{\"tag_items\":\"tag\",\"move_item\":\"move\"},\"request\":{\"args\":[\"board\",\"show\",\"SLUG\"]},\"error\":{\"code\":\"string\",\"message\":\"string\",\"changed\":false},\"error_codes\":${errors.trim()},\"exit_codes\":{\"0\":\"ok\",\"1\":\"failed\",\"2\":\"usage\",\"3\":\"not-found\",\"4\":\"refused or busy\",\"5\":\"not-running\"},\"mcp\":${tool_list()}}"
 }

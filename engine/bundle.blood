@@ -33,7 +33,17 @@ priv fn present(path: str, directory: bool) -> bool needs { std.sys.Fs } fails {
 }
 
 priv fn validate_board(b: pour.Board) fails { Problem } {
-    if !pour.slug(b.slug) || b.items.len()+b.flows.len() > ENTRY_LIMIT { fail refused("Invalid board slug or excessive item count") }
+    if b.items.len()+b.flows.len() > ENTRY_LIMIT { fail refused("Excessive item count") }
+    let count: u64 = 0
+    for flow in b.flows { count += flow.steps.len() }
+    if count > 50_000 { fail refused("Too many flow steps") }
+    validate_local(b)?
+}
+
+priv fn validate_local(b: pour.Board) fails { Problem } {
+    validate_smart(b)?
+    if !pour.slug(b.slug) { fail refused("Invalid board slug") }
+    let _ = visibility(b.visibility)?
     let ids: Map<str,str> = Map.new()
     for it in b.items {
         check_hash(it.hash)?
@@ -49,12 +59,9 @@ priv fn validate_board(b: pour.Board) fails { Problem } {
     }
     if !b.cover_item_id.is_empty() && !ids.contains(b.cover_item_id) { fail refused("Missing board cover") }
     let slugs: Vec<str> = []
-    let count: u64 = 0
     for flow in b.flows {
         if !pour.slug(flow.slug) || flow.id != "${b.slug}-${flow.slug}" || slugs.contains(flow.slug) { fail refused("Duplicate or invalid flow") }
         slugs.push(flow.slug.clone())
-        count += flow.steps.len()
-        if count > 50_000 { fail refused("Too many flow steps") }
         for step in flow.steps {
             if ids.lookup(step.item_id) != .Some("save") { fail refused("Unknown screen in flow") }
         }
@@ -94,6 +101,7 @@ priv fn collect_board(root: str, slug: str, z: zip.Archive) -> Transfer needs { 
     let raw = if archived { member_bytes(z,"board.json",16_000_000)? } else { disk_bytes("$base/board.json",16_000_000)? }
     let json = std.text.from_utf8_slice(raw) ?? { fail refused("Invalid board text") }
     let b = std.json.decode<pour.Board>(json) ?? { fail refused("Invalid board JSON") }
+    if b.smart.is_some() { fail refused("Choose a regular board for transfer") }
     validate_board(b)?
     if !archived && b.slug != slug { fail refused("Mismatched board slug") }
     let data = Transfer { board:b.clone() }
@@ -174,7 +182,7 @@ priv fn bundle_create(root: str, a: Args) -> str needs { World } fails { Problem
     if !same && !a.dry {
         if exists && !a.opts.contains("--replace") { fail refused("Use --replace to update this bundle") }
         let dir = std.path.parent(path) ?? "."
-        if !std.sys.Fs.exists(dir)? { std.sys.Fs.make_dir_all(dir)? }
+        if !dir.is_empty() && !std.sys.Fs.exists(dir)? { std.sys.Fs.make_dir_all(dir)? }
         put_bytes(path,bytes)?
     }
     "{\"changed\":${!same},\"dry_run\":${a.dry},\"file\":${std.json.encode(path)},\"entries\":${data.payloads.len()+1},\"bytes\":${bytes.len()}}"

@@ -9,7 +9,12 @@ priv struct Tool {
 
 priv fn tools() -> Vec<Tool> {
     [
-        Tool { name:"list_boards",description:"List local boards, visibility and item and flow counts." },
+        Tool { name:"list_boards",description:"List counts and smart filters, or supply board for the resolved contents.",optional:["board"] },
+        Tool { name:"create_smart_board",description:"Save a private live search across regular boards.",required:["board"],optional:["query","color","mood","tag","kind","title","description","dry_run"] },
+        Tool { name:"dedupe",description:"Group visual duplicates by dHash (0–64, default 6) and palette.",optional:["board","threshold"] },
+        Tool { name:"doctor",description:"Check media, trash and index. Set fix to restore previews and index.",optional:["fix","dry_run"] },
+        Tool { name:"tag_items",description:"Apply action add or remove to comma-separated ids and tags.",required:["action","board","ids","tags"],optional:["dry_run"] },
+        Tool { name:"move_item",description:"Move an item, clearing source cover and flow links. Preview first.",required:["item_id","from","to"],optional:["section","dry_run"] },
         Tool { name:"search_visual",description:"Find local references by text or a similar item_id. Filter by board, tag or kind (save, note, flow, styleguide), mood or section.",optional:["query","item_id","board","tag","kind","section","mood","sort"] },
         Tool { name:"search_by_color",description:"Find local references closest to all comma-separated hex colors in OkLab.",required:["color"],optional:["board","tag","kind","section","mood","sort"] },
         Tool { name:"get_flow",description:"Read a board's ordered screen IDs, names, captions and interactions.",required:["board","slug"] },
@@ -33,7 +38,7 @@ priv fn tool_list() -> str {
         fields.append_move(tool.optional.clone())
         let props: Vec<str> = []
         for key in fields {
-            let kind = if key == "dry_run" || key == "styleguide" || key == "headless" || key == "mobile" { "boolean" } else if key == "pages" { "integer" } else { "string" }
+            let kind = if key == "dry_run" || key == "styleguide" || key == "headless" || key == "mobile" || key == "fix" { "boolean" } else if key == "pages" || key == "threshold" { "integer" } else { "string" }
             props.push("\"$key\":{\"type\":\"$kind\"}")
         }
         let schema = "{\"type\":\"object\",\"properties\":{${std.text.join(props,",")}},\"required\":${std.json.encode(tool.required)},\"additionalProperties\":false}"
@@ -56,12 +61,12 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
     for i in 0..keys.len() {
         let key = keys[i].clone()
         if !tool.required.contains(key) && !tool.optional.contains(key) { fail pour.engine.usage("Unknown argument $key") }
-        if key == "styleguide" || key == "headless" || key == "mobile" {
+        if key == "styleguide" || key == "headless" || key == "mobile" || key == "fix" {
             let enabled = values[i].as_bool() ?? { fail pour.engine.usage("$key must be boolean") }
             if enabled { a.opts.insert("--$key","true") }
-        } else if key == "pages" {
-            if !values[i].is_number() { fail pour.engine.usage("pages must be an integer") }
-            a.opts.insert("--pages",values[i].encode())
+        } else if key == "pages" || key == "threshold" {
+            if !values[i].is_number() { fail pour.engine.usage("$key must be an integer") }
+            a.opts.insert("--$key",values[i].encode())
         } else if key == "dry_run" { a.dry = values[i].as_bool() ?? { fail pour.engine.usage("dry_run must be boolean") } }
         else {
             let value = values[i].as_str() ?? { fail pour.engine.usage("$key must be a string") }
@@ -70,7 +75,14 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
         }
     }
     a.words = match tool.name {
-        "list_boards" => ["board","list"],
+        "list_boards" => if a.get("board").is_empty() { ["board","list"] } else { ["board","show",a.get("board")] },
+        "create_smart_board" => {
+            a.opts.insert("--smart","true")
+            ["board","create",a.get("board")]
+        },
+        "dedupe" | "doctor" => [tool.name.clone()],
+        "tag_items" => ["tag",a.get("action"),a.get("board"),a.get("ids")],
+        "move_item" => ["move",a.get("item-id")],
         "search_visual" => {
             if !a.get("item-id").is_empty() {
                 if !a.get("query").is_empty() || (!a.get("kind").is_empty() && a.get("kind") != "save") { fail pour.engine.usage("Use item_id for similar saves or query for text search") }
@@ -101,10 +113,14 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
 priv struct BoardList { boards: Vec<pour.Board> }
 
 @derive(std.Json)
-priv struct Overview { slug:str, title:str, visibility:str, cover_item_id:str, items:u64, flows:u64 }
+priv struct Overview {
+    slug:str, title:str, visibility:str, cover_item_id:str, items:u64, flows:u64
+    @std.Json(omit_empty: true)
+    smart: Option<pour.SmartQuery> = .None
+}
 
 priv fn summary(b: pour.Board) -> Overview {
-    Overview { slug:b.slug.clone(),title:b.title.clone(),visibility:b.visibility.clone(),cover_item_id:b.cover_item_id.clone(),items:b.items.len(),flows:b.flows.len() }
+    Overview { smart:b.smart.clone(),slug:b.slug.clone(),title:b.title.clone(),visibility:b.visibility.clone(),cover_item_id:b.cover_item_id.clone(),items:b.items.len(),flows:b.flows.len() }
 }
 
 @derive(std.Json)
@@ -113,8 +129,22 @@ priv struct Copy { board: pour.Board, changed: bool, dry_run: bool }
 @derive(std.Json)
 priv struct Matches { results: Vec<pour.engine.Hit> }
 
-priv fn compact(tool: str, result: str) -> str fails { pour.engine.Problem } {
-    if tool == "list_boards" {
+@derive(std.Json)
+priv struct Groups { clusters: Vec<Vec<pour.engine.Hit>> }
+
+@derive(std.Json)
+priv struct Reference { board: str, id: str, title: str }
+
+priv fn compact(tool: str, result: str, args: pour.engine.Args) -> str fails { pour.engine.Problem } {
+    if tool == "dedupe" {
+        let data = std.json.decode<Groups>(result) ?? { fail pour.engine.failed("Invalid duplicate groups") }
+        let groups: Vec<Vec<Reference>> = []
+        for cluster in data.clusters {
+            groups.push([Reference { board:h.board.clone(),id:h.item.id.clone(),title:h.item.title.clone() } for h in cluster])
+        }
+        return "{\"clusters\":${std.json.encode(groups)}}"
+    }
+    if tool == "list_boards" && args.get("board").is_empty() {
         let data = std.json.decode<BoardList>(result) ?? { fail pour.engine.failed("Invalid board list") }
         let boards = [summary(b) for b in data.boards]
         return "{\"boards\":${std.json.encode(boards)}}"

@@ -143,3 +143,18 @@ pub fn order_value(item: Item, order: str, distance: f64) -> f64 {
     let .Some(c) = item.palette.get_view(0) else { return 10.0 }
     if order == "hue" { hue(c) } else { c.l }
 }
+
+priv fn directed_distance(left: Vec<Swatch>, right: Vec<Swatch>) -> f64 {
+    let sum = 0.0
+    let weight = 0.0
+    for c in left {
+        if c.weight <= 0.0 { continue }
+        sum += c.weight * closest(right,c)
+        weight += c.weight
+    }
+    if weight > 0.0 { sum / weight } else { 2.0 }
+}
+
+pub fn palette_distance(left: Vec<Swatch>, right: Vec<Swatch>) -> f64 {
+    (directed_distance(left,right) + directed_distance(right,left)) / 2.0
+}

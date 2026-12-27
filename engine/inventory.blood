@@ -1,0 +1,137 @@
+namespace pour.engine
+
+priv struct Inventory {
+    live: Vec<pour.Board> = []
+    refs: Map<str,pour.Item> = Map.new()
+    invalid: Vec<str> = []
+}
+
+priv fn remember(mut inv: Inventory, it: pour.Item, path: str) {
+    if inv.refs.get_view(it.hash) is .Some(old) {
+        if old.mime != it.mime { inv.invalid.push(path.clone()) }
+    } else { inv.refs.insert(it.hash.clone(),it.clone()) }
+}
+
+priv fn read_manifest(path: str, slug: str) -> pour.Board needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    require_dir(path)?
+    let raw = source_text("$path/board.json",PART_LIMIT)?
+    let _ = std.json.Cursor.new(raw).field("items") ?? { fail refused("Missing items array") }
+    let b = std.json.decode<pour.Board>(raw) ?? { fail refused("Invalid board JSON") }
+    if b.slug != slug { fail refused("Mismatched board slug") }
+    validate_local(b)?
+    b
+}
+
+priv fn scan_board(mut inv: Inventory, path: str, slug: str, live: bool) needs { std.sys.Fs } {
+    let result: Option<pour.Board> = try read_manifest(path,slug)
+    let .Some(b) = result else { inv.invalid.push("$path/board.json"); return }
+    for it in b.items { remember(mut inv,it,path) }
+    if live { inv.live.push(b) }
+}
+
+priv fn read_removed(path: str, slug: str, name: str) -> pour.Item needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let raw = source_text(path,PART_LIMIT)?
+    let removed = std.json.decode<Removed>(raw) ?? { fail refused("Damaged trash record") }
+    if name != "${removed.item.id}.json" { fail refused("Mismatched trash record") }
+    validate_local(pour.Board { slug:slug.clone(),title:"",items:[removed.item.clone()] })?
+    removed.item
+}
+
+priv fn inventory(root: str) -> Inventory needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let _ = config(root)?
+    for name in ["boards","trash"] { require_dir("$root/$name")? }
+    for name in ["blobs","thumbs"] { let _ = present("$root/$name",true)? }
+    let inv = Inventory {}
+    for entry in std.sys.Fs.list("$root/boards")? {
+        if entry.kind is .File && !pour.slug(entry.name) { continue }
+        scan_board(mut inv,"$root/boards/${entry.name}",entry.name,true)
+    }
+    for entry in std.sys.Fs.list("$root/trash")? {
+        if entry.name.starts_with("board-") {
+            scan_board(mut inv,"$root/trash/${entry.name}",entry.name[6..entry.name.len()].clone(),false)
+        }
+    }
+    let trash = "$root/trash/items"
+    if present(trash,true)? {
+        for folder in std.sys.Fs.list(trash)? {
+            let dir = "$trash/${folder.name}"
+            if folder.kind is .File && !pour.slug(folder.name) { continue }
+            require_dir(dir)?
+            for record in std.sys.Fs.list(dir)? {
+                if !record.name.ends_with(".json") { continue }
+                let path = "$dir/${record.name}"
+                let result: Option<pour.Item> = try read_removed(path,folder.name,record.name)
+                if result is .Some(it) { remember(mut inv,it,path) }
+                else { inv.invalid.push(path) }
+            }
+        }
+    }
+    inv.invalid.sort()
+    inv
+}
+
+priv struct Candidate { path: str, stat: std.sys.Stat }
+
+priv struct Sweep {
+    files: Vec<Candidate> = []
+    blobs: u64 = 0
+    thumbs: u64 = 0
+    bytes: u64 = 0
+}
+
+priv fn unreferenced(inv: Inventory, name: str, shard: str) -> bool {
+    if name.len() <= 64 || !name.is_char_boundary(64) { return false }
+    let hash = name[0..64].clone()
+    if !std.enc.is_lower_hex(hash) || inv.refs.contains(hash) { return false }
+    let suffix = name[64..name.len()].clone()
+    if shard.is_empty() { return suffix == "_400.png" || suffix == "_960.png" }
+    hash.starts_with(shard) && [".jpg",".png",".webp",".gif",".svg",".json",".html",".ttf",".otf",".mp4",".webm"].any({ ext => ext == suffix })
+}
+
+priv fn candidates(mut sweep: Sweep, inv: Inventory, dir: str, shard: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    require_dir(dir)?
+    for entry in std.sys.Fs.list(dir)? {
+        if !(entry.kind is .File) || !unreferenced(inv,entry.name,shard) { continue }
+        let path = "$dir/${entry.name}"
+        let stat = std.sys.Fs.lstat(path)?
+        if !(stat.kind is .File) { fail refused("Storage changed during scan. Retry.") }
+        if shard.is_empty() { sweep.thumbs += 1 } else { sweep.blobs += 1 }
+        sweep.bytes += stat.len
+        sweep.files.push(Candidate { path,stat })
+    }
+}
+
+priv fn orphans(root: str, inv: Inventory) -> Sweep needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let sweep = Sweep {}
+    if !inv.invalid.is_empty() { return sweep }
+    if present("$root/blobs",true)? {
+        for shard in std.sys.Fs.list("$root/blobs")? {
+            if shard.name.len() == 2 && std.enc.is_lower_hex(shard.name) {
+                candidates(mut sweep,inv,"$root/blobs/${shard.name}",shard.name)?
+            }
+        }
+    }
+    if present("$root/thumbs",true)? { candidates(mut sweep,inv,"$root/thumbs","")? }
+    sweep
+}
+
+priv fn gc(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if a.words.len() != 1 || !a.opts.is_empty() || !a.steps.is_empty() { fail usage("Use gc [--dry-run] [--yes]") }
+    if present("$root/.dirty",false)? { fail refused("Library needs recovery. Run pour doctor first.") }
+    require_dir("$root/blobs")?
+    let inv = inventory(root)?
+    if !inv.invalid.is_empty() { fail refused("Cannot prove all references. Check ${inv.invalid[0]} with pour doctor.") }
+    let sweep = orphans(root,inv)?
+    let dry = !a.yes || a.dry
+    let deleted: u64 = 0
+    if !dry {
+        for file in sweep.files {
+            require_dir("$root/blobs")?
+            require_dir(std.path.parent(file.path) ?? "")?
+            if std.sys.Fs.lstat(file.path)? != file.stat { fail refused("Storage changed during scan. Retry.") }
+            std.sys.Fs.remove(file.path)?
+            deleted += 1
+        }
+    }
+    "{\"changed\":${!sweep.files.is_empty()},\"dry_run\":$dry,\"orphan_blobs\":${sweep.blobs},\"orphan_thumbs\":${sweep.thumbs},\"reclaimable_bytes\":${sweep.bytes},\"deleted\":$deleted}"
+}

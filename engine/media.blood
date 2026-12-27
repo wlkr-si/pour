@@ -90,13 +90,16 @@ priv fn analyze(root: str, bytes: [u8], mut it: pour.Item, dry: bool) needs { Wo
     let gray = image.resample(src, 9, 8, .Bilinear) ?? { fail failed("Cannot sample luminance") }
     it.phash = pour.dhash(gray.pixels)
     if dry { return }
-    for size in [400u64,960u64] {
-        let h = std.num.max(1u64, it.height*size/it.width)
-        if h > 16384 { fail refused("Image is too tall") }
-        let thumb = image.resample(src, size.to_u32(), h.to_u32(), .Lanczos) ?? { fail failed("Cannot resize image") }
-        let png = image.png_encode(thumb) ?? { fail failed("Cannot encode thumbnail") }
-        put_bytes("$root/thumbs/${it.hash}_$size.png", png)?
-    }
+    for size in [400u64,960u64] { write_preview(root,it.hash,src,size)? }
+}
+
+priv fn write_preview(root: str, hash: str, src: image.Image, size: u64) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if src.w == 0 || src.h == 0 { fail refused("Empty image") }
+    let h = std.num.max(1u64,src.h.to_u64()*size/src.w.to_u64())
+    if h > 16384 { fail refused("Image is too tall") }
+    let thumb = image.resample(src,size.to_u32(),h.to_u32(),.Lanczos) ?? { fail failed("Cannot resize image") }
+    let png = image.png_encode(thumb) ?? { fail failed("Cannot encode thumbnail") }
+    put_bytes("$root/thumbs/${hash}_$size.png",png)?
 }
 
 pub fn ingest(root: str, mut b: pour.Board, a: Args, bytes: [u8], source: Option<pour.Source>) -> str needs { World } fails { Problem, std.sys.IoError } {

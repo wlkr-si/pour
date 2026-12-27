@@ -89,6 +89,26 @@ Crawl follows same-origin links in discovery order or visits the listed paths in
 
 Diff compares local slugs and offline follow references. It reports nearest swatches in both directions in OkLab units, font and type scale changes, flow and step counts, and shared, removed and added visual SHA-256 hashes. Use `pour sync` to refresh the cache. MCP exposes `crawl_flow` and `diff_boards`.
 
+## Curate a collection
+
+```sh
+pour board create warm-print --smart --query poster --tag print --kind save --mood warm --color '#dc1f3a' --title "Warm posters"
+pour board show warm-print --json
+pour search --board warm-print --json
+pour dedupe --threshold 6 --json
+pour tag add studio "$ID,$OTHER_ID" --tags print,reference --dry-run
+pour tag remove studio "$ID,$OTHER_ID" --tags print
+pour move "$ID" --from studio --to archive --section Posters --dry-run
+pour flow edit-step studio signup --index 0 --item "$ID" --screen-name Intro --caption "Start here"
+pour flow move-step studio signup --index 0 --to 1 --item "$ID"
+```
+
+A smart board stores its filters in `board.json`. Every filter is optional. All must match. Listing or showing boards resolves the current items and flows across regular boards. Use `--kind save`, `note`, `flow` or `styleguide`. These views are private and read-only. Search the view to find the source board for each match. Smart boards do not add copies to the index or library totals.
+
+`dedupe` groups saves connected by pairs at most 6 bits apart in their 64-bit dHashes and within 0.10 OkLab units. Palette distance averages the two weight-adjusted distances to the nearest swatches. Choose a bit threshold from 0 to 64 or restrict the scan with `--board SLUG`. Review each cluster before deciding what to keep. Two members can be linked through a third.
+
+Tag changes apply to the whole selection or none of it. A move preserves metadata and the item ID, clears its old cover and removes matching steps from source flows. Preview the counts before moving. A conflicting copy on the destination is refused. Use the same source and destination to change just the section. If interrupted, run `pour reindex` to finish recovery. Flow positions start at zero. Include `--item ID` to guard against a stale step index.
+
 ## Manage the collection
 
 ```sh
@@ -102,6 +122,10 @@ pour reindex
 ```
 
 Boards start private. Visibility may be private, unlisted or public. The board manifest is the source of truth. Rebuild the SQLite index after manual edits. Exact duplicates share SHA-256 blobs and 400 and 960 pixel PNG previews. Repeating a save in the same board keeps its original metadata. Deleting a screen removes matching steps. Restore brings them back if the affected flows have not changed. Restore multiple deletions in reverse order. Use `pour purge "$ID" --board studio --yes` or `pour board purge studio --yes` to remove trash records permanently. Shared blobs and previews remain on disk.
+
+Run `pour doctor --json` to check live and trashed manifests, original SHA-256 hashes, both previews and SQLite rows. Inspect `ok` and the reported paths. `pour doctor --fix --dry-run` previews repairs. `pour doctor --fix` resolves any interrupted move, rebuilds a stale or damaged index and regenerates missing or corrupt previews from verified originals. Restore damaged originals from a backup. Run the check again to confirm recovery.
+
+`pour gc` previews orphan counts and reclaimable bytes. Only `pour gc --yes` deletes unreferenced media, and `--dry-run` always wins. It keeps every hash used by a live board, a trashed board or a trashed item. Collection stops on invalid reference records or pending recovery. Unrecognized filenames are left alone.
 
 Add `--dry-run` to preview a mutation. Use `--json` for compact output. Exit codes are 0 for success, 1 for failure, 2 for usage, 3 for missing resources, 4 for refusal or contention and 5 for a stopped service.
 
@@ -121,7 +145,7 @@ A `.pourpack` is a deterministic ZIP with a versioned SHA-256 manifest, board, o
 
 Create accepts `-o` or `--out` and requires `--replace` for different output. Import verifies the entire bundle before installing a private board, refuses links and unexpected paths, and never replaces a different board. The limits are 8,192 entries, 128 MB per entry and 256 MB uncompressed per bundle, including up to 16 MB of board JSON and 8 MB of design text.
 
-Merge reads another initialized library. Omit `--board` for all boards. Each source board must fit the transfer limits. New boards are private. Existing boards keep their visibility, title, item edits and design file. Review the destination before merging into a published board. Equal hashes share media. Conflicting flow names receive `-import`, then `-import-2` and so on. A dry run previews additions and conflicts. Multi-board merges preflight every board and commit one board at a time. A repeated merge can resume after an interruption.
+Merge reads another initialized library. Omit `--board` for all regular boards. Smart searches stay local and are excluded from transfers. Each source board must fit the transfer limits. New boards are private. Existing boards keep their visibility, title, item edits and design file. Review the destination before merging into a published board. Equal hashes share media. Conflicting flow names receive `-import`, then `-import-2` and so on. A dry run previews additions and conflicts. Multi-board merges preflight every board and commit one board at a time. A repeated merge can resume after an interruption.
 
 ## Share a board
 
@@ -212,13 +236,15 @@ Use `pour daemon` to run in the foreground. `window show` starts the daemon if n
 
 Start `pour serve` on loopback and load the unpacked `clipper` directory in a Chromium browser. Enter the contents of `$POUR_HOME/clipper.token` in its popup, choose the same port and pick a board. Keep this token private. The clipper can save an image from the context menu, capture the visible tab, record an ordered flow or collect computed styles. Each step saves an image immediately. Finishing the recording adds the flow.
 
-The loopback server accepts an authenticated `GET /api/boards` and JSON posts to `/api/clip`, `/api/styleguide` and `/api/flow`. It also accepts `/api/clip/image`, `/api/clip/styleguide` and `/api/clip/flow-step`. Use a bearer token and an extension or loopback origin. These endpoints are disabled with `--public`. Keep them out of any reverse proxy.
+The loopback server accepts an authenticated `GET /api/boards` and JSON posts to `/api/clip`, `/api/note`, `/api/styleguide` and `/api/flow`. For a quote, post `{"board":"studio","text":"Look twice.","author":"Studio","source_url":"https://example.org/","tags":["type"]}` to `/api/note`. Only `board` and `text` are required. It also accepts `/api/clip/image`, `/api/clip/styleguide` and `/api/clip/flow-step`. Use a bearer token and an extension or loopback origin. These endpoints are disabled with `--public`. Keep them out of any reverse proxy.
 
 ## Agent integration
 
 Run `pour describe --json` for command syntax, flags, exit codes and tool schemas. `pour skill` prints the bundled [agent guide](skills/pour/SKILL.md). To use MCP, configure a stdio server with the absolute path to the Pour executable, the argument `mcp` and the same `POUR_HOME` as your CLI. No HTTP listener is needed. Connect only a trusted client with permission to read local paths and save references.
 
-`list_boards` and `status` report the local collection. `search_visual` accepts a query or a similar item ID. `search_by_color` accepts hex colors. Both searches return the first 20 matches and a total count. `get_flow` returns screen steps. `save_item`, `follow_node` and `repour` accept `dry_run`. Use `tools/list` for exact arguments.
+MCP `list_boards` returns counts and smart filters. Pass `board` to resolve one board. Use `create_smart_board` to save a search. `dedupe` returns compact clusters with each source board, ID and title. `doctor` supports `fix` and `dry_run`. For `tag_items`, pass `action` (add or remove), `board`, `ids` and `tags` as strings. For `move_item`, pass `item_id`, `from`, `to` and optionally `section`. The daemon accepts the same argument arrays as the CLI for curation, flow edits, bundle creation and token export. It also accepts `tag_items` and `move_item` as aliases for `tag` and `move`. Garbage collection is CLI-only.
+
+`status` reports the local collection. `search_visual` accepts a query or a similar item ID. `search_by_color` accepts hex colors. Both searches return the first 20 matches and a total count. `get_flow` returns screen steps. `save_item`, `follow_node` and `repour` accept `dry_run`. Use `tools/list` for exact arguments.
 
 ## Design packs and recipes
 

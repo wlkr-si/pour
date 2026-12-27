@@ -7,7 +7,7 @@ priv fn visibility(v: str) -> str fails { Problem } {
 
 pub fn board_command(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
     let op = a.word(1)
-    if op == "list" { return reply(false, false, "boards", std.json.encode(boards(root)?)) }
+    if op == "list" { return reply(false, false, "boards", std.json.encode(resolved_boards(boards(root)?)?)) }
     let slug = valid(a.word(2))?
     let dir = "$root/boards/$slug"
     let trash = "$root/trash/board-$slug"
@@ -15,6 +15,14 @@ pub fn board_command(root: str, a: Args) -> str needs { World } fails { Problem,
     if op == "create" && !exists {
         if std.sys.Fs.exists(trash)? { fail refused("Restore or purge the old board first") }
         let b = pour.Board { slug: slug.clone(), title: a.opt("title", slug), tags: a.tags(), description: a.get("description"), visibility: visibility(a.opt("visibility","private"))? }
+        if a.opts.contains("--smart") {
+            b.smart = .Some(query_spec(a,a.get("query")))
+            validate_smart(b)?
+            let view = b.clone()
+            resolve_board(mut view,boards(root)?)?
+            if !a.dry { persist(root,b)? }
+            return reply(true,a.dry,"board",std.json.encode(view))
+        }
         if !a.dry { persist(root, b)? }
         return reply(true, a.dry, "board", std.json.encode(b))
     }
@@ -37,6 +45,13 @@ pub fn board_command(root: str, a: Args) -> str needs { World } fails { Problem,
         return reply(changed, a.dry, "slug", std.json.encode(slug))
     }
     if op != "show" && op != "create" && op != "publish" && op != "cover" { fail usage("Unknown board command") }
+    if op == "show" || op == "create" {
+        let b = view_board(root,slug)?
+        if op == "create" && a.opts.contains("--smart") && std.json.encode(b.smart) != std.json.encode(query_spec(a,a.get("query"))) {
+            fail refused("Board already exists with a different definition")
+        }
+        return reply(false,a.dry,"board",std.json.encode(b))
+    }
     let b = board(root, slug)?
     let before = b.visibility.clone()
     let cover = b.cover_item_id.clone()
@@ -52,11 +67,15 @@ pub fn board_command(root: str, a: Args) -> str needs { World } fails { Problem,
 }
 
 pub fn flow_command(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
-    let b = board(root, a.word(2))?
-    let slug = valid(a.word(3))?
     let op = a.word(1)
+    let b = if op == "show" { view_board(root,a.word(2))? } else { board(root,a.word(2))? }
+    let slug = valid(a.word(3))?
     let index = b.flows.len()
-    for i in 0..b.flows.len() { if b.flows[i].slug == slug { index = i } }
+    for i in 0..b.flows.len() {
+        if b.flows[i].slug != slug { continue }
+        if index != b.flows.len() { fail refused("Several flows match. Choose the source board.") }
+        index = i
+    }
     let changed = false
     if index == b.flows.len() {
         if op != "create" { fail missing("Flow does not exist") }
@@ -72,7 +91,9 @@ pub fn flow_command(root: str, a: Args) -> str needs { World } fails { Problem, 
             b.flows[index].steps.push(step)
             changed = true
         }
-    } else if op != "show" && op != "create" { fail usage("Use flow create, add-step or show") }
+    } else if op == "edit-step" || op == "move-step" {
+        changed = update_step(mut b.flows[index],a)?
+    } else if op != "show" && op != "create" { fail usage("Use flow create, add-step, edit-step, move-step or show") }
     if changed && !a.dry { persist(root, b)? }
     reply(changed, a.dry, "flow", std.json.encode(b.flows[index]))
 }
@@ -96,10 +117,10 @@ pub fn item_command(root: str, a: Args) -> str needs { World } fails { Problem, 
         let pos: u64 = 0
         for i in 0..b.items.len() { if b.items[i].id == id { pos = i } }
         let old = b.flows.clone()
-        for i in 0..old.len() { b.flows[i].steps = [s.clone() for s in old[i].steps if s.item_id != id] }
-        let removed = Removed { was_cover: b.cover_item_id == id, item: b.items[pos].clone(), position: pos, flows: old, after: b.flows.clone() }
-        if removed.was_cover { b.cover_item_id = "" }
-        b.items = [it.clone() for it in b.items if it.id != id]
+        let item = b.items[pos].clone()
+        let was_cover = b.cover_item_id == id
+        let _ = detach_item(mut b,id)
+        let removed = Removed { was_cover, item, position:pos, flows:old, after:b.flows.clone() }
         if !a.dry {
             std.sys.Fs.make_dir_all("$root/trash/items/$slug")?
             put(path, std.json.encode(removed))?
@@ -162,7 +183,13 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
     if cmd == "init" { return initialize(root, a)? }
     if cmd == "status" { return status(root)? }
     if !std.sys.Fs.exists("$root/pour.json")? { fail missing("Run pour init first") }
-    if !a.dry && std.sys.Fs.exists("$root/.dirty")? && cmd != "search" && cmd != "similar" { rebuild(root)? }
+    if cmd == "gc" { return gc(root,a)? }
+    if cmd == "doctor" { return doctor(root,a)? }
+    if std.sys.Fs.exists("$root/.dirty")? {
+        if a.dry || read_only(a) {
+            if read("$root/.dirty")?.starts_with("{") { fail refused("Interrupted move. Run pour reindex to finish it.") }
+        } else if cmd != "reindex" { rebuild(root)? }
+    }
     match cmd {
         "claim" | "verify" => claim_command(root,a)?,
         "follow" | "following" | "sync" => subscriptions(root,a)?,
@@ -178,12 +205,20 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
         "flow" => flow_command(root, a)?,
         "item" | "delete" | "restore" | "purge" => item_command(root, a)?,
         "search" | "similar" => search(root, a)?,
+        "dedupe" => dedupe(root,a)?,
+        "tag" => tag_items(root,a)?,
+        "move" => move_item(root,a)?,
         "reindex" => {
             if !a.dry { rebuild(root)? }
             reply(true, a.dry, "index", "\"index.sqlite\"")
         }
         _ => fail usage("Unknown command. Run pour --help"),
     }
+}
+
+priv fn read_only(a: Args) -> bool {
+    let cmd = a.word(0)
+    cmd == "search" || cmd == "similar" || cmd == "dedupe" || (cmd == "board" && (a.word(1) == "list" || a.word(1) == "show")) || (cmd == "flow" && a.word(1) == "show")
 }
 
 pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
@@ -203,12 +238,13 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
     if cmd == "export" && a.opts.contains("--tokens") { return token_export(root,a)? }
     if cmd == "export" { return export_site(root,a)? }
     if cmd == "version" { return "{\"version\":\"${pour.VERSION}\"}" }
-    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status board create|list|show|cover|publish|delete|restore|purge save import bundle create|import merge watch clip-url crawl diff note styleguide flow create|add-step|show item delete|restore|purge search similar reindex serve export follow following sync repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
-    if a.dry || cmd == "status" || cmd == "search" || cmd == "similar" || (cmd == "board" && (a.word(1) == "list" || a.word(1) == "show")) || (cmd == "flow" && a.word(1) == "show") { return dispatch(root, a)? }
+    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status board create|list|show|cover|publish|delete|restore|purge save import bundle create|import merge watch clip-url crawl diff note styleguide flow create|add-step|edit-step|move-step|show tag add|remove move dedupe doctor gc item delete|restore|purge search similar reindex serve export follow following sync repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
+    if cmd == "status" || (a.dry && cmd == "init") { return dispatch(root, a)? }
     if cmd == "init" && !std.sys.Fs.exists(root)? {
         std.sys.Fs.make_dir_all(std.path.parent(root) ?? ".")?
         std.sys.Fs.create_dir_mode(root, 448)?
     }
     if !std.sys.Fs.exists(root)? { fail missing("Run pour init first") }
-    std.sys.Fs.with_lock("$root/.lock", .ExclusiveNonBlocking, || -> str { dispatch(root, a)? })?
+    let mode: std.os.FlockMode = if a.dry || read_only(a) { .SharedNonBlocking } else { .ExclusiveNonBlocking }
+    std.sys.Fs.with_lock("$root/.lock", mode, || -> str { dispatch(root, a)? })?
 }

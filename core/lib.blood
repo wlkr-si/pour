@@ -56,7 +56,18 @@ pub struct Flow {
 }
 
 @derive(std.Json)
+pub struct SmartQuery {
+    pub query: str = ""
+    pub color: str = ""
+    pub mood: str = ""
+    pub tag: str = ""
+    pub kind: str = ""
+}
+
+@derive(std.Json)
 pub struct Board {
+    @std.Json(omit_empty: true)
+    pub smart: Option<SmartQuery> = .None
     pub owner: str = ""
     pub node_url: str = ""
     pub slug: str

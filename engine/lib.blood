@@ -35,10 +35,17 @@ pub fn config(root: str) -> pour.NodeManifest needs { std.sys.Fs } fails { Probl
     std.json.decode<pour.NodeManifest>(raw) ?? { fail failed("Invalid pour.json") }
 }
 
-pub fn board(root: str, slug: str) -> pour.Board needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+priv fn stored_board(root: str, slug: str) -> pour.Board needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     let raw = read("$root/boards/${valid(slug)?}/board.json")?
     let b = std.json.decode<pour.Board>(raw) ?? { fail failed("Cannot decode board $slug") }
     if b.slug != slug || b.flows.any({ f => !pour.slug(f.slug) }) { fail refused("Invalid board or flow slug") }
+    validate_smart(b)?
+    b
+}
+
+pub fn board(root: str, slug: str) -> pour.Board needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let b = stored_board(root,slug)?
+    if b.smart.is_some() { fail refused("Smart boards are read-only. Choose a source board.") }
     b
 }
 
@@ -49,7 +56,7 @@ pub fn boards(root: str) -> Vec<pour.Board> needs { std.sys.Fs } fails { Problem
     }
     names.sort()
     let out: Vec<pour.Board> = []
-    for s in names { out.push(board(root, s)?) }
+    for s in names { out.push(stored_board(root, s)?) }
     out
 }
 
@@ -74,13 +81,13 @@ pub fn parse(argv: Vec<str>) -> Args fails { Problem } {
             "--yes" => a.yes = true,
             "--public" => a.opts.insert("--public","true"),
             "--cache" => a.opts.insert("--cache","true"),
-            "--mobile" | "--all" | "--once" | "--styleguide" | "--headless" | "--tree" | "--replace" | "--publish" => a.opts.insert(v.clone(),"true"),
+            "--smart" | "--fix" | "--mobile" | "--all" | "--once" | "--styleguide" | "--headless" | "--tree" | "--replace" | "--publish" => a.opts.insert(v.clone(),"true"),
             "--help" | "-h" => a.words = ["help"],
             "--version" | "-V" => a.words = ["version"],
             _ => {
                 if !v.starts_with("--") { a.words.push(v.clone()) }
                 else {
-                    if !["--from","--tokens","--pages","--routes","--timeout","--flow","--author","--section","--mood","--out","--x","--y","--page","--size","--theme","--step","--registry","--sort","--port","--static","--into","--handle","--display-name","--bio","--node-url","--claim-token","--title","--description","--visibility","--tags","--board","--source-url","--app","--app-name","--caption","--screen-name","--interaction","--color","--tag","--kind","--item","--name"].any({ k => k == v }) { fail usage("Unknown option $v") }
+                    if !["--query","--index","--to","--threshold","--from","--tokens","--pages","--routes","--timeout","--flow","--author","--section","--mood","--out","--x","--y","--page","--size","--theme","--step","--registry","--sort","--port","--static","--into","--handle","--display-name","--bio","--node-url","--claim-token","--title","--description","--visibility","--tags","--board","--source-url","--app","--app-name","--caption","--screen-name","--interaction","--color","--tag","--kind","--item","--name"].any({ k => k == v }) { fail usage("Unknown option $v") }
                     if i == argv.len() || argv[i].starts_with("--") { fail usage("Missing value for $v") }
                     if v == "--step" { a.steps.push(argv[i].clone()) } else { a.opts.insert(v.clone(), argv[i].clone()) }
                     i += 1

@@ -1,0 +1,44 @@
+namespace pour.engine
+
+priv fn representative(mut parent: Vec<u64>, index: u64) -> u64 {
+    let i = index
+    while parent[i] != i {
+        parent[i] = parent[parent[i]]
+        i = parent[i]
+    }
+    i
+}
+
+priv fn dedupe(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let threshold = std.num.parse_u64(a.opt("threshold","6")) ?? { fail usage("Use a threshold from 0 to 64") }
+    if threshold > 64 { fail usage("Use a threshold from 0 to 64") }
+    let list: Vec<Hit> = []
+    if !a.get("board").is_empty() { list = scoped_rows(root,a.get("board"),"save")? }
+    else {
+        for b in boards(root)? {
+            if b.smart.is_some() { continue }
+            for it in b.items {
+                if it.kind == "save" { list.push(Hit { board:b.slug.clone(),item:it.clone() }) }
+            }
+        }
+    }
+    list.sort_by { x,y => if x.board == y.board { x.item.id.cmp(y.item.id) } else { x.board.cmp(y.board) } }
+    let parent = [i for i in 0..list.len()]
+    for i in 0..list.len() {
+        for j in 0..i {
+            if (list[i].item.phash ^ list[j].item.phash).popcount() > threshold { continue }
+            let x = representative(mut parent,i)
+            let y = representative(mut parent,j)
+            if x != y && pour.palette_distance(list[i].item.palette,list[j].item.palette) <= 0.10 {
+                parent[std.num.max(x,y)] = std.num.min(x,y)
+            }
+        }
+    }
+    let groups: Vec<Vec<Hit>> = [[] for _i in 0..list.len()]
+    for i in 0..list.len() {
+        let key = representative(mut parent,i)
+        groups[key].push(list[i].clone())
+    }
+    let clusters = [g.clone() for g in groups if g.len() > 1]
+    "{\"clusters\":${std.json.encode(clusters)}}"
+}

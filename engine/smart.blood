@@ -1,0 +1,96 @@
+namespace pour.engine
+
+priv struct Filter {
+    spec: pour.SmartQuery
+    colors: Vec<pour.Swatch> = []
+}
+
+priv fn query_spec(a: Args, text: str) -> pour.SmartQuery {
+    pour.SmartQuery { query:text.clone(),color:a.get("color"),mood:a.get("mood"),tag:a.get("tag"),kind:a.get("kind") }
+}
+
+priv fn compile_filter(spec: pour.SmartQuery) -> Filter fails { Problem } {
+    if !["","save","note","flow","styleguide"].any({ k => k == spec.kind }) { fail usage("Use save, note, flow or styleguide") }
+    if !["","warm","cool","dark","light","vivid","muted"].any({ k => k == spec.mood }) { fail usage("Choose warm, cool, dark, light, vivid or muted") }
+    let filter = Filter { spec:spec.clone() }
+    filter.spec.query = std.text.ascii_lower_str(spec.query)
+    if !spec.color.is_empty() {
+        for value in spec.color.split(",") {
+            let .Some(c) = pour.color(value.trim()) else { fail usage("Use comma-separated #rrggbb colors") }
+            filter.colors.push(c)
+        }
+    }
+    filter
+}
+
+priv fn validate_smart(b: pour.Board) fails { Problem } {
+    if b.smart is .Some(spec) {
+        if b.visibility != "private" || !b.items.is_empty() || !b.flows.is_empty() || !b.cover_item_id.is_empty() {
+            fail refused("Smart boards are private views and cannot store items or flows")
+        }
+        let _ = compile_filter(spec)?
+    }
+}
+
+priv fn matches(filter: Filter, slug: str, it: pour.Item) -> Option<f64> {
+    let s = filter.spec
+    if !s.kind.is_empty() && s.kind != it.kind { return .None }
+    if !s.tag.is_empty() && !it.tags.contains(s.tag) { return .None }
+    if !s.mood.is_empty() && !pour.matches_mood(it.palette,s.mood) { return .None }
+    if !s.query.is_empty() && !std.text.ascii_lower_str("${it.title} ${it.note} ${it.author} ${it.section} ${it.source_url} ${std.text.join(it.tags, " ")} $slug ${it.id}").contains(s.query) { return .None }
+    if filter.colors.is_empty() { return .Some(0.0) }
+    let distance = 0.0
+    for color in filter.colors {
+        let d = pour.closest(it.palette,color)
+        if d > 0.14 { return .None }
+        distance += d
+    }
+    .Some(distance / filter.colors.len().to_f64())
+}
+
+priv fn resolve_board(mut b: pour.Board, list: Vec<pour.Board>) fails { Problem } {
+    let .Some(spec) = b.smart else { return }
+    let filter = compile_filter(spec)?
+    for src in list {
+        if src.smart.is_some() { continue }
+        for it in src.items {
+            if matches(filter,src.slug,it).is_some() { b.items.push(it.clone()) }
+        }
+        if spec.kind.is_empty() || spec.kind == "flow" {
+            for f in src.flows {
+                if matches(filter,src.slug,flow_item(src,f)).is_some() { b.flows.push(f.clone()) }
+            }
+        }
+    }
+}
+
+priv fn resolved_boards(list: Vec<pour.Board>) -> Vec<pour.Board> fails { Problem } {
+    let result = list.clone()
+    for b in mut result { if b.smart.is_some() { resolve_board(mut b,list)? } }
+    result
+}
+
+priv fn view_board(root: str, slug: str) -> pour.Board needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let b = stored_board(root,slug)?
+    if b.smart.is_some() { resolve_board(mut b,boards(root)?)? }
+    b
+}
+
+priv fn scoped_rows(root: str, slug: str, kind: str) -> Vec<Hit> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if slug.is_empty() { return rows(root,kind)? }
+    let b = stored_board(root,slug)?
+    if b.smart is .Some(spec) {
+        let filter = compile_filter(spec)?
+        let out: Vec<Hit> = []
+        for src in boards(root)? {
+            if src.smart.is_some() { continue }
+            for it in flatten(src) {
+                if (kind.is_empty() || kind == it.kind) && matches(filter,src.slug,it).is_some() {
+                    out.push(Hit { board:src.slug.clone(),item:it.clone() })
+                }
+            }
+        }
+        return out
+    }
+    [Hit { board:slug.clone(),item:it.clone() } for it in flatten(b) if kind.is_empty() || kind == it.kind]
+}

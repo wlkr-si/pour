@@ -187,7 +187,9 @@ priv fn merge_library(root: str, a: Args) -> str needs { World } fails { Problem
     if a.opts.contains("--board") { names.push(valid(a.get("board"))?) }
     else {
         for entry in std.sys.Fs.list("$other/boards")? {
-            if pour.slug(entry.name) && entry.kind is .Dir { names.push(entry.name.clone()) }
+            if !pour.slug(entry.name) || !(entry.kind is .Dir) { continue }
+            let b = read_manifest("$other/boards/${entry.name}",entry.name)?
+            if b.smart.is_none() { names.push(entry.name.clone()) }
         }
         names.sort()
     }

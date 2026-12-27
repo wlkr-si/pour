@@ -3,6 +3,8 @@ namespace pour.engine
 @derive(std.Json)
 priv struct Clip {
     board: str
+    text: str = ""
+    author: str = ""
     title: str = "Untitled"
     section: str = ""
     source_url: str = ""
@@ -75,7 +77,10 @@ priv fn clip(root: str, path: str, c: Clip, data: [u8]) -> str needs { World } f
     if path == "/api/flow" || path == "/api/clip/flow-step" { return clip_flow(root,mut b,c)? }
     let a = Args { dry:c.dry_run }
     a.opts.insert("--section",c.section.clone())
-    a.opts.insert("--title",c.title.clone())
+    if path == "/api/note" {
+        a.words = ["note",c.text.clone()]
+        a.opts.insert("--author",c.author.clone())
+    } else { a.opts.insert("--title",c.title.clone()) }
     a.opts.insert("--tags",std.text.join(c.tags,","))
     a.opts.insert("--source-url",if c.source_url.is_empty() { c.url.clone() } else { c.source_url.clone() })
     if path == "/api/styleguide" || path == "/api/clip/styleguide" {
@@ -88,6 +93,7 @@ priv fn clip(root: str, path: str, c: Clip, data: [u8]) -> str needs { World } f
 
 priv fn prepare_clip(path: str, c: Clip) -> Vec<u8> needs { World } fails { Problem, std.sys.IoError } {
     let _ = valid(c.board)?
+    if path == "/api/note" { return std.slice.to_vec(note_art(c.text,c.author)?) }
     if path == "/api/flow" || path == "/api/clip/flow-step" || path == "/api/styleguide" || path == "/api/clip/styleguide" { return [] }
     if path != "/api/clip" && path != "/api/clip/image" { fail missing("Unknown clipper route") }
     let bytes: Vec<u8> = []
@@ -113,7 +119,7 @@ priv fn clipper_request(root: str, path: str, req: http.Request) -> http.Respons
     }
     if (req.bearer() ?? "") != token(root)? { fail Problem { code:"unauthorized",message:"Check clipper.token" } }
     if path == "/api/boards" && req.method() is .Get {
-        let list = [Destination { slug:b.slug.clone(),title:b.title.clone() } for b in boards(root)?]
+        let list = [Destination { slug:b.slug.clone(),title:b.title.clone() } for b in boards(root)? if b.smart.is_none()]
         return http.Response.text(200,reply(false,false,"boards",std.json.encode(list))).with_content_type("application/json")
     }
     if !(req.method() is .Post) { fail missing("Unknown route") }

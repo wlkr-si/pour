@@ -191,7 +191,7 @@ pub fn repour(root: str, a: Args) -> str needs { World } fails { Problem, std.sy
 }
 
 priv fn comparison_board(root: str, ref: str) -> pour.Board needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
-    if !ref.starts_with("@") { return board(root,ref)? }
+    if !ref.starts_with("@") { return view_board(root,ref)? }
     let parts = ref.split("/")
     if parts.len() != 2 { fail usage("Use a local board slug or @handle/board") }
     let name = follow_name(parts[0][1..parts[0].len()].clone())?

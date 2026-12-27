@@ -22,7 +22,7 @@ priv fn invoke(id: str, params: std.json.Value) -> str needs { pour.engine.World
         }
         return try {
             let value = pour.engine.run(pour.engine.home(),a)?
-            tool_reply(id,compact(name,value)?,false)
+            tool_reply(id,compact(name,value,a)?,false)
         } catch {
             pour.engine.Problem { code,message,.. } => tool_reply(id,std.json.encode(pour.engine.Problem { code,message }),true),
             std.sys.IoError { kind,.. } => {

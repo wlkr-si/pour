@@ -1,0 +1,153 @@
+namespace pour.engine
+
+priv fn position_arg(a: Args, key: str, count: u64) -> u64 fails { Problem } {
+    let index = std.num.parse_u64(a.get(key)) ?? { fail usage("Supply --$key with a zero-based step number") }
+    if index >= count { fail missing("No step at --$key $index") }
+    index
+}
+
+priv fn update_step(mut f: pour.Flow, a: Args) -> bool fails { Problem } {
+    let index = position_arg(a,"index",f.steps.len())?
+    let before = std.json.encode(f.steps)
+    let expected = a.get("item")
+    let edit = a.word(1) == "edit-step"
+    let dest = if edit { index } else { position_arg(a,"to",f.steps.len())? }
+    if !expected.is_empty() && f.steps[index].item_id != expected {
+        if !edit && f.steps[dest].item_id == expected { return false }
+        fail refused("The screen at this index changed. Read the flow again.")
+    }
+    if edit {
+        if !a.opts.contains("--caption") && !a.opts.contains("--screen-name") { fail usage("Supply --caption or --screen-name") }
+        if a.opts.contains("--caption") { f.steps[index].caption = a.get("caption") }
+        if a.opts.contains("--screen-name") { f.steps[index].screen_name = a.get("screen-name") }
+    } else if index != dest {
+        let step = f.steps.remove(index) ?? { fail missing("Unknown step") }
+        f.steps.insert(dest,move step) ?? { fail missing("Unknown destination") }
+    }
+    before != std.json.encode(f.steps)
+}
+
+priv fn tag_items(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let op = a.word(1)
+    let tags = a.tags()
+    if (op != "add" && op != "remove") || tags.is_empty() || a.words.len() != 4 { fail usage("Use tag add|remove BOARD ID,... --tags TAG,...") }
+    let b = editable(root,a.word(2))?
+    let ids: Set<str> = Set.new()
+    for value in a.word(3).split(",") { let _ = ids.insert(valid(value.trim())?) }
+    let changed: Vec<str> = []
+    for it in mut b.items {
+        if !ids.remove(it.id) { continue }
+        let before = it.tags.len()
+        if op == "add" {
+            for tag in tags { if !it.tags.contains(tag) { it.tags.push(tag.clone()) } }
+        } else {
+            let old = it.tags.clone()
+            it.tags = [tag.clone() for tag in old if !tags.contains(tag)]
+        }
+        if before != it.tags.len() { changed.push(it.id.clone()) }
+    }
+    if ids.len() > 0 { fail missing("One or more items are missing from this board") }
+    if !a.dry && !changed.is_empty() { persist(root,b)? }
+    reply(!changed.is_empty(),a.dry,"ids",std.json.encode(changed))
+}
+
+@derive(std.Json)
+priv struct PendingMove {
+    source: str
+    target: str
+    id: str
+    source_before: str
+    source_after: str
+    target_before: str
+    target_after: str
+}
+
+priv fn fingerprint(b: pour.Board) -> str { pour.digest(std.json.encode(b)) }
+
+priv fn detach_item(mut b: pour.Board, id: str) -> u64 {
+    let removed: u64 = 0
+    for f in mut b.flows {
+        let steps = f.steps.clone()
+        f.steps = [s.clone() for s in steps if s.item_id != id]
+        removed += steps.len() - f.steps.len()
+    }
+    if b.cover_item_id == id { b.cover_item_id = "" }
+    b.items = [it.clone() for it in b.items if it.id != id]
+    removed
+}
+
+priv fn editable(root: str, slug: str) -> pour.Board needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let dir = "$root/boards/${valid(slug)?}"
+    require_dir("$root/boards")?
+    if !present(dir,true)? || !present("$dir/board.json",false)? { fail missing("Unknown board $slug") }
+    let _ = present("$dir/flows",true)?
+    let b = board(root,slug)?
+    validate_local(b)?
+    b
+}
+
+priv fn recover_move(root: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if !present("$root/.dirty",false)? { return }
+    let raw = read("$root/.dirty")?
+    if !raw.starts_with("{") { return }
+    let plan = std.json.decode<PendingMove>(raw) ?? { fail refused("Damaged move record. Inspect .dirty before continuing.") }
+    let src = editable(root,plan.source)?
+    let dst = editable(root,plan.target)?
+    let from = fingerprint(src)
+    let into = fingerprint(dst)
+    if into == plan.target_before && from == plan.source_before {
+        write_board_files("$root/boards/${dst.slug}",dst)?
+        return
+    }
+    if into != plan.target_after || !dst.items.any({ it => it.id == plan.id }) { fail refused("Move destination changed during recovery") }
+    if from == plan.source_after { return }
+    if from != plan.source_before { fail refused("Move source changed during recovery") }
+    let _ = detach_item(mut src,plan.id)
+    if fingerprint(src) != plan.source_after { fail refused("Inconsistent move record") }
+    write_board_files("$root/boards/${src.slug}",src)?
+}
+
+priv fn move_item(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let id = valid(a.word(1))?
+    let src = editable(root,a.get("from"))?
+    let into = valid(a.get("to"))?
+    if a.words.len() != 2 { fail usage("Use move ID --from BOARD --to BOARD") }
+    let index = src.items.len()
+    for i in 0..src.items.len() { if src.items[i].id == id { index = i } }
+    if src.slug == into {
+        if index == src.items.len() { fail missing("Item does not exist") }
+        let changed = a.opts.contains("--section") && src.items[index].section != a.get("section")
+        if changed && !a.dry {
+            src.items[index].section = a.get("section")
+            persist(root,src)?
+        }
+        return reply(changed,a.dry,"id",std.json.encode(id))
+    }
+    let dst = editable(root,into)?
+    let exists = dst.items.any({ it => it.id == id })
+    if index == src.items.len() {
+        if exists { return reply(false,a.dry,"id",std.json.encode(id)) }
+        fail missing("Item does not exist")
+    }
+    if exists { fail refused("The destination already has a copy. Both were kept.") }
+    require_dir("$root/trash")?
+    if present("$root/trash/items",true)? && present("$root/trash/items/$into",true)? && present("$root/trash/items/$into/$id.json",false)? {
+        fail refused("Restore or purge the destination's trashed copy first")
+    }
+    let source_before = fingerprint(src)
+    let target_before = fingerprint(dst)
+    let it = src.items[index].clone()
+    if a.opts.contains("--section") { it.section = a.get("section") }
+    dst.items.push(it)
+    let cover = src.cover_item_id == id
+    let steps = detach_item(mut src,id)
+    if !a.dry {
+        let plan = PendingMove { source:src.slug.clone(),target:into.clone(),id:id.clone(),source_before,target_before,source_after:fingerprint(src),target_after:fingerprint(dst) }
+        std.sys.Fs.write_durable("$root/.dirty",std.json.encode(plan),.Ordered)?
+        write_board_files("$root/boards/$into",dst)?
+        write_board_files("$root/boards/${src.slug}",src)?
+        index_data("$root/index.sqlite",[src,dst],true) ?? { fail failed("Move recorded. Run pour reindex to refresh SQLite.") }
+        std.sys.Fs.remove("$root/.dirty")?
+    }
+    "{\"changed\":true,\"dry_run\":${a.dry},\"id\":\"$id\",\"cleared_cover\":$cover,\"removed_steps\":$steps}"
+}
