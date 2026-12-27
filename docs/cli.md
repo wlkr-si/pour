@@ -88,7 +88,7 @@ Use `--require-private` on `save`, `save --from-list`, `note`, `styleguide`, `im
 
 Preview a browser Saved export with `pour import pour-references.json --from pour --dry-run --json`. This reads only the selected file, even without an initialized library. It checks the version 1 format and lists board names, destination slugs and link counts. Preview never contacts a registry or creator. Empty collections create no boards. If a registry hosts creators under `/nodes/<handle>`, use that registry's origin for both preview and import.
 
-After confirmation, omit `--dry-run`. Pour resolves each creator through the configured registry and requires the same verified origin. An item link selects its original ID and hash. A flow link selects one sequence and its screens in order, with a revision that must still match. A board link copies its current public saves and flows. Each new private board gets its Saved title and a dedicated slug. A private marker travels with the board through renames, trash, restore and library backups. Preview shows the proposed slug. Apply returns the current local slug. Pour refuses unrelated, trashed, smart or nonprivate destinations. It preserves source attribution, skips exact duplicates and leaves Following and publishing unchanged. If two different sources use the same flow slug, both flows are kept with distinct local names. Reimporting the same source flow keeps your local captions and other edits when the saved sequence still matches.
+After confirmation, omit `--dry-run`. Pour resolves each creator through the configured registry and requires the same verified origin. An item link must match its original ID, hash and declared kind. A flow link selects one sequence and its screens in order, with a revision that must still match. A board link copies its current public saves and flows. Each new private board gets its Saved title and a dedicated slug. A private marker travels with the board through renames, trash, restore and library backups. Preview shows the proposed slug. Apply returns the current local slug. Pour refuses unrelated, trashed, smart or nonprivate destinations. It preserves source attribution, skips exact duplicates and leaves Following and publishing unchanged. If two different sources use the same flow slug, both flows are kept with distinct local names. Reimporting the same source flow keeps your local captions and other edits when the saved sequence still matches.
 
 Inspect `references`, `saved` and `failed` in the result and on each entry in `boards`. These count requested links, newly saved items and unsuccessful links, respectively. One board link can add several saves. Preview reports zero saved and failed. Check `errors` even on exit 0 for the destination `board`, zero-based link `index`, `code` and `message`. Completed links remain saved if another fails. Retry the export after correcting a failed link. If `reindex` is true, the saves are on disk and `pour reindex` will refresh search.
 
@@ -340,7 +340,7 @@ For a trusted creator URL, `follow ORIGIN --handle NAME` and `repour BOARD_OR_IT
 
 `pour following --recent --json` reads individual public visual saves from the local follow cache, newest first, without a network request. The default is 24. Use `--limit` for 1–100. The response has `changed: false`, `dry_run: false`, `items` and `truncated`. Each row has `handle`, `node_url`, `board_slug`, `board_title` and the [public `Item`](protocol.md#item) under `item`, including its `id`, `hash` and `created_at`. `truncated: true` means more saves matched than fit in the response. Run `pour sync` when you want to refresh the cache.
 
-`repour @handle/board[/item]` copies a public board or item. Use `@handle/board/ID` with `--hash HASH --require-private` to keep just one public picture without following its creator. The ID is 16 lowercase hexadecimal characters and the hash is 64. The hash checks that the current public item still matches the selected picture. An `@handle` repour with `--hash` or `--registry` resolves the current verified site. Other `@handle` repours can use the followed site.
+`repour @handle/board[/item]` copies a public board or item. Use `@handle/board/ID` with `--hash HASH --require-private` to keep one public picture or style guide without following its creator. The ID is 16 lowercase hexadecimal characters and the hash is 64. The hash pins the selected item's original bytes. An `@handle` repour with `--hash` or `--registry` resolves the current verified site. Other `@handle` repours can use the followed site.
 
 Use `--dry-run --json` to review the destination before saving. With `--hash`, compare the top-level `source` (`handle`, `node_url`, `board_slug` and `item_id`) with your selection. Check it again after applying. The preview can fetch the original, and applying a handle-based save resolves the site again. To use the exact reviewed site, pass its trusted item URL (`https://host/b/board/ID` or `https://host/b/board/?item=ID`) with `--handle NAME`, the same hash and privacy guard.
 
@@ -387,6 +387,7 @@ pour flow sheet BOARD SLUG --out FILE.png [--theme dark|light] [--cols 3|4|5] [-
 pour styleguide sheet BOARD --out FILE.png [--theme dark|light] [--replace] [--dry-run]
 pour export --tokens css|tailwind|dtcg|swiftui|rune BOARD [--out FILE] [--replace]
 pour pack [BOARD_OR_CSV] [--all] [--out DIRECTORY] [--publish] [--replace]
+pour pack BOARD --selection JSON [--if-revision REVISION] [--require-private] [--out DIRECTORY] [--replace] [--dry-run]
 pour recipe BOARD SCRIPT.js [--out FILE] [--replace]
 ```
 
@@ -397,6 +398,18 @@ Board sheets and flow sheets write 2400px-wide PNGs. Their JSON returns `file`, 
 `styleguide sheet` renders the board's saved style guides as a 2400px-wide Specimen Poster with colors, fonts, type scale, corner radii and spacing. The default theme is `light`. Its JSON returns `changed`, `dry_run`, `file`, `width`, `height` and `items`, the number of style guides. Use `--dry-run` to preview the dimensions and destination, and `--replace` to overwrite an existing PNG.
 
 `pack` takes one board, comma-separated slugs, or `--all` for non-empty regular boards. It writes `DESIGN.md`, `tokens.json` and `references.json`. The default output is `boards/SLUG/pack` inside the library for a single board and `pack` at the library root for combined output. The `pack` response contains `directory`, `files`, `design_md`, `tokens`, `references` and `flows`. Identical reruns report `changed: false`. For a single board, `--publish` also writes `design.md` beside its manifest, where a public node can serve it.
+
+Use `--selection` to compile an ordered set of references from one regular board. Get item IDs and flow slugs with `pour board show BOARD --json`. Pass the entire JSON array as one argument. Choose 1–32 objects, each with exactly one `item_id` or `flow_slug` and optional `use_for` text of up to 512 UTF-8 bytes. A flow includes its ordered screen references.
+
+```sh
+pour pack studio --selection '[{"item_id":"ITEM_ID","use_for":"framing, skip color"},{"flow_slug":"onboarding","use_for":"sequence"}]' --require-private --dry-run --json
+```
+
+Review `pack.design_md` and `pack.selection`. `pack.item_ids` lists the included items in first-encounter order, including flow screens, and `pack.flow_slugs` lists the included flows. A dry run without `--out` returns an empty directory value and file list. Selected packs stay local and reject `--publish`, `--all` and multiple board slugs.
+
+To save the reviewed brief, repeat the selection with `--out DIRECTORY` in place of `--dry-run` and use `--if-revision REVISION` with `pack.revision` from the preview. The revision is 64 lowercase hexadecimal characters and works with any eligible output directory. If the revision no longer matches, preview again. Add `--require-private` to require a private source board.
+
+Use a new or empty directory. `DESIGN.md` links to the original files in `media/`, including flow screens. Originals retain any embedded metadata. The brief and `references.json` include the use instructions. Keep the export private and review its contents before sharing. Repeating an identical export returns `changed: false`. Use a new directory for different contents, even with `--replace`.
 
 ## Desktop window
 
@@ -435,6 +448,8 @@ Open a new connection for each request. Send one UTF-8 JSON object with a newlin
 ```
 
 To list the onboarding board’s public flows over the same socket, send `{"args":["public-flows","@mono/mobile-onboarding-flow"]}`. For `repour`, use separate array entries for `--flow`, `--flow-revision`, their values and `--require-private`.
+
+Preview a selected design brief with `{"args":["pack","studio","--selection","[{\"flow_slug\":\"onboarding\",\"use_for\":\"sequence\"}]","--require-private","--dry-run"]}`. To save it, pass `--if-revision`, its revision, `--out` and the directory as separate entries in the request and omit `--dry-run`.
 
 The reply is one newline-terminated JSON object with the command's result, such as `{"events":[]}`, or a problem with `code`, `message` and `changed`. The daemon limits requests to 64,000,000 bytes and uses a three-second read timeout. `pour stop` sends the literal `{"args":["stop"]}` frame and receives `{"running":false,"changed":true}`.
 
@@ -542,8 +557,8 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `gro
 | `verify_node` | `node` | `registry` | Audit a live node or @handle including public boards, feed, PNG and sampled media. |
 | `discover_public` | `query` | — | Find public pictures through the server’s configured registry. Read `boards[].items` for the actual IDs and hashes. |
 | `public_flows` | `reference` | `registry`, `handle` | List public flows with ordered steps, media hashes and revisions. Pass `handle` for a direct board URL. |
-| `repour` | `ref` | `into`, `registry`, `handle`, `hash`, `flow`, `flow_revision`, `require_private`, `dry_run` | Copy a public board, item or flow. For one flow use its slug, the reviewed revision and `require_private: true`. `structuredContent.flow` gives the source sequence and `local_slug`. For one picture use its ID and hash and read `structuredContent.source`. `board.items` is the destination’s item count. |
-| `compile_design_md` | — | `board`, `all`, `out`, `replace`, `dry_run` | Compile DESIGN.md, tokens and references. Pass board as a slug or comma-separated slugs, or set all for non-empty regular boards. Use dry_run to preview. |
+| `repour` | `ref` | `into`, `registry`, `handle`, `hash`, `flow`, `flow_revision`, `require_private`, `dry_run` | Copy a public board, item or flow. For one flow use its slug, the reviewed revision and `require_private: true`. `structuredContent.flow` gives the source sequence and `local_slug`. For one picture or style guide use its ID and hash and read `structuredContent.source`. `board.items` is the destination’s item count. |
+| `compile_design_md` | — | `board`, `all`, `selection`, `if_revision`, `require_private`, `out`, `replace`, `dry_run` | Compile DESIGN.md, tokens and references. Pass `board` as a slug or comma-separated slugs, or set `all` for non-empty regular boards. With `selection` use one regular board and pass the selection array as a JSON string. Use `pack.revision` as `if_revision` to guard the save and `require_private: true` to require a private source board. To save selected originals, supply `out` with a new or empty directory. |
 | `status` | — | — | Inspect this library, item counts, daemon and window state. |
 
 The search tools return `total` and `results`, with at most 20 returned hits by default. An explicit `search_saves.limit` applies before `total` is calculated. `dedupe` returns `clusters` of references with `board`, `id` and `title`. `list_boards` without `board` gives summaries with `slug`, `title`, `visibility`, `cover_item_id`, `items`, `flows` and `smart` when applicable. `repour` returns a board summary.

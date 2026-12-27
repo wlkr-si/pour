@@ -28,12 +28,12 @@
     </nav>
     <article>
       <h1>Coding agents</h1>
-      <p>Give your agent a board to work from. Ask it to find a matching color, compare the steps in a flow or capture the current wall without opening a window. <a href="#mcp">Connect your agent over MCP →</a></p>
+      <p>Give your agent the references it needs. Ask it to find a matching color, compare the steps in a flow or capture the current wall without opening a window. <a href="#mcp">Connect your agent over MCP →</a></p>
       <h2 id="first-brief">Start with a visual brief</h2>
-      <p>Open <a href="https://mono.pour.sh/b/mobile-onboarding-flow/?flow=onboarding" data-key="agent-flow">First run by @mono</a>. Choose <strong>Save flow</strong> and put the five screens in a new board. In <a href="/discover?view=saved" data-key="saved-brief">Saved</a>, open that board and choose <strong>Share board</strong>.</p>
-      <p>Choose <strong>Download visual brief</strong> to give an agent the pictures, interactions and credits in one HTML file. For a text prompt with source links, choose <strong>Copy brief</strong>. Try asking, “What should the library look like if I skip the import on screen four?”</p>
-      <p>On your Mac, open a board and choose <strong>Share → Export Markdown with originals</strong>. Use <strong>Save As</strong> to keep the folder where your agent can read it. Check the images, notes, source links and creator credits in the Markdown file before sharing. The folder can include private originals.</p>
-      <p>Try asking your agent to read the flow table, open each linked image in order and explain what changed between screens. Ask it to cite the step that supports each observation.</p>
+      <p>Keep a print and a style guide in one board. Open <a href="https://mono.pour.sh/b/mobile-onboarding-flow/?flow=onboarding" data-key="agent-flow">First run by @mono</a> and choose <strong>Save flow</strong> to add the five screens to the same board. In <a href="/discover?view=saved" data-key="saved-brief">Saved</a>, open the board and choose <strong>Share board</strong>.</p>
+      <p>Choose <strong>Clear selection</strong> and check the print, the guide and the flow. Under <strong>Use for (optional)</strong>, give the print “framing”, the guide “type” and the flow “progression”. <strong>Copy brief</strong> includes those notes in the agent text. <strong>Download visual brief</strong> includes them in offline HTML with previews and credits. The notes clear when you close the dialog. <strong>Download JSON</strong> carries just the checked sources, including the flow’s ordered steps.</p>
+      <p>On your Mac, choose <strong>Select</strong> on the Wall, pick saves from one regular private board and choose <strong>Design brief</strong>. Add <strong>Use for</strong> notes and choose <strong>Add flow</strong> under a flow if you need it. Set the order with <strong>Up</strong> and <strong>Down</strong>, then choose <strong>Preview</strong> and review the brief before choosing <strong>Save brief</strong>.</p>
+      <p>For a whole-board handoff, leave every reference checked in Saved or use <strong>Share → Export Markdown with originals</strong> on your Mac. Review the exported originals before sharing.</p>
       <p>For an example, see <a href="/chair" data-key="chair">how an agent turned a chair in a painting into an illustrated catalogue</a>. The source and a prompt to try are below the chair.</p>
       <p><a href="/first-run" data-key="first-run">Try the prototype an agent made from five saved screens</a> and see what happens when you skip the import.</p>
       <h3 id="keep-flow">Keep the originals in order</h3>
@@ -270,7 +270,13 @@ pour export --tokens swiftui studio --out Palette.swift
 pour export --tokens rune studio --out palette.rs</code></pre>
       <p>Omit <code>--out</code> to write to standard output. On a public board, <strong>Export</strong> also lets you copy CSS, Tailwind, DTCG JSON or a design brief directly from the browser.</p>
       <h2 id="pack">Compile an AI Aesthetic Pack</h2>
-      <p><code>pour pack</code> compiles a board’s OkLab palette, captured styles and ordered flow annotations into <code>DESIGN.md</code> for a coding agent. It also writes <code>tokens.json</code> and the full board manifest as <code>references.json</code>. The pack goes in the board’s local <code>pack</code> directory unless you provide <code>--out</code>.</p>
+      <p>To brief an agent with selected references, use item IDs and a flow slug from one regular board. Review <code>pack.selection</code> and <code>pack.design_md</code> in the dry run. Replace <code>REVISION</code> with the returned <code>pack.revision</code> and choose a new or empty directory. These commands require a private board and stop if the selection has changed. An exact repeat leaves the folder as it is. If the contents would differ, choose a new directory even with <code>--replace</code>.</p>
+      <pre id="compile-selected-pack"><code>selection='[{"item_id":"PRINT_ID","use_for":"framing"},{"item_id":"GUIDE_ID","use_for":"type"},{"flow_slug":"FLOW_SLUG","use_for":"progression"}]'
+pour pack BOARD --selection "$selection" --require-private --dry-run --json
+pour pack BOARD --selection "$selection" --require-private --if-revision REVISION --out NEW_DIR --json</code></pre>
+      <p>Over MCP, call <code>compile_design_md</code> with <code>board</code>, the same JSON string as <code>selection</code> and <code>dry_run: true</code>. To export, pass <code>out</code> and the reviewed <code>if_revision</code> and omit <code>dry_run</code>. Set <code>require_private</code> on both calls for a private board.</p>
+      <p>A selected brief saved on Mac or through the CLI or MCP stores originals in <code>media/</code> and links to them from <code>DESIGN.md</code>. Originals retain embedded metadata. Treat the folder as private and check it before sharing.</p>
+      <p>For a whole-board pack, omit <code>--selection</code>. Pour compiles the board’s OkLab palette, captured styles and ordered flow annotations into <code>DESIGN.md</code>. It also writes <code>tokens.json</code> and the full board manifest as <code>references.json</code>. The pack goes in the board’s local <code>pack</code> directory unless you provide <code>--out</code>.</p>
       <pre id="compile-pack"><code>pour pack studio --dry-run --json
 pour pack studio --out studio-kit</code></pre>
       <p>To combine boards in one brief, separate their slugs with commas. Use <code>--all</code> for every nonempty regular board, including private boards.</p>

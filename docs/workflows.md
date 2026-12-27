@@ -56,7 +56,7 @@ Over MCP, start with `discover_public` or `following_recent`. Pass the trusted i
 
 Open [First run by @mono](https://mono.pour.sh/b/mobile-onboarding-flow/?flow=onboarding) while signed out. **Present** walks through the five screens. **Share flow** copies a link or text brief for this sequence. Choose **Save flow**, check @mono’s credit and the order from **Welcome** to **Ready**, then choose a private board in the browser or enter **First impressions** and choose **Create and save**. Open the board in [Saved](https://pour.sh/discover?view=saved). Clearing browser site data removes the collection, so download a copy to keep it.
 
-In **Share board**, choose the handoff you need.
+In **Share board**, leave every reference checked for a whole-board handoff.
 
 - **Download visual brief** saves one HTML file you can open offline. Add an introduction if you like. The file includes embedded previews, captions, available palettes, source links and credits. A flow contributes its ordered steps and a saved board link contributes its cover. The browser needs a connection to verify the sources and prepare the file. If a source or preview is unavailable, fix the reference or retry the download.
 - **Copy brief** gives an agent text with links, credits and flow annotations. Ask it to compare **Import saves** and **Ready** and describe what an empty library should show after the person skips importing.
@@ -71,6 +71,28 @@ pour import "$file" --from pour --json
 ```
 
 To go directly from the creator’s board to the library, use the [exact flow commands](cli.md#keep-an-exact-public-flow). On Mac, choose **Flow** on the board in **Discover → Community**, check the sequence and private destination, then choose **Save flow**.
+
+## Brief an agent with selected references
+
+Keep a print, a style guide and one flow in the same browser board. In **Saved → Share board**, choose **Clear selection** and check those three references. In **Use for (optional)**, give the print `framing`, the style guide `type` and the flow `progression`. Leave the other saves unchecked.
+
+Use **Copy brief** for agent text or **Download visual brief** for offline HTML with previews and credits. Both include the notes, which clear when you close the dialog. **Download JSON** carries just the checked sources for import, including the flow’s steps.
+
+On Mac, open one regular private board on the Wall. Choose **Select**, pick your saves and choose **Design brief** (**Brief** in a narrow window). Add optional **Use for** notes and choose **Add flow** under a flow if you need its sequence. Use **Up** and **Down** to set the order, then choose **Preview**. Check the references before choosing **Save brief**. Find the saved folder under `exports/` in your library. For a whole-board handoff, use **Share → Export Markdown with originals**.
+
+Use `pour board show BOARD --json` to find item IDs and flow slugs in one regular board. Replace `BOARD`, `PRINT_ID`, `GUIDE_ID` and `FLOW_SLUG` below. Review `pack.selection` and `pack.design_md` in the dry run. Replace `REVISION` with the returned `pack.revision` and choose a new or empty directory. The commands below require a private board and stop if the selection has changed.
+
+```sh
+selection='[{"item_id":"PRINT_ID","use_for":"framing"},{"item_id":"GUIDE_ID","use_for":"type"},{"flow_slug":"FLOW_SLUG","use_for":"progression"}]'
+pour pack BOARD --selection "$selection" --require-private --dry-run --json
+pour pack BOARD --selection "$selection" --require-private --if-revision REVISION --out NEW_DIR --json
+```
+
+An exact repeat leaves the folder as it is. If the contents would differ, choose a new directory even with `--replace`.
+
+Over MCP, call `compile_design_md` with `board`, the same JSON string as `selection` and `dry_run: true`. Review `pack.selection` and `pack.design_md`, then call again with `out` and the reviewed `if_revision` set and `dry_run` omitted. Set `require_private` on both calls for a private board.
+
+A selected brief saved on Mac or through the CLI or MCP includes `DESIGN.md`, `tokens.json`, `references.json` and originals in `media/`, including the chosen flow’s screens. `DESIGN.md` links to those files. Treat the folder as private and check it before sharing. Originals retain embedded metadata.
 
 ## 1. Migrate an existing library
 

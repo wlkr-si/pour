@@ -1,6 +1,6 @@
 # Pour
 
-Keep a collection of images, everyday objects, type, and the small decisions that make a screen work. Put a note beside a picture. Save a whole signup flow in order. Give an agent the board so it can see what you mean.
+Keep a collection of images, everyday objects, type, and the small decisions that make a screen work. Put a note beside a picture. Save a whole signup flow in order. Give an agent the references that explain what you mean.
 
 [Explore public boards](https://pour.sh/discover) · [Get Pour for Mac](https://pour.sh/download/mac) · [Claim a handle](https://pour.sh/claim)
 
@@ -20,8 +20,8 @@ An agent used the yellow chair from *The Bedroom* to make [this interactive cata
 
 Open [@mono’s five-screen onboarding flow](https://mono.pour.sh/b/mobile-onboarding-flow/?flow=onboarding). Choose **Present** to step through it, then **Save flow** to check the creator and ordered screens before choosing a private browser board. Try **Skip for now** in [the prototype](https://pour.sh/first-run) to see how the library looks when a person skips importing pictures.
 
-- **On the web**, open the board in [Saved](https://pour.sh/discover?view=saved) and choose **Share board → Download visual brief** for one offline HTML file with previews and credits. Choose **Copy brief** for text or **Download JSON** to [import the flow into Pour](docs/workflows.md#keep-and-share-one-public-flow).
-- **On the Mac**, choose **Share → Export Markdown with originals** and give your agent the whole exported folder. It contains a Markdown guide, the board’s files and any flows in order. To share just the text, choose **Copy text brief for an agent**.
+- **On the web**, open a board in [Saved](https://pour.sh/discover?view=saved) and choose **Share board**. Clear the selection, then pick a print for framing, a style guide for type and one flow for progression. Add a **Use for** note to each. Choose **Copy brief** for agent text or **Download visual brief** for illustrated HTML. **Download JSON** carries the selected sources for import. Leave all references checked to share the whole board.
+- **On the Mac**, choose **Select** on the Wall, pick saves from one private board and choose **Design brief**. Add a flow if you need one. To hand over the entire board, choose **Share → Export Markdown with originals**. See [the walkthrough](docs/workflows.md#brief-an-agent-with-selected-references) for Mac, CLI and MCP steps.
 
 ## Share a board
 

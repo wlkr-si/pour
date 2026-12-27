@@ -18,4 +18,10 @@ In [0.5.0](https://github.com/wlkr-si/pour/releases/tag/v0.5.0) a visitor kept a
 
 The next visit raised a different question. What did the people I follow add since I was here? [#176](https://github.com/wlkr-si/pour/issues/176) puts the newest pictures first in Following, even when a board’s cover stays the same. The browser reads public boards at the sites you chose. On the Mac you can look through the local copies offline and choose when to sync.
 
+On 2026-12-27, [0.6.0](https://github.com/wlkr-si/pour/releases/tag/v0.6.0) showed the same 24 pictures in the same order on a new browser and a Mac following two creators. A collector kept a single picture, with its original credit, then opened it offline.
+
+A board can hold contradictory ideas. For [#184](https://github.com/wlkr-si/pour/issues/184), a collector chose Hiroshige’s rain for the composition, a design system for the typography and a five-screen flow for the sequence. An agent given just those files and directions made a rain diary. An unrelated note stayed on the board.
+
+The first handoff needed a separate copy of the originals. [#191](https://github.com/wlkr-si/pour/issues/191) puts the selected files beside the brief. On a Mac, changing a tag or making the board public after preview stops the save. A collector can review the change without typing the directions again.
+
 See the [original product spec](../docs/spec.md) and [decision log](log.md).
