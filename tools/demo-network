@@ -2211,6 +2211,77 @@ prove_token_roundtrip() {
   done
 }
 
+prove_v111() {
+  local library=standalone-color name input hex coordinates paper obsidian protanopia deuteranopia tritanopia receipt status=0
+  while IFS='|' read -r name input hex coordinates paper obsidian protanopia deuteranopia tritanopia; do
+    receipt="$run/color-$name.json"
+    pour "$library" color "$input" > "$receipt"
+    require_json 'def hex_color: test("^#[0-9a-fA-F]{6}$");
+      def grade:
+        if . >= 7 then "AAA" elif . >= 4.5 then "AA" elif . >= 3 then "AA Large" else "Fail" end;
+      .changed == false and .hex == $hex and
+      .oklab.l == .oklch.l and
+      ([.oklab.l, .oklab.a, .oklab.b, .oklch.c, .oklch.h] as $actual |
+        all(range(0; 5); . as $i | $actual[$i] | type == "number" and ((. - $coordinates[$i]) | fabs < 0.001))) and
+      ([.contrast_paper, .contrast_obsidian, .contrast_ink] | all(type == "number" and . >= 1 and . <= 21)) and
+      .grade_paper == $paper and .grade_paper == (.contrast_paper | grade) and
+      .grade_obsidian == $obsidian and .grade_obsidian == (.contrast_obsidian | grade) and
+      (.ink | hex_color) and
+      .cvd == {protanopia:$protanopia, deuteranopia:$deuteranopia, tritanopia:$tritanopia} and
+      (.harmonies | keys == ["analogous", "complementary", "ramp", "split_complementary", "triadic"] and
+        ([.complementary, .analogous, .triadic, .split_complementary, .ramp] | map(length)) == [2, 3, 3, 3, 9] and
+        all(.[][]; hex_color) and .complementary[0] == $hex and .analogous[1] == $hex and
+        .triadic[0] == $hex and .split_complementary[0] == $hex)' \
+      "Standalone color inspection for $input did not match its expected analysis" "$receipt" \
+      --arg hex "$hex" --argjson coordinates "$coordinates" --arg paper "$paper" --arg obsidian "$obsidian" \
+      --arg protanopia "$protanopia" --arg deuteranopia "$deuteranopia" --arg tritanopia "$tritanopia"
+  done <<'COLORS'
+olive|#98904a|#98904a|[0.6449,-0.0204,0.0898,0.0921,102.7874]|AA Large|AA|#9b8c44|#9e904d|#a28880
+white|#fff|#ffffff|[1,0,0,0,0]|Fail|AAA|#ffffff|#ffffff|#ffffff
+rust|rgb(210, 84, 57)|#d25439|[0.6064,0.1373,0.0917,0.1651,33.7316]|AA Large|AA|#776b36|#968735|#e6374e
+blue|hsl(220, 70%, 50%)|#2662d9|[0.5298,-0.0267,-0.1913,0.1932,262.0493]|AA|AA Large|#0072dd|#0061d7|#008094
+COLORS
+  POUR_HOME="$run/$library" "$binary" color 'rgb(256, 0, 0)' --json \
+    > "$run/color-refused.json" 2> "$run/logs/color-refused.stderr" || status=$?
+  [ "$status" -eq 4 ] || die "Malformed color returned $status instead of 4."
+  require_json '.code == "refused" and .changed == false' \
+    'Malformed color did not return a structured refusal' "$run/color-refused.json"
+  [ ! -e "$run/$library" ] || die 'Standalone color inspection created a library.'
+
+  local left=mono-design-system right=mobile-onboarding-flow theme path preview
+  local comparison="$run/palette-diff-$right.json"
+  for theme in dark light; do
+    path="$run/palette-diff-$theme.png"
+    preview="$run/palette-diff-$theme-preview.json"
+    receipt="$run/palette-diff-$theme.json"
+    pour mono palette-diff "$left" "$right" --out "$path" --theme "$theme" --dry-run > "$preview"
+    require_json '. == ($comparison[0] + {changed:true, dry_run:true, file:$file, width:1600, height:900})' \
+      "The $theme palette diff dry run did not preserve the comparison or report its output" "$preview" \
+      --slurpfile comparison "$comparison" --arg file "$path"
+    [ ! -e "$path" ] || die "The $theme palette diff dry run wrote a PNG."
+    pour mono palette-diff "$left" "$right" --out "$path" --theme "$theme" > "$receipt"
+    require_json '. == ($preview[0] + {dry_run:false})' \
+      "The $theme palette diff differs from its dry run" "$receipt" --slurpfile preview "$preview"
+    require_png "$path" 1600 900
+  done
+  if cmp -s "$run/palette-diff-dark.png" "$run/palette-diff-light.png"; then die 'Palette diff PNG themes are identical.'; fi
+
+  path="$run/palette-diff-replace.png"
+  cp "$run/palette-diff-dark.png" "$path"
+  status=0
+  POUR_HOME="$run/mono" "$binary" palette-diff "$left" "$right" --out "$path" --theme light --json \
+    > "$run/palette-diff-refused.json" 2> "$run/logs/palette-diff-refused.stderr" || status=$?
+  [ "$status" -eq 4 ] || die "Overwriting a palette diff without --replace returned $status instead of 4."
+  require_json '.code == "refused" and .changed == false and (.message | contains("--replace"))' \
+    'Palette diff did not explain the overwrite refusal' "$run/palette-diff-refused.json"
+  cmp -s "$run/palette-diff-dark.png" "$path" || die 'Refused palette diff changed the existing PNG.'
+  pour mono palette-diff "$left" "$right" --out "$path" --theme light --replace > "$run/palette-diff-replaced.json"
+  require_json '. == ($light[0] + {file:$file})' \
+    'Palette diff replacement returned a different comparison' "$run/palette-diff-replaced.json" \
+    --slurpfile light "$run/palette-diff-light.json" --arg file "$path"
+  cmp -s "$run/palette-diff-light.png" "$path" || die 'Palette diff replacement did not write the light PNG.'
+}
+
 prove_milestone() {
   local issue=$1 proof=$2 requirement name flag
   shift 2
@@ -2307,6 +2378,7 @@ else
   prove_milestone 84 prove_v18 'deck:--format' facets
   prove_milestone 89 prove_v19 'sample:--count' 'digest:--days'
   prove_milestone 94 prove_token_roundtrip 'export:--tokens' 'import:--css' 'import:--tokens'
+  prove_milestone 96 prove_v111 color 'palette-diff:--out'
   jq -n --slurpfile diff "$run/issue-13.json" --slurpfile migration "$run/issue-14.json" \
     --slurpfile portability "$run/issue-15.json" --slurpfile curation "$run/issue-18.json" \
     --slurpfile v05 "$run/issue-24.json" --slurpfile v06 "$run/issue-28.json" --slurpfile recipes "$run/issue-32.json" \
@@ -2314,11 +2386,11 @@ else
     --slurpfile v10 "$run/issue-46.json" --slurpfile v11 "$run/issue-50.json" --slurpfile v12 "$run/issue-55.json" \
     --slurpfile v13 "$run/issue-60.json" --slurpfile v14 "$run/issue-71.json" --slurpfile v15 "$run/issue-74.json" \
     --slurpfile v16 "$run/issue-78.json" --slurpfile v17 "$run/issue-81.json" --slurpfile v18 "$run/issue-84.json" \
-    --slurpfile v19 "$run/issue-89.json" --slurpfile v110 "$run/issue-94.json" \
+    --slurpfile v19 "$run/issue-89.json" --slurpfile v110 "$run/issue-94.json" --slurpfile v111 "$run/issue-96.json" \
     '{"13": $diff[0], "14": $migration[0], "15": $portability[0], "18": $curation[0], "24": $v05[0],
       "28": $v06[0], "32": $recipes[0], "33": $v07[0], "38": $v08[0], "42": $v09[0], "46": $v10[0], "50": $v11[0],
       "55": $v12[0], "60": $v13[0], "71": $v14[0], "74": $v15[0], "78": $v16[0], "81": $v17[0], "84": $v18[0],
-      "89": $v19[0], "94": $v110[0]}' > "$run/milestones.json"
+      "89": $v19[0], "94": $v110[0], "96": $v111[0]}' > "$run/milestones.json"
 fi
 pour atelier status > "$run/atelier-status.json"
 pour mono status > "$run/mono-status.json"

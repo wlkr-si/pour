@@ -189,6 +189,12 @@ run("init")
 seconds, status = run("status", "--json", repeats=15)
 require(status["initialized"] and status["items"] == 0, "Expected an empty library")
 print(f"status --json median {seconds * 1000:.3f} ms")
+seconds, color = run("color", "#98904a", "--json", home="no-library", repeats=10)
+require(not color["changed"] and color["hex"] == "#98904a" and
+        color["grade_paper"] == "AA Large" and color["grade_obsidian"] == "AA" and
+        len(color["cvd"]) == 3 and len(color["harmonies"]) == 5 and not Path("no-library").exists(),
+        "Unexpected standalone color report")
+print(f"Standalone color median {seconds * 1000:.3f} ms (#98904a, 5 harmonies)")
 generate()
 source = Path("images", f"000 {subjects[0]}.png")
 seconds, report = run("sample", str(source), "--json", home="no-library", repeats=10)
@@ -310,11 +316,22 @@ for theme in ("dark", "light"):
     print(f"Contrast matrix {theme} render median {median(samples) * 1000:.3f} ms "
           f"(1600 × 900, {len(sample)} saves, {pairs} pairs)")
 
-seconds, report = run("palette-diff", "gallery", "sample", "--json", repeats=10)
-require(report["board_a"] == "gallery" and report["board_b"] == "sample" and not report["changed"] and
-        report["distance"] > 0 and 0 <= report["similarity"] < 1 and
-        len(report["pairs"]) == len(report["reverse_pairs"]) == 5, "Unexpected palette comparison")
+seconds, comparison = run("palette-diff", "gallery", "sample", "--json", repeats=10)
+require(comparison["board_a"] == "gallery" and comparison["board_b"] == "sample" and not comparison["changed"] and
+        comparison["distance"] > 0 and 0 <= comparison["similarity"] < 1 and
+        len(comparison["pairs"]) == len(comparison["reverse_pairs"]) == 5, "Unexpected palette comparison")
 print(f"Palette diff median {seconds * 1000:.3f} ms ({len(items)} and {len(sample)} saves)")
+for theme in ("dark", "light"):
+    samples = []
+    for i in range(10):
+        path = f"palette-diff-{theme}-{i}.png"
+        seconds, report = run("palette-diff", "gallery", "sample", "--out", path, "--theme", theme, "--json")
+        require(report == dict(comparison, changed=True, file=path, width=1600, height=900),
+                f"Unexpected {theme} palette diff report")
+        check_png(path, 1600, 900)
+        samples.append(seconds)
+    print(f"Palette diff {theme} render median {median(samples) * 1000:.3f} ms "
+          f"(1600 × 900, {len(items)} and {len(sample)} saves)")
 
 screens = sample[:5]
 run("flow", "create", "sample", "study", "--title", "Material Study", "--app-name", "Pour")

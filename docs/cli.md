@@ -88,17 +88,22 @@ Flow commands return `flow` with ordered `steps`. Use `--item` to select an item
 ```text
 pour search [QUERY] [--board SLUG] [--color HEX_CSV] [--tag TAG] [--kind save|note|flow|styleguide] [--section NAME] [--mood warm|cool|dark|light|vivid|muted] [--orientation portrait|landscape|square] [--camera TEXT] [--min-width N] [--limit N] [--sort recent|lightness|hue]
 pour similar ITEM_ID [--board SLUG] [--tag TAG]
+pour color COLOR
 pour sample FILE [--count 1..8]
 pour facets [BOARD] [--dry-run]
 pour harmony HEX_OR_BOARD [--scheme complementary|analogous|triadic|split|ramp] [--board SLUG]
 pour palette (BOARD [--cvd] | IMAGE) [--count 5..8] [--out FILE.png] [--theme light|dark] [--replace]
-pour palette-diff BOARD_A BOARD_B [--dry-run]
+pour palette-diff BOARD_A BOARD_B [--out FILE.png [--theme dark|light] [--replace]] [--dry-run]
 pour contrast BOARD [--out FILE.png] [--theme dark|light] [--replace] [--dry-run]
 pour cluster BOARD [--groups 3..6] [--by color|visual] [--apply-sections] [--replace] [--dry-run]
 pour related BOARD [--include-following] [--limit N]
 ```
 
 `search` and `similar` return `results` with `board`, `item`, `distance` and `hamming` per hit. Search ranks all query terms, including matches in captions, tolerates typos and compares requested `#rrggbb` colors in OkLab. `similar` uses visual hashes with palette distance and excludes the source ID. Quote color arguments in a shell.
+
+`color` inspects a quoted `#rgb`, `#rrggbb`, `rgb(...)` or `hsl(...)` value without an initialized library. It returns `changed: false`, normalized `hex`, `rgb` channels (0–255), `hsl` (degrees and percentages), `oklab` (`l`, `a`, `b`), `oklch` (`l`, `c`, `h`) and `mood`. It reports WCAG ratios and grades against Paper and Obsidian in `contrast_paper`, `contrast_obsidian`, `grade_paper` and `grade_obsidian`, plus a suggested `ink` and its `contrast_ink`.
+
+The `cvd` object gives simulated hex values for `protanopia`, `deuteranopia` and `tritanopia`. The `harmonies` object gives arrays of hex values for `complementary`, `analogous`, `triadic`, `split_complementary` and `ramp`. Malformed values and alpha channels return `code: "refused"` and exit 4.
 
 `sample` reads a local PNG, JPEG, WebP or GIF without an initialized library. The file must have a matching extension, fit within 32,000,000 bytes and contain at most 40 million pixels. The result includes `changed: false`, `file`, `format`, `bytes`, `width`, `height`, `aspect_ratio`, `orientation` and a 64-bit integer `dhash`. Orientation is `portrait`, `landscape` or `square` based on the image dimensions. Malformed images are refused.
 
@@ -115,6 +120,8 @@ The `kinds`, `sections`, `tags`, `domains`, `cameras`, `orientations`, `moods` a
 `palette BOARD --cvd` accepts a local or smart board. It returns four aligned arrays, `normal`, `protanopia`, `deuteranopia` and `tritanopia`, with `hex`, `ink` and `contrast_ink` for each swatch. The three simulated rows use full-severity Machado transforms. `collisions` lists pairs whose OkLab distance drops from at least 0.08 to below 0.05, and `collision_count` counts those entries. Each entry gives the `mode`, original hex values (`a_hex` and `b_hex`), simulated hex values (`sim_a` and `sim_b`) and the two distances (`normal_delta` and `sim_delta`). Add `--out FILE.png` to write the four-row 1600 × 900 specimen in either theme. The export response includes `file`, `width` and `height`. Use `--dry-run` to preview the export and `--replace` to overwrite an existing file.
 
 `palette-diff` compares the visible swatches in two local, smart or cached followed boards. Use `@handle/slug` for a board in the follow cache. The comparison works offline and returns `board_a`, `board_b`, `changed: false` and `dry_run`. `distance` averages the nearest-swatch OkLab distances in both directions. `similarity` is 1 at distance 0 and falls to 0 at distance 0.5. `delta_l`, `delta_c` and `delta_warm_share` report board B minus board A with each visible swatch weighted equally. `shared_moods` lists the moods in both palettes. `pairs` and `reverse_pairs` give each direction's nearest matches as `from_hex`, `to_hex` and `delta_oklab`.
+
+Add `--out FILE.png` to render a 1600 × 900 palette comparison. The response retains the comparison and adds `file`, `width`, `height` and `changed: true`. The default theme is light. Use `--dry-run` to preview the same report with `dry_run: true` before writing, and `--replace` to overwrite an existing PNG. An existing destination without `--replace` returns `code: "refused"` and exit 4.
 
 `contrast` uses up to six swatches from a local or smart board and adds Paper (`#F5F4F1`) and Obsidian (`#181817`). Its WCAG 2.1 report returns `board`, `changed`, `dry_run`, `swatches`, `pairs`, `aa_count`, `aaa_count` and `best_pair`. Each ordered pair contains `bg`, `fg`, `ratio` and `grade`. A ratio of 7 or higher earns `AAA`, 4.5 or higher earns `AA`, and 3 or higher earns `AA Large`. Lower ratios earn `Fail`. Both directions count separately, and `aa_count` includes AAA. `best_pair` gives a highest-ratio pair.
 
@@ -353,7 +360,7 @@ Supported command groups are `status`, `history`, `trash list`, `profile`, `snap
 pour mcp
 ```
 
-Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tool array as `pour describe --json` under `mcp.tools`. The table covers all 67 v1.10 tools.
+Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tool array as `pour describe --json` under `mcp.tools`. The table covers all 68 v1.11 tools.
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"library_history","arguments":{"board":"studio","limit":10}}}
@@ -376,6 +383,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `gro
 | `export_board_pdf` | `board`, `out` | `theme`, `replace`, `dry_run` | Write a [US Letter PDF lookbook](#board-audits-and-offline-handoff) with previews, quotes and flow storyboards. |
 | `export_single_file_board` | `board`, `out` | `theme`, `replace`, `dry_run` | Write one [offline HTML file](#board-audits-and-offline-handoff) with embedded previews, notes and flows. |
 | `inspect_font` | `path` | — | Read [font metadata and table tags](#board-audits-and-offline-handoff) from a local TrueType or OpenType file. |
+| `inspect_color` | `color` | — | [Inspect a color](#searching-and-visual-intelligence) without a library. Returns OkLab, OkLCh, WCAG grades, simulated colors and five harmonies. |
 | `sample_image` | `path` | `count` | [Sample a local image](#searching-and-visual-intelligence) without a library for dimensions, dHash, swatches and camera metadata without GPS. |
 | `export_markdown_vault` | `out` | `board`, `dry_run` | Write a [Markdown vault](#markdown-vaults) to a new or empty directory. |
 | `save_from_list` | `path`, `board` | `tags`, `section`, `dry_run` | Ingest a [local file list](#saving-and-ingesting) with per-path results. |
@@ -401,7 +409,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `gro
 | `library_stats` | — | `board`, `public`, `out`, `theme`, `replace`, `dry_run` | Read [taste analytics](#taste-analytics) and optionally render a Taste Card. Set `public: true` for published data. |
 | `extract_palette` | `source` | `count`, `theme`, `out`, `replace`, `dry_run` | Extract a palette and optionally render a PNG. |
 | `simulate_palette_cvd` | `board` | `count`, `theme`, `out`, `replace`, `dry_run` | Simulate three types of color vision deficiency, list collisions and optionally render a specimen PNG. |
-| `diff_palettes` | `board_a`, `board_b` | `dry_run` | Compare local, smart or cached followed palettes and return distance, similarity, deltas and nearest matches in both directions. |
+| `diff_palettes` | `board_a`, `board_b` | `out`, `theme`, `replace`, `dry_run` | [Compare palettes](#searching-and-visual-intelligence) from local, smart or cached followed boards. Returns distance, similarity, deltas and nearest matches in both directions. Set `out` for a 1600 × 900 PNG. |
 | `list_tags` | — | `board` | Count item tags. |
 | `list_sections` | — | `board` | Count named sections. |
 | `rename_tag` | `old`, `new` | `board`, `dry_run` | Rename or merge a tag. |
@@ -435,7 +443,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `gro
 
 The search tools return `total` and `results`, with at most 20 returned hits by default. An explicit `search_saves.limit` applies before `total` is calculated. `dedupe` returns `clusters` of references with `board`, `id` and `title`. `list_boards` without `board` gives summaries with `slug`, `title`, `visibility`, `cover_item_id`, `items`, `flows` and `smart` when applicable. `repour` returns a board summary.
 
-The history, harmony, cluster, related, stats, facets, image sampling, library digest, palette simulation, palette diff, backup, board edit, audit, contrast matrix, deck export, PDF export, single-file HTML export, font inspection, vault export, batch save, copy, trash, portfolio and Starter Pack tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
+The history, harmony, cluster, related, stats, facets, color inspection, image sampling, library digest, palette simulation, palette diff, backup, board edit, audit, contrast matrix, deck export, PDF export, single-file HTML export, font inspection, vault export, batch save, copy, trash, portfolio and Starter Pack tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
 
 `import_css_styleguide` and `import_dtcg_tokens` return the token-import receipt in `structuredContent`. Use `dry_run: true` to preview the style guide before saving it.
 

@@ -372,3 +372,27 @@ for format in css tailwind dtcg; do
   cmp "$token_file" "$roundtrip_file"
 done
 ```
+
+## 14. Standalone Color & Palette Comparison
+
+Inspect a color before saving it to a board. Quote the color value in your shell. The report gives perceptual coordinates, WCAG grades against Paper and Obsidian, color-vision simulations and five harmonies.
+
+```sh
+POUR_HOME="$work/no-color-library" pour color 'rgb(210, 84, 57)' --json |
+  jq '{hex, oklab, oklch, grade_paper, grade_obsidian, cvd, harmonies}'
+test ! -e "$work/no-color-library"
+```
+
+Compare two private boards. Read `similarity` and both sets of nearest swatch matches, then preview the dark export and write a PNG in each theme. Use `--replace` to regenerate an existing PNG.
+
+```sh
+export POUR_HOME="$work/library"
+pour board create compare-blue --visibility private
+pour board create compare-red --visibility private
+pour save examples/demo/assets/editorial-objects/blue-hour.png --board compare-blue
+pour save examples/demo/assets/editorial-objects/kiln-signal.png --board compare-red
+pour palette-diff compare-blue compare-red --json | jq '{similarity, pairs, reverse_pairs}'
+pour palette-diff compare-blue compare-red --out "$work/palette-comparison-dark.png" --theme dark --dry-run --json
+pour palette-diff compare-blue compare-red --out "$work/palette-comparison-dark.png" --theme dark --json
+pour palette-diff compare-blue compare-red --out "$work/palette-comparison-light.png" --theme light --json
+```
