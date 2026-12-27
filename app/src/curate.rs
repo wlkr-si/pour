@@ -103,6 +103,13 @@ pub fn caption(s: &Pour, k: Theme, p: Pick, width: f32) -> El {
     )
 }
 
+fn local_path(source: &str) -> PathBuf {
+    match source.strip_prefix("~/") {
+        Some(rest) => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(rest),
+        None => PathBuf::from(source),
+    }
+}
+
 fn tags(value: &str) -> Vec<String> {
     let mut out = vec![];
     for tag in value.split(',').map(str::trim).filter(|t| !t.is_empty()) {
@@ -615,13 +622,17 @@ impl Pour {
         }
     }
 
-    pub fn save_picture(&mut self, source: String) {
+    pub fn submit_save(&mut self, source: String) {
         let batch = self.dialog == Some(Dialog::Batch);
         let mut title = if batch { String::new() } else { self.title.text.trim().to_owned() };
         let section = self.note_section.text.trim().to_owned();
         let tags = tags(&self.tags.text);
-        if [&title, &section].into_iter().chain(tags.iter()).any(|s| s.starts_with("--")) {
+        if [&title, &section, &source].into_iter().chain(tags.iter()).any(|s| s.starts_with("--") || matches!(s.as_str(), "-V" | "-h")) {
             self.message = "Choose text that doesn’t start with a command flag".into();
+            return;
+        }
+        if self.dialog == Some(Dialog::Tokens) {
+            self.import_tokens(source, title, tags.join(","), section);
             return;
         }
         let url = source.starts_with("http://") || source.starts_with("https://");
@@ -638,11 +649,7 @@ impl Pour {
         let source = if url {
             source
         } else {
-            let path = match source.strip_prefix("~/") {
-                Some(rest) => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(rest),
-                None => PathBuf::from(&source),
-            };
-            let Some(path) = path.canonicalize().ok().filter(|p| p.is_file()) else {
+            let Some(path) = local_path(&source).canonicalize().ok().filter(|p| p.is_file()) else {
                 self.message = "Couldn’t find that file".into();
                 return;
             };
@@ -721,6 +728,105 @@ impl Pour {
                     }
                 } else {
                     s.message = "Couldn’t find that save on the board".into();
+                }
+            },
+        );
+    }
+
+    pub fn token_board(&self) -> Option<usize> {
+        (self.page == 2)
+            .then(|| self.current_flow().map(|(b, _)| b))
+            .flatten()
+            .or_else(|| self.selection.filter(|p| !p.remote).map(|p| p.b))
+            .or_else(|| self.writable_board())
+            .filter(|&b| !self.boards[b].smart())
+    }
+
+    fn import_tokens(&mut self, source: String, title: String, tags: String, section: String) {
+        let dest = self.token_board();
+        if self.read_only() || (dest.is_none() && self.boards.iter().any(|b| b.slug == "inbox")) {
+            self.message = "Smart boards are read-only. Choose an original board.".into();
+            return;
+        }
+        let file = source.to_ascii_lowercase();
+        let flag = match file.rsplit_once('.') {
+            Some((_, "css")) if !file.contains("://") => "--css",
+            Some((_, "json")) if !file.contains("://") => "--tokens",
+            _ => {
+                self.message = "Choose a local .css or DTCG .json file.".into();
+                return;
+            }
+        };
+        let Ok(path) = std::path::absolute(local_path(&source)) else {
+            self.message = "Check the file path.".into();
+            return;
+        };
+        let slug = dest.map_or_else(|| "inbox".to_owned(), |b| self.boards[b].slug.clone());
+        let mut args = vec!["import".to_owned(), flag.into(), path.display().to_string(), "--board".into(), slug.clone()];
+        for (key, value) in [("--title", title), ("--tags", tags), ("--section", section)] {
+            if !value.is_empty() {
+                args.extend([key.into(), value]);
+            }
+        }
+        if self.demo {
+            let Some(b) = dest else {
+                self.message = "Choose a writable board for the preview.".into();
+                return;
+            };
+            args.push("--dry-run".into());
+            self.busy = true;
+            self.message.clear();
+            let handle = self.handle.clone();
+            std::thread::spawn(move || {
+                let result = crate::share::with_sample(&[], |root| {
+                    let args = args.iter().map(String::as_str).collect::<Vec<_>>();
+                    let mut reply = crate::share::cli_result(root, &args)?;
+                    serde_json::from_value::<Item>(reply["item"].take()).map_err(|_| "Couldn’t preview this style guide.".into())
+                });
+                handle.update(move |s, tx| {
+                    tx.instant();
+                    s.busy = false;
+                    match result {
+                        Err(error) => s.message = error,
+                        Ok(mut item) => {
+                            item.id = s.demo_id("styleguide");
+                            s.boards[b].items.insert(0, item);
+                            crate::smart::resolve(&mut s.boards, true);
+                            s.go(0);
+                            s.select_board(Some(b));
+                            s.inspect(Pick { b, i: 0, remote: false }, "btn-new-save".into(), tx);
+                            s.message = "Demo preview · Style guide not saved".into();
+                        }
+                    }
+                });
+            });
+            return;
+        }
+        self.refresh_after(
+            move |socket| {
+                let explain = |e| library::feature_error(e, "import design tokens");
+                if dest.is_none() {
+                    args.push("--dry-run".into());
+                    library::command(socket, &args).map_err(explain)?;
+                    args.pop();
+                    library::call(socket, &["board", "create", &slug, "--title", "Inbox"])?;
+                }
+                let reply = library::command(socket, &args).map_err(explain)?;
+                if reply["board"] != slug || reply["dry_run"] != false || reply["item"]["kind"] != "styleguide" || !reply["changed"].is_boolean() {
+                    return Err("Couldn’t confirm the style guide import.".into());
+                }
+                let id = reply["item"]["id"].as_str().ok_or("Missing style guide ID.")?.to_owned();
+                Ok((slug, id, reply["changed"] == true))
+            },
+            |s, tx, (slug, id, changed), fresh| {
+                s.go(0);
+                let board = s.pick(&slug, &id).map(|p| p.b).filter(|&b| !s.boards[b].smart());
+                s.select_board(board);
+                tx.scroll_to_instant("wall-scroll", 0., 0.);
+                let name = board.map_or(slug.as_str(), |i| &s.boards[i].title);
+                s.message = if changed { format!("Imported style guide to {name}") } else { format!("Style guide already in {name}") };
+                if !fresh || board.is_none() {
+                    s.message.push_str(" · Refresh the library");
                 }
             },
         );

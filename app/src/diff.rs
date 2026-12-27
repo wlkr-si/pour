@@ -115,6 +115,8 @@ pub struct Comparison {
     choosing: Option<usize>,
     report: Option<Report>,
     file: Option<PathBuf>,
+    palette_file: Option<String>,
+    dark: Option<bool>,
 }
 
 impl Pour {
@@ -136,7 +138,10 @@ impl Pour {
             .or(self.board)
             .unwrap_or(0);
         let other = if self.demo && active == 0 && choices.len() > self.boards.len() { self.boards.len() } else { usize::from(active == 0) };
-        self.start_studio(trigger, Studio::Diff(Comparison { choices, sides: [active, other], choosing: None, report: None, file: None }));
+        self.start_studio(
+            trigger,
+            Studio::Diff(Comparison { choices, sides: [active, other], choosing: None, report: None, file: None, palette_file: None, dark: None }),
+        );
         self.compare_boards();
     }
 
@@ -195,6 +200,45 @@ impl Pour {
                     diff.file = Some(path);
                     tx.scroll_into_view("btn-copy-diff-path");
                     tx.focus("btn-copy-diff-path", true);
+                }
+            },
+        );
+    }
+
+    fn export_palette_diff(&mut self, dark: bool, tx: &mut Tx) {
+        let Some(Studio::Diff(diff)) = &mut self.studio else { return };
+        if self.busy || diff.report.is_none() || diff.choosing.is_some() {
+            return;
+        }
+        if self.demo {
+            self.message = "Connect to a library to export a palette diff PNG.".into();
+            return;
+        }
+        let [a, b] = diff.sides.map(|i| diff.choices[i].reference.clone());
+        let theme = if dark { "dark" } else { "light" };
+        let now = tx.unix_ms();
+        diff.palette_file = None;
+        self.copied = None;
+        self.studio_request_tx(
+            move |socket| {
+                let path = share::export_path(socket, &format!("palette-diff-{theme}-{now}.png"))?;
+                let file = path.to_str().ok_or("Couldn’t read the exports folder path.")?;
+                let reply = library::call(socket, &["palette-diff", &a, &b, "--out", file, "--theme", theme])
+                    .map_err(|e| library::feature_error(e, "export a palette diff PNG"))?;
+                if reply["board_a"] != a
+                    || reply["board_b"] != b
+                    || !share::verified_png(&path, &reply)
+                    || share::png_size(&path) != Some((1600, 900))
+                {
+                    return Err("Couldn’t verify the palette diff PNG. Check the exports folder.".into());
+                }
+                Ok(file.to_owned())
+            },
+            |s, tx, file| {
+                if let Some(Studio::Diff(d)) = &mut s.studio {
+                    d.palette_file = Some(file);
+                    tx.scroll_into_view("palette-diff-result");
+                    tx.focus("btn-copy-palette-diff-path", true);
                 }
             },
         );
@@ -275,6 +319,7 @@ fn options(s: &Pour, diff: &Comparison, side: usize, k: Theme, w: f32, h: f32) -
             d.choosing = None;
             d.report = None;
             d.file = None;
+            d.palette_file = None;
             s.message.clear();
             s.compare_boards();
         })
@@ -337,6 +382,22 @@ pub fn export_button(s: &Pour, diff: &Comparison, k: Theme) -> Option<El> {
         .then(|| button(k, "btn-export-diff", title, true, Pour::export_diff).disabled(s.busy || diff.report.is_none() || diff.choosing.is_some()))
 }
 
+fn palette_actions(s: &Pour, diff: &Comparison, k: Theme) -> El {
+    let dark = diff.dark.unwrap_or(k.dark);
+    let themes = share::theme_picker(k, "palette-diff", "Palette diff theme", dark, s.busy, |s, value| {
+        if let Some(Studio::Diff(d)) = &mut s.studio {
+            d.dark = Some(value);
+            d.palette_file = None;
+            s.message.clear();
+        }
+    });
+    row().center_y().gap(12.).child(themes).child(
+        button(k, "btn-export-palette-diff", "Export palette diff PNG", false, move |s, tx| s.export_palette_diff(dark, tx))
+            .border(1., k.strong)
+            .disabled(s.busy),
+    )
+}
+
 pub fn view(s: &Pour, diff: &Comparison, k: Theme, w: f32, h: f32, now: i64) -> El {
     let mut body = col().w(w).h(h).gap(24.).pb(24.).scroll(ScrollSpec::default());
     if diff.choices.len() < 2 {
@@ -358,26 +419,37 @@ pub fn view(s: &Pour, diff: &Comparison, k: Theme, w: f32, h: f32, now: i64) -> 
         };
     };
     let [a, b] = diff.sides.map(|i| diff.choices[i].board(s));
-    let space = if diff.file.is_some() { h - 60. } else { h };
-    let height = ((space - 320.) / 2.).clamp(84., 182.);
-    let mut heading = row().w(w).center_y().justify_between().child(label("OkLab palettes", "body", k.soft));
-    if let Some(data) = &report.similarity {
-        heading = heading.child(label(data.summary(), "label", k.ink).key("diff-palette-similarity"));
+    let height = ((h - 348. - if diff.file.is_some() { 60. } else { 0. } - if diff.palette_file.is_some() { 48. } else { 0. }) / 2.).clamp(72., 182.);
+    let summary = report.similarity.as_ref().map_or_else(|| "OkLab palettes".to_owned(), Similarity::summary);
+    let title = label(summary, "label", k.ink).key("diff-palette-similarity");
+    let header = if w < 820. { col().gap(8.) } else { row().center_y().justify_between() };
+    let mut colors = col()
+        .w(w)
+        .gap(12.)
+        .child(header.w_full().child(title).child(palette_actions(s, diff, k)))
+        .child(row().gap(48.).child(palette(&report.palette, k, width, "a")).child(palette(&report.reverse_palette, k, width, "b")));
+    if let Some(file) = &diff.palette_file {
+        colors = colors.child(
+            row()
+                .key("palette-diff-result")
+                .w_full()
+                .gap(16.)
+                .center_y()
+                .pr(6.)
+                .child(label("Saved  ·  1600 × 900", "label", k.ink).role("status"))
+                .child(label(file, "code", k.soft).grow(1.).min_w(0.).wrap())
+                .child(share::copy_path(s, k, now, "btn-copy-palette-diff-path", "palette diff", file)),
+        );
     }
-    body.child(col().gap(12.).child(heading).child(row().gap(48.).child(palette(&report.palette, k, width, "a")).child(palette(
-        &report.reverse_palette,
-        k,
-        width,
-        "b",
-    ))))
-    .child(row().w_full().gap(48.).child(strip(a, &report.saves.removed, "Only in A", "only-a", k, width, height)).child(strip(
-        b,
-        &report.saves.added,
-        "Only in B",
-        "only-b",
-        k,
-        width,
-        height,
-    )))
-    .child(strip(a, &report.saves.shared, "Shared", "shared", k, w, height))
+    body.child(colors)
+        .child(row().w_full().gap(48.).child(strip(a, &report.saves.removed, "Only in A", "only-a", k, width, height)).child(strip(
+            b,
+            &report.saves.added,
+            "Only in B",
+            "only-b",
+            k,
+            width,
+            height,
+        )))
+        .child(strip(a, &report.saves.shared, "Shared", "shared", k, w, height))
 }

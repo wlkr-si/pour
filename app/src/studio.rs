@@ -1,7 +1,7 @@
 use crate::{
     Pour, activity, board,
     brand::*,
-    cluster, diff, digest, duplicates, health, palette, profile, snapshots, starter, taste, taxonomy, trash,
+    cluster, color, diff, digest, duplicates, health, palette, profile, snapshots, starter, taste, taxonomy, trash,
     view::{link, notice},
 };
 use rune::{El, Tx, col, row};
@@ -19,6 +19,7 @@ pub enum Studio {
     Snapshots(Box<snapshots::Timeline>),
     Taxonomy(Box<taxonomy::Manager>),
     Palette(Box<palette::Studio>),
+    Color(Box<color::Inspector>),
     Taste(Box<taste::Taste>),
     Digest(Box<digest::Digest>),
     Cluster(Box<cluster::Studio>),
@@ -65,6 +66,7 @@ impl Pour {
                         | Studio::Snapshots(_)
                         | Studio::Taxonomy(_)
                         | Studio::Palette(_)
+                        | Studio::Color(_)
                         | Studio::Taste(_)
                         | Studio::Digest(_)
                         | Studio::Cluster(_)
@@ -75,6 +77,7 @@ impl Pour {
         }
         self.studio = match self.studio.take() {
             Some(Studio::Digest(d)) => d.back.map(Studio::Taste),
+            Some(Studio::Color(c)) => c.back.map(Studio::Palette),
             _ => None,
         };
         if self.undo.is_none() {
@@ -138,6 +141,7 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
         Studio::Snapshots(_) => ("snapshots", "Snapshots"),
         Studio::Taxonomy(_) => ("taxonomy", "Manage tags & sections"),
         Studio::Palette(_) => ("palette", "Palette studio"),
+        Studio::Color(_) => ("color", "Color inspector"),
         Studio::Taste(_) => ("taste", "Library taste"),
         Studio::Digest(_) => ("digest", "Weekly digest"),
         Studio::Cluster(_) => ("cluster", "Cluster board"),
@@ -146,7 +150,11 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
         Studio::Starter(editor) => return starter::view(s, editor, k, h, now),
         Studio::Trash(bin) => return trash::view(s, bin, k, w, h),
     };
-    let trigger = if matches!(studio, Studio::Digest(d) if d.back.is_some()) { "taste-digest" } else { &s.layer_trigger };
+    let trigger = match studio {
+        Studio::Digest(d) if d.back.is_some() => "taste-digest",
+        Studio::Color(c) if c.back.is_some() => &c.trigger,
+        _ => &s.layer_trigger,
+    };
     let mut panel = col().key(format!("{key}-studio")).role("dialog").label(title).focus_return(trigger);
     if s.audit.is_none() {
         panel = panel.modal_tx(true, |s: &mut Pour, tx: &mut Tx| {
@@ -154,7 +162,8 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
             tx.instant();
         });
     }
-    let close = link(k, format!("{key}-close"), "Close", false, |s, _| s.close_studio()).autofocus();
+    let close = link(k, format!("{key}-close"), "Close", false, |s, _| s.close_studio());
+    let close = if matches!(studio, Studio::Color(_)) { close } else { close.autofocus() };
     if matches!(studio, Studio::Health(_) | Studio::Activity(_)) {
         let width = w.min(408.);
         panel = panel
@@ -186,6 +195,9 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
     }
     if let Studio::Cluster(c) = studio {
         heading = heading.child(cluster::controls(s, c, k));
+    }
+    if let Studio::Color(c) = studio {
+        heading = heading.child(color::controls(s, c, k));
     }
     if let Studio::Palette(p) = studio {
         heading = heading.child(palette::modes(p, k, s.busy));
@@ -220,6 +232,7 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
         Studio::Taste(t) => taste::view(s, t, k, width, h - 128., now),
         Studio::Digest(d) => digest::view(s, d, k, width, h - 128., now),
         Studio::Cluster(c) => cluster::view(s, c, k, width, h - 128.),
+        Studio::Color(c) => color::view(s, c, k, width, h - 128., now),
         Studio::Palette(p) => palette::view(s, p, k, width, h - 128., now),
         Studio::Snapshots(t) => snapshots::view(s, t, k, width, h - 128.),
         Studio::Activity(_) | Studio::Health(_) | Studio::Profile(_) | Studio::Board(_) | Studio::Starter(_) | Studio::Trash(_) => unreachable!(),

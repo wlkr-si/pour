@@ -4,7 +4,7 @@ use rune::{El, col, el, row};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
-enum Grade {
+pub(crate) enum Grade {
     #[serde(rename = "AAA")]
     Aaa,
     #[serde(rename = "AA")]
@@ -12,6 +12,29 @@ enum Grade {
     #[serde(rename = "AA Large")]
     Large,
     Fail,
+}
+
+impl Grade {
+    pub(crate) fn from_ratio(ratio: f64) -> Self {
+        if ratio >= 7. {
+            Self::Aaa
+        } else if ratio >= 4.5 {
+            Self::Aa
+        } else if ratio >= 3. {
+            Self::Large
+        } else {
+            Self::Fail
+        }
+    }
+
+    pub(crate) fn name(&self) -> &'static str {
+        match self {
+            Self::Aaa => "AAA",
+            Self::Aa => "AA",
+            Self::Large => "AA Large",
+            Self::Fail => "Fail",
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -59,15 +82,7 @@ impl Report {
                     continue;
                 }
                 let ratio = bg.contrast(fg.rgb);
-                let grade = if ratio >= 7. {
-                    Grade::Aaa
-                } else if ratio >= 4.5 {
-                    Grade::Aa
-                } else if ratio >= 3. {
-                    Grade::Large
-                } else {
-                    Grade::Fail
-                };
+                let grade = Grade::from_ratio(ratio);
                 data.aa_count += usize::from(ratio >= 4.5);
                 data.aaa_count += usize::from(ratio >= 7.);
                 data.pairs.push(Pair { bg: bg.hex(), fg: fg.hex(), ratio, grade });

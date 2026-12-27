@@ -24,6 +24,7 @@ enum Command {
     EditBoard,
     Taxonomy,
     Palette,
+    Color,
     Audit,
     Taste,
     Digest,
@@ -112,7 +113,7 @@ impl Pour {
         for (n, name) in TABS.iter().enumerate() {
             add(format!("cmd-{}", name.to_lowercase()), &format!("Switch to {name}"), "View", Command::View(n));
         }
-        add("cmd-new-save".into(), "New save", "File, URL or batch list", Command::New(Dialog::Save));
+        add("cmd-new-save".into(), "New save", "File, URL, batch list or tokens", Command::New(Dialog::Save));
         add("cmd-select-mode".into(), if self.bulk.is_some() { "Exit Select mode" } else { "Select mode" }, "Wall", Command::Select);
         add("cmd-new-board".into(), "New board", "Create", Command::New(Dialog::Board));
         if let Some(b) = self.editable_board() {
@@ -122,6 +123,7 @@ impl Pour {
         add("cmd-taxonomy".into(), "Manage tags & sections", "Library", Command::Taxonomy);
         add("cmd-audit".into(), "Board audit", "Accessibility and design", Command::Audit);
         add("cmd-palette-studio".into(), "Palette studio", "Board", Command::Palette);
+        add("cmd-inspect-color".into(), "Inspect color", "Hex, RGB or HSL", Command::Color);
         add("cmd-taste".into(), "Library taste", "Stats and facets", Command::Taste);
         add("cmd-digest".into(), "Weekly digest", "Library", Command::Digest);
         add("cmd-cluster".into(), "Cluster board", if self.read_only() { "Read-only smart board" } else { "Sections" }, Command::Cluster);
@@ -237,6 +239,7 @@ impl Pour {
             Command::Cluster => self.open_cluster(&palette.trigger),
             Command::Audit => self.open_audit(&palette.trigger),
             Command::Palette => self.open_palette(&palette.trigger),
+            Command::Color => self.open_color(&palette.trigger, "#98904a"),
             Command::Harmonies => self.open_harmonies(&palette.trigger),
             Command::Shortcuts => self.shortcuts = Some(palette.trigger),
             Command::Profile => self.open_profile(&palette.trigger),

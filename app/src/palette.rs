@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 mod cards;
 mod contrast;
+pub(crate) use contrast::Grade;
 mod harmony;
 mod vision;
 
@@ -352,7 +353,9 @@ fn swatch(s: &Pour, sample: &Specimen, k: Theme, n: usize, width: f32, height: f
             row().w_full().h(24.).px(pad).center_y().justify_between().child(label(name, "caption", k.soft)).child(label(value, "body", k.ink)),
         );
     }
-    column
+    let key = format!("palette-inspect-{n}");
+    let title = format!("Inspect color {hex}");
+    column.child(link(k, key.clone(), "Inspect color", false, move |s, _| s.open_color(&key, &hex)).label(title).ml(pad).mt(8.).disabled(s.busy))
 }
 
 pub fn modes(p: &Studio, k: Theme, busy: bool) -> El {
@@ -400,7 +403,7 @@ pub fn view(s: &Pour, p: &Studio, k: Theme, width: f32, height: f32, now: i64) -
         body = body.child(share::copy_button(s, k, now, "btn-copy-palette-path", "palette path", path.display().to_string(), true).mb(12.));
     }
     let cell = (width / p.colors.len() as f32).max(128.);
-    let block = (height - 352.).clamp(132., 420.);
+    let block = (height - 396.).clamp(132., 420.);
     let mut strip = row().key("palette-colors").w_full().scroll_x().scroll_x_wheel(true).py(6.);
     for (n, color) in p.colors.iter().enumerate() {
         strip = strip.child(swatch(s, color, k, n, cell, block, now));

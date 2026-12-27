@@ -199,12 +199,14 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
     if matches!(d, Dialog::AddStep | Dialog::Move | Dialog::Copy) {
         return curate::picker(s, k, d, h);
     }
-    let save = matches!(d, Dialog::Save | Dialog::Batch);
+    let save = matches!(d, Dialog::Save | Dialog::Batch | Dialog::Tokens);
     let batch = d == Dialog::Batch;
+    let tokens = d == Dialog::Tokens;
     let (title, input, placeholder, send) = match d {
         Dialog::Tag => ("Add tags", "bulk-tags", "Tags, separated by commas", "Add tags"),
         Dialog::Save => ("New save", "save-source", "Image path or URL", "Save"),
         Dialog::Batch => ("New save", "save-list-path", "File list (.txt)", "Save list"),
+        Dialog::Tokens => ("New save", "save-tokens-path", "CSS or DTCG file (.css, .json)", if s.demo { "Preview tokens" } else { "Import tokens" }),
         Dialog::Move | Dialog::Copy | Dialog::AddStep => unreachable!(),
         Dialog::Smart => ("New smart board", "smart-name", "Board name", "Create smart board"),
         Dialog::Board => ("New board", "board-name", "Board name", "Create"),
@@ -212,7 +214,7 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
         Dialog::Follow => ("Follow node", "node-input", "@handle or node URL", "Follow"),
     };
     let invalid = !s.message.is_empty();
-    let field = text_input(&s.draft, font(if batch { "code" } else { "body" }))
+    let field = text_input(&s.draft, font(if batch || tokens { "code" } else { "body" }))
         .key(input)
         .label(placeholder)
         .w_full()
@@ -231,13 +233,13 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
     let field = if d == Dialog::Note { field.h(96.).return_inserts_newline(true).indent_with_tab(false) } else { field.h(36.).single_line() };
     let mut head = row().w_full().center_y().justify_between().gap(12.).child(label(title, "heading", k.ink));
     if d == Dialog::Note || save {
-        let board = s.writable_board().map_or("Inbox", |b| s.boards[b].title.as_str());
+        let board = (if tokens { s.token_board() } else { s.writable_board() }).map_or("Inbox", |b| s.boards[b].title.as_str());
         head = head.child(label(format!("In {board}"), "body", k.soft).min_w(0.).truncate());
     }
     let labeled = |title: &str, field: El| col().w_full().gap(2.).child(label(title, "caption", k.soft)).child(field);
     let mut form = col()
         .key(match d {
-            Dialog::Save | Dialog::Batch => "save-modal",
+            Dialog::Save | Dialog::Batch | Dialog::Tokens => "save-modal",
             Dialog::Smart => "smart-modal",
             _ => "composer",
         })
@@ -260,13 +262,17 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
         .child(head);
     if save {
         let mut modes = row().gap(24.).role("tablist").label("Save mode");
-        for (mode, key, name) in [(Dialog::Save, "save-single", "Single"), (Dialog::Batch, "save-batch", "Batch list")] {
+        for (mode, key, name, field_key) in [
+            (Dialog::Save, "save-single", "Single", "save-source"),
+            (Dialog::Batch, "save-batch", "Batch list", "save-list-path"),
+            (Dialog::Tokens, "save-tokens", "Tokens", "save-tokens-path"),
+        ] {
             let active = mode == d;
             let mut tab = link(k, key, name, active, move |s, tx| {
                 if !s.busy {
                     s.dialog = Some(mode);
                     s.message.clear();
-                    tx.focus(if mode == Dialog::Batch { "save-list-path" } else { "save-source" }, false);
+                    tx.focus(field_key, false);
                 }
             })
             .role("tab")
@@ -1054,12 +1060,11 @@ fn workspace(s: &Pour, k: Theme, cx: &Cx<Pour>) -> El {
 
 pub fn notice(s: &Pour, k: Theme, w: f32, height: f32) -> El {
     let msg = if s.busy { "Syncing…" } else { &s.message };
-    let mut notice = row().center_y().h(44.).px(16.).gap(16.).radius(10.).fill(k.raised).border(1., k.strong).child(
-        action("dismiss-notice", msg, |s, _| {
+    let mut notice = row().role("status").center_y().h(44.).px(16.).gap(16.).radius(10.).fill(k.raised).border(1., k.strong).child(
+        action("dismiss-notice", format!("Dismiss · {msg}"), |s, _| {
             s.message.clear();
             s.undo = None;
         })
-        .role("status")
         .h(44.)
         .child(label(msg, "body", k.ink).max_w(w - 160.).truncate()),
     );
