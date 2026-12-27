@@ -1,0 +1,101 @@
+namespace pour
+
+priv fn dtcg_color(value: std.json.DocNode) -> str {
+    if value.as_str() is .Some(raw) { return css_color(raw) }
+    if value.get("hex") is .Some(hex) {
+        let color = css_hex((hex.as_str() ?? "").trim())
+        if !color.is_empty() { return color }
+    }
+    if value.get("colorSpace") is .Some(space) && (space.as_str() ?? "") != "srgb" { return "" }
+    let channels = value.get("components") ?? { return "" }
+    if !channels.is_array() || channels.len() != 3 { return "" }
+    let rgb: Vec<u8> = []
+    let elems = channels.elems()
+    while elems.next(channels) is .Some(channel) {
+        let n = channel.as_f64() ?? { return "" }
+        if !(n >= 0.0 && n <= 1.0) { return "" }
+        rgb.push(css_byte(n))
+    }
+    "#${std.enc.hex_str(rgb)}"
+}
+
+priv fn dtcg_dimension(value: std.json.DocNode) -> str {
+    if value.as_str() is .Some(raw) { return raw.trim() }
+    let unit = value.get("unit") ?? { return "" }
+    let amount = value.get("value") ?? { return "" }
+    let n = amount.as_f64() ?? { return "" }
+    let suffix = unit.as_str() ?? { return "" }
+    if !(n >= 0.0 && n < 100_000.0) || (suffix != "px" && suffix != "rem" && suffix != "em") { return "" }
+    let number = std.json.encode(n)
+    let size = std.text.strip_suffix(number,".0") ?? number.clone()
+    "$size$suffix"
+}
+
+priv fn dtcg_group(key: str, parent: str) -> str {
+    let name = std.text.ascii_lower_str(key)
+    if name.contains("radius") || name.contains("radii") || name.contains("corner") { return "radius" }
+    if name.starts_with("text") || name.contains("font-size") || name.contains("fontsize") || name.contains("type-scale") { return "text" }
+    if name.starts_with("spac") { return "spacing" }
+    parent.clone()
+}
+
+priv fn dtcg_string(mut guide: StyleGuide, key: str, value: str) {
+    if key.starts_with("shadow-pour-") { add_token(mut guide.shadows,value,16) }
+    if key.starts_with("text-pour-") { add_token(mut guide.type_scale,value,16) }
+    if key.starts_with("radius-pour-") { add_token(mut guide.radii,value,16) }
+    if key.starts_with("spacing-pour-") { add_token(mut guide.spacing,value,16) }
+}
+
+@derive(Copy)
+priv enum TokenKind { Color, Family, Dimension, Text, Other }
+
+priv fn dtcg_kind(node: std.json.DocNode, inherited: TokenKind) -> TokenKind {
+    let t = node.get(r"$type") ?? { return inherited }
+    match t.as_str() ?? "" {
+        "color" => .Color,
+        "fontFamily" => .Family,
+        "dimension" => .Dimension,
+        "string" => .Text,
+        _ => .Other,
+    }
+}
+
+priv fn dtcg_token(mut guide: StyleGuide, kind: TokenKind, group: str, key: str, value: std.json.DocNode) {
+    match kind {
+        .Color => add_token(mut guide.colors,dtcg_color(value),32),
+        .Family => {
+            if value.as_str() is .Some(name) { add_family(mut guide.fonts,name) }
+            let families = value.elems()
+            while families.next(value) is .Some(family) {
+                if family.as_str() is .Some(name) { add_family(mut guide.fonts,name) }
+                if guide.fonts.len() == 8 { break }
+            }
+        },
+        .Dimension => add_dimension(mut guide,group,dtcg_dimension(value)),
+        .Text => dtcg_string(mut guide,key,value.as_str() ?? ""),
+        .Other => (),
+    }
+}
+
+priv fn dtcg_walk(mut guide: StyleGuide, node: std.json.DocNode, inherited: TokenKind, group: str, key: str) {
+    let kind = dtcg_kind(node,inherited)
+    if node.get(r"$value") is .Some(value) {
+        dtcg_token(mut guide,kind,group,key,value)
+        return
+    }
+    let fields = node.fields()
+    while fields.next(node) is .Some(child) {
+        if !child.value.is_object() { continue }
+        let name = child.key_str()
+        if name.starts_with("$") && name != r"$root" { continue }
+        dtcg_walk(mut guide,child.value,kind,dtcg_group(name,group),name)
+    }
+}
+
+pub fn import_dtcg(raw: str) -> Option<StyleGuide> {
+    let doc = std.json.Doc.parse_with(raw,std.json.ParseOptions { max_depth:16,surrogates:.Reject }) ?? { return .None }
+    if !doc.root().is_object() { return .None }
+    let guide = StyleGuide {}
+    dtcg_walk(mut guide,doc.root(),.Other,"","")
+    .Some(guide)
+}

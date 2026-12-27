@@ -72,6 +72,8 @@ priv fn describe() -> str {
         command("bundle create","BOARD","--out FILE.pourpack [-o FILE.pourpack] [--replace]",true),
         command("bundle import","FILE.pourpack","[--into SLUG]",true),
         command("merge","DIRECTORY","[--board SLUG]",true),
+        command("import","","--css FILE.css --board SLUG [--title TEXT] [--tags CSV] [--section NAME]",true),
+        command("import","","--tokens FILE.json --board SLUG [--title TEXT] [--tags CSV] [--section NAME]",true),
         command("import","PATH","--from folder|eagle|bookmarks|arena|markdown|feed --board SLUG",true),
         command("audit","BOARD","[--dry-run]",false),
         command("font","FILE.ttf|FILE.otf","",false),

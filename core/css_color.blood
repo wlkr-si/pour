@@ -1,0 +1,84 @@
+namespace pour
+
+priv fn css_hex(value: str) -> str {
+    if !value.starts_with("#") || (value.len() != 4 && value.len() != 5 && value.len() != 7 && value.len() != 9) { return "" }
+    for i in 1..value.len() {
+        if !std.text.is_ascii_hexdigit(value.byte(i)) { return "" }
+    }
+    if value.len() >= 7 { return std.text.ascii_lower_str(value[0..7].clone()) }
+    let hex = "#"
+    for i in 1..4u64 {
+        hex.push(value[i..i+1])
+        hex.push(value[i..i+1])
+    }
+    std.text.ascii_lower_str(hex)
+}
+
+priv fn css_number(raw: str) -> Option<f64> {
+    let n = std.num.parse_f64(raw) ?? { return .None }
+    if !n.is_finite() { return .None }
+    .Some(n)
+}
+
+priv fn css_fraction(raw: str, scale: f64) -> Option<f64> {
+    let percent = raw.ends_with("%")
+    if !percent && scale == 0.0 { return .None }
+    let value = if percent { raw[0..raw.len()-1].clone() } else { raw.clone() }
+    let n = css_number(value) ?? { return .None }
+    .Some(std.num.clamp(n / (if percent { 100.0 } else { scale }),0.0,1.0))
+}
+
+priv fn css_hue(raw: str) -> Option<f64> {
+    for unit in ["deg","grad","turn","rad",""] {
+        if !raw.ends_with(unit) { continue }
+        let n = css_number(raw[0..raw.len()-unit.len()]) ?? { return .None }
+        let turn = match unit { "grad" => 400.0, "turn" => 1.0, "rad" => 6.283185307179586, _ => 360.0 }
+        return .Some(n.rem_euclid(turn)/turn*12.0)
+    }
+    .None
+}
+
+priv fn css_byte(n: f64) -> u8 {
+    (std.num.clamp(n,0.0,1.0)*255.0+0.5).to_u8()
+}
+
+priv fn hsl_byte(hue: f64, amplitude: f64, lightness: f64) -> u8 {
+    let k = hue.rem_euclid(12.0)
+    let wave = std.num.clamp(std.num.min(k-3.0,9.0-k),-1.0,1.0)
+    css_byte(lightness-amplitude*wave)
+}
+
+priv fn css_function(name: str, body: str) -> str {
+    let hsl = name == "hsl" || name == "hsla"
+    if !hsl && name != "rgb" && name != "rgba" { return "" }
+    let parts: Vec<str> = []
+    if body.contains(",") {
+        parts = [s.trim() for s in body.split(",")]
+        if parts.len() != 3 && parts.len() != 4 { return "" }
+    } else {
+        parts = std.text.split_whitespace(body.replace("/"," / "))
+        if parts.len() != 3 && (parts.len() != 5 || parts[3] != "/") { return "" }
+    }
+    if parts.len() > 3 && css_fraction(parts[parts.len()-1],1.0).is_none() { return "" }
+    if hsl {
+        let h = css_hue(parts[0]) ?? { return "" }
+        let s = css_fraction(parts[1],0.0) ?? { return "" }
+        let l = css_fraction(parts[2],0.0) ?? { return "" }
+        let a = s*std.num.min(l,1.0-l)
+        return "#${std.enc.hex_str([hsl_byte(h,a,l),hsl_byte(h+8.0,a,l),hsl_byte(h+4.0,a,l)])}"
+    }
+    let channels: Vec<u8> = []
+    for i in 0..3u64 {
+        let n = css_fraction(parts[i],255.0) ?? { return "" }
+        channels.push(css_byte(n))
+    }
+    "#${std.enc.hex_str(channels)}"
+}
+
+priv fn css_color(raw: str) -> str {
+    let value = std.text.ascii_lower_str(raw.trim())
+    if value.starts_with("#") { return css_hex(value) }
+    if !value.ends_with(")") || value.len() > 256 { return "" }
+    let open = value.find("(") ?? { return "" }
+    css_function(value[0..open],value[open+1..value.len()-1])
+}

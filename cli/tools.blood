@@ -55,6 +55,8 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"diff_snapshot",description:"Compare the saved snapshot with the current board, including palette changes.",required:["board","name"] },
         Tool { name:"restore_snapshot",description:"Restore the board, flows and visibility after checking originals and backing up changes. Preview first.",required:["board","name"],optional:["dry_run"] },
         Tool { name:"profile",description:"Read or update the creator profile. Pin comma-separated board slugs. Empty strings clear fields.",optional:["display_name","bio","website","pin_boards","dry_run"] },
+        Tool { name:"import_css_styleguide",description:"Import a local CSS or Tailwind v4 file up to 4 MB as a style guide. Creates a local board if absent. Preview with dry_run.",required:["path","board"],optional:["title","tags","section","dry_run"] },
+        Tool { name:"import_dtcg_tokens",description:"Import a local W3C DTCG JSON file up to 4 MB and 16 levels deep as a style guide. Creates a local board if absent. Preview with dry_run.",required:["path","board"],optional:["title","tags","section","dry_run"] },
         Tool { name:"import_moodboard",description:"Import a local arena JSON, markdown or feed (Atom or RSS) file and bundled images offline. Preview with dry_run.",required:["from","path","board"],optional:["dry_run"] },
         Tool { name:"search_visual",description:"Find local references by text or a similar item_id. Filter by board, tag or kind (save, note, flow, styleguide), mood or section.",optional:["query","item_id","board","tag","kind","section","mood","sort"] },
         Tool { name:"search_by_color",description:"Find local references closest to all comma-separated hex colors in OkLab.",required:["color"],optional:["board","tag","kind","section","mood","sort"] },
@@ -204,6 +206,11 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
         "diff_snapshot" => ["snapshot","diff",a.get("board"),a.get("name")],
         "restore_snapshot" => ["snapshot","restore",a.get("board"),a.get("name")],
         "profile" => ["profile"],
+        "import_css_styleguide" | "import_dtcg_tokens" => {
+            let path = a.opts.remove("--path") ?? ""
+            a.opts.insert(if tool.name == "import_css_styleguide" { "--css" } else { "--tokens" },path)
+            ["import"]
+        },
         "import_moodboard" => {
             if a.get("from") != "arena" && a.get("from") != "markdown" && a.get("from") != "feed" { fail pour.engine.usage("Use arena, markdown or feed") }
             ["import",a.get("path")]

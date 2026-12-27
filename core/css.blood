@@ -1,0 +1,181 @@
+namespace pour
+
+priv fn add_token(mut values: Vec<str>, value: str, limit: u64) {
+    if !value.is_empty() && values.len() < limit && !values.contains(value) { values.push(value.clone()) }
+}
+
+priv fn css_name_byte(c: u8) -> bool {
+    c >= 128 || std.text.is_ascii_alnum(c) || c == '-' || c == '_'
+}
+
+priv fn quoted_end(text: str, start: u64) -> u64 {
+    let quote = text.byte(start)
+    let i = start+1
+    while i < text.len() {
+        let c = text.byte(i)
+        if c == quote { return i+1 }
+        if c == '\\' { i += 1 }
+        i += 1
+    }
+    text.len()+1
+}
+
+priv fn css_colors(mut colors: Vec<str>, value: str) {
+    let i: u64 = 0
+    while i < value.len() && colors.len() < 32 {
+        let c = value.byte(i)
+        if c == '"' || c == '\'' { i = quoted_end(value,i); continue }
+        if c != '#' && !css_name_byte(c) { i += 1; continue }
+        let start = i
+        i += 1
+        while i < value.len() && css_name_byte(value.byte(i)) { i += 1 }
+        if c == '#' {
+            add_token(mut colors,css_hex(value[start..i]),32)
+            continue
+        }
+        if i == value.len() || value.byte(i) != '(' { continue }
+        let name = std.text.ascii_lower_str(value[start..i].clone())
+        if name == "url" {
+            while i < value.len() && value.byte(i) != ')' {
+                let b = value.byte(i)
+                if b == '"' || b == '\'' { i = quoted_end(value,i) }
+                else if b == '\\' { i += 2 }
+                else { i += 1 }
+            }
+        } else if name == "rgb" || name == "rgba" || name == "hsl" || name == "hsla" {
+            let end = i+1
+            while end < value.len() && end-start < 256 && value.byte(end) != ')' && value.byte(end) != '(' { end += 1 }
+            if end < value.len() && value.byte(end) == ')' {
+                add_token(mut colors,css_color(value[start..end+1]),32)
+                i = end+1
+            }
+        }
+    }
+}
+
+priv fn add_family(mut fonts: Vec<str>, family: str) {
+    let name = family.trim()
+    if name.is_empty() || name.contains("\n") || name.contains("\r") || name.contains("\0") || name.contains("{") || name.contains("}") { return }
+    let lower = std.text.ascii_lower_str(name)
+    if ["sans-serif","serif","monospace","system-ui","ui-sans-serif","ui-serif","ui-monospace","ui-rounded","cursive","fantasy","math","emoji","fangsong","-apple-system","blinkmacsystemfont","inherit","initial","revert","revert-layer","unset","normal","bold","italic","none"].any({ s => s == lower }) { return }
+    if !fonts.any({ font => std.text.eq_ignore_ascii_case(font,name) }) { add_token(mut fonts,name,8) }
+}
+
+priv fn css_family(mut fonts: Vec<str>, value: str) {
+    let name = value.trim()
+    if name.is_empty() { return }
+    if name.starts_with("\"") || name.starts_with("'") {
+        if quoted_end(name,0) != name.len() { return }
+        if (try std.json.decode<str>(name)) is .Ok(family) {
+            add_family(mut fonts,family)
+            return
+        }
+        let body = name[1..name.len()-1].clone().replace("\\3c ","<")
+        add_family(mut fonts,body.replace("\\\"","\"").replace("\\'","'").replace("\\\\","\\"))
+        return
+    }
+    if std.text.is_ascii_digit(name.byte(0)) || name.starts_with("--") { return }
+    for i in 0..name.len() {
+        if !css_name_byte(name.byte(i)) && !std.text.is_ascii_space(name.byte(i)) { return }
+    }
+    add_family(mut fonts,std.text.join(std.text.split_whitespace(name)," "))
+}
+
+priv fn css_fonts(mut fonts: Vec<str>, value: str) {
+    let start: u64 = 0
+    let i: u64 = 0
+    let depth: u64 = 0
+    while i < value.len() && fonts.len() < 8 {
+        let c = value.byte(i)
+        if c == '"' || c == '\'' { i = quoted_end(value,i); continue }
+        if c == '(' { depth += 1 }
+        if c == ')' && depth > 0 { depth -= 1 }
+        if c == ',' && depth == 0 {
+            css_family(mut fonts,value[start..i])
+            start = i+1
+        }
+        i += 1
+    }
+    if fonts.len() < 8 { css_family(mut fonts,value[start..value.len()]) }
+}
+
+priv fn add_dimension(mut guide: StyleGuide, group: str, value: str) {
+    if !css_dimensions(value) { return }
+    match group {
+        "radius" => add_token(mut guide.radii,value,16),
+        "text" => add_token(mut guide.type_scale,value,16),
+        _ => add_token(mut guide.spacing,value,16),
+    }
+}
+
+priv fn css_declaration(mut guide: StyleGuide, text: str) {
+    let pair = std.text.split_once(text,":") ?? { return }
+    let key = std.text.ascii_lower_str(pair.before.trim())
+    if key.is_empty() { return }
+    for i in 0..key.len() { if !css_name_byte(key.byte(i)) { return } }
+    let value = pair.after.trim()
+    if value.len() >= 10 && value.is_char_boundary(value.len()-10) && std.text.eq_ignore_ascii_case(value[value.len()-10..value.len()],"!important") {
+        value = value[0..value.len()-10].trim()
+    }
+    if key == "font-family" || key.starts_with("--font-") {
+        css_fonts(mut guide.fonts,value)
+    } else if key.starts_with("--shadow-pour-") && css_value("shadow",value).is_some() {
+        add_token(mut guide.shadows,value,16)
+        return
+    } else if key.starts_with("--space-") || key.starts_with("--spacing-") {
+        add_dimension(mut guide,"spacing",value)
+    } else if key.starts_with("--radius-") {
+        add_dimension(mut guide,"radius",value)
+    } else if key.starts_with("--text-") {
+        add_dimension(mut guide,"text",value)
+    }
+    css_colors(mut guide.colors,value)
+}
+
+pub fn import_css(raw: str) -> Option<StyleGuide> {
+    let guide = StyleGuide {}
+    let statement: str = ""
+    let start: u64 = 0
+    let i: u64 = 0
+    let braces: u64 = 0
+    let parens: u64 = 0
+    while i < raw.len() {
+        let c = raw.byte(i)
+        if c == '"' || c == '\'' {
+            i = quoted_end(raw,i)
+            if i > raw.len() { return .None }
+            continue
+        }
+        if c == '\\' { i += 2; continue }
+        if c == '/' && i+1 < raw.len() && raw.byte(i+1) == '*' {
+            statement.push(raw[start..i])
+            statement.push(" ")
+            i = (raw.find_from("*/",i+2) ?? { return .None })+2
+            start = i
+            continue
+        }
+        if c == '(' { parens += 1 }
+        if c == ')' {
+            if parens == 0 { return .None }
+            parens -= 1
+        }
+        if parens == 0 && (c == '{' || c == '}' || c == ';') {
+            if c == '{' { braces += 1 }
+            else {
+                if c == '}' {
+                    if braces == 0 { return .None }
+                    braces -= 1
+                }
+                statement.push(raw[start..i])
+                css_declaration(mut guide,statement)
+            }
+            statement = ""
+            start = i+1
+        }
+        i += 1
+    }
+    if braces != 0 || parens != 0 { return .None }
+    statement.push(raw[start..raw.len()])
+    css_declaration(mut guide,statement)
+    .Some(guide)
+}

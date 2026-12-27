@@ -295,7 +295,46 @@ priv fn markdown(raw: str, dir: str, mut rows: Vec<Incoming>) needs { std.sys.Fs
     quote_row(quote,section,"",mut rows)?
 }
 
+priv fn style_import(a: Args) -> bool {
+    a.opts.contains("--css") || a.opts.contains("--tokens")
+}
+
+priv fn import_styleguide(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let css = a.opts.contains("--css")
+    let mode = if css { "css" } else { "tokens" }
+    let path = a.get(mode)
+    if css == a.opts.contains("--tokens") || a.words.len() != 1 || !a.steps.is_empty() || a.yes || a.opts.keys_view().any({ k => k != "--css" && k != "--tokens" && k != "--board" && k != "--title" && k != "--section" && k != "--tags" }) {
+        fail usage("Use import --css FILE.css or import --tokens FILE.json with --board SLUG [--title TEXT] [--tags CSV] [--section NAME]")
+    }
+    let suffix = if css { ".css" } else { ".json" }
+    if http_url(path) || path.contains("\0") || !std.text.ascii_lower_str(path).ends_with(suffix) { fail usage("Choose a local $suffix file") }
+    let slug = valid(a.get("board"))?
+    require_dir("$root/boards")?
+    let b = if present("$root/boards/$slug",true)? { editable(root,slug)? } else {
+        if std.sys.Fs.exists("$root/trash/board-$slug")? { fail refused("Restore or purge the old board first") }
+        pour.Board { slug:slug.clone(),title:slug.clone(),visibility:"local" }
+    }
+    if !present(path,false)? { fail missing("Import file not found") }
+    let raw = source_text(path,4_000_000) ?? { fail refused("Choose a regular UTF-8 file up to 4 MB without links") }
+    let text = std.text.strip_prefix(raw,std.text.from_scalar(0xfeff)) ?? raw.clone()
+    let style = if css {
+        pour.import_css(text) ?? { fail refused("Malformed CSS. Check comments, quotes, parentheses and braces.") }
+    } else {
+        pour.import_dtcg(text) ?? { fail refused("Expected a valid DTCG JSON object with at most 16 levels of nesting") }
+    }
+    if style.colors.is_empty() && style.fonts.is_empty() { fail refused("No supported colors or font families found") }
+    let opts = Args { words:["styleguide",path],opts:a.opts.clone(),dry:a.dry }
+    let saved = stage_item(root,mut b,opts,std.json.encode(style),.None)?
+    if saved.changed && !a.dry {
+        persist(root,b)?
+        activity(root,Activity { action:"import",board:slug.clone(),target:saved.item.id.clone(),detail:mode.clone() })
+    }
+    let count: u64 = if saved.changed { 1 } else { 0 }
+    "{\"changed\":${saved.changed},\"dry_run\":${a.dry},\"board\":${std.json.encode(slug)},\"imported\":$count,\"duplicates\":${1-count},\"item\":${std.json.encode(saved.item)}}"
+}
+
 priv fn import_board(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    if style_import(a) { return import_styleguide(root,a)? }
     let slug = valid(a.get("board"))?
     let feed = a.get("from") == "feed"
     let offline = feed || a.get("from") == "arena" || a.get("from") == "markdown"

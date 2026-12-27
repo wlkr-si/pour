@@ -1,11 +1,14 @@
 namespace pour
 
 priv fn export_colors(t: Tokens) -> Vec<str> {
-    let colors = [swatch.hex.clone() for swatch in t.palette]
+    let declared: Vec<str> = []
     for value in t.styles.colors {
         let .Some(c) = color(value) else { continue }
-        if !colors.contains(c.hex) { colors.push(c.hex.clone()) }
+        if !declared.contains(c.hex) { declared.push(c.hex.clone()) }
     }
+    if !t.palette.any({ swatch => !declared.contains(swatch.hex) }) { return declared }
+    let colors = [swatch.hex.clone() for swatch in t.palette]
+    for hex in declared { if !colors.contains(hex) { colors.push(hex.clone()) } }
     colors
 }
 
