@@ -332,12 +332,13 @@ pub fn discover(s: &Pour, k: Theme, width: f32, height: f32, reduced: bool) -> E
     let mut tabs = row().gap(if width < 980. { 12. } else { 24. }).px(g.margin).h(64.).center_y().w_full();
     for (on, title) in [(false, "Community"), (true, "Following")] {
         tabs = tabs.child(link(k, format!("feed-{}", title.to_lowercase()), title, on == s.following, move |s, tx| {
-            s.following = on;
-            if !on {
+            if on {
+                s.show_following(tx);
+            } else {
+                s.following = false;
                 s.load_discover();
+                s.filter_feed(s.feed_color, tx);
             }
-            s.refresh_peers();
-            s.filter_feed(s.feed_color, tx);
         }));
     }
     if !s.demo {
@@ -350,7 +351,7 @@ pub fn discover(s: &Pour, k: Theme, width: f32, height: f32, reduced: bool) -> E
     if search && !split {
         tabs = tabs.child(crate::discovery::field(s, k));
     }
-    if !split && !s.pictures.active() {
+    if !split && !s.pictures.active() && (!s.following || s.demo) {
         tabs = tabs.child(colors(s, k));
     }
     if !search || split {
@@ -378,16 +379,32 @@ pub fn discover(s: &Pour, k: Theme, width: f32, height: f32, reduced: bool) -> E
         page = page.child(bar);
         available -= 48.;
     }
+    if s.following {
+        available -= s.following_height();
+        if !s.demo {
+            page = page.child(crate::peers::toolbar(s, k, width, g.margin));
+        }
+        if !s.pictures.recent && !s.peers.is_empty() {
+            page = page.child(crate::peers::view(s, k, width, g.margin));
+        }
+    }
     if let Some(message) = s.pictures.status() {
+        if s.pictures.recent {
+            let mut blank = col().size(width, available).center().gap(16.);
+            if s.pictures.results.is_some() && s.pictures.error.is_none() && s.peers.is_empty() && !s.network.iter().any(|b| b.following) {
+                blank = blank
+                    .child(label("Follow a creator to see their pictures here.", "heading", k.ink).key("following-empty").role("status"))
+                    .child(button(k, "browse-community", "Browse community", true, |s, _| s.refresh_discover()));
+            } else {
+                blank = blank.child(label(message, "heading", k.soft).key("following-status").role("status"));
+            }
+            return page.child(blank);
+        }
         return page
             .child(col().size(width, available).center().child(label(message, "heading", k.soft).key("discover-search-status").role("status")));
     }
     if s.pictures.results.is_some() {
         return page.child(gallery::explore(s, k, width, available, reduced));
-    }
-    if s.following && !s.peers.is_empty() {
-        page = page.child(crate::peers::view(s, k, width, g.margin));
-        available -= crate::peers::HEIGHT;
     }
     if !s.following && !s.covers().is_empty() && s.offline {
         let mut status = row().h(40.).gap(16.).px(g.margin).center_y();
@@ -411,6 +428,8 @@ pub fn discover(s: &Pour, k: Theme, width: f32, height: f32, reduced: bool) -> E
             blank
                 .child(label("Nothing in that colour yet.", "heading", k.ink))
                 .child(link(k, "clear-feed-color", "All colours", true, |s, tx| s.filter_feed(None, tx)))
+        } else if s.following && !s.peers.is_empty() {
+            blank.child(label("No cached boards yet.", "heading", k.ink).key("following-empty").role("status"))
         } else if s.following {
             blank.child(label("Follow a creator to see their boards here.", "heading", k.ink)).child(button(
                 k,

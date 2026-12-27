@@ -152,7 +152,7 @@ impl Pour {
         for percent in [50, 100, 150] {
             add(format!("cmd-zoom-{percent}"), &format!("Zoom {percent}%"), "Canvas", Command::Zoom(percent));
         }
-        add("cmd-minimap".into(), if self.minimap { "Hide minimap" } else { "Show minimap" }, "Canvas", Command::Minimap);
+        add("cmd-minimap".into(), if self.show_minimap() { "Hide minimap" } else { "Show minimap" }, "Canvas", Command::Minimap);
         add("btn-theme".into(), "Switch theme", "Paper / Obsidian", Command::Theme);
         add(
             "cmd-snapshots".into(),
@@ -223,7 +223,7 @@ impl Pour {
                 if matches!(choice.command, Command::Layout) {
                     self.toggle_layout(tx);
                 } else {
-                    self.minimap = !self.minimap;
+                    self.toggle_minimap();
                 }
             }
             Command::Center | Command::Zoom(_) => {

@@ -1319,7 +1319,7 @@ fn workspace(s: &Pour, k: Theme, cx: &Cx<Pour>) -> El {
             0 if s.searching => 144.,
             0 => 48.,
             1 => screens::PIN_BAR,
-            3 if s.following && !s.peers.is_empty() => 64. + crate::peers::HEIGHT,
+            3 if s.following => 64. + s.following_height(),
             3 if s.split_discovery(w) => 112.,
             3 => 64.,
             _ => 0.,

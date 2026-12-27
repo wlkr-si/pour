@@ -1,8 +1,14 @@
-use crate::{Pour, brand::*, library, snapshots, view::link};
+use crate::{
+    Pour,
+    brand::*,
+    library, snapshots,
+    view::{link, radio},
+};
 use rune::{El, Tx, col, row};
 use serde::Deserialize;
 
 pub const HEIGHT: f32 = 108.;
+const BAR: f32 = 48.;
 
 #[derive(Default, Deserialize)]
 pub struct Peer {
@@ -57,6 +63,9 @@ impl Pour {
                 self.peers.push(peer);
             }
         } else if !self.demo {
+            if self.pictures.recent {
+                self.load_recent();
+            }
             let (handle, socket, id) = (self.handle.clone(), self.socket.clone(), self.request_id);
             std::thread::spawn(move || {
                 let peers = library::request(&socket, &["following", "--status"])
@@ -72,23 +81,28 @@ impl Pour {
         }
     }
 
-    fn sync_peer(&mut self, handle: &str, mirror: bool, tx: &mut Tx) {
+    pub fn following_height(&self) -> f32 {
+        let bar = if self.demo { 0. } else { BAR };
+        if self.pictures.recent || self.peers.is_empty() { bar } else { bar + HEIGHT }
+    }
+
+    fn sync_peer(&mut self, mirror: Option<&str>, tx: &mut Tx) {
         if self.busy || self.transfer.is_some() {
             return;
         }
-        let Some(peer) = self.peers.iter().find(|p| p.handle == handle) else { return };
         if self.scene {
-            for p in self.peers.iter_mut().filter(|p| !mirror || p.handle == handle) {
+            for p in self.peers.iter_mut().filter(|p| mirror.is_none_or(|handle| p.handle == handle)) {
                 p.last_error.clear();
                 p.synced_at = tx.unix_ms() as u64;
-                if mirror {
+                if mirror.is_some() {
                     p.mirror = true;
                     p.mirrored_blobs = p.items;
                     p.mirrored_bytes = p.items * 1_450_000;
                 }
             }
         } else if !self.demo {
-            let args = if mirror {
+            let args = if let Some(handle) = mirror {
+                let Some(peer) = self.peers.iter().find(|p| p.handle == handle) else { return };
                 let node = if peer.node_url.is_empty() { format!("@{handle}") } else { peer.node_url.clone() };
                 vec!["follow".into(), node, "--mirror".into()]
             } else {
@@ -110,6 +124,46 @@ impl Pour {
     }
 }
 
+pub fn toolbar(s: &Pour, k: Theme, width: f32, margin: f32) -> El {
+    let latest = s.pictures.recent;
+    let mut bar = row().w(width).px(margin).h(BAR).gap(16.).center_y().child(
+        row()
+            .gap(4.)
+            .center_y()
+            .child(radio(k, "following-latest", "Latest", latest, |s, tx| {
+                if !s.pictures.recent {
+                    s.show_following(tx);
+                }
+            }))
+            .child(radio(k, "following-boards", "Boards", !latest, |s, tx| {
+                if s.pictures.recent {
+                    s.filter_feed(None, tx);
+                }
+            })),
+    );
+    if latest {
+        let failed = s.peers.iter().any(|peer| !peer.last_error.is_empty());
+        let status = if let Some(error) = s.pictures.error {
+            if s.pictures.status().is_some() { String::new() } else { error.into() }
+        } else if failed {
+            "Some creators couldn’t sync. Showing cached pictures.".into()
+        } else {
+            s.pictures.cache_summary()
+        };
+        bar = bar.child(label(status, "caption", k.soft).key("following-count").role("status").grow(1.).min_w(0.).truncate());
+        if s.pictures.error.is_some() {
+            bar = bar.child(link(k, "following-retry", "Try again", true, |s, _| s.refresh_peers()));
+        }
+        bar = bar.child(
+            link(k, "following-sync", if failed { "Retry sync" } else { "Sync" }, false, |s, tx| s.sync_peer(None, tx))
+                .disabled(s.busy || s.transfer.is_some() || (s.peers.is_empty() && !s.network.iter().any(|b| b.following))),
+        );
+    } else {
+        bar = bar.child(crate::view::colors(s, k));
+    }
+    bar
+}
+
 pub fn view(s: &Pour, k: Theme, width: f32, margin: f32) -> El {
     let gap = ((width - 2. * margin - 900.) / 2.).clamp(24., 48.);
     let cell = ((width - 2. * margin + gap) / 3. - gap).max(300.);
@@ -120,16 +174,15 @@ pub fn view(s: &Pour, k: Theme, width: f32, margin: f32) -> El {
         if peer.synced_at > 0 {
             head = head.child(label(snapshots::timestamp(peer.synced_at), "caption", k.soft));
         }
-        let who = handle.clone();
         let mut buttons = row().h(36.).center_y().gap(24.).child(
-            link(k, format!("sync-{handle}"), "Sync", false, move |s, tx| s.sync_peer(&who, false, tx))
+            link(k, format!("sync-{handle}"), "Sync", false, |s, tx| s.sync_peer(None, tx))
                 .label(format!("Sync all followed creators, including @{handle}"))
                 .disabled(s.busy || s.transfer.is_some()),
         );
         if !peer.mirror {
             let who = handle.clone();
             buttons = buttons.child(
-                link(k, format!("mirror-{handle}"), "Mirror offline", false, move |s, tx| s.sync_peer(&who, true, tx))
+                link(k, format!("mirror-{handle}"), "Mirror offline", false, move |s, tx| s.sync_peer(Some(&who), tx))
                     .label(format!("Mirror @{handle} offline"))
                     .disabled(s.busy || s.transfer.is_some()),
             );

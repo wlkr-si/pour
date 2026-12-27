@@ -329,9 +329,7 @@ impl Pour {
                 state.populate(following.unwrap_or_default());
                 s.message = if refreshed { String::new() } else { "Refresh Following to see the latest peers.".into() };
                 if fresh && s.page == 3 && !s.following {
-                    s.following = true;
-                    s.filter_feed(None, tx);
-                    s.refresh_peers();
+                    s.show_following(tx);
                 }
                 tx.focus("starter-close", true);
                 tx.scroll_into_view("starter-result");

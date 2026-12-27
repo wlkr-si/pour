@@ -19,11 +19,12 @@ const CACHE_PASSES: usize = 5;
 #[derive(Default)]
 pub struct Search {
     field: TextEdit,
+    pub recent: bool,
     pub request: Latest<Result<Matches, &'static str>>,
     pub results: Option<Matches>,
     pub explorer: Explorer,
     pub flows: flows::Browser,
-    error: Option<&'static str>,
+    pub error: Option<&'static str>,
     pub revision: u64,
     open_first: bool,
     cache_passes: usize,
@@ -33,6 +34,44 @@ pub struct Matches {
     pub boards: Vec<Board>,
     pub picks: Vec<Pick>,
     truncated: bool,
+}
+
+#[derive(serde::Deserialize)]
+struct RecentPicture {
+    handle: String,
+    node_url: String,
+    board_slug: String,
+    board_title: String,
+    item: library::Item,
+}
+
+fn recent(socket: &Path) -> Result<Matches, &'static str> {
+    let mut reply = library::call(socket, &["following", "--recent"])
+        .map_err(|e| if library::unsupported(&e) { "Update Pour to see recent pictures." } else { "Couldn’t read cached pictures." })?;
+    let rows: Vec<RecentPicture> = serde_json::from_value(reply["items"].take()).map_err(|_| INVALID)?;
+    let root = library::root(socket);
+    let mut boards = Vec::with_capacity(rows.len());
+    let mut picks = Vec::with_capacity(rows.len());
+    for RecentPicture { handle, node_url, board_slug, board_title, mut item } in rows {
+        item.pixels = library::thumbnail(&root, &handle, &item.hash);
+        if item.title.trim().is_empty() {
+            item.title = if item.caption.trim().is_empty() { board_title.clone() } else { item.caption.clone() };
+        }
+        if item.source_url.is_empty() {
+            item.source_url = format!("{node_url}/b/{board_slug}/?item={}", item.id);
+        }
+        picks.push(Pick { remote: true, b: boards.len(), i: 0 });
+        boards.push(Board {
+            owner: handle,
+            node_url,
+            slug: board_slug,
+            title: board_title,
+            items: vec![item],
+            following: true,
+            ..Default::default()
+        });
+    }
+    Ok(Matches { boards, picks, truncated: reply["truncated"] == true })
 }
 
 impl Matches {
@@ -98,11 +137,12 @@ impl Search {
     }
 
     pub fn active(&self) -> bool {
-        self.results.is_some() || self.error.is_some() || self.request.is_busy()
+        self.recent || self.results.is_some() || self.error.is_some() || self.request.is_busy()
     }
 
     fn reset(&mut self) {
         self.request.cancel();
+        self.recent = false;
         self.flows.close();
         self.open_first = false;
         self.cache_passes = 0;
@@ -117,17 +157,40 @@ impl Search {
         self.field = TextEdit::new("");
     }
 
+    pub fn cache_summary(&self) -> String {
+        let Some(found) = &self.results else { return String::new() };
+        let n = found.picks.len();
+        if n == 0 {
+            return String::new();
+        }
+        let missing = found.missing();
+        let noun = if n == 1 { "picture" } else { "pictures" };
+        let prefix = if found.truncated { "Latest " } else { "" };
+        if missing == 0 {
+            format!("{prefix}{n} {noun} · Previews available offline")
+        } else {
+            format!("{prefix}{n} {noun} · {} of {n} previews available offline", n - missing)
+        }
+    }
+
     pub fn status(&self) -> Option<&'static str> {
-        if let Some(message) = self.error {
+        if let Some(message) = self.error
+            && (!self.recent || self.results.as_ref().is_none_or(|m| m.picks.is_empty()))
+        {
             return Some(message);
         }
         if self.request.is_busy() && self.results.is_none() {
-            return Some("Searching public pictures…");
+            return Some(if self.recent { "Reading cached pictures…" } else { "Searching public pictures…" });
         }
-        self.results
-            .as_ref()
-            .filter(|m| m.picks.is_empty())
-            .map(|m| if m.truncated { "No matches in the pictures searched." } else { "No matching pictures." })
+        self.results.as_ref().filter(|m| m.picks.is_empty()).map(|m| {
+            if self.recent {
+                "No cached pictures yet."
+            } else if m.truncated {
+                "No matches in the pictures searched."
+            } else {
+                "No matching pictures."
+            }
+        })
     }
 
     fn poll(&mut self, socket: &Path, tx: &mut Tx) -> bool {
@@ -155,9 +218,44 @@ impl Search {
 }
 
 impl Pour {
+    pub fn load_recent(&mut self) {
+        self.pictures.error = None;
+        self.pictures.request.request(self.socket.clone(), |socket| recent(&socket));
+    }
+
+    fn poll_recent(&mut self, tx: &mut Tx) -> bool {
+        let Some(result) = self.pictures.request.take() else { return false };
+        match result {
+            Ok(found) => {
+                let selected = self.selection.filter(|p| p.remote).and_then(|p| {
+                    let board = self.group(p);
+                    let key = self.item(p).published_key(board);
+                    found.picks.iter().copied().find(|q| {
+                        let next = &found.boards[q.b];
+                        next.owner == board.owner && next.items[q.i].published_key(next) == key
+                    })
+                });
+                if self.selection.is_some() && selected.is_none() {
+                    self.close_preview();
+                    tx.focus("following-latest", false);
+                }
+                self.selection = selected;
+                self.pictures.results = Some(found);
+                self.pictures.explorer.invalidate();
+                self.restore_picture_focus(tx);
+            }
+            Err(message) => self.pictures.error = Some(message),
+        }
+        tx.instant();
+        true
+    }
+
     pub fn poll_pictures(&mut self, tx: &mut Tx) -> bool {
         if self.pictures.flows.poll(&self.socket, tx) {
             return true;
+        }
+        if self.pictures.recent {
+            return self.poll_recent(tx);
         }
         if !self.pictures.poll(&self.socket, tx) {
             return false;

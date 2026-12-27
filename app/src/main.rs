@@ -141,7 +141,7 @@ struct Pour {
     sample_trash: trash::Samples,
     sample_snapshots: snapshots::Samples,
     export: Option<PathBuf>,
-    minimap: bool,
+    minimap: Option<bool>,
     searching: bool,
     kind: Option<&'static str>,
     orientation: Option<&'static str>,
@@ -241,7 +241,7 @@ impl Pour {
             sample_trash: Default::default(),
             sample_snapshots: Default::default(),
             export: None,
-            minimap: true,
+            minimap: None,
             searching: false,
             kind: None,
             orientation: None,
@@ -282,7 +282,6 @@ impl Pour {
     }
 
     fn replace_library(&mut self, boards: Vec<Board>, network: Vec<Board>) {
-        let inspected_match = self.selection.filter(|p| p.remote && self.pictures.results.is_some());
         let slug = self.board.map(|i| self.boards[i].slug.clone());
         let flow = self.current_flow().map(|(b, f)| (self.boards[b].slug.clone(), f.slug.clone()));
         let selected = self.bulk.as_ref().map(|ps| ps.iter().map(|&p| (self.group(p).slug.clone(), self.item(p).id.clone())).collect::<Vec<_>>());
@@ -291,6 +290,7 @@ impl Pour {
         self.export = None;
         self.boards = boards;
         self.refresh_network(network, true);
+        let inspected_match = self.selection.filter(|p| p.remote && (self.following || self.pictures.results.is_some()));
         self.board = slug.as_ref().and_then(|slug| self.boards.iter().position(|b| &b.slug == slug));
         if slug.is_some() && self.board.is_none() {
             self.wall.center();
@@ -367,9 +367,9 @@ impl Pour {
     }
 
     fn refresh_network(&mut self, boards: Vec<Board>, following: bool) {
-        let inspecting = self.selection.filter(|p| p.remote && !following && !self.pictures.active()).map(|p| {
+        let inspecting = self.selection.filter(|p| p.remote && (!following || self.following) && !self.pictures.active()).map(|p| {
             let board = self.group(p);
-            (board.owner.clone(), board.slug.clone(), board.node_url.clone(), self.item(p).id.clone())
+            (board.owner.clone(), board.slug.clone(), board.node_url.clone(), self.item(p).id.clone(), self.item(p).hash.clone())
         });
         let mut positions = std::collections::HashMap::new();
         let mut slots = Vec::with_capacity(self.network.len());
@@ -387,12 +387,12 @@ impl Pour {
             }
         }
         self.network.extend(slots.into_iter().flatten());
-        if let Some((owner, slug, origin, id)) = inspecting {
+        if let Some((owner, slug, origin, id, hash)) = inspecting {
             self.selection = self.network.iter().enumerate().find_map(|(b, board)| {
                 if board.owner != owner || board.slug != slug || board.node_url != origin {
                     return None;
                 }
-                board.items.iter().position(|item| item.id == id).map(|i| Pick { b, i, remote: true })
+                board.items.iter().position(|item| item.id == id && item.hash == hash).map(|i| Pick { b, i, remote: true })
             });
             if self.selection.is_none() {
                 self.share = None;
@@ -432,7 +432,12 @@ impl Pour {
     fn go(&mut self, page: usize) {
         let entering_feed = page == 3 && self.page != 3;
         self.go_cached(page);
-        if entering_feed && !self.following {
+        if page == 3 && self.following {
+            self.feed_color = None;
+            self.covers.take();
+            self.pictures.recent = !self.demo;
+            self.refresh_peers();
+        } else if entering_feed {
             self.load_discover();
         }
     }
@@ -1076,9 +1081,7 @@ impl Pour {
                     return;
                 }
                 if open_feed && s.page == 3 {
-                    s.following = true;
-                    s.filter_feed(None, tx);
-                    s.refresh_peers();
+                    s.show_following(tx);
                 }
                 s.message = format!("Following @{handle}");
             },
@@ -1194,7 +1197,8 @@ impl Pour {
                 return;
             }
             let owner = board.owner.trim_start_matches('@').to_owned();
-            let origin = board.listed_origin().map(str::to_owned);
+            let origin =
+                if self.pictures.recent { (!owner.contains('.')).then(|| board.node_url.clone()) } else { board.listed_origin().map(str::to_owned) };
             let mut reference = match &origin {
                 Some(origin) => format!("{origin}/b/{}", board.slug),
                 None => format!("@{owner}/{}", board.slug),

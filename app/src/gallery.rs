@@ -110,6 +110,14 @@ pub struct Cover {
 }
 
 impl Pour {
+    pub fn show_minimap(&self) -> bool {
+        self.minimap.unwrap_or(!self.pictures.recent)
+    }
+
+    pub fn toggle_minimap(&mut self) {
+        self.minimap = Some(!self.show_minimap());
+    }
+
     fn explorer(&self) -> &Explorer {
         if self.pictures.active() {
             &self.pictures.explorer
@@ -163,11 +171,19 @@ impl Pour {
 
     pub fn filter_feed(&mut self, color: Option<&'static str>, tx: &mut Tx) {
         self.pictures.clear();
+        self.scrolled = false;
         self.feed_color = color;
         self.covers.take();
         self.discover.center();
         self.selection = None;
         tx.scroll_to_instant("discover-stream", 0., 0.);
+    }
+
+    pub fn show_following(&mut self, tx: &mut Tx) {
+        self.following = true;
+        self.filter_feed(None, tx);
+        self.pictures.recent = !self.demo;
+        self.refresh_peers();
     }
 
     pub fn select_followed(&mut self, b: usize, tx: &mut Tx) {
@@ -292,6 +308,18 @@ impl Pour {
         self.selection = Some(p);
         tx.scroll_to_instant("inspector-drawer", 0., 0.);
     }
+
+    pub fn restore_picture_focus(&mut self, tx: &mut Tx) {
+        let (Some(p), Some(results)) = (self.selection, &self.pictures.results) else { return };
+        if self.pictures.explorer.list {
+            let Some(i) = results.picks.iter().position(|&pick| pick == p) else { return };
+            self.pictures.explorer.row = i;
+            self.inspector_trigger = format!("entry-{i}");
+            tx.scroll_into_view(self.inspector_trigger.clone());
+        } else {
+            self.inspector_trigger = format!("remote-{}-{}", self.group(p).owner, self.key(p));
+        }
+    }
 }
 
 pub fn key(s: &mut Pour, key: &Key, tx: &mut Tx) -> bool {
@@ -315,16 +343,8 @@ pub fn key(s: &mut Pour, key: &Key, tx: &mut Tx) -> bool {
         if s.selection == Some(p) {
             return true;
         }
-        if let Some(results) = &s.pictures.results {
-            if s.explorer().list {
-                let i = results.picks.iter().position(|&pick| pick == p).unwrap();
-                s.inspector_trigger = format!("entry-{i}");
-                tx.scroll_into_view(s.inspector_trigger.clone());
-            } else {
-                s.inspector_trigger = format!("remote-{}-{}", s.group(p).owner, s.key(p));
-            }
-        }
         s.show_pick(p, tx);
+        s.restore_picture_focus(tx);
         if s.lightbox {
             s.original = None;
             s.load_original(p);
@@ -418,13 +438,13 @@ fn hud(s: &Pour, k: Theme, w: f32, h: f32) -> El {
             .child(control("spatial-center", "Center", "Center", 64., Explorer::center))
             .child(el().size(1., 16.).fill(k.line))
             .child(
-                action("btn-minimap", if s.minimap { "Hide minimap" } else { "Show minimap" }, |s, _| s.minimap = !s.minimap)
-                    .a11y_selected(s.minimap)
+                action("btn-minimap", if s.show_minimap() { "Hide minimap" } else { "Show minimap" }, |s, _| s.toggle_minimap())
+                    .a11y_selected(s.show_minimap())
                     .size(48., 32.)
                     .radius(6.)
                     .hover_fill(k.tint)
                     .press_fill(k.pressed)
-                    .child(label("Map", "caption", if s.minimap { k.ink } else { k.soft }).a11y_hidden()),
+                    .child(label("Map", "caption", if s.show_minimap() { k.ink } else { k.soft }).a11y_hidden()),
             );
     }
     let toggle = if e.list { "Spatial" } else { "List" };
@@ -587,7 +607,7 @@ pub fn explore(s: &Pour, k: Theme, w: f32, h: f32, reduced: bool) -> El {
         canvas = canvas.child(tile.absolute(card.x, card.y));
     }
     let mut outer = outer.key(key).child(canvas).child(controls);
-    if s.minimap && s.bulk.is_none() {
+    if s.show_minimap() && s.bulk.is_none() {
         outer = outer.child(minimap(s, k, [w, h], aspect, reduced));
     }
     outer
