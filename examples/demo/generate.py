@@ -601,6 +601,36 @@ def quote_fixtures():
     ])
 
 
+def feed_fixture():
+    migrations = DEMO / "migrations"
+    image = migrations / "camera-study.jpg"
+    (migrations / "feed.xml").write_text(f"""<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <id>https://atelier.example/notebook/feed.xml</id>
+  <title>Atelier Notebook</title>
+  <updated>2025-07-01T12:00:00Z</updated>
+  <author><name>Atelier Notebook</name></author>
+  <link rel="self" href="https://atelier.example/notebook/feed.xml"/>
+  <entry>
+    <id>https://atelier.example/notebook/contact-sheet</id>
+    <title>Paper Weight Contact Sheet</title>
+    <updated>2025-07-01T12:00:00Z</updated>
+    <author><name>Materials Desk</name></author>
+    <link rel="alternate" href="https://atelier.example/notebook/contact-sheet"/>
+    <link rel="enclosure" href="{image.name}" type="image/jpeg" length="{image.stat().st_size}"/>
+    <summary>Compare the grain at the fold &amp; the flat edge.</summary>
+  </entry>
+  <entry>
+    <id>https://atelier.example/notebook/late-light</id>
+    <title>Late Light</title>
+    <updated>2025-06-30T17:30:00Z</updated>
+    <link rel="alternate" href="https://atelier.example/notebook/late-light"/>
+    <summary>Keep the narrow band of afternoon light in the frame.</summary>
+  </entry>
+</feed>
+""", encoding="utf-8")
+
+
 if __name__ == "__main__":
     editorial_pngs()
     editorial_svgs()
@@ -609,3 +639,4 @@ if __name__ == "__main__":
     migration_fixtures()
     camera_migrations()
     quote_fixtures()
+    feed_fixture()
