@@ -118,7 +118,7 @@ Folder import, the contact sheet, palette card, storyboard, both bundle operatio
 
 ## Offscreen Rune run
 
-The v1.7 Rune audit at commit `1b1f43c` measured **1.419 ms p50 and 3.360 ms p95** on a reindexed board of 4,096 saves. The dark Wall ran at 1280 × 800 and scale 1. The board held one real preview and 4,095 synthetic metadata entries with varying heights. The inspector confirmed 4,096 results before and after panning, camera movement and all 120 frame presentations.
+The v1.12 Rune audit for [#109](https://github.com/wlkr-si/pour/issues/109) (commit `e530560`) measured **0.687 ms p50 and 1.203 ms p95** on a reindexed board of 4,096 saves. The dark Wall ran at 1280 × 800 and scale 1. The board held one real preview and 4,095 synthetic metadata entries with varying heights. The inspector confirmed 4,096 results before and after panning, camera movement and all 120 frame presentations.
 
 ```sh
 (cd app && cargo build --locked --release -j 4)

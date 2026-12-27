@@ -81,6 +81,7 @@ name = f"pour-{version}-{host}.tar.gz"
 files = {
     "LICENSE": root / "LICENSE",
     "bin/pour": binary,
+    "skills/pour/SKILL.md": root / "skills/pour/SKILL.md",
     **{path.relative_to(root).as_posix(): path for path in (root / "web").rglob("*") if path.is_file()},
 }
 recipes = sorted((root / "recipes").glob("*.js"))
