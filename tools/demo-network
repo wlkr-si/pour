@@ -1910,6 +1910,80 @@ prove_v16() {
   done
 }
 
+require_lookbook_pdf() {
+  python3 - "$1" "$2" "$3" <<'PY' || die "Invalid lookbook PDF: $1"
+from pathlib import Path
+import re
+from sys import argv
+
+pdf = Path(argv[1]).read_bytes()
+pages, size = map(int, argv[2:])
+assert len(pdf) == size and pdf.startswith(b"%PDF-1.4\n")
+trailer = re.search(rb"\ntrailer\n.*\nstartxref\n(\d+)\n%%EOF\s*\Z", pdf)
+assert trailer is not None and pdf[int(trailer[1]):].startswith(b"xref\n")
+page_tree = re.search(rb"(?m)^<< /Type /Pages /Count (\d+)\b", pdf)
+assert page_tree is not None and int(page_tree[1]) == pages
+assert len(re.findall(rb"(?m)^<< /Type /Page\b.* /MediaBox \[0 0 612 792\]", pdf)) == pages
+PY
+}
+
+prove_v17() {
+  local matrix_board=editorial-objects book_board=mobile-onboarding-flow theme path receipt preview status=0
+  local matrix="$run/contrast-matrix.json"
+  pour atelier contrast "$matrix_board" > "$matrix"
+  require_json '.swatches as $swatches | .pairs as $pairs | .best_pair as $best |
+    .board == $board and .changed == false and .dry_run == false and
+    ($swatches | length) == 8 and ($swatches | unique | length) == 8 and
+    ($swatches[-2:] == ["#F5F4F1", "#181817"]) and
+    all($swatches[]; test("^#[0-9A-Fa-f]{6}$")) and
+    ([$pairs[] | [.bg, .fg]] | sort) ==
+      ([$swatches[] as $bg | $swatches[] | select(. != $bg) | [$bg, .]] | sort) and
+    all($pairs[]; (.ratio | type) == "number" and .ratio >= 1 and .ratio <= 21 and
+      .grade == (if .ratio >= 7 then "AAA" elif .ratio >= 4.5 then "AA"
+        elif .ratio >= 3 then "AA Large" else "Fail" end)) and
+    .aa_count == ([$pairs[] | select(.ratio >= 4.5)] | length) and
+    .aaa_count == ([$pairs[] | select(.ratio >= 7)] | length) and
+    ($pairs | index($best)) != null and $best.ratio == ($pairs | map(.ratio) | max)' \
+    'Contrast matrix did not report every ordered pair with consistent WCAG grades' "$matrix" --arg board "$matrix_board"
+  for theme in dark light; do
+    path="$run/contrast-matrix-$theme.png"
+    receipt="$run/contrast-matrix-$theme.json"
+    pour atelier contrast "$matrix_board" --out "$path" --theme "$theme" > "$receipt"
+    require_json '. == ($matrix[0] + {changed:true, file:$file})' \
+      "The $theme contrast PNG did not preserve the matrix" "$receipt" --slurpfile matrix "$matrix" --arg file "$path"
+    require_png "$path" 1600 900
+
+    path="$run/lookbook-$theme.pdf"
+    preview="$run/lookbook-$theme-preview.json"
+    receipt="$run/lookbook-$theme.json"
+    pour mono export --pdf "$book_board" --out "$path" --theme "$theme" --dry-run > "$preview"
+    require_json '.changed == true and .dry_run == true and .board == $board and
+      .file == $file and .theme == $theme and .pages == 2 and .bytes > 0' \
+      "The $theme lookbook dry-run did not report both pages" "$preview" --arg board "$book_board" \
+      --arg file "$path" --arg theme "$theme"
+    [ ! -e "$path" ] || die "The $theme lookbook dry-run wrote a PDF."
+    pour mono export --pdf "$book_board" --out "$path" --theme "$theme" > "$receipt"
+    require_json '. == ($preview[0] + {dry_run:false})' \
+      "The $theme lookbook differs from its dry-run" "$receipt" --slurpfile preview "$preview"
+    require_lookbook_pdf "$path" "$(jq -er '.pages' "$receipt")" "$(jq -er '.bytes' "$receipt")"
+  done
+  if cmp -s "$run/contrast-matrix-dark.png" "$run/contrast-matrix-light.png"; then die 'Contrast PNG themes are identical.'; fi
+  if cmp -s "$run/lookbook-dark.pdf" "$run/lookbook-light.pdf"; then die 'Lookbook PDF themes are identical.'; fi
+
+  path="$run/lookbook-replace.pdf"
+  cp "$run/lookbook-dark.pdf" "$path"
+  POUR_HOME="$run/mono" "$binary" export --pdf "$book_board" --out "$path" --theme light --json \
+    > "$run/lookbook-refused.json" 2> "$run/logs/lookbook-refused.stderr" || status=$?
+  [ "$status" -eq 4 ] || die "Overwriting a PDF without --replace returned $status instead of 4."
+  require_json '.code == "refused" and .changed == false and (.message | contains("--replace"))' \
+    'PDF export did not explain the overwrite refusal' "$run/lookbook-refused.json"
+  cmp -s "$run/lookbook-dark.pdf" "$path" || die 'Refused PDF export changed the existing file.'
+  pour mono export --pdf "$book_board" --out "$path" --theme light --replace > "$run/lookbook-replaced.json"
+  require_json '. == ($light[0] + {file:$file})' 'PDF export did not report the replacement' \
+    "$run/lookbook-replaced.json" --slurpfile light "$run/lookbook-light.json" --arg file "$path"
+  cmp -s "$run/lookbook-light.pdf" "$path" || die 'Replacement does not match the light PDF export.'
+}
+
 prove_milestone() {
   local issue=$1 proof=$2 requirement name flag
   shift 2
@@ -2000,16 +2074,19 @@ else
   printf 'demo-network: verifying #78 CVD specimens and offline palette comparisons\n' >&2
   prove_v16
   printf '{"status":"passed"}\n' > "$run/issue-78.json"
+  printf 'demo-network: verifying #81 WCAG contrast matrices and print lookbooks\n' >&2
+  prove_v17
+  printf '{"status":"passed"}\n' > "$run/issue-81.json"
   jq -n --slurpfile diff "$run/issue-13.json" --slurpfile migration "$run/issue-14.json" \
     --slurpfile portability "$run/issue-15.json" --slurpfile curation "$run/issue-18.json" \
     --slurpfile v05 "$run/issue-24.json" --slurpfile v06 "$run/issue-28.json" --slurpfile recipes "$run/issue-32.json" \
     --slurpfile v07 "$run/issue-33.json" --slurpfile v08 "$run/issue-38.json" --slurpfile v09 "$run/issue-42.json" \
     --slurpfile v10 "$run/issue-46.json" --slurpfile v11 "$run/issue-50.json" --slurpfile v12 "$run/issue-55.json" \
     --slurpfile v13 "$run/issue-60.json" --slurpfile v14 "$run/issue-71.json" --slurpfile v15 "$run/issue-74.json" \
-    --slurpfile v16 "$run/issue-78.json" \
+    --slurpfile v16 "$run/issue-78.json" --slurpfile v17 "$run/issue-81.json" \
     '{"13": $diff[0], "14": $migration[0], "15": $portability[0], "18": $curation[0], "24": $v05[0],
       "28": $v06[0], "32": $recipes[0], "33": $v07[0], "38": $v08[0], "42": $v09[0], "46": $v10[0], "50": $v11[0],
-      "55": $v12[0], "60": $v13[0], "71": $v14[0], "74": $v15[0], "78": $v16[0]}' > "$run/milestones.json"
+      "55": $v12[0], "60": $v13[0], "71": $v14[0], "74": $v15[0], "78": $v16[0], "81": $v17[0]}' > "$run/milestones.json"
 fi
 pour atelier status > "$run/atelier-status.json"
 pour mono status > "$run/mono-status.json"

@@ -26,6 +26,7 @@ python3 -u - "$desktop" "$@" <<'PY'
 import json
 import os
 import random
+import re
 import signal
 import socket
 import sqlite3
@@ -273,6 +274,22 @@ for theme in ("dark", "light"):
         samples.append(seconds)
     print(f"CVD specimen {theme} render median {median(samples) * 1000:.3f} ms (1600 × 900, {len(sample)} saves)")
 
+matrix = run("contrast", "sample", "--json")[1]
+swatches = len(matrix["swatches"])
+pairs = len(matrix["pairs"])
+require(matrix["board"] == "sample" and not matrix["changed"] and swatches == 8 and
+        pairs == swatches * (swatches - 1), "Unexpected WCAG contrast matrix")
+for theme in ("dark", "light"):
+    samples = []
+    for i in range(10):
+        path = f"contrast-{theme}-{i}.png"
+        seconds, report = run("contrast", "sample", "--out", path, "--theme", theme, "--json")
+        require(report == dict(matrix, changed=True, file=path), f"Unexpected {theme} contrast matrix report")
+        check_png(path, 1600, 900)
+        samples.append(seconds)
+    print(f"Contrast matrix {theme} render median {median(samples) * 1000:.3f} ms "
+          f"(1600 × 900, {len(sample)} saves, {pairs} pairs)")
+
 seconds, report = run("palette-diff", "gallery", "sample", "--json", repeats=10)
 require(report["board_a"] == "gallery" and report["board_b"] == "sample" and not report["changed"] and
         report["distance"] > 0 and 0 <= report["similarity"] < 1 and
@@ -303,6 +320,21 @@ for theme in ("dark", "light"):
         samples.append(seconds)
     print(f"Single-file HTML {theme} export median {median(samples) * 1000:.3f} ms "
           f"({len(sample)} saves, 1 flow, {report['bytes']} bytes)")
+
+for theme in ("light", "dark"):
+    samples = []
+    for i in range(10):
+        path = f"lookbook-{theme}-{i}.pdf"
+        seconds, report = run("export", "--pdf", "sample", "--out", path, "--theme", theme, "--json")
+        pdf = Path(path).read_bytes()
+        require(report == dict(changed=True, dry_run=False, board="sample", file=path, theme=theme,
+                               pages=7, bytes=len(pdf)) and
+                pdf.startswith(b"%PDF-1.4\n") and b"\nxref\n" in pdf and pdf.rstrip().endswith(b"%%EOF") and
+                len(re.findall(rb"(?m)^<< /Type /Page\b", pdf)) == report["pages"],
+                f"Incomplete {theme} lookbook PDF")
+        samples.append(seconds)
+    print(f"Lookbook PDF {theme} export median {median(samples) * 1000:.3f} ms "
+          f"({len(sample)} saves, 1 flow, {report['pages']} pages, {report['bytes']} bytes)")
 
 tokens = {
     "colors": ["#F3F2EF", "#FEFEFC", "#17181B", "#5F626B", "#D7D8D6", "#D5EE66"],

@@ -9,7 +9,7 @@ pour describe
 pour skill
 ```
 
-Each entry in `describe.commands` contains `name`, `request`, `flags` and `mutates`. The rest of the response contains `name`, `version`, `pages`, `socket_aliases`, `request`, `error`, `error_codes`, `exit_codes` and `mcp`. The four `export` forms and the two `save` forms have separate entries.
+Each entry in `describe.commands` contains `name`, `request`, `flags` and `mutates`. The rest of the response contains `name`, `version`, `pages`, `socket_aliases`, `request`, `error`, `error_codes`, `exit_codes` and `mcp`. The five `export` forms and the two `save` forms have separate entries.
 
 - `--json` requests compact JSON. Errors also go to stdout as `{"code":"usage","message":"…","changed":false}`. `watch` emits multiple JSON lines, servers emit a startup receipt and `mcp` uses its own stdio protocol. `skill` without `--json` prints Markdown. A token export without `--out`, `--json` or `--dry-run` prints the token text directly.
 - `--dry-run` previews the supported mutating commands. A response with `dry_run: true` can report `changed: true` when the operation would make a change. Network-backed previews can still fetch input.
@@ -85,6 +85,7 @@ pour similar ITEM_ID [--board SLUG] [--tag TAG]
 pour harmony HEX_OR_BOARD [--scheme complementary|analogous|triadic|split|ramp] [--board SLUG]
 pour palette (BOARD [--cvd] | IMAGE) [--count 5..8] [--out FILE.png] [--theme light|dark] [--replace]
 pour palette-diff BOARD_A BOARD_B [--dry-run]
+pour contrast BOARD [--out FILE.png] [--theme dark|light] [--replace] [--dry-run]
 pour cluster BOARD [--groups 3..6] [--by color|visual] [--apply-sections] [--replace] [--dry-run]
 pour related BOARD [--include-following] [--limit N]
 ```
@@ -98,6 +99,10 @@ pour related BOARD [--include-following] [--limit N]
 `palette BOARD --cvd` accepts a local or smart board. It returns four aligned arrays, `normal`, `protanopia`, `deuteranopia` and `tritanopia`, with `hex`, `ink` and `contrast_ink` for each swatch. The three simulated rows use full-severity Machado transforms. `collisions` lists pairs whose OkLab distance drops from at least 0.08 to below 0.05, and `collision_count` counts those entries. Each entry gives the `mode`, original hex values (`a_hex` and `b_hex`), simulated hex values (`sim_a` and `sim_b`) and the two distances (`normal_delta` and `sim_delta`). Add `--out FILE.png` to write the four-row 1600 × 900 specimen in either theme. The export response includes `file`, `width` and `height`. Use `--dry-run` to preview the export and `--replace` to overwrite an existing file.
 
 `palette-diff` compares the visible swatches in two local, smart or cached followed boards. Use `@handle/slug` for a board in the follow cache. The comparison works offline and returns `board_a`, `board_b`, `changed: false` and `dry_run`. `distance` averages the nearest-swatch OkLab distances in both directions. `similarity` is 1 at distance 0 and falls to 0 at distance 0.5. `delta_l`, `delta_c` and `delta_warm_share` report board B minus board A with each visible swatch weighted equally. `shared_moods` lists the moods in both palettes. `pairs` and `reverse_pairs` give each direction's nearest matches as `from_hex`, `to_hex` and `delta_oklab`.
+
+`contrast` uses up to six swatches from a local or smart board and adds Paper (`#F5F4F1`) and Obsidian (`#181817`). Its WCAG 2.1 report returns `board`, `changed`, `dry_run`, `swatches`, `pairs`, `aa_count`, `aaa_count` and `best_pair`. Each ordered pair contains `bg`, `fg`, `ratio` and `grade`. A ratio of 7 or higher earns `AAA`, 4.5 or higher earns `AA`, and 3 or higher earns `AA Large`. Lower ratios earn `Fail`. Both directions count separately, and `aa_count` includes AAA. `best_pair` gives a highest-ratio pair.
+
+Add `--out FILE.png` to render the 1600 × 900 matrix. The response adds `file`. The default theme is light. The poster labels large-text-only pairs `AA+` and failing pairs with a dash. Use `--dry-run` to return the report without writing the PNG and `--replace` to overwrite an existing file.
 
 `cluster` groups saves deterministically by OkLab color or visual dHash. It defaults to four groups by color and caps the number of groups at the number of saves. The response contains `changed`, `dry_run`, `assigned` (the number of section assignments) and `clusters`. Each cluster has `label`, `mood`, a lead swatch `hex`, up to three top `tags`, `count` and `items` (save IDs). Use `--apply-sections --dry-run` to preview section names and counts. Applying requires a regular board and fills empty sections. Add `--replace` with `--apply-sections` to include saves that already have sections.
 
@@ -192,6 +197,7 @@ A `.pourpack` bundle transfers one board. Import uses a private destination boar
 ```text
 pour audit BOARD [--dry-run]
 pour export --single-file BOARD --out FILE.html [--theme light|dark] [--replace] [--dry-run]
+pour export --pdf BOARD --out FILE.pdf [--theme light|dark] [--replace] [--dry-run]
 pour font FILE.ttf|FILE.otf
 ```
 
@@ -200,6 +206,8 @@ pour font FILE.ttf|FILE.otf
 `palette_checks` lists each distinct swatch with its contrast against Paper and Obsidian, AA and AAA flags for both, and the best `ink` and its contrast ratio. `findings` entries contain `code`, `severity`, `target` and `message`. Findings cover contrast, similar swatches, missing reference metadata, incomplete style guides and broken or incomplete flow steps.
 
 `export --single-file` writes one self-contained HTML file with inline styles, PNG previews, notes, style-guide cards and flow steps. Open it locally in a browser. The theme defaults to `light`, and the file is limited to 32 MB. The response returns `changed`, `dry_run`, `board`, `file`, `theme`, `items`, `flows` and `bytes`. Use `--dry-run` to check the contents count and size before writing and `--replace` to overwrite an existing file. Review private previews, notes and captions before sharing the HTML.
+
+`export --pdf` writes a PDF 1.4 lookbook on US Letter pages with a board palette, saved previews, quotes and flow storyboards. The theme defaults to `light`. The export is limited to 12 pages and 32 MB and can include private board content. The response returns `changed`, `dry_run`, `board`, `file`, `theme`, `pages` and `bytes`. Use `--dry-run` to render and measure the lookbook without writing it. An existing output is refused with exit code 4 unless you supply `--replace`.
 
 `font` inspects a local TrueType or OpenType file up to 16 MB and can run without a library. The response includes `format`, family and style names, `version`, license and copyright text when present, `weight_class`, `width_class`, `italic`, `bold`, `regular`, `glyphs`, `bytes` and `tables` (table tags). Invalid or truncated font data returns `refused` with exit code 4.
 
@@ -298,7 +306,7 @@ Open a new connection for each request. Send one UTF-8 JSON object with a newlin
 
 The reply is one newline-terminated JSON object with the command's result, such as `{"events":[]}`, or a problem with `code`, `message` and `changed`. The daemon limits requests to 64,000,000 bytes and uses a three-second read timeout. `pour stop` sends the literal `{"args":["stop"]}` frame and receives `{"running":false,"changed":true}`.
 
-Supported command groups are `status`, `history`, `trash list`, `profile`, `snapshot`, `sheet`, `portfolio`, `diff`, `board` (including `board edit`), `dedupe`, `doctor`, `tag`, `section`, `palette`, `palette-diff`, `harmony`, `cluster`, `related`, `stats`, `audit`, `verify-node`, `move`, `copy`, `bundle create`, `export --tokens`, `export --single-file`, `save`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search`, `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. The aliases accept the same arguments as the following forms.
+Supported command groups are `status`, `history`, `trash list`, `profile`, `snapshot`, `sheet`, `portfolio`, `diff`, `board` (including `board edit`), `dedupe`, `doctor`, `tag`, `section`, `palette`, `palette-diff`, `contrast`, `harmony`, `cluster`, `related`, `stats`, `audit`, `verify-node`, `move`, `copy`, `bundle create`, `export --tokens`, `export --single-file`, `export --pdf`, `save`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search`, `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. The aliases accept the same arguments as the following forms.
 
 | Socket alias | Command |
 | --- | --- |
@@ -317,7 +325,7 @@ Supported command groups are `status`, `history`, `trash list`, `profile`, `snap
 pour mcp
 ```
 
-Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tool array as `pour describe --json` under `mcp.tools`. The table covers all 59 v1.6 tools.
+Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tool array as `pour describe --json` under `mcp.tools`. The table covers all 61 v1.7 tools.
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"library_history","arguments":{"board":"studio","limit":10}}}
@@ -335,6 +343,8 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `groups`, `l
 | `list_boards` | — | `board` | Get board summaries or resolve one board. |
 | `edit_board` | `board` | `title`, `description`, `tags`, `rename`, `dry_run` | Edit a board's metadata or rename its slug. See [Library and boards](#library-and-boards). |
 | `audit_board` | `board` | `dry_run` | [Audit a board](#board-audits-and-offline-handoff) for contrast, similar swatches, reference metadata and flow integrity. |
+| `contrast_matrix` | `board` | `out`, `theme`, `replace`, `dry_run` | Grade [foreground and background pairs](#searching-and-visual-intelligence) and optionally render a 1600 × 900 matrix PNG. |
+| `export_board_pdf` | `board`, `out` | `theme`, `replace`, `dry_run` | Write a [US Letter PDF lookbook](#board-audits-and-offline-handoff) with previews, quotes and flow storyboards. |
 | `export_single_file_board` | `board`, `out` | `theme`, `replace`, `dry_run` | Write one [offline HTML file](#board-audits-and-offline-handoff) with embedded previews, notes and flows. |
 | `inspect_font` | `path` | — | Read [font metadata and table tags](#board-audits-and-offline-handoff) from a local TrueType or OpenType file. |
 | `export_markdown_vault` | `out` | `board`, `dry_run` | Write a [Markdown vault](#markdown-vaults) to a new or empty directory. |
@@ -391,7 +401,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `groups`, `l
 
 The search tools return `total` and `results`, with at most 20 returned hits by default. An explicit `search_saves.limit` applies before `total` is calculated. `dedupe` returns `clusters` of references with `board`, `id` and `title`. `list_boards` without `board` gives summaries with `slug`, `title`, `visibility`, `cover_item_id`, `items`, `flows` and `smart` when applicable. `repour` returns a board summary.
 
-The history, harmony, cluster, related, stats, palette simulation, palette diff, backup, board edit, audit, single-file HTML export, font inspection, vault export, batch save, copy, trash, portfolio and Starter Pack tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
+The history, harmony, cluster, related, stats, palette simulation, palette diff, backup, board edit, audit, contrast matrix, PDF export, single-file HTML export, font inspection, vault export, batch save, copy, trash, portfolio and Starter Pack tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
 
 ## Environment variables
 

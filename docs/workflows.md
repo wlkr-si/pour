@@ -270,3 +270,25 @@ pour palette-diff cobalt-study vermilion-study --json | jq '{similarity, distanc
 ```
 
 Review the four rows in each PNG. The diff reports how close the palettes are, along with changes in lightness, chroma and warm-color share from the first board to the second. For a followed board, use its cached `@handle/slug` reference to compare offline.
+
+## 10. WCAG Contrast Matrix & Print PDF Lookbook
+
+Use a private board in the disposable library. Read `best_pair` to find the highest-contrast foreground and background. Each direction counts separately, and the AA count includes AAA. The PNGs mark large-text-only pairs as `AA+`.
+
+```sh
+export POUR_HOME="$work/library"
+pour board create print-lookbook --title "Print lookbook" --visibility private
+pour import examples/demo/assets/editorial-objects --from folder --board print-lookbook
+pour note "Compare the neutral grounds and colored accents." --board print-lookbook
+pour contrast print-lookbook --json | jq '{swatches, aa_count, aaa_count, best_pair}'
+pour contrast print-lookbook --out "$work/contrast-dark.png" --theme dark --json
+pour contrast print-lookbook --out "$work/contrast-light.png" --theme light --json
+```
+
+Check `pages` and `bytes` in the dry-run before writing. Review the US Letter PDF before sharing because it includes previews and quotes from the private board. If you regenerate an existing file, pass `--replace`.
+
+```sh
+pour export --pdf print-lookbook --out "$work/lookbook-light.pdf" --theme light --dry-run --json
+pour export --pdf print-lookbook --out "$work/lookbook-light.pdf" --theme light --json
+pour export --pdf print-lookbook --out "$work/lookbook-dark.pdf" --theme dark --json
+```
