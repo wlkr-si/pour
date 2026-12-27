@@ -93,7 +93,7 @@ pub fn parse(argv: Vec<str>) -> Args fails { Problem } {
                 i += 1
             },
             "--require-private" => {
-                if !["save","note","styleguide","import","repour","clip-url","copy","move"].any({ cmd => cmd == a.word(0) }) { fail usage("Unknown option $v") }
+                if !["save","note","styleguide","import","repour","clip-url","copy","move","copy_save","move_item"].any({ cmd => cmd == a.word(0) }) { fail usage("Unknown option $v") }
                 a.opts.insert(v.clone(),"true")
             },
             "--public" => a.opts.insert("--public","true"),
@@ -111,6 +111,12 @@ pub fn parse(argv: Vec<str>) -> Args fails { Problem } {
                     i += 1
                 }
             }
+        }
+    }
+    if a.word(0) == "board" && a.word(1) == "publish" {
+        let targets = [flag.clone() for flag in argv if flag == "--visibility"]
+        if a.words.len() != 3 || targets.len() > 1 || a.yes || !a.steps.is_empty() || a.opts.keys_view().any({ k => k != "--visibility" && k != "--if-revision" }) {
+            fail usage("Use board publish SLUG [--visibility private|unlisted|public] [--if-revision REVISION]")
         }
     }
     if a.word(0) == "export" && a.opts.contains("--static") {

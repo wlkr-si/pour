@@ -129,10 +129,17 @@ pub fn wait_for(socket: str, expected: bool) needs { World } fails { Problem, st
     fail failed("Timed out waiting for socket")
 }
 
+priv fn prepare_daemon(root: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let _ = config(root)?
+    let dir = "$root/run"
+    if !present(dir,true)? { std.sys.Fs.create_dir_mode(dir,448)? }
+    let _ = present("$dir/daemon.lock",false)?
+}
+
 pub fn start(root: str) -> bool needs { World } fails { Problem, std.sys.IoError } {
+    prepare_daemon(root)?
     let path = "$root/run/pour.sock"
     if online(path) { return false }
-    let _ = config(root)?
     let child = launch(std.sys.Process.self_path()?,["daemon"],"",std.sys.Fs.resolve(root)?)?
     let ready: Option<()> = try wait_for(path,true)
     if ready.is_none() {
@@ -156,7 +163,7 @@ pub fn daemon(root: str, a: Args) -> str needs { World } fails { Problem, std.sy
     let running = online("$root/run/pour.sock")
     if a.dry { return reply((op != "stop") != running,true,"running",std.json.encode(running)) }
     if op == "daemon" {
-        let _ = config(root)?
+        prepare_daemon(root)?
         return std.sys.Fs.with_lock("$root/run/daemon.lock",.ExclusiveNonBlocking,|| -> str { listen(root)? })?
     }
     let changed = if op == "start" { start(root)? } else { stop(root)? }
