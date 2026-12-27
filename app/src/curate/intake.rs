@@ -2,7 +2,7 @@ use crate::{
     Dialog, Pour,
     brand::{Theme, label},
     flows::NewFlow,
-    library,
+    library, references,
     view::{button, composer, link},
 };
 use rune::{El, Pixels, ScrollSpec, SurfaceFit, TextEdit, Tx, col, el, row};
@@ -103,18 +103,36 @@ impl Pour {
             self.message = "Choose local files with absolute UTF-8 paths, without line breaks or trailing spaces.".into();
             return;
         }
-        if let [path] = paths
-            && crate::references::is_export(path)
-        {
-            self.import_file(path);
+        if !paths.iter().any(|p| references::is_json(p)) {
+            self.review_images(paths, tx);
             return;
         }
+        let paths = paths.to_vec();
+        let context = (self.dialog, self.page, self.board);
+        let handle = self.handle.clone();
+        self.busy = true;
+        std::thread::spawn(move || {
+            let saved = paths.iter().any(|p| references::is_export(p));
+            handle.update(move |s, tx| {
+                s.busy = false;
+                tx.instant();
+                if (s.dialog, s.page, s.board) != context {
+                    return;
+                }
+                if !saved {
+                    s.review_images(&paths, tx);
+                } else if let [path] = paths.as_slice() {
+                    s.import_file(path);
+                } else {
+                    s.message = "Open the web export separately from your images.".into();
+                }
+            });
+        });
+    }
+
+    fn review_images(&mut self, paths: &[PathBuf], tx: &mut Tx) {
         if self.read_only() {
             self.message = "Smart boards are read-only. Choose an original board.".into();
-            return;
-        }
-        if paths.iter().any(|p| crate::references::is_export(p)) {
-            self.message = "Open the web export separately from your images.".into();
             return;
         }
         if self.dialog.is_none() {

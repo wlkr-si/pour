@@ -55,11 +55,27 @@ pub struct Review {
     file: Option<(PathBuf, Vec<u8>)>,
 }
 
+#[derive(Deserialize)]
+struct SavedExport {
+    format: String,
+    version: u64,
+    #[serde(rename = "boards")]
+    _boards: Vec<serde::de::IgnoredAny>,
+}
+
+pub fn is_json(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+}
+
 pub fn is_export(path: &Path) -> bool {
-    path.file_name().and_then(|v| v.to_str()).is_some_and(|name| {
-        let name = name.to_ascii_lowercase();
-        name.starts_with("pour-references") && name.ends_with(".json")
-    })
+    if !is_json(path) {
+        return false;
+    }
+    if path.file_name().and_then(|v| v.to_str()).is_some_and(|name| name.to_ascii_lowercase().starts_with("pour-references")) {
+        return true;
+    }
+    read(path)
+        .is_ok_and(|bytes| serde_json::from_slice::<SavedExport>(&bytes).is_ok_and(|file| file.format == "pour-references" && file.version == 1))
 }
 
 fn read(path: &Path) -> Result<Vec<u8>, String> {
