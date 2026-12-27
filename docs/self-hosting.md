@@ -41,11 +41,11 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now pour-node
 ```
 
-The [node unit](../deploy/systemd/pour-node.service) runs as a dynamic user with `POUR_HOME=/var/lib/pour-node`. Keep the release layout intact with `web/`, `engine/` and `recipes/` beside `bin/`. The release includes all nine [served web assets](architecture.md#clients-and-assets) for the creator node and registry. Restart the service after installing a newer release.
+The [node unit](../deploy/systemd/pour-node.service) sets `DynamicUser=true`, `StateDirectory=pour-node`, `StateDirectoryMode=0700` and `POUR_HOME=/var/lib/pour-node`. Keep the release layout intact with `web/`, `engine/` and `recipes/` beside `bin/`. The release includes all nine [served web assets](architecture.md#clients-and-assets) for the creator node and registry. Restart the service after installing a newer release. See the [systemd hardening settings](security.md#production-registry-checklist) shared by both units.
 
-Copy the creator block from [the Caddyfile](../deploy/Caddyfile) and set its hostname. Point DNS at the server and allow inbound TCP 80 and 443 for Caddy. The service binds to `127.0.0.1:4190`. Caddy terminates HTTPS, returns 404 for `/api/*` before proxying and sets immutable caching on successful media responses.
+Copy the creator block from [the Caddyfile](../deploy/Caddyfile) and set its hostname. Point DNS at the server and allow inbound TCP 80 and 443 for Caddy. The service binds to `127.0.0.1:4190`. Caddy terminates HTTPS and returns an empty HTTP 404 for `/api/*` before proxying. It sets `Cache-Control: public, max-age=31536000, immutable` on HTTP 200, 206 and 304 responses under `/blobs/*` and `/thumbs/*`. The node supplies `X-Content-Type-Options: nosniff` and applies `Content-Security-Policy: sandbox; default-src 'none'` to originals.
 
-Successful live GETs for public manifests, board data, media, Atom, contact sheets, Taste Cards and oEmbed return `Access-Control-Allow-Origin: *` without `Access-Control-Allow-Credentials`. Keep the [Clipper](clipper.md) on a separate local library listener. Its loopback API checks Host and origin and requires the local bearer token for reads and writes. Its routes are outside the public CORS policy.
+Successful live GETs for public manifests, board data, media, Atom, social cards, contact sheets, Taste Cards and oEmbed return `Access-Control-Allow-Origin: *` without `Access-Control-Allow-Credentials`. Keep the [Clipper](clipper.md) on a separate local library listener. Its loopback API checks Host and origin and requires the local bearer token for reads and writes.
 
 ```sh
 sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
@@ -71,9 +71,9 @@ Publish the boards and set the profile in the publishing library first. Export i
 pour export --static public --strip-exif --with-sheets
 ```
 
-`--strip-exif` clears camera fields in board records, removes JPEG APP1 and APP13 metadata from exported copies and recalculates affected hashes. `--with-sheets` writes board contact sheets at `/b/<board>/sheet.png`, includes Taste Cards and advertises `"sheets": true` in `/.well-known/pour.json`. Static nodes serve those files directly. oEmbed requires a live node.
+`--strip-exif` clears camera fields in board records, removes JPEG APP1 and APP13 metadata from exported copies and recalculates affected hashes. `--with-sheets` writes board contact sheets at `/b/<board>/sheet.png` and board Taste Cards at `/b/<board>/taste.png`. It writes `/taste.png` when the export has at least one public board and advertises `"sheets": true` in `/.well-known/pour.json`. Static nodes serve those files directly. oEmbed requires a live node.
 
-Deploy at the site root and preserve `.well-known/pour.json`. The site's HTTPS origin must match the library's `--node-url`. The export's `_headers` file supplies wildcard CORS for manifests, profiles, board files, blobs and thumbnails, sets PNG content type on thumbnails and applies security headers to blobs. Check the deployed responses and configure equivalent headers where the host ignores `_headers`.
+Deploy at the site root and preserve `.well-known/pour.json`. The site's HTTPS origin must match the library's `--node-url`. The export's `_headers` file supplies wildcard CORS for manifests, profiles, board files, blobs and thumbnails, sets PNG content type on thumbnails and applies security headers to blobs. Configure a content type for each extensionless original based on the item's `mime`. Check the deployed responses and configure equivalent headers where the host ignores `_headers`.
 
 - **GitHub Pages.** Put a separate, public-only Pour library in `library/` of the publishing repository. Copy [the workflow](../deploy/github-pages/pour-publish.yml) to `.github/workflows/pour-publish.yml` and set **Settings → Pages → Source** to **GitHub Actions**. Use a root user or organization site or a custom domain so the protocol's root-relative paths resolve. Run **Publish Pour node** from **Actions**. Set the optional repository variable `POUR_VERSION` to pin the CLI release.
 - **Cloudflare Pages.** Create a Pages Direct Upload project, keep `_headers` in the export and deploy with `npx wrangler pages deploy public --project-name pour-library`.
@@ -114,9 +114,9 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now pour-registry
 ```
 
-The [registry unit](../deploy/systemd/pour-registry.service) requires the Clerk settings before startup and binds to `127.0.0.1:4191` with `POUR_TRUST_PROXY=1`. Add the registry block from [the Caddyfile](../deploy/Caddyfile). Its proxy preserves the registry's own `/api/*` routes and replaces incoming `X-Forwarded-For` with the direct client address for rate limiting. Keep the backend port private. For a custom hostname, update the Caddy site, `POUR_REGISTRY` and Clerk origin together.
+The [registry unit](../deploy/systemd/pour-registry.service) sets `DynamicUser=true`, `StateDirectory=pour-registry`, `StateDirectoryMode=0700`, `POUR_HOME=/var/lib/pour-registry` and `POUR_TRUST_PROXY=1`. Its startup check requires nonempty `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `CLERK_JWKS_URL` and `POUR_REGISTRY` from `/etc/pour/registry.env`. It binds to `127.0.0.1:4191`. Add the registry block from [the Caddyfile](../deploy/Caddyfile). It forwards the registry's `/api/*` routes and overwrites `X-Forwarded-For` with `{remote_host}` for rate limiting. Keep the backend port private. For a custom hostname, update the Caddy site, `POUR_REGISTRY` and Clerk origin together.
 
-Validate and reload Caddy as for the creator node. Check `/api/config` for the Clerk publishable key and `/install` for the installer. The service loads `engine/clerk/verify.mjs` from the release. To move it, set `POUR_CLERK_ADAPTER` in `/etc/pour/registry.env` and install its locked dependencies beside it. See the [production checklist](security.md#production-registry-checklist).
+Validate and reload Caddy as for the creator node. Check `/api/config` for the Clerk publishable key, `/claim` for the claim page and `/@gallery` for the handle viewer. Caddy serves `/usr/local/share/pour/install.sh` at `/install` with `Content-Type: text/plain; charset=utf-8`. The service loads `engine/clerk/verify.mjs` from the release. To move it, set `POUR_CLERK_ADAPTER` in `/etc/pour/registry.env` and install its locked dependencies beside it. See the [production checklist](security.md#production-registry-checklist).
 
 ### Claim and refresh a handle
 
