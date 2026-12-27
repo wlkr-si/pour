@@ -106,29 +106,57 @@ function guideCSS({styleguide, roles}) {
   for (const role of ["display", "body", "mono"]) {
     if (roles[role]) lines.push("  --font-" + role + ": " + roles[role].replaceAll("<", "\\3c ") + ";")
   }
+  numbered("text", sortedSizes(styleguide.type_scale))
   numbered("space", sortedSizes(styleguide.spacing))
   numbered("radius", sortedSizes(styleguide.radii))
   return lines.join("\n") + "\n}\n"
 }
-let cssTimer
-$("copy-css").onclick = async () => {
-  const button = $("copy-css")
-  clearTimeout(cssTimer)
-  try {
-    await navigator.clipboard.writeText(guideCSS(guidePreview))
-    button.textContent = "Copied CSS"
-  } catch {
-    button.textContent = "Copy failed"
+function guideDTCG({styleguide, typography}) {
+  const tokens = {}
+  function add(group, key, $type, $value) {
+    tokens[group] ||= {}
+    tokens[group][key] = {$type, $value}
   }
-  cssTimer = setTimeout(() => { button.textContent = "Copy CSS" }, 1800)
+  function dimension(group, key, value) {
+    if (/^\d+(?:\.\d+)?px$/.test(value)) add(group, key, "dimension", {value:parseFloat(value), unit:"px"})
+    else add(group, key, "string", value)
+  }
+  selectedColors().forEach((hex, index) => add("color", index + 1, "color", hex))
+  for (const [role, {family, size, weight}] of typography) {
+    const key = role.toLowerCase()
+    add("font", key, "fontFamily", firstFamily(family))
+    dimension("fontSize", key, size)
+    add("fontWeight", key, "fontWeight", weight)
+  }
+  const otherSizes = styleguide.type_scale.filter(size => !typography.some(([, sample]) => sample.size === size))
+  for (const [group, values] of [["text", otherSizes], ["spacing", styleguide.spacing], ["radius", styleguide.radii]]) {
+    sortedSizes(values).forEach((value, index) => dimension(group, group + "-pour-" + (index + 1), value))
+  }
+  return JSON.stringify(tokens, null, 2)
 }
+function bindCopy(button, format, success) {
+  const label = button.textContent
+  let timer
+  button.onclick = async () => {
+    clearTimeout(timer)
+    try {
+      await navigator.clipboard.writeText(format(guidePreview))
+      button.textContent = success
+    } catch {
+      button.textContent = "Copy failed"
+    }
+    timer = setTimeout(() => { button.textContent = label }, 1800)
+  }
+}
+bindCopy($("copy-css"), guideCSS, "Copied CSS")
+bindCopy($("copy-dtcg"), guideDTCG, "Copied")
 function updateGuide() {
   const count = selectedColors().length
   if (guidePreview) $("guide-status").textContent = count + " of " + guidePreview.styleguide.colors.length + " colors"
   $("guide").disabled = !$("board").value || inspecting || Boolean(guidePreview && !count)
-  $("copy-css").disabled = inspecting || !count
+  $("copy-dtcg").disabled = $("copy-css").disabled = inspecting || !count
 }
-function renderGuide({styleguide, roles}) {
+function renderGuide({styleguide, typography}) {
   for (const hex of styleguide.colors) {
     const choice = document.createElement("div")
     const input = document.createElement("input")
@@ -154,9 +182,18 @@ function renderGuide({styleguide, roles}) {
     detail.title = value
     $("guide-tokens").append(term, detail)
   }
-  token("Display", firstFamily(roles.display))
-  token("Body", firstFamily(roles.body))
-  token("Mono", firstFamily(roles.mono))
+  for (const [role, {family, size, weight}] of typography) {
+    const row = $("guide-scale").insertRow()
+    const heading = document.createElement("th")
+    heading.scope = "row"
+    heading.textContent = role
+    row.append(heading)
+    const font = row.insertCell()
+    font.textContent = firstFamily(family)
+    font.title = family
+    row.insertCell().textContent = size
+    row.insertCell().textContent = weight
+  }
   for (const [label, key] of [["Type scale", "type_scale"], ["Spacing", "spacing"], ["Radius", "radii"]]) {
     token(label, sortedSizes(styleguide[key]).join("  ·  "))
   }

@@ -125,9 +125,17 @@ section { padding-top: 16px }
   transform: translateY(-1px) rotate(45deg);
 }
 #guide-colors input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px }
+#guide-type { border-collapse: collapse; font-size: 12px; line-height: 20px; text-align: left; font-variant-numeric: tabular-nums }
+#guide-type th, #guide-type td { padding: 0; font-weight: 400 }
+#guide-type thead { color: var(--text-secondary); border-bottom: 1px solid var(--line-hairline) }
+#guide-type tbody th { width: 60px; color: var(--text-secondary) }
+#guide-type tbody td:first-of-type { max-width: 110px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500 }
+#guide-type tr > :nth-last-child(-n+2) { text-align: right }
+#guide-actions { display: grid; grid-template-columns: 106px 80px 1fr; gap: 4px }
+#guide-actions button { padding-inline: 2px; font-size: 12px }
 #guide-tokens { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 4px 8px; margin: 0 0 4px }
 #guide-tokens dd { color: var(--text-primary); margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-#copy-css { flex: 0 0 116px; border: 1px solid var(--line-strong); padding-inline: 8px }
+#copy-css, #copy-dtcg { border: 1px solid var(--line-strong) }
 #clipped-earlier { display: flex; align-items: center; gap: 6px; color: var(--success); font-size: 12px; line-height: 16px; white-space: nowrap }
 #clipped-earlier::before {
   content: "";

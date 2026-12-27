@@ -1,8 +1,8 @@
 function extractStyles(preview) {
   const groups = preview ? ["colors", "fonts"] : ["colors", "fonts", "type_scale", "radii", "shadows", "spacing"]
   const values = Object.fromEntries(groups.map(name => [name, new Map()]))
-  const roles = {display:"", body:"", mono:""}
-  let largestHeading = 0
+  const headings = {}
+  let body, mono, fallback
   function count(group, value) {
     if (!value || value === "none" || value === "normal" || value === "0px") return
     const map = values[group]
@@ -26,12 +26,15 @@ function extractStyles(preview) {
     color(style.color)
     color(style.backgroundColor)
     if (preview) continue
-    if (element.matches("h1,h2,h3,h4,h5,h6,[role=heading]") && parseFloat(style.fontSize) > largestHeading) {
-      roles.display = style.fontFamily
-      largestHeading = parseFloat(style.fontSize)
+    const sample = {family:style.fontFamily, size:style.fontSize, weight:Number(style.fontWeight)}
+    fallback ||= sample
+    if (element.matches("h1,h2,h3,h4,h5,h6,[role=heading]")) {
+      const level = element.getAttribute("aria-level") || element.localName.slice(1)
+      const name = /^[1-6]$/.test(level) ? "H" + level : "Heading"
+      if (!headings[name] || parseFloat(sample.size) > parseFloat(headings[name].size)) headings[name] = sample
     }
-    if (!roles.body && element.matches("p,li,article")) roles.body = style.fontFamily
-    if (!roles.mono && (element.matches("code,pre,kbd,samp") || /monospace|\bmono\b/i.test(style.fontFamily))) roles.mono = style.fontFamily
+    if (element.matches("p,li")) body ||= sample
+    if (element.matches("code,pre,kbd,samp") || /monospace|\bmono\b/i.test(style.fontFamily)) mono ||= sample
     count("type_scale", style.fontSize)
     count("radii", style.borderRadius)
     count("shadows", style.boxShadow)
@@ -43,6 +46,12 @@ function extractStyles(preview) {
     name, [...counts].sort((a,b) => b[1] - a[1]).slice(0, preview ? (name === "colors" ? 6 : 1) : 32).map(([value]) => value)
   ]))
   if (preview) return styles
-  roles.body ||= styles.fonts[0] || ""
-  return {styleguide:styles, roles}
+  const scale = Object.entries(headings)
+    .sort((a, b) => parseFloat(b[1].size) - parseFloat(a[1].size))
+  const display = scale[0]?.[1].family
+  body ||= fallback
+  if (body) scale.push(["Body", body])
+  if (mono) scale.push(["Mono", mono])
+  const roles = {display, body:body?.family, mono:mono?.family}
+  return {styleguide:styles, roles, typography:scale}
 }
