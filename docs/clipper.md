@@ -21,12 +21,14 @@ On macOS, use Option for Alt. If your browser leaves a shortcut unassigned, set 
 - **Pick element / region.** Hover to see the size of an element. Click to save its visible bounds, or drag to draw a region. Press Escape to cancel.
 - **Capture full page.** Save the page from the top as one PNG. Pour covers up to eight viewports and fewer on very large displays to stay under 40 million pixels. It hides fixed and sticky headers from later slices, then returns you to your starting scroll position.
 - **Save a quote.** Highlight text, right-click it, and choose **Save selection as Pour quote**.
-- **Save an image.** Right-click it and choose **Save image to Pour**. To pick from several, choose **Harvest page images** in the popup. It lists up to 30 visible images that are at least 200 × 200 pixels. Check the ones you want and choose **Save selected**.
+- **Save an image or SVG.** Right-click an image and choose **Save image to Pour**, or open **Harvest page** in the popup. **Images** lists visible images at least 200 × 200 pixels. **SVGs** lists visible inline vectors at least 16 × 16 pixels, with scripts, event handlers, external links and unsafe styles removed. Each view lists up to 30 distinct assets. Check the ones you want and choose **Save selected**.
 - **Extract style guide.** Save a page’s visible colors, fonts, type sizes, radii, shadows and spacing.
+
+Use **Tags** (comma-separated) and **Section** to organize clips and quotes. Pour remembers both fields separately for the last 50 hostnames with saved values. Right-click saves use the values from the popup for that hostname. Clear the fields to remove the remembered values. Tag and section names cannot start with `--`.
 
 ## Record a flow
 
-Use **Flow recorder** to collect an ordered, Mobbin-style walkthrough. Name the flow and app, then choose **Start flow**. Navigate through the screens and press Alt+Shift+F for each one. For a screen name or caption, enter it in the popup before choosing **Capture step**. Choose **Finish flow** when done. Cancelling the recording leaves the screens already saved on the board.
+Use **Flow recorder** to collect an ordered, Mobbin-style walkthrough. Name the flow and app, then choose **Start flow**. Navigate through the screens and choose **Capture step** or press Alt+Shift+F for each one. Edit each captured step’s **Screen name**, **Caption** and **Interaction** in the popup. Edits stay with the recording when you close the popup. **Remove** drops a step from the flow. Choose **Finish flow** to save the annotated sequence. Removing a step or cancelling the recording leaves the screens already saved on the board.
 
 ## Work offline
 

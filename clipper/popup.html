@@ -19,19 +19,28 @@
   <fieldset id="tools" disabled>
     <label for="board">Save to</label>
     <select id="board" aria-label="Board"></select>
+    <div id="clip-metadata" class="field-grid" hidden>
+      <label>Tags<input id="tags" placeholder="Comma-separated" maxlength="240" autocomplete="off" aria-describedby="metadata-error"></label>
+      <label>Section<input id="section" maxlength="120" autocomplete="off" aria-describedby="metadata-error"></label>
+    </div>
+    <p id="metadata-error" role="status"></p>
     <button id="screen" class="primary">Clip visible screenshot</button>
     <div class="row capture-options">
       <button id="pick">Pick element / region</button>
       <button id="full-page">Capture full page</button>
     </div>
     <button id="guide">Extract style guide</button>
-    <button id="harvest" aria-controls="harvest-results" aria-expanded="false">Harvest page images</button>
+    <button id="harvest" aria-controls="harvest-results" aria-expanded="false">Harvest page</button>
     <div id="harvest-results" hidden>
+      <div id="harvest-modes" class="row" role="group" aria-label="Asset type">
+        <button id="harvest-mode-images" aria-pressed="true">Images</button>
+        <button id="harvest-mode-svg" aria-pressed="false">SVGs</button>
+      </div>
       <div id="harvest-images" role="group" aria-label="Page images"></div>
-      <button id="save-selected" disabled>Save selected</button>
+      <button id="save-selected" disabled hidden>Save selected</button>
+      <p id="harvest-status" role="status"></p>
     </div>
-    <p id="harvest-status" role="status"></p>
-    <section>
+    <section id="flow-recorder">
       <div class="row"><h2>Flow recorder</h2><span id="count"></span></div>
       <form id="new-flow">
         <input id="title" placeholder="Flow name" aria-label="Flow name" required maxlength="120">
@@ -43,6 +52,7 @@
         <input id="screen-name" placeholder="Screen name (optional)" aria-label="Screen name" maxlength="120">
         <input id="caption" placeholder="Caption (optional)" aria-label="Caption" maxlength="300">
         <button id="step" class="primary">Capture step <kbd id="hotkey"></kbd></button>
+        <ol id="flow-steps" aria-label="Captured steps" hidden></ol>
         <div class="row"><button id="finish">Finish flow</button><button id="discard">Cancel</button></div>
       </div>
     </section>

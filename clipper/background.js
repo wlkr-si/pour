@@ -4,7 +4,21 @@ const queueLimit = 8
 const queueBytes = 8 * 1024 * 1024
 const pixelLimit = 39_999_999
 const sliceLimit = 8
+const hostLimit = 50
+const stepFields = {screen_name:120, caption:300, interaction:120}
 store.setAccessLevel({accessLevel:"TRUSTED_CONTEXTS"})
+
+function serial() {
+  let pending = Promise.resolve()
+  return task => {
+    const next = pending.then(task)
+    pending = next.catch(() => {})
+    return next
+  }
+}
+
+const serializeCapture = serial()
+const serializeMetadata = serial()
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {
@@ -74,7 +88,22 @@ async function save(route, payload, destination, step) {
 
 function recordStep(flow, step, item) {
   if (!item?.id) throw new Error("Pour didn’t return the captured screen ID.")
-  return {...flow, steps:[...flow.steps, {item_id:item.id, screen_name:step.name, caption:step.caption, interaction:""}]}
+  return {...flow, steps:[...flow.steps, {
+    key:crypto.randomUUID(), item_id:item.id, screen_name:step.name, caption:step.caption, interaction:""
+  }]}
+}
+
+async function editStep(message) {
+  const {flow} = await store.get("flow")
+  const index = flow?.slug === message.slug ?
+    flow.steps.findIndex((step, position) => (step.key ?? position + ":" + step.item_id) === message.key) : -1
+  if (index < 0) throw new Error("This step is no longer in the recording.")
+  if (message.type === "remove-step") flow.steps.splice(index, 1)
+  else {
+    if (!Object.hasOwn(stepFields, message.field) || typeof message.value !== "string") throw new Error("Invalid step field.")
+    flow.steps[index][message.field] = message.value.slice(0, stepFields[message.field])
+  }
+  await store.set({flow})
 }
 
 async function retryQueue() {
@@ -113,8 +142,40 @@ async function ensureActive(tab) {
   if (tab.id !== active?.id || tab.url !== active.url) throw new Error("The tab changed. Try capturing again.")
 }
 
-function meta(tab, board) {
-  return {board, title:tab.title || "Untitled", source_url:tab.url || "", tags:[]}
+function hostname(url) {
+  return /^https?:\/\//i.test(url || "") ? new URL(url).hostname : ""
+}
+
+function parseMetadata({tags = "", section = ""} = {}) {
+  const values = tags.trim().split(",").map(tag => tag.trim()).filter(Boolean)
+  section = section.trim()
+  if (values.some(tag => tag.startsWith("--")) || section.startsWith("--")) {
+    throw new Error("Tags and section can’t start with --.")
+  }
+  return {tags:[...new Set(values)], section}
+}
+
+function siteMetadata(url, fields, remember = false) {
+  return serializeMetadata(async () => {
+    const host = hostname(url)
+    const supplied = fields === undefined ? null : parseMetadata(fields)
+    if (!host) return supplied || parseMetadata()
+    const {siteMetadata:sites = []} = await store.get("siteMetadata")
+    const index = sites.findIndex(site => site.hostname === host)
+    const saved = sites[index]
+    const metadata = supplied || (saved && {tags:saved.tags, section:saved.section}) || parseMetadata()
+    if (remember || index > 0) {
+      if (index === 0 && JSON.stringify({hostname:host, ...metadata}) === JSON.stringify(saved)) return metadata
+      const next = sites.filter(site => site.hostname !== host)
+      if (metadata.tags.length || metadata.section) next.unshift({hostname:host, ...metadata})
+      if (saved || next.length) await store.set({siteMetadata:next.slice(0, hostLimit)})
+    }
+    return metadata
+  })
+}
+
+function meta(tab, board, metadata) {
+  return {board, title:tab.title || "Untitled", source_url:tab.url || "", ...metadata}
 }
 
 function base64(bytes) {
@@ -149,11 +210,11 @@ async function cancelPicker() {
   await pageAction(picker.page, "picker-close").catch(() => {})
 }
 
-async function openPicker(tab, board, port) {
+async function openPicker(tab, board, port, metadata) {
   await cancelPicker()
   const page = await pageScript(tab)
   const font = await fetch(chrome.runtime.getURL("fonts/geist-mono-400.woff2"))
-  const picker = {page, tab, board, port, id:crypto.randomUUID()}
+  const picker = {page, tab, board, port, metadata, id:crypto.randomUUID()}
   await session.set({picker})
   try {
     await pageAction(page, "picker-open", {id:picker.id, font:base64(new Uint8Array(await font.arrayBuffer()))})
@@ -257,12 +318,13 @@ async function clipImage(src, payload, destination) {
 async function saveImages(message, board, destination) {
   const {images, tab} = message
   if (!Array.isArray(images) || !images.length || images.length > 30) throw new Error("Choose up to 30 images.")
+  const metadata = await siteMetadata(tab.url, message.metadata, message.metadata !== undefined)
   const saved = [], queued = []
   let failure = ""
   for (const [index, image] of images.entries()) {
     chrome.runtime.sendMessage({type:"harvest-progress", current:index + 1, total:images.length}).catch(() => {})
     try {
-      const result = await clipImage(image.src, {...meta(tab, board), title:image.label || tab.title || "Untitled"}, destination)
+      const result = await clipImage(image.src, {...meta(tab, board, metadata), title:image.label || tab.title || "Untitled"}, destination)
       if (result.queued) queued.push(index)
       else saved.push(index)
     } catch (error) {
@@ -301,12 +363,13 @@ async function run(message, picker) {
   const destination = await connection()
   if (picker && picker.port !== destination.port) throw new Error("The local port changed. Pick the region again.")
   if (type === "quote") {
-    const {queued} = await save("note", {board, text:message.text, author:message.tab?.title || "", source_url:message.tab?.url || "", tags:[]}, destination)
+    const metadata = await siteMetadata(message.tab.url)
+    const {queued} = await save("note", {...meta(message.tab, board, metadata), text:message.text, author:message.tab.title || ""}, destination)
     return queued ? "Quote queued offline." : "Quote saved to " + board + "."
   }
   if (type === "harvest-save") return saveImages(message, board, destination)
   if (type === "image") {
-    const {queued} = await clipImage(message.src, meta(message.tab, board), destination)
+    const {queued} = await clipImage(message.src, meta(message.tab, board, await siteMetadata(message.tab.url)), destination)
     return queued ? "Image queued offline." : "Image saved to " + board + "."
   }
 
@@ -317,23 +380,27 @@ async function run(message, picker) {
   }
   if (type === "finish") {
     if (!flow?.steps.length) throw new Error("Capture at least one step.")
-    await api("flow", flow, destination)
+    const steps = flow.steps.map(({item_id, screen_name, caption, interaction}) => ({
+      item_id, screen_name:screen_name?.trim() || "", caption:caption?.trim() || "", interaction:interaction?.trim() || ""
+    }))
+    await api("flow", {...flow, steps}, destination)
     await store.remove("flow")
     return "Saved “" + flow.title + "” to " + flow.board + "."
   }
 
   const tab = picker?.tab || message.invokedTab || await currentTab()
-  if (type === "pick") return openPicker(tab, board, destination.port)
+  const metadata = picker?.metadata ?? await siteMetadata(tab.url, message.metadata, message.metadata !== undefined)
+  if (type === "pick") return openPicker(tab, board, destination.port, metadata)
   await cancelPicker()
   if (type === "guide") {
     const [{result:styleguide}] = await chrome.scripting.executeScript({target:{tabId:tab.id}, files:["styleguide.js"]})
     if (!styleguide) throw new Error("This page cannot be inspected.")
-    await api("styleguide", {...meta(tab, board), styleguide}, destination)
+    await api("styleguide", {...meta(tab, board, metadata), styleguide}, destination)
     return "Style guide saved to " + board + "."
   }
   if (!["screen", "step", "full-page", "picker-result"].includes(type)) throw new Error("Unknown capture action.")
   const target = picker?.board || (step ? flow.board : board)
-  const payload = meta(tab, target)
+  const payload = meta(tab, target, metadata)
   let extent = ""
   if (picker) payload.data_url = await crop(picker, message.rect, message.viewport)
   else if (type === "full-page") {
@@ -362,19 +429,21 @@ async function capture(message, sender) {
   if (busy) return {error:"Wait for the current capture to finish."}
   busy = true
   try {
-    let picker
-    if (message.type === "picker-result") {
-      picker = (await session.get("picker")).picker
-      if (!picker || picker.id !== message.id || picker.page.documentId !== sender?.documentId ||
-          picker.page.id !== sender?.tab?.id || picker.tab.url !== sender?.url) {
-        return {error:"This picker is no longer active."}
+    return await serializeCapture(async () => {
+      let picker
+      if (message.type === "picker-result") {
+        picker = (await session.get("picker")).picker
+        if (!picker || picker.id !== message.id || picker.page.documentId !== sender?.documentId ||
+            picker.page.id !== sender?.tab?.id || picker.tab.url !== sender?.url) {
+          return {error:"This picker is no longer active."}
+        }
+        await session.remove("picker")
       }
-      await session.remove("picker")
-    }
-    const result = picker && !message.rect ? "Selection cancelled." : await run(message, picker)
-    await store.set({lastMessage:result.message || result})
-    await updateBadge()
-    return {result}
+      const result = picker && !message.rect ? "Selection cancelled." : await run(message, picker)
+      await store.set({lastMessage:result.message || result})
+      await updateBadge()
+      return {result}
+    })
   } catch (error) {
     await store.set({lastMessage:error.message})
     await updateBadge(true)
@@ -394,17 +463,41 @@ async function boards() {
   }
 }
 
+async function harvestPage(kind) {
+  const tab = await currentTab()
+  const result = await pageAction(await pageScript(tab), "harvest-scan", {kind})
+  if (result.tab.url !== tab.url) throw new Error("The tab changed. Harvest again.")
+  await ensureActive(tab)
+  return result
+}
+
+async function popupAction(message) {
+  try {
+    switch (message.type) {
+      case "boards": return boards()
+      case "harvest-scan": return {result:await harvestPage(message.kind)}
+      case "site-metadata": return {result:await siteMetadata(message.url, message.metadata, message.metadata !== undefined)}
+      case "edit-step":
+      case "remove-step": return {result:await serializeCapture(() => editStep(message))}
+      default: return capture(message)
+    }
+  } catch (error) {
+    return {error:error.message, code:error.code}
+  }
+}
+
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== chrome.runtime.id) return false
   const fromPopup = sender.url === chrome.runtime.getURL("popup.html")
   if (message.type === "picker-result" ? !sender.tab : !fromPopup) return false
-  const action = message.type === "boards" ? boards() : capture(message, sender)
+  const action = fromPopup ? popupAction(message) : capture(message, sender)
   action.then(respond)
   return true
 })
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId === "save-image") capture({type:"image", src:info.srcUrl, tab})
-  if (info.menuItemId === "save-quote") capture({type:"quote", text:info.selectionText, tab})
+  const page = {url:info.pageUrl || tab?.url, title:tab?.title}
+  if (info.menuItemId === "save-image") capture({type:"image", src:info.srcUrl, tab:page})
+  if (info.menuItemId === "save-quote") capture({type:"quote", text:info.selectionText, tab:page})
 })
 chrome.commands.onCommand.addListener((command, invokedTab) => {
   const type = {"quick-capture":"screen", "pick-region":"pick", "record-flow-step":"step"}[command]

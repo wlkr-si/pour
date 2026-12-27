@@ -58,7 +58,7 @@ input {
 }
 
 input:focus { border-bottom: 2px solid var(--focus); padding-bottom: 0; outline: 0 }
-input:user-invalid { border-bottom: 2px solid var(--danger); padding-bottom: 0 }
+input:user-invalid, input[aria-invalid="true"] { border-bottom: 2px solid var(--danger); padding-bottom: 0 }
 select, button { padding-inline: 14px; border-radius: 6px; cursor: pointer; font-weight: 500 }
 select { border: 1px solid var(--line-strong) }
 button { justify-content: center }
@@ -74,8 +74,14 @@ button.primary:disabled { background: var(--control-hover) }
 #connection.online { color: var(--success) }
 #discard { width: auto }
 .capture-options button { padding-inline: 4px }
+.field-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 8px 12px }
+#clip-metadata input, .flow-step input { margin-top: 0 }
+#metadata-error { color: var(--danger); font-size: 12px }
 #offline-queue { margin-top: 12px; border-top: 1px solid var(--line-hairline) }
 #harvest-results { display: grid; gap: 8px }
+#harvest-modes { gap: 0; border-bottom: 1px solid var(--line-hairline) }
+#harvest-modes button { border-radius: 0; color: var(--text-secondary); border-bottom: 2px solid transparent }
+#harvest-modes button[aria-pressed="true"] { color: var(--text-primary); border-bottom-color: var(--focus) }
 #harvest-images {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -104,14 +110,25 @@ button.primary:disabled { background: var(--control-hover) }
 }
 .image-choice span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 #harvest-status { color: var(--text-secondary); overflow-wrap: anywhere }
-#harvest-status:empty { display: none }
+#harvest-status:empty, #metadata-error:empty, #harvest-images:empty { display: none }
+#flow-steps {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.flow-step { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--line-hairline) }
+.flow-step h3 { margin: 0; font-size: 14px; font-weight: 500 }
+.flow-step .row button { width: auto; min-height: 32px; color: var(--text-secondary) }
+.step-caption { grid-column: 1 / -1 }
 #message:not(:empty) { margin-top: 12px }
 kbd { font: 400 12px/16px "Geist Mono", ui-monospace, monospace }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px }
 ::selection { background: var(--selection-fill); color: var(--selection-text) }
 
 @media (pointer: coarse) {
-  input, select, button { min-height: 44px }
+  input, select, button, .flow-step .row button { min-height: 44px }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -158,5 +175,5 @@ kbd { font: 400 12px/16px "Geist Mono", ui-monospace, monospace }
   font-family: "Geist Mono";
   font-weight: 400;
   font-display: swap;
-  src: url("fonts/geist-mono-400.woff2") format("woff2") format("woff2");
+  src: url("fonts/geist-mono-400.woff2") format("woff2");
 }

@@ -2,7 +2,14 @@ const $ = id => document.getElementById(id)
 const store = chrome.storage.local
 let usable = false
 let working = false
-let harvestedTab, savingImages = false
+let metadataUrl, harvestedTab, savingImages = false
+let harvestKind = "images"
+const stepFields = [
+  ["screen_name", "Screen name", 120],
+  ["interaction", "Interaction", 120],
+  ["caption", "Caption", 300]
+]
+const pendingEdits = new WeakMap()
 const harvestStatus = text => { $("harvest-status").textContent = text }
 function configure(open) {
   $("settings").hidden = !open
@@ -17,6 +24,32 @@ async function send(type, fields) {
   if (reply.error) throw Object.assign(new Error(reply.error), {code:reply.code})
   return reply.result
 }
+function metadata() {
+  if (!metadataUrl) return undefined
+  return {tags:$("tags").value, section:$("section").value}
+}
+function validMetadata() {
+  const invalidTags = $("tags").value.split(",").some(tag => tag.trim().startsWith("--"))
+  const invalidSection = $("section").value.trim().startsWith("--")
+  $("tags").setAttribute("aria-invalid", invalidTags)
+  $("section").setAttribute("aria-invalid", invalidSection)
+  $("metadata-error").textContent = invalidTags || invalidSection ? "Tags and section can’t start with --." : ""
+  return !invalidTags && !invalidSection
+}
+async function loadMetadata() {
+  const [tab] = await chrome.tabs.query({active:true, lastFocusedWindow:true})
+  if (!/^https?:\/\//i.test(tab?.url || "")) return
+  const {tags, section} = await send("site-metadata", {url:tab.url})
+  $("tags").value = tags.join(", ")
+  $("section").value = section
+  metadataUrl = tab.url
+  $("clip-metadata").hidden = false
+}
+for (const id of ["tags", "section"]) {
+  $(id).oninput = () => {
+    if (validMetadata()) send("site-metadata", {url:metadataUrl, metadata:metadata()}).catch(error => status(error.message))
+  }
+}
 function primaryCapture() {
   const selected = !$("save-selected").disabled
   const recording = !$("recording").hidden
@@ -24,8 +57,56 @@ function primaryCapture() {
   $("screen").classList.toggle("primary", !selected && !recording)
   $("step").classList.toggle("primary", !selected && recording)
 }
+function stepRow(slug, key, index) {
+  const row = document.createElement("li")
+  row.className = "flow-step"
+  row.dataset.key = key
+  const header = document.createElement("div")
+  header.className = "row"
+  const heading = document.createElement("h3")
+  heading.textContent = "Step " + (index + 1)
+  const remove = document.createElement("button")
+  remove.type = "button"
+  remove.textContent = "Remove"
+  remove.setAttribute("aria-label", "Remove step " + (index + 1))
+  remove.onclick = async () => {
+    if (await capture("remove-step", {slug, key})) {
+      ($("flow-steps").children[index]?.querySelector("input") || $("step")).focus()
+    }
+  }
+  header.append(heading, remove)
+  const fields = document.createElement("div")
+  fields.className = "field-grid"
+  for (const [field, name, limit] of stepFields) {
+    const label = document.createElement("label")
+    label.textContent = name
+    if (field === "caption") label.className = "step-caption"
+    const input = document.createElement("input")
+    input.id = "flow-step-" + (index + 1) + "-" + field
+    input.name = field
+    input.maxLength = limit
+    input.setAttribute("aria-label", "Step " + (index + 1) + " " + name.toLowerCase())
+    input.oninput = async () => {
+      pendingEdits.set(input, (pendingEdits.get(input) || 0) + 1)
+      try {
+        await send("edit-step", {slug, key, field, value:input.value})
+      } catch (error) {
+        status(error.message)
+      } finally {
+        pendingEdits.set(input, pendingEdits.get(input) - 1)
+      }
+    }
+    label.append(input)
+    fields.append(label)
+  }
+  row.append(header, fields)
+  return row
+}
 async function recording() {
   const {flow} = await store.get("flow")
+  const recorder = $("flow-recorder")
+  if (flow && recorder.nextElementSibling !== $("screen")) $("tools").insertBefore(recorder, $("screen"))
+  if (!flow && recorder.nextElementSibling) $("tools").append(recorder)
   $("new-flow").hidden = Boolean(flow)
   $("recording").hidden = !flow
   $("board").disabled = Boolean(flow)
@@ -33,6 +114,20 @@ async function recording() {
   $("count").textContent = flow ? n + (n === 1 ? " step" : " steps") : ""
   $("summary").textContent = flow ? flow.title + " · " + flow.app_name : ""
   $("finish").disabled = !n
+  const list = $("flow-steps")
+  const keys = flow?.steps.map((step, index) => step.key ?? index + ":" + step.item_id) || []
+  const slug = flow?.slug || ""
+  if (list.dataset.slug !== slug || list.children.length !== n || keys.some((key, index) => list.children[index].dataset.key !== key)) {
+    list.dataset.slug = slug
+    list.replaceChildren(...keys.map((key, index) => stepRow(slug, key, index)))
+  }
+  list.hidden = !n
+  for (const [index, row] of Array.from(list.children).entries()) {
+    for (const input of row.querySelectorAll("input")) {
+      const value = flow.steps[index][input.name] || ""
+      if (!pendingEdits.get(input) && input.value !== value) input.value = value
+    }
+  }
   primaryCapture()
 }
 async function queueState() {
@@ -108,22 +203,6 @@ $("board").onchange = async () => {
   await store.set({board:$("board").value})
   $("tools").disabled = false
 }
-function scanImages() {
-  const images = []
-  const seen = new Set()
-  for (const image of document.images) {
-    const src = image.currentSrc || image.src
-    if (!/^(https?:\/\/|data:image\/)/i.test(src) || seen.has(src) || image.naturalWidth < 200 || image.naturalHeight < 200) continue
-    if (!image.checkVisibility({opacityProperty:true, visibilityProperty:true, contentVisibilityAuto:true})) continue
-    const {width, height, top, right, bottom, left} = image.getBoundingClientRect()
-    if (!width || !height || top >= innerHeight || right <= 0 || bottom <= 0 || left >= innerWidth) continue
-    seen.add(src)
-    const label = image.alt.trim().slice(0, 120) || "Image " + (images.length + 1)
-    images.push({src, label, width:image.naturalWidth, height:image.naturalHeight})
-    if (images.length === 30) break
-  }
-  return {images, tab:{url:location.href, title:document.title}}
-}
 function imageChoice(image, index) {
   const label = document.createElement("label")
   label.title = image.label + " · " + image.width + " × " + image.height
@@ -147,37 +226,49 @@ function imageChoice(image, index) {
 let imageChoices = []
 function updateHarvest() {
   $("save-selected").disabled = !imageChoices.some(({choice}) => choice.checked)
-  $("harvest-results").hidden = !imageChoices.length
-  $("harvest").setAttribute("aria-expanded", Boolean(imageChoices.length))
+  $("save-selected").hidden = !imageChoices.length
   primaryCapture()
 }
 $("harvest-images").onchange = updateHarvest
-$("harvest").onclick = async () => {
+async function scanHarvest(kind) {
+  harvestKind = kind
+  const svg = kind === "svg"
+  $("harvest-mode-images").setAttribute("aria-pressed", !svg)
+  $("harvest-mode-svg").setAttribute("aria-pressed", svg)
+  $("harvest-images").setAttribute("aria-label", svg ? "Inline SVGs" : "Page images")
   $("tools").disabled = $("connection").disabled = true
   status("")
-  harvestStatus("Looking for images…")
+  harvestStatus(svg ? "Looking for inline SVGs…" : "Looking for images…")
   imageChoices = []
   $("harvest-images").replaceChildren()
   updateHarvest()
   try {
-    const [tab] = await chrome.tabs.query({active:true, lastFocusedWindow:true})
-    if (tab?.id == null || !/^https?:\/\//i.test(tab.url || "")) throw new Error("Open a web page to harvest images.")
-    const [scan] = await chrome.scripting.executeScript({target:{tabId:tab.id}, func:scanImages})
-    if (!scan?.result || scan.result.tab.url !== tab.url) throw new Error("The tab changed. Harvest again.")
-    const {images, tab:source} = scan.result
+    const {images, tab:source} = await send("harvest-scan", {kind})
     harvestedTab = source
     imageChoices = images.map(imageChoice)
     $("harvest-images").append(...imageChoices.map(({label}) => label))
     updateHarvest()
-    harvestStatus(images.length ? "" : "No visible images at least 200 × 200 pixels.")
+    harvestStatus(images.length ? "" : svg ? "No visible inline SVGs at least 16 × 16 pixels." : "No visible images at least 200 × 200 pixels.")
   } catch (error) {
     harvestStatus(error.message)
   } finally {
     $("tools").disabled = !usable
     $("connection").disabled = false
-    const next = imageChoices[0]?.choice || $("harvest")
-    next.focus()
+    $(kind === "svg" ? "harvest-mode-svg" : "harvest-mode-images").focus()
   }
+}
+$("harvest").onclick = () => {
+  const open = $("harvest-results").hidden
+  $("harvest-results").hidden = !open
+  $("harvest").setAttribute("aria-expanded", open)
+  if (open) scanHarvest(harvestKind)
+  else {
+    imageChoices = []
+    updateHarvest()
+  }
+}
+for (const kind of ["images", "svg"]) {
+  $("harvest-mode-" + kind).onclick = () => { if (kind !== harvestKind) scanHarvest(kind) }
 }
 chrome.runtime.onMessage.addListener(message => {
   if (savingImages && message.type === "harvest-progress") {
@@ -186,12 +277,14 @@ chrome.runtime.onMessage.addListener(message => {
 })
 $("save-selected").onclick = async () => {
   const selected = imageChoices.filter(({choice}) => choice.checked)
-  if (!selected.length) return
+  if (!selected.length || !validMetadata()) return
   savingImages = true
   $("tools").disabled = $("connection").disabled = true
-  harvestStatus("Saving " + selected.length + (selected.length === 1 ? " image…" : " images…"))
+  harvestStatus("Saving " + selected.length + "…")
   try {
-    const {saved, queued, message} = await send("harvest-save", {tab:harvestedTab, images:selected.map(({image}) => image)})
+    const {saved, queued, message} = await send("harvest-save", {
+      tab:harvestedTab, images:selected.map(({image}) => image), metadata:metadata()
+    })
     const completed = new Set([...saved, ...queued].map(index => selected[index]))
     for (const {label} of completed) label.remove()
     imageChoices = imageChoices.filter(choice => !completed.has(choice))
@@ -210,6 +303,10 @@ $("save-selected").onclick = async () => {
 }
 async function capture(type, fields = {}) {
   if (working) return
+  if (["screen", "step", "pick", "full-page", "guide"].includes(type)) {
+    if (!validMetadata()) return
+    fields.metadata = metadata()
+  }
   working = true
   await queueState()
   $("tools").disabled = $("connection").disabled = true
@@ -224,6 +321,7 @@ async function capture(type, fields = {}) {
     if (type === "retry-queue") await load()
     else await recording()
     status(message)
+    return true
   } catch (error) {
     status(error.message)
   } finally {
@@ -254,3 +352,4 @@ chrome.commands.getAll().then(commands => {
   $("hotkey").textContent = commands.find(c => c.name === "record-flow-step")?.shortcut || ""
 })
 load()
+loadMetadata().catch(error => status(error.message))

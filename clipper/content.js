@@ -209,6 +209,92 @@
     return scrollSlice(top)
   }
 
+  const svgNamespace = "http://www.w3.org/2000/svg"
+  const xmlNamespace = "http://www.w3.org/XML/1998/namespace"
+  const xmlnsNamespace = "http://www.w3.org/2000/xmlns/"
+  const xlinkNamespace = "http://www.w3.org/1999/xlink"
+  const blockedSVG = /^(script|foreignobject|iframe|object|embed|style|set|discard|animate.*)$/i
+  const safeFragment = /^#[A-Za-z0-9_.:-]+$/
+  const cssURL = /url\s*\(/i
+  const localPaint = /^url\(\s*["']?#[A-Za-z0-9_.:-]+["']?\s*\)$/i
+  const unsafeCSS = /(?:expression|src|image|image-set)\s*\(|javascript\s*:|\\|\/\*/i
+
+  function visibleBounds(node, minimum) {
+    if (!node.checkVisibility({opacityProperty:true, visibilityProperty:true, contentVisibilityAuto:true})) return null
+    const bounds = node.getBoundingClientRect()
+    const {width, height, top, right, bottom, left} = bounds
+    return width >= minimum && height >= minimum && clampedRect(left, top, right, bottom) ? bounds : null
+  }
+
+  function vector(node, bounds) {
+    const copy = node.cloneNode(true)
+    for (const element of [copy, ...copy.querySelectorAll("*")]) {
+      if (element.namespaceURI !== svgNamespace || blockedSVG.test(element.localName)) {
+        element.remove()
+        continue
+      }
+      for (const attr of [...element.attributes]) {
+        const name = attr.localName.toLowerCase()
+        const namespace = attr.namespaceURI
+        const href = name === "href"
+        const value = attr.value.trim()
+        if (name.startsWith("on") || name === "src" || name === "xmlns" || (!namespace && name.includes(":")) ||
+            (namespace && !(namespace === xlinkNamespace && href) && !(namespace === xmlNamespace && ["lang", "space"].includes(name))) ||
+            (href && !safeFragment.test(value)) ||
+            (!href && (unsafeCSS.test(value) || (cssURL.test(value) && (name === "style" || !localPaint.test(value)))))) {
+          element.removeAttributeNode(attr)
+        }
+      }
+    }
+    const style = getComputedStyle(node)
+    const width = Math.max(1, Math.round(style.width.endsWith("px") ? parseFloat(style.width) : bounds.width))
+    const height = Math.max(1, Math.round(style.height.endsWith("px") ? parseFloat(style.height) : bounds.height))
+    const box = node.viewBox.baseVal
+    copy.setAttributeNS(xmlnsNamespace, "xmlns", svgNamespace)
+    copy.setAttribute("viewBox", (box.width > 0 && box.height > 0 ? [box.x, box.y, box.width, box.height] : [0, 0, width, height]).join(" "))
+    copy.setAttribute("width", width)
+    copy.setAttribute("height", height)
+    copy.style.removeProperty("width")
+    copy.style.removeProperty("height")
+    if (!copy.style.length) copy.removeAttribute("style")
+    if (!copy.hasAttribute("color")) copy.setAttribute("color", style.color)
+    const xml = new XMLSerializer().serializeToString(copy)
+    const bytes = new TextEncoder().encode(xml)
+    if (bytes.length > 1_000_000) return null
+    let encoded = ""
+    for (let offset = 0; offset < bytes.length; offset += 24576) {
+      encoded += btoa(String.fromCharCode(...bytes.subarray(offset, offset + 24576)))
+    }
+    const label = (node.getAttribute("aria-label") || copy.querySelector("title")?.textContent || "").trim().slice(0, 120)
+    return {src:"data:image/svg+xml;base64," + encoded, label, width, height}
+  }
+
+  function harvest(kind) {
+    const vectors = kind === "svg"
+    const images = []
+    const seen = new Set()
+    for (const node of vectors ? document.querySelectorAll("svg") : document.images) {
+      let image
+      if (vectors) {
+        if (node.namespaceURI !== svgNamespace) continue
+        const bounds = visibleBounds(node, 16)
+        if (!bounds) continue
+        image = vector(node, bounds)
+      } else {
+        const src = node.currentSrc || node.src
+        if (!/^(https?:\/\/|data:image\/)/i.test(src) || seen.has(src) || node.naturalWidth < 200 || node.naturalHeight < 200) continue
+        if (!visibleBounds(node, 1)) continue
+        image = {src, label:node.alt.trim().slice(0, 120), width:node.naturalWidth, height:node.naturalHeight}
+      }
+      if (!image || seen.has(image.src)) continue
+      seen.add(image.src)
+      image.label ||= (vectors ? "SVG " : "Image ") + (images.length + 1)
+      images.push(image)
+      if (images.length === 30) break
+    }
+    return {images, tab:{url:location.href, title:document.title}}
+  }
+
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (sender.id !== chrome.runtime.id || sender.tab) return false
     const action = {
@@ -217,7 +303,8 @@
       "picker-viewport":viewportState,
       "stitch-start":beginStitch,
       "stitch-next":() => nextSlice(message.top),
-      "stitch-stop":stopStitch
+      "stitch-stop":stopStitch,
+      "harvest-scan":() => harvest(message.kind)
     }[message.type]
     if (!action) return false
     Promise.resolve().then(action).then(result => respond({result}), error => respond({error:error.message}))
