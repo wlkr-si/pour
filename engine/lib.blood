@@ -98,6 +98,15 @@ pub fn parse(argv: Vec<str>) -> Args fails { Problem } {
             },
             "--public" => a.opts.insert("--public","true"),
             "--cache" => a.opts.insert("--cache","true"),
+            "--items" if a.word(0) == "discover" => {
+                if a.opts.contains(v) { fail usage("Use --items once") }
+                a.opts.insert(v.clone(),"true")
+            },
+            "--hash" if a.word(0) == "repour" => {
+                if a.opts.contains(v) || i == argv.len() || argv[i].starts_with("--") { fail usage("Use --hash HASH once") }
+                a.opts.insert(v.clone(),argv[i].clone())
+                i += 1
+            },
             "--with-sheets" => a.opts.insert("--with-sheets","true"),
             "--single-file" | "--include-following" | "--apply-sections" | "--mirror" | "--status" | "--palette" | "--strip-exif" | "--smart" | "--fix" | "--mobile" | "--all" | "--once" | "--styleguide" | "--headless" | "--tree" | "--replace" | "--publish" => a.opts.insert(v.clone(),"true"),
             "--help" | "-h" => a.words = ["help"],

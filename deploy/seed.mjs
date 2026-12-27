@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import { closeSync, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { isDeepStrictEqual } from "node:util"
@@ -240,40 +241,162 @@ function addBoard(home, stage, pending, media, board, reconcile, deferred) {
   return result
 }
 
-function enrich(node, registry, stage, progress, media, boards, reconcile, deferred) {
+const originalMetadata = {
+  atelier: {
+    "objects-in-color": "4babce14d4450f70c185e2cdb7061c325a577aa04e206bb0902f870320c65419",
+    "material-studies": "4b7d8004bd103175f33b2cb82ebb6917fff5c114af8a5d661a67b916801953e8",
+    "weather-in-ink": "ebd045cf6e16977fabc8b62545072a558e87f7a91c4f1879e555baf7d146418e",
+    "window-light": "1e898dc22fdda9dcbf230fc6342f5ed6b1847426267d52290f224f6d757d8812"
+  },
+  mono: {
+    "mobile-onboarding-flow": "468db4d7fc550f1183cda2dff63d4636135d3fcf953a2cb6bcf7d51041d328be",
+    "design-systems": "c5ca9ecd64195ddd91c3f3cf479e53000b975538e04f850b1ba6e51613336940",
+    "lettering-at-street-scale": "d0adb5a5520457e0991d790cecdf240c4db0fb64b708fab7f699c255ba0a4032",
+    "designed-to-pour": "905cb0b41e4ddfe7b6bbde60c9dfe6e84c8ade2ab0de65ab5a11554b096ace58"
+  }
+}
+
+const searchLabels = {
+  "7b0cb3c2514181a95a15706c5863bf6a9602d52d7d844259475a98434d0ae556": "Van Gogh painting with two yellow chairs",
+  "4cb49e28a71590bd28c96f3b4b470fa0298058ac17d3abd585b4c01756c8294e": "Mobile signup screen with handle availability"
+}
+
+function parseExisting(text) {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
+}
+
+function publicBoard(home, slug) {
+  const path = boardFile(home, slug)
+  if (occupied(join(home, "trash", "board-" + slug)) ||
+      !lstatSync(join(home, "boards"), { throwIfNoEntry:false })?.isDirectory() ||
+      !lstatSync(join(home, "boards", slug), { throwIfNoEntry:false })?.isDirectory() ||
+      !lstatSync(path, { throwIfNoEntry:false })?.isFile()) return
+  const initial = readFileSync(path, "utf8")
+  const board = parseExisting(initial)
+  if (board?.visibility === "public" && !board.smart && board.slug === slug) return { path, initial, board }
+}
+
+function orderedKeys(key, value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value
+  return Object.fromEntries(Object.keys(value).sort().map(name => [name, value[name]]))
+}
+
+function matchesStudio(board, shared, listed, original) {
+  if (!Array.isArray(board.items) || board.items.some(item => !item)) return false
+  const items = board.items.map(({ created_at, phash, palette, thumb_sha256, ...metadata }) => metadata)
+  if (createHash("sha256").update(JSON.stringify({ ...board, items }, orderedKeys)).digest("hex") !== original) return false
+  const expected = listing(board, shared, listed.updated_at)
+  if (listed.thumbnail_ids !== undefined) {
+    const previews = items.filter(item => item.kind === "save" || item.kind === "note").slice(0, 6)
+    expected.thumbnail_ids = previews.map(item => item.id)
+    expected.thumbnails = previews.map(item => shared.node_url + "/thumbs/" + item.hash)
+    if (board.flows.length) expected.kinds = ["flow", ...new Set(items.map(item => item.kind))]
+    const palette = []
+    for (const color of expected.palette) {
+      if (color?.weight > 0 && palette.every(c => Math.hypot(c.l - color.l, c.a - color.a, c.b - color.b) > 0.01)) palette.push(color)
+    }
+    expected.palette = palette
+  }
+  return Object.keys(expected).every(key => isDeepStrictEqual(expected[key], listed[key]))
+}
+
+function publicIndex(home, { path, initial, board }) {
+  const { index } = command(home)("registry", "index", board.slug)
+  if (index.slug !== board.slug || readFileSync(path, "utf8") !== initial) throw Error("Showcase board changed during startup")
+  return index
+}
+
+function studioIndex(home, source, existing) {
+  if (existing) {
+    const missingLabel = existing.saves?.some(save => {
+      const label = searchLabels[save?.item?.hash]
+      return label && typeof save.labels === "string" && !save.labels.endsWith(label)
+    })
+    if (!missingLabel) return
+  }
+  const index = publicIndex(home, source)
+  if (index.partial) throw Error("Incomplete showcase index")
+  if (existing && !isDeepStrictEqual(existing, index)) return
+  for (const save of index.saves) {
+    const label = searchLabels[save.item.hash]
+    if (label) save.labels = [save.labels, label].filter(Boolean).join(" ")
+  }
+  return index
+}
+
+function enrich(node, registry, staging, progress, media, boards, reconcile, deferred) {
   const { handle, home, url } = node
   const record = join(registry, handle + ".json")
   if (!lstatSync(record, { throwIfNoEntry:false })?.isFile()) return
   const initial = readFileSync(record, "utf8")
-  const entry = JSON.parse(initial)
+  const entry = parseExisting(initial)
+  if (entry?.subject !== "showcase-" + handle || entry.challenge !== "") return
   const { profile } = entry
   const nodeUrl = url.href.replace(/\/$/, "")
-  if (entry.subject !== "showcase-" + handle || profile?.handle !== handle ||
-      profile.verified !== true || profile.node_url !== nodeUrl ||
-      !Array.isArray(profile.boards) || !lstatSync(home, { throwIfNoEntry:false })?.isDirectory()) return
+  if (profile?.handle !== handle || profile.verified !== true || profile.node_url !== nodeUrl ||
+      !Array.isArray(entry.search ?? []) || !Array.isArray(profile.boards) ||
+      !lstatSync(home, { throwIfNoEntry:false })?.isDirectory()) return
   const configFile = join(home, "pour.json")
   if (!lstatSync(configFile, { throwIfNoEntry:false })?.isFile()) return
-  const config = readJson(configFile)
-  if (config.handle !== handle || config.node_url !== url.origin) return
+  const config = parseExisting(readFileSync(configFile, "utf8"))
+  if (config?.handle !== handle || config.node_url !== url.origin) return
 
   const pending = join(progress, handle)
-  mkdirSync(pending, { recursive:true })
+  if (boards.length) mkdirSync(pending, { recursive:true })
   const shared = { handle, node_url:nodeUrl, bio:profile.bio, sheets:profile.sheets, domain_alias:profile.domain_alias }
   const additions = []
   for (const board of boards) {
     if (profile.boards.some(({ slug }) => slug === board.slug)) continue
     const path = join(pending, board.slug)
-    const added = addBoard(home, stage, path, media, board, reconcile, deferred)
+    const added = addBoard(home, staging(), path, media, board, reconcile, deferred)
     if (added) additions.push(listing(added, shared, Date.now()))
     if (deferred.has(path)) {
       console.warn(`Showcase @${handle}/${board.slug} is private and absent from Discover. To list it, explicitly publish the board in the showcase library and restart Pour.`)
     }
   }
-  if (!additions.length) return
   profile.boards.push(...additions)
-  const updated = join(stage, handle + "-updated.json")
+  const search = entry.search ?? []
+  let indexed = false
+  const stale = new Set()
+  const withdrawn = new Set()
+  const local = board => board.handle === handle && board.node_url === nodeUrl
+  for (const [slug, original] of Object.entries(originalMetadata[handle])) {
+    const position = search.findIndex(index => index?.slug === slug)
+    const existing = search[position]
+    const matches = profile.boards.filter(board => board?.slug === slug)
+    const source = matches.length && publicBoard(home, slug)
+    if (!source) {
+      if (matches.some(local) || (!matches.length && profile.pinned_boards?.includes(slug))) withdrawn.add(slug)
+      if (existing) stale.add(slug)
+      continue
+    }
+    const listed = matches.length === 1 && local(matches[0]) && matches[0]
+    if (listed && matchesStudio(source.board, shared, listed, original)) {
+      const index = studioIndex(home, source, existing)
+      if (!index) continue
+      if (existing) search[position] = index
+      else search.push(index)
+      indexed = true
+    } else if (existing && (!listed || listed.title !== source.board.title || listed.description !== source.board.description ||
+        !isDeepStrictEqual(existing, publicIndex(home, source)))) {
+      stale.add(slug)
+    }
+  }
+  if (!indexed && !additions.length && !stale.size && !withdrawn.size) return
+  if (indexed || stale.size) entry.search = search.filter(index => !stale.has(index?.slug))
+  if (withdrawn.size) {
+    profile.boards = profile.boards.filter(board => !withdrawn.has(board?.slug) || !local(board))
+    if (Array.isArray(profile.pinned_boards)) profile.pinned_boards = profile.pinned_boards.filter(slug => !withdrawn.has(slug))
+  }
+  const updated = join(staging(), handle + "-updated.json")
   writeFileSync(updated, JSON.stringify(entry), { mode:0o600 })
-  if (readFileSync(record, "utf8") !== initial) throw Error("Showcase registry changed during startup")
+  const current = readJson(configFile)
+  if (current.handle !== handle || current.node_url !== url.origin ||
+      readFileSync(record, "utf8") !== initial) throw Error("Showcase registry changed during startup")
   renameSync(updated, record)
 }
 
@@ -282,21 +405,25 @@ export function seed(data, nodes) {
   const marker = join(data, "seed-v2")
   const progress = join(data, ".seed-v2-pending")
   const reconcile = existsSync(marker)
-  if (reconcile && !existsSync(progress)) return
+  const indexOnly = reconcile && !existsSync(progress)
   const media = join(process.env.POUR_APP_DIR, "examples", "showcase")
-  const collections = readJson(join(media, "collections.json"))
+  const collections = indexOnly ? {} : readJson(join(media, "collections.json"))
   const registry = join(data, "registry", "registry")
-  mkdirSync(registry, { recursive:true })
-  mkdirSync(join(data, "nodes"), { recursive:true })
+  if (!indexOnly) {
+    mkdirSync(registry, { recursive:true })
+    mkdirSync(join(data, "nodes"), { recursive:true })
+  }
   const showcases = nodes.filter(({ handle }) => Object.hasOwn(libraries, handle))
-  const stage = mkdtempSync(join(data, ".seed-"))
+  let stage
+  const staging = () => stage ??= mkdtempSync(join(data, ".seed-"))
   const deferred = new Set()
   try {
-    if (!existsSync(legacy)) {
-      bootstrap(showcases, registry, stage)
+    if (!reconcile && !existsSync(legacy)) {
+      bootstrap(showcases, registry, staging())
       writeFileSync(legacy, "")
     }
-    for (const node of showcases) enrich(node, registry, stage, progress, media, collections[node.handle], reconcile, deferred)
+    for (const node of showcases) enrich(node, registry, staging, progress, media, collections[node.handle] ?? [], reconcile, deferred)
+    if (indexOnly) return
     if (!reconcile) writeFileSync(marker, "")
     if (deferred.size) {
       for (const { handle } of showcases) {
@@ -310,6 +437,6 @@ export function seed(data, nodes) {
       rmSync(progress, { recursive:true, force:true })
     }
   } finally {
-    rmSync(stage, { recursive:true, force:true })
+    if (stage) rmSync(stage, { recursive:true, force:true })
   }
 }

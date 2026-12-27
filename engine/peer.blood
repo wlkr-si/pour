@@ -620,8 +620,8 @@ priv fn commit_repour(root: str, stage: str, mut b: pour.Board, before: u64, gro
 }
 
 pub fn repour(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
-    if a.words.len() != 2 || !a.steps.is_empty() || a.yes || a.opts.keys_view().any({ k => k != "--into" && k != "--registry" && k != "--require-private" && k != "--handle" }) {
-        fail usage("Use repour @handle/board[/id] [--into BOARD] [--require-private] [--registry URL]")
+    if a.words.len() != 2 || !a.steps.is_empty() || a.yes || a.opts.keys_view().any({ k => !["--into","--registry","--require-private","--handle","--hash"].any({ flag => flag == k }) }) {
+        fail usage("Use repour @handle/board[/id] [--into BOARD] [--require-private] [--hash HASH] [--registry URL]")
     }
     let fields = a.word(1).split("?")
     let reference = fields[0].clone()
@@ -651,6 +651,10 @@ pub fn repour(root: str, a: Args) -> str needs { World } fails { Problem, std.sy
     if (fields.len() > 1 || parts.len() == offset+2) && (id.len() != 16 || !std.enc.is_lower_hex(id)) {
         fail usage("Use one 16-character lowercase hexadecimal item ID")
     }
+    let hash = a.get("hash")
+    if a.opts.contains("--hash") && (id.is_empty() || (try check_hash(hash)).is_err()) {
+        fail usage("Use --hash with one item ID and its 64-character lowercase hexadecimal hash")
+    }
     let b = destination_board(root,a,"into")?
     if a.opts.contains("--handle") {
         if url.is_empty() { fail usage("Use --handle with a direct board URL") }
@@ -659,9 +663,9 @@ pub fn repour(root: str, a: Args) -> str needs { World } fails { Problem, std.sy
     } else if !handle.is_empty() {
         require_dir("$root/following")?
         let dir = "$root/following/$handle"
-        url = if !a.opts.contains("--registry") && present(dir,true)? { checked_peer(cached(dir)?.node_url,handle,a)? } else { resolve(handle,a)? }
+        url = if hash.is_empty() && !a.opts.contains("--registry") && present(dir,true)? { checked_peer(cached(dir)?.node_url,handle,a)? } else { resolve(handle,a)? }
     }
-    let link = SavedLink { handle,node_url:url,board_slug:slug,item_id:.Some(id),kind:"" }
+    let link = SavedLink { handle,node_url:url,board_slug:slug,item_id:.Some(id),hash,kind:if hash.is_empty() { "" } else { "save" } }
     let budget = RepourBudget {}
     let changed = copy_peer(root,a,mut b,link,"",mut budget)?
     reply(changed,a.dry,"board",std.json.encode(b))

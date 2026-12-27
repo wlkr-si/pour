@@ -1,0 +1,129 @@
+namespace pour.engine
+
+priv const SAVE_RESULTS: u64 = 100
+priv const SAVE_INDEX_BYTES: u64 = 8_000_000
+
+@derive(std.Json)
+pub struct PublicSave {
+    pub id: str
+    pub hash: str
+    pub kind: str
+    pub title: str
+    pub caption: str
+    pub width: u64
+    pub height: u64
+    pub mime: str
+    pub tags: Vec<str>
+}
+
+@derive(std.Json)
+priv struct IndexedSave { item: PublicSave, labels: str = "" }
+
+@derive(std.Json)
+priv struct IndexedBoard {
+    slug: str
+    tags: Vec<str> = []
+    saves: Vec<IndexedSave> = []
+    partial: bool = false
+}
+
+priv fn public_label(value: str) -> str {
+    if http_url(std.text.ascii_lower_str(value.trim())) { "" } else { value.clone() }
+}
+
+priv fn index_saves(b: pour.Board, mut indexed: u64) -> IndexedBoard fails { Problem } {
+    if b.visibility != "public" || b.smart.is_some() { fail refused("Only public boards can be indexed") }
+    let index = IndexedBoard { slug:b.slug.clone() }
+    if b.items.len() > 10_000 || b.flows.len() > 1024 || indexed >= SAVE_INDEX_BYTES {
+        index.partial = true
+        return index
+    }
+    validate_local(b)?
+    let tags = std.json.encode(b.tags).len()
+    if indexed+tags <= SAVE_INDEX_BYTES {
+        index.tags = b.tags.clone()
+        indexed += tags
+    } else { index.partial = true }
+    let positions: Map<str,u64> = Map.new()
+    for it in b.items {
+        if it.kind != "save" { continue }
+        let item = PublicSave {
+            id:it.id.clone(),hash:it.hash.clone(),kind:it.kind.clone(),
+            title:public_label(it.title),caption:public_label(it.caption),
+            width:it.width,height:it.height,mime:it.mime.clone(),tags:it.tags.clone()
+        }
+        let save = IndexedSave { item }
+        let size = std.json.encode(save).len()+1
+        if size > 32_768 || indexed+size > SAVE_INDEX_BYTES { index.partial = true; continue }
+        indexed += size
+        positions.insert(it.id.clone(),index.saves.len())
+        index.saves.push(save)
+    }
+    for flow in b.flows {
+        let name = "${public_label(flow.title)} ${public_label(flow.app_name)} ${std.text.join(flow.tags," ")}"
+        for step in flow.steps {
+            let .Some(i) = positions.lookup(step.item_id) else { continue }
+            if index.saves[i].labels.len()+name.len()+step.screen_name.len()+step.caption.len()+3 > 4096 { index.partial = true; continue }
+            let label = " $name ${public_label(step.screen_name)} ${public_label(step.caption)}"
+            let bytes = std.json.encode(label).len()-2
+            if indexed+bytes > SAVE_INDEX_BYTES { index.partial = true; continue }
+            indexed += bytes
+            index.saves[i].labels.push(label)
+        }
+    }
+    index
+}
+
+priv fn registry_index(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if a.words.len() != 3 || !a.opts.is_empty() || !a.steps.is_empty() || a.yes { fail usage("Use registry index SLUG") }
+    let b = board(root,a.word(2))?
+    let indexed: u64 = 0
+    reply(false,a.dry,"index",std.json.encode(index_saves(b,mut indexed)?))
+}
+
+priv fn save_terms(raw: str) -> Vec<str> fails { Problem } {
+    if raw.len() > 256 { fail usage("Use at most 256 bytes for item search") }
+    let terms = std.text.split_whitespace(std.text.lower(raw))
+    if terms.is_empty() || terms.len() > 16 { fail usage("Supply 1–16 search terms in q") }
+    terms
+}
+
+priv fn matching_saves(acc: Account, b: Listing, terms: Vec<str>, mut truncated: bool) -> Vec<PublicSave> {
+    let matches: Vec<PublicSave> = []
+    for index in acc.search {
+        if index.slug != b.slug { continue }
+        if index.partial { truncated = true }
+        let context = std.text.lower("@${b.handle} ${b.domain_alias} ${acc.profile.display_name} ${b.slug} ${b.title} ${std.text.join(index.tags," ")}")
+        let remaining = [term.clone() for term in terms if !context.contains(term)]
+        for save in index.saves {
+            let item = save.item
+            let text = std.text.lower("${item.title} ${item.caption} ${std.text.join(item.tags," ")} ${save.labels}")
+            if remaining.any({ term => !text.contains(term) }) { continue }
+            if matches.len() == SAVE_RESULTS { truncated = true; break }
+            matches.push(item.clone())
+        }
+        break
+    }
+    matches
+}
+
+priv fn save_response(boards: Vec<Listing>, mut truncated: bool) -> str {
+    let parts: Vec<str> = []
+    let left = SAVE_RESULTS
+    let bytes: u64 = 0
+    for board in boards {
+        if left == 0 { truncated = true; break }
+        let result = board.clone()
+        if result.items.len() > left {
+            result.items.truncate(left)
+            truncated = true
+        }
+        let part = std.json.encode(result)
+        if bytes+part.len() > 7_999_000 { truncated = true; continue }
+        bytes += part.len()
+        left -= result.items.len()
+        parts.push(part)
+    }
+    let more = if truncated { ",\"truncated\":true" } else { "" }
+    "{\"changed\":false,\"dry_run\":false,\"item_search\":true$more,\"boards\":[${std.text.join(parts,",")}]}"
+}
