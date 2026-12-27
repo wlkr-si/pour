@@ -4,12 +4,14 @@ if [[ $# -gt 1 || ( $# -eq 1 && $1 != --rune ) ]]; then
   echo "Usage: tools/bench [--rune]" >&2
   exit 2
 fi
+command -v python3 >/dev/null || { echo "bench: Install Python 3." >&2; exit 1; }
 umask 077
 root=$(cd "$(dirname "$0")/.." && pwd)
 scratch=$(mktemp -d /tmp/pour-bench.XXXXXXXX)
 trap 'rm -rf "$scratch"' EXIT
 trap 'exit 1' HUP INT TERM
 source_bin=${POUR_BIN:-"$root/build/pour"}
+[ -f "$source_bin" ] && [ -x "$source_bin" ] || { echo "bench: Set POUR_BIN to an executable file." >&2; exit 1; }
 cp "$source_bin" "$scratch/pour"
 cmp -s "$source_bin" "$scratch/pour" || { echo "CLI changed during copy. Retry after the build." >&2; exit 1; }
 chmod 700 "$scratch/pour"

@@ -28,13 +28,17 @@ download() {
 main() {
   umask 022
   export LC_ALL=C
+  for dependency in curl awk tar mktemp; do
+    command -v "$dependency" >/dev/null 2>&1 || fail "Install $dependency and run the installer again."
+  done
   os=$(uname -s)
   arch=$(uname -m)
   case "$os:$arch" in
     Darwin:arm64) platform=macos-arm64 ;;
+    Darwin:x86_64) platform=macos-x86_64 ;;
     Linux:x86_64|Linux:amd64) platform=linux-x86_64 ;;
     Linux:aarch64|Linux:arm64) platform=linux-arm64 ;;
-    *) fail "Unsupported platform: $os $arch. Use Apple silicon macOS or x86-64 or ARM64 Linux." ;;
+    *) fail "Unsupported platform: $os $arch. Use x86-64 or ARM64 macOS or Linux." ;;
   esac
 
   releases=https://github.com/wlkr-si/pour/releases
@@ -96,7 +100,7 @@ main() {
 
   mkdir "$stage/payload"
   tar -xzf "$stage/$asset" -C "$stage/payload"
-  [ -x "$stage/payload/bin/pour" ] || fail "Missing executable bin/pour in $asset."
+  [ -f "$stage/payload/bin/pour" ] && [ -x "$stage/payload/bin/pour" ] || fail "Missing executable bin/pour in $asset."
   for path in web/node.html engine/capture.mjs engine/clerk/verify.mjs engine/clerk/package.json engine/clerk/package-lock.json; do
     [ -f "$stage/payload/$path" ] || fail "Missing $path in $asset."
   done
