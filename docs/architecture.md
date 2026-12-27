@@ -20,46 +20,58 @@ flowchart LR
 
 ## Source map
 
+This map follows the v1.12 source at `8020474`. Module paths in each table are relative to the directory named above it.
+
 ### Blood core
 
-All modules live in [`core/`](../core/). The core package has no external dependencies or filesystem, network, clock or process access.
+The pure Blood modules in [`core/`](../core/) work without filesystem, network, clock or process access.
 
 | Modules | Responsibility |
 | --- | --- |
-| `lib.blood`, `vision.blood`, `search.blood` | Library and protocol types, SHA-256 content addresses, OkLab swatches, dHash and ranked search. |
+| `lib.blood`, `vision.blood`, `search.blood` | Library and protocol types, content addresses, OkLab swatches, dHash and ranked search. |
+| [`color.blood`](../core/color.blood), [`css_color.blood`](../core/css_color.blood), `harmony.blood` | Standalone color reports, shared CSS color parsing and OkLCh harmonies. |
 | `audit.blood`, `contrast.blood`, `cvd.blood` | Board audits, WCAG contrast matrices and Machado simulation for protanopia, deuteranopia and tritanopia. |
-| `cluster.blood`, `diff.blood`, `harmony.blood` | Visual and palette clustering, board and palette comparisons, and OkLCh harmonies. |
-| `exif.blood`, `font.blood`, `pdf.blood` | Image metadata parsing and JPEG metadata stripping, SFNT font inspection, and the PDF page and file writer. |
-| `compiler.blood`, `export.blood`, `package.blood` | Design briefs and tokens, token serialization, and the package declaration. |
+| `cluster.blood`, `diff.blood` | Visual and palette clustering and board comparisons. |
+| [`css.blood`](../core/css.blood), [`dtcg.blood`](../core/dtcg.blood), `export.blood` | CSS and W3C DTCG style guide imports and design-token serialization. |
+| `exif.blood`, `font.blood`, `pdf.blood` | Image metadata and JPEG metadata stripping, SFNT font inspection and PDF writing. |
+| `compiler.blood`, `package.blood` | Design briefs and tokens, and the package declaration. |
 
 ### Blood engine
 
-All modules live in [`engine/`](../engine/). The engine connects the core to disk, SQLite, processes and the network.
+The modules in [`engine/`](../engine/) connect the core to disk, SQLite, processes and the network.
 
 | Modules | Responsibility |
 | --- | --- |
-| `lib.blood`, `package.blood`, `library.blood`, `index.blood`, `domain.blood` | Shared argument and error handling, package dependencies, board and flow operations, SQLite indexing and hostname validation. |
-| `media.blood`, `import.blood`, `bookmarks.blood`, `capture.blood`, `watch.blood`, `clipper.blood` | Original and preview storage, batch imports, bookmark parsing, browser capture, folder watching and loopback Clipper requests. |
-| `curation.blood`, `smart.blood`, `dedupe.blood`, `stats.blood`, `contrast.blood` | Tags, sections and clustering, smart board queries, duplicate grouping, taste analytics and contrast reports. |
-| `backup.blood`, `bundle.blood`, `merge.blood`, `doctor.blood`, `history.blood`, `inventory.blood`, `snapshot.blood` | Verified library backup and recovery, board bundles and merges, library repair, activity, trash and snapshots. |
-| `sheet.blood`, `og.blood`, `lettering.blood`, `export_html.blood`, `export_md.blood`, `export_pdf.blood` | PNG sheets, storyboards, posters and social cards, shared raster lettering, offline HTML, Markdown vaults and PDF lookbooks. |
-| `node.blood`, `peer.blood`, `feed.blood`, `registry.blood`, `auth.blood`, `limits.blood` | Node routes and static export, following and mirroring, repour and Starter Packs, Atom, handle discovery, authentication and rate limits. |
+| `lib.blood`, `package.blood`, `library.blood`, `domain.blood` | Shared arguments and errors, package dependencies, library commands and hostname validation. |
+| `index.blood`, `smart.blood`, [`facets.blood`](../engine/facets.blood) | SQLite indexing, ranked search, private live smart boards and filter counts. |
+| `media.blood`, [`sample.blood`](../engine/sample.blood), `import.blood`, `bookmarks.blood` | Original and preview storage, standalone image sampling, batch imports and bookmark parsing. |
+| `capture.blood`, `capture.mjs`, `watch.blood`, `clipper.blood` | Browser capture and its optional Node.js adapter, folder watching and the loopback Clipper API. |
+| `curation.blood`, `dedupe.blood`, `stats.blood`, `contrast.blood`, [`palette_diff.blood`](../engine/palette_diff.blood) | Tags, sections and clustering, duplicate grouping, taste analytics, board contrast reports and palette comparisons. |
+| [`digest.blood`](../engine/digest.blood), [`digest_card.blood`](../engine/digest_card.blood) | Recent library activity summaries and PNG digest cards. |
+| `sheet.blood`, `og.blood`, `lettering.blood` | PNG contact sheets, storyboards, posters, social cards and shared raster lettering. |
+| [`deck.blood`](../engine/deck.blood), [`deck_output.blood`](../engine/deck_output.blood) | Carousel slide layout and rendering, staged PNG output and replacement checks. |
+| `export_html.blood`, `export_md.blood`, `export_pdf.blood`, [`export_svg.blood`](../engine/export_svg.blood) | Self-contained HTML, Markdown vaults, multi-page PDF lookbooks and Figma-editable SVG board layouts. |
+| `backup.blood`, `bundle.blood`, `merge.blood`, `doctor.blood` | Verified backups and recovery, portable board bundles, library merges and repair. |
+| `history.blood`, `inventory.blood`, `snapshot.blood` | Recorded activity, trash and library inventory, and board snapshots. |
+| `node.blood`, `peer.blood`, `feed.blood` | Live nodes and static exports, following and mirroring, repours and Starter Packs, and Atom feeds. |
+| `registry.blood`, `auth.blood`, `limits.blood`, `clerk/verify.mjs` | Handle discovery, authentication, rate limits and the production Clerk adapter. |
 | `daemon.blood`, `window.blood`, `pack.blood` | Unix socket dispatch, Rune window controls, design packs and confined recipe execution. |
 
-The rasterizer, PDF writer, SFNT parser, OkLab math and dHash run in Blood with no external renderer, font parser or subprocess. The engine uses Blood image and SVG packages for supported previews and PNG encoding. PDF export lays out saved previews, text and flow steps into raster pages and writes a PDF directly. Font inspection reads SFNT tables from TrueType and OpenType files. Generating an ingested font specimen preview is a separate operation that uses ImageMagick. Video previews use FFmpeg. Headless webpage capture and production Clerk verification use the optional Node.js adapters under [`engine/`](../engine/).
+PDF export renders saved previews, text and flow steps to pages and writes the PDF in Blood. SVG export writes editable text and vector shapes with embedded PNG previews. The rasterizer, SFNT parser, OkLab math and dHash also run in Blood. The engine uses Blood image and SVG packages for previews and PNG encoding. Standalone font inspection reads SFNT tables directly. Ingested font specimens use ImageMagick for preview generation, and video previews use FFmpeg.
 
 ### Clients and assets
 
 | Path | Responsibility |
 | --- | --- |
-| [`cli/`](../cli/) | `main.blood` handles entry and exit status, `describe.blood` exposes the CLI contract, `skill.blood` emits the bundled guide, `mcp.blood` handles stdio JSON-RPC and `tools.blood` defines and dispatches the 61 MCP tools. `package.blood` declares the package. |
-| [`app/src/`](../app/src/) | `main.rs` wires the Rune app, `library.rs` handles library data and socket requests, and `commands.rs` implements the command palette. `brand.rs`, `view.rs`, `art.rs` and `demo.rs` supply theme, UI elements and demo content. |
-| Rune browsing and curation | `gallery.rs`, `spatial.rs`, `board.rs`, `flows.rs`, `screens.rs`, `phone.rs`, `search.rs`, `curate.rs`, `smart.rs` and `taxonomy.rs`. |
-| Rune analysis and export | `palette.rs`, `palette/harmony.rs`, `audit.rs`, `audit/demo.rs`, `compare.rs`, `diff.rs`, `cluster.rs`, `duplicates.rs`, `taste.rs`, `studio.rs`, `share.rs`, `share/html.rs` and `portfolio.rs`. |
-| Rune library and network views | `activity.rs`, `health.rs`, `trash.rs`, `snapshots.rs`, `profile.rs`, `peers.rs` and `starter.rs`. |
-| [`web/`](../web/) | The nine served assets are `mark.svg`, `styles/pour.css`, `pour.js` and the HTML and JavaScript pairs for `node`, `claim` and `discover`. Live nodes and static exports share viewer assets. |
+| [`cli/`](../cli/) | `main.blood` handles entry and exit status, `describe.blood` exposes the CLI contract, `skill.blood` emits the bundled guide, `mcp.blood` handles stdio JSON-RPC and `tools.blood` defines and dispatches the 70 MCP tools. `package.blood` declares the package. |
+| [`app/src/`](../app/src/) | `main.rs` wires the Rune app, `library.rs` handles library data and socket requests, and `commands.rs` implements the command palette. `brand.rs`, `view.rs`, `art.rs` and `demo.rs` supply the theme, UI elements and demo content. |
+| Rune browsing and curation in `app/src/` | `gallery.rs`, `spatial.rs`, `board.rs`, `flows.rs`, `screens.rs`, `phone.rs`, `search.rs`, `curate.rs`, `smart.rs` and `taxonomy.rs`. |
+| Rune inspection and comparison in `app/src/` | [`color.rs`](../app/src/color.rs), `palette.rs`, `palette/cards.rs`, `palette/contrast.rs`, `palette/harmony.rs`, `palette/vision.rs`, `audit.rs`, `audit/demo.rs`, `compare.rs`, `diff.rs`, `cluster.rs` and `duplicates.rs`. |
+| Rune taste and export in `app/src/` | `taste.rs`, [`taste/facets.rs`](../app/src/taste/facets.rs) and [`digest.rs`](../app/src/digest.rs) cover analytics, search facets and recent activity. `studio.rs`, `share.rs`, `share/document.rs` and `portfolio.rs` wire studio views, sharing and portfolio exports. |
+| Rune library and network views in `app/src/` | `activity.rs`, `health.rs`, `trash.rs`, `snapshots.rs`, `profile.rs`, `peers.rs` and `starter.rs`. |
+| [`web/`](../web/) | The nine served assets are `mark.svg`, `styles/pour.css`, `pour.js`, `node.html`, `node.js`, `claim.html`, `claim.js`, `discover.html` and `discover.js`. The creator node renders `node.html` for live and static board pages. The registry uses the claim and discovery assets. |
 | [`clipper/`](../clipper/) | Chromium Manifest V3 extension. `background.js` handles browser actions and the local queue, `content.js` and `styleguide.js` inspect the page, and `popup.html`, `popup.css` and `popup.js` provide capture controls. |
-| [`recipes/`](../recipes/) and [`vendor/psychoscript/`](../vendor/psychoscript/) | Seventeen shipped scripts and the vendored JavaScript compiler and runtime. Recipes get board data and tokens. They have no filesystem, network, clock, randomness or host functions, and execution and output are bounded. |
+| [`recipes/`](../recipes/) and [`vendor/psychoscript/`](../vendor/psychoscript/) | 17 shipped scripts and the vendored JavaScript compiler and runtime. Recipes receive board data and tokens. Execution and output are bounded, and scripts have no filesystem, network, clock, randomness or host functions. |
 | [`site/`](../site/) and [`deploy/`](../deploy/) | Static product site and public docs, plus deployment templates and installer for creator nodes and the registry. |
 
 ## Library layout

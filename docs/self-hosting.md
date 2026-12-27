@@ -1,6 +1,6 @@
 # Publish a Pour library
 
-Choose a dedicated HTTPS origin for your creator node. The node serves published boards, their originals, captions and source URLs. Private and unlisted boards stay out of the public routes and static export. Review the source material before publishing.
+Choose a dedicated HTTPS origin for your creator node. The node serves published boards, their originals, captions and source URLs. Private and unlisted boards stay out of the public routes and static export. Review the originals, metadata and flow captions before publishing. For a local handoff, see [Export files for sharing](#export-files-for-sharing).
 
 Install the CLI on Apple silicon macOS or on x86-64 or ARM64 Linux.
 
@@ -41,7 +41,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now pour-node
 ```
 
-The [node unit](../deploy/systemd/pour-node.service) runs as a dynamic user with `POUR_HOME=/var/lib/pour-node`. Keep `web/`, `engine/` and `recipes/` beside `bin/` in the release directory. Restart the service after installing a newer release.
+The [node unit](../deploy/systemd/pour-node.service) runs as a dynamic user with `POUR_HOME=/var/lib/pour-node`. Keep the release layout intact with `web/`, `engine/` and `recipes/` beside `bin/`. The release includes all nine [served web assets](architecture.md#clients-and-assets) for the creator node and registry. Restart the service after installing a newer release.
 
 Copy the creator block from [the Caddyfile](../deploy/Caddyfile) and set its hostname. Point DNS at the server and allow inbound TCP 80 and 443 for Caddy. The service binds to `127.0.0.1:4190`. Caddy terminates HTTPS, returns 404 for `/api/*` before proxying and sets immutable caching on successful media responses.
 
@@ -120,15 +120,22 @@ Validate and reload Caddy as for the creator node. Check `/api/config` for the C
 
 ### Claim and refresh a handle
 
-Claim a handle on the registry, then put the issued challenge into the creator library.
+Set `POUR_REGISTRY` to the registry's HTTPS origin and provide an active Clerk session through `POUR_SESSION` for CLI requests. Claim the handle, then put the returned `claim_token` into the creator library.
 
 ```sh
+pour claim gallery --node-url https://node.example.com --json
 pour init --handle gallery --node-url https://node.example.com --claim-token REPLACE_ME
 ```
 
-Redeploy the manifest for a static node or update the state library for a running node. Submit the node URL for verification. The verified handle profile and its entries in `/api/discover` copy the node manifest's optional `sheets` flag. When true, the listing advertises a contact sheet on the creator's origin at `/b/<board>/sheet.png`.
+Redeploy the static export or update the live node's state library. Verify the node once its public manifest has the challenge.
 
-After publishing changes, set `POUR_REGISTRY` to the registry's HTTPS origin and provide an active Clerk session through `POUR_SESSION`. Refresh the listing and inspect the updated profile.
+```sh
+pour verify gallery --node-url https://node.example.com --json
+```
+
+The verified handle profile and its discovery entries copy the node manifest's optional `sheets` flag. When true, the listing advertises a contact sheet at `/b/<board>/sheet.png` on the creator's origin.
+
+After later updates, refresh the listing and inspect the updated profile.
 
 ```sh
 pour registry refresh --json
@@ -137,6 +144,19 @@ curl -fsSG --data-urlencode 'q=gallery' "$POUR_REGISTRY/api/discover"
 ```
 
 Registry operators can use `pour registry refresh --all` with the registry state directory as `POUR_HOME` and the service's Clerk environment. A failed refresh keeps the last verified listing.
+
+## Export files for sharing
+
+These commands write local handoff files with no node or registry setup. They can include private board content, so review the output before sharing.
+
+```sh
+pour export --single-file studio --out studio.html
+pour export --pdf studio --out studio.pdf
+pour export --svg studio --out studio.svg
+pour deck studio --out studio-slides --format portrait
+```
+
+The HTML embeds previews, notes and flows and works offline. The PDF is a multi-page print lookbook. The SVG has editable text and shapes with embedded raster previews for Figma. The carousel is a directory of numbered PNG slides. See the [export options](cli.md#board-audits-and-offline-handoff) for supported themes, dry runs and replacement.
 
 ## Back up and recover a library
 

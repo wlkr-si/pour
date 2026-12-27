@@ -4,15 +4,16 @@ Pour is a local-first visual reference library for screenshots, artwork, UI flow
 
 Publish selected boards through the decentralized [Open Pour Protocol](docs/protocol.md). Your live or static node serves its own media. The registry at [pour.sh](https://pour.sh) resolves `pour.sh/@handle` profiles to creator nodes and indexes public boards for discovery.
 
-## What you can do
+## What's in v1.12
 
-- Arrange references on a spatial canvas, browse them in a masonry wall and compare screens in ordered, Mobbin-style flows with captions and interaction notes.
-- Save images, selected quotes, screenshots and computed styles with the Chromium Manifest V3 [Clipper](docs/clipper.md). The Clipper v0.9 update adds recent clip activity, WCAG swatch contrast badges and keyboard submission.
-- Search by OkLab color and visual similarity, build OkLCh harmonies, simulate color vision deficiencies with Machado matrices and grade foreground and background pairs in a WCAG contrast matrix. Inspect TrueType and OpenType font metadata with the Blood parser.
-- Render PNG contact sheets, storyboards and Creator Portfolio Posters, and print PDF lookbooks using Blood. Export a board as one offline HTML file with embedded previews, notes and flows.
-- Recover deleted boards and items in the desktop Trash Studio, compare board snapshots and create, verify or restore a private `.pourbackup`.
-- Follow a node by URL or handle, mirror verified originals for offline use and share lists of peers as Starter Packs. Repour public references into your library with attribution.
-- Give a coding agent access through the [61-tool stdio MCP server](docs/cli.md#mcp-tools), or run one of the [17 confined Psychoscript recipes](docs/recipes.md) to turn a board into tokens, an accessibility report or another export.
+- Arrange references on a spatial canvas or masonry wall and annotate ordered UI flows. Capture images, screenshots, quotes and computed styles with the [Chromium Clipper](docs/clipper.md).
+- Search by text, OkLab color or visual similarity. Promote a query and its filters to a private live smart board with `pour search --save-smart`.
+- Inspect a color with `pour color`, sample a local image with `pour sample` and read TrueType or OpenType metadata with `pour font`. These commands work before you initialize a library.
+- Grade foreground and background pairs in a WCAG contrast matrix with `pour contrast`. Simulate color vision deficiencies with Machado matrices using `pour palette --cvd`.
+- Import CSS custom properties or W3C Design Tokens Community Group (DTCG) JSON as a style guide with `pour import --css` or `pour import --tokens`. Export either format with `pour export --tokens css` or `pour export --tokens dtcg`.
+- Export a board as a Figma-editable vector layout with embedded image previews using `pour export --svg`. Use `pour export --pdf` for a pure-Blood multi-page PDF lookbook, `pour export --single-file` for self-contained HTML with zero network requests, or `pour deck` for a multi-slide PNG carousel.
+- Recover deleted boards and items, compare board snapshots and verify or restore private `.pourbackup` archives. Follow public nodes, mirror verified originals for offline use and repour references with attribution.
+- Connect a coding agent through the [70-tool stdio MCP server](docs/cli.md#mcp-tools). Run one of the [17 confined Psychoscript recipes](docs/recipes.md) to generate tokens, accessibility reports or other exports.
 
 ## Quickstart
 
@@ -31,6 +32,8 @@ pour board create studio --title "Studio references"
 pour save ./reference.png --board studio --tags typography
 pour board show studio --json
 pour search --color '#dc1f3a' --json
+pour search --tag typography --save-smart type-studies --json
+pour export --svg studio --out studio.svg
 ```
 
 The library defaults to `~/.pour`. Set `POUR_HOME` to use another directory. With the desktop app installed, run `pour window show`. Use `pour describe --json` for the CLI contract or run `pour mcp` from a trusted MCP client.

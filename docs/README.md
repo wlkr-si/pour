@@ -1,23 +1,23 @@
-# Pour manual
+# Pour v1.12 manual
 
 ## Use Pour
 
-- [Workflows](workflows.md) walks through migration, UI flow capture, curation, publishing, agent setup, recovery and offline handoff.
-- [CLI and MCP reference](cli.md) lists commands, JSON responses, stable errors, the daemon socket protocol and all 61 MCP tools.
+- [Workflows](workflows.md) covers migration, flow capture, curation, design-token round trips, color and image inspection, accessibility checks and offline handoff.
+- [CLI and MCP reference](cli.md) lists commands, JSON responses, stable errors and the daemon socket protocol. Find all [70 MCP tools](cli.md#mcp-tools) there.
 - [Clipper](clipper.md) covers Chromium setup, screenshots, quotes, flow recording, recent clips, contrast badges and the offline queue.
-- [Recipes](recipes.md) lists the 17 shipped Psychoscript recipes and explains how to write one for tokens, audits, SVGs or other exports.
+- [Recipes](recipes.md) lists the 17 shipped Psychoscript recipes for tokens, audits and exports, with instructions for writing your own.
 
 ## Publish a library
 
-- [Self-hosting](self-hosting.md) covers Caddy and systemd, static export with contact sheets, handle verification and backup recovery.
+- [Self-hosting](self-hosting.md) covers live nodes behind Caddy and systemd, static exports, handle verification and backup recovery.
 - [Open Pour Protocol](protocol.md) defines public node routes, registry schemas, cross-origin reads, peer mirrors, Starter Packs and portable board bundles.
 - [Security and deployment](security.md) covers local permissions, Clipper credentials, archive verification, publication boundaries and production registry setup.
 
 ## Work on Pour
 
-- [Architecture](architecture.md) maps the v1.7 source, library files, rendering stack and concurrency boundaries across the desktop app, CLI, HTTP and MCP.
-- [Benchmarks](benchmarks.md) records measured CLI and Rune results, including contrast matrices, PDF lookbooks and offline HTML, with reproduction steps.
-- [Contributing](../CONTRIBUTING.md) covers toolchains, repository conventions and how to verify a change.
+- [Architecture](architecture.md) maps the committed v1.12 source from the [pure Blood core](architecture.md#blood-core) and [engine](architecture.md#blood-engine) to the [CLI, MCP, Rune app and nine served web assets](architecture.md#clients-and-assets). It also explains the library files and how local and public clients access them.
+- [Benchmarks](benchmarks.md) gives measured CLI and Rune results with workloads, build revisions and reproduction steps.
+- [Contributing](../CONTRIBUTING.md) covers toolchains, repository conventions and verification.
 - [Design system](../DESIGN.md) defines interface tokens, themes, typography and components.
 - [Brand and interface](brand.md) describes the Monolith P, typography and layouts across the gallery, flow strip, inspector and profile.
-- [Product spec](spec.md) records the original product scope and roadmap.
+- [Product spec](spec.md) records the original scope and roadmap.
