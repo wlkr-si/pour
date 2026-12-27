@@ -377,7 +377,12 @@ pub fn serve(root: str, a: Args) -> str needs { World } fails { Problem, std.sys
     std.sys.Stdio.write_out("$info\n")?
     let limits = std.sync.Mutex.new<RateBook>(RateBook { entries:std.SecureMap.new<str,Bucket>()? })
     provide { Site(root.clone(),public,registry,move limits,port) } {
-        http.serve_on(listener,http.ServeOptions { addr, config: http.Config { max_body: if registry { 16384 } else { 32_000_000 }, read_progress_ms: 10_000 } },{ _ => .Continue }) ?? { fail failed("Cannot start HTTP server. Check port and address.") }
+        let config = http.Config {
+            max_body: if registry { 16384 } else { 32_000_000 },
+            read_progress_ms: 10_000,
+            write_ms: if registry { 30_000 } else { 90_000 },
+        }
+        http.serve_on(listener,http.ServeOptions { addr, config },{ _ => .Continue }) ?? { fail failed("Cannot start HTTP server. Check port and address.") }
     }
     info
 }
