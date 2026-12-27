@@ -24,6 +24,7 @@ enum Command {
     EditBoard,
     Taxonomy,
     Palette,
+    UiTheme,
     Color,
     Font,
     Sample,
@@ -128,6 +129,7 @@ impl Pour {
         add("cmd-taxonomy".into(), "Manage tags & sections", "Library", Command::Taxonomy);
         add("cmd-audit".into(), "Board audit", "Accessibility and design", Command::Audit);
         add("cmd-palette-studio".into(), "Palette studio", "Board", Command::Palette);
+        add("cmd-ui-theme".into(), "UI theme", "Palette studio", Command::UiTheme);
         add("cmd-inspect-color".into(), "Inspect color", "Hex, RGB or HSL", Command::Color);
         add("cmd-sample-image".into(), "Sample image", "PNG, JPEG, WebP or GIF", Command::Sample);
         add("cmd-inspect-font".into(), "Inspect font", "TTF or OTF", Command::Font);
@@ -246,6 +248,7 @@ impl Pour {
             Command::Cluster => self.open_cluster(&palette.trigger),
             Command::Audit => self.open_audit(&palette.trigger),
             Command::Palette => self.open_palette(&palette.trigger),
+            Command::UiTheme => self.open_ui_theme(&palette.trigger),
             Command::Color => self.open_color(&palette.trigger, "#98904a"),
             Command::Sample => self.open_sample(&palette.trigger),
             Command::Font => self.open_font(&palette.trigger),

@@ -1,4 +1,4 @@
-use super::{Panel, Studio, contrast, visible, vision};
+use super::{Panel, Studio, contrast, theme, visible, vision};
 use crate::{Pour, brand::*, library, share, view::button};
 use rune::{El, ScrollSpec, Tx, col, el, row};
 use std::path::Path;
@@ -7,11 +7,13 @@ use std::path::Path;
 pub(super) enum Kind {
     Cvd,
     Contrast,
+    Theme,
 }
 
 enum Report {
     Cvd(vision::Report),
     Contrast(contrast::Report),
+    Theme(Box<theme::Report>),
 }
 
 #[derive(Default)]
@@ -26,6 +28,7 @@ impl Kind {
         match self {
             Self::Cvd => &mut p.cvd,
             Self::Contrast => &mut p.contrast,
+            Self::Theme => &mut p.theme,
         }
     }
 
@@ -33,6 +36,7 @@ impl Kind {
         match self {
             Self::Cvd => "cvd",
             Self::Contrast => "contrast",
+            Self::Theme => "theme",
         }
     }
 
@@ -40,6 +44,7 @@ impl Kind {
         match self {
             Self::Cvd => "btn-copy-cvd-path",
             Self::Contrast => "btn-copy-contrast-path",
+            Self::Theme => "btn-copy-theme-path",
         }
     }
 
@@ -47,6 +52,7 @@ impl Kind {
         let (mut args, action) = match self {
             Self::Cvd => (vec!["palette", slug, "--cvd"], "simulate color vision"),
             Self::Contrast => (vec!["contrast", slug], "view the contrast matrix"),
+            Self::Theme => (vec!["theme", slug], "derive UI themes"),
         };
         args.extend_from_slice(options);
         let reply = library::call(socket, &args).map_err(|e| library::feature_error(e, action))?;
@@ -61,7 +67,7 @@ impl Kind {
         let path = share::export_path(socket, &format!("{slug}-{}-{theme}-{now}.png", self.id()))?;
         let file = path.to_str().ok_or("Invalid export path")?;
         let reply = self.request(socket, slug, &["--out", file, "--theme", theme])?;
-        if !share::verified_png(&path, &reply) {
+        if !share::verified_png(&path, &reply) || (self == Self::Theme && share::png_size(&path) != Some((1600, 900))) {
             return Err("Couldn’t verify the exported PNG.".into());
         }
         Ok(file.to_owned())
@@ -71,23 +77,37 @@ impl Kind {
         let (state, title) = match self {
             Self::Cvd => (&p.cvd, "CVD card"),
             Self::Contrast => (&p.contrast, "contrast card"),
+            Self::Theme => (&p.theme, "theme card"),
         };
-        let mut body = col().key(format!("palette-{}", self.id())).w(width).h(height).pb(24.).scroll(ScrollSpec::default());
+        let compact = self == Self::Theme && height < 600.;
+        let header = if compact { if state.file.is_some() { 40. } else { 52. } } else { 64. };
+        let bottom = if compact { 4. } else { 24. };
+        let mut body = col().key(format!("palette-{}", self.id())).w(width).h(height).pb(bottom).scroll(ScrollSpec::default());
         let Some(board) = p.board.map(|i| &s.boards[i]) else {
             return body.child(label("No boards yet.", "body", k.soft));
         };
-        let mut head =
-            row().w_full().h(64.).pr(6.).gap(16.).center_y().child(label(&board.title, "heading", k.ink).min_w(0.).truncate()).child(el().grow(1.));
+        let mut head = row()
+            .w_full()
+            .h(header)
+            .pr(6.)
+            .gap(16.)
+            .center_y()
+            .child(label(&board.title, "heading", k.ink).min_w(0.).truncate())
+            .child(el().grow(1.));
         let report = match &state.report {
             Some(Ok(report)) => report,
             Some(Err(message)) => return body.child(head).child(label(message, "body", k.soft).role("status").max_w(width).wrap()),
             None => return body.child(head).child(label("Loading palette…", "body", k.soft).role("status")),
         };
         let dark = state.dark.unwrap_or(k.dark);
-        if s.demo {
+        if s.demo && self != Self::Theme {
             head = head.child(label("Connect to your library to export this card.", "body", k.soft).role("status"));
         } else {
-            let themes = share::theme_picker(k, self.id(), &format!("{title} theme"), dark, s.busy, move |s, value| {
+            if self == Self::Theme {
+                head = head.child(label("Card canvas", "body", k.soft));
+            }
+            let picker = if self == Self::Theme { "Theme card canvas".into() } else { format!("{title} theme") };
+            let themes = share::theme_picker(k, self.id(), &picker, dark, s.busy, move |s, value| {
                 if let Some(Panel::Palette(p)) = &mut s.studio {
                     let state = self.state_mut(p);
                     state.dark = Some(value);
@@ -107,16 +127,18 @@ impl Kind {
                     .center_y()
                     .gap(12.)
                     .pr(6.)
-                    .mb(8.)
+                    .mb(if compact { 0. } else { 8. })
                     .child(label("Saved", "label", k.ink).role("status"))
                     .child(label(file, "code", k.soft).grow(1.).min_w(0.).wrap())
-                    .child(copy),
+                    .child(if compact { copy.h(32.) } else { copy }),
             );
         }
-        let space = height - if state.file.is_some() { 136. } else { 92. };
+        let receipt = if compact { 32. } else { 44. };
+        let space = height - header - bottom - 4. - if state.file.is_some() { receipt } else { 0. };
         body.child(match report {
             Report::Cvd(data) => data.view(s, k, width, space, now),
             Report::Contrast(data) => data.view(k, width, space),
+            Report::Theme(data) => data.view(p, width, space, s.busy),
         })
     }
 }
@@ -129,8 +151,9 @@ impl Pour {
         if matches!(state.report, Some(Ok(_))) {
             return;
         }
-        if self.demo {
+        if self.demo && kind != Kind::Theme {
             state.report = Some(match kind {
+                Kind::Theme => unreachable!(),
                 Kind::Cvd => vision::Report::demo(&visible::<5>(board.items.iter())).map(Report::Cvd),
                 Kind::Contrast => Ok(Report::Contrast(contrast::Report::demo(visible::<6>(board.items.iter())))),
             });
@@ -138,9 +161,16 @@ impl Pour {
         }
         state.report = None;
         let slug = board.slug.clone();
+        let sample = self.demo.then(|| theme::sample(board));
         self.studio_request(
             move |socket| {
-                Ok(kind.request(socket, &slug, &[]).and_then(|value| match kind {
+                let result = if let Some(board) = sample {
+                    share::with_sample(&[board], |root| share::cli_result(root, &["theme", &slug]))
+                } else {
+                    kind.request(socket, &slug, &[])
+                };
+                Ok(result.and_then(|value| match kind {
+                    Kind::Theme => theme::Report::read(value).map(Report::Theme),
                     Kind::Cvd => vision::Report::read(value).map(Report::Cvd),
                     Kind::Contrast => contrast::Report::read(value).map(Report::Contrast),
                 }))
@@ -155,7 +185,11 @@ impl Pour {
 
     fn export_card(&mut self, kind: Kind, dark: bool, tx: &mut Tx) {
         let Some(Panel::Palette(p)) = &mut self.studio else { return };
-        if self.demo || self.busy {
+        if self.busy {
+            return;
+        }
+        if self.demo {
+            self.message = "Connect to your library to export a theme card.".into();
             return;
         }
         let Some(board) = p.board else { return };

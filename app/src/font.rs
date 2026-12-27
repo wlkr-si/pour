@@ -16,7 +16,7 @@ struct Face {
     subfamily: String,
     weight_class: u16,
     italic: bool,
-    mono: Option<bool>,
+    monospace: Option<bool>,
     glyphs: u64,
     version: String,
     designer: String,
@@ -60,7 +60,7 @@ fn read(socket: &Path, source: &str, demo: bool, card: Option<(bool, i64)>) -> R
             (request(&["font", path])?, None)
         };
         let mut face: Face = serde_json::from_value(reply).map_err(|_| "Couldn’t read the font report.")?;
-        face.mono = face.mono.or_else(|| fixed_pitch(path, &face.tables));
+        face.monospace = face.monospace.or_else(|| fixed_pitch(path, &face.tables));
         Ok((face, file))
     };
     if demo && source.is_empty() {
@@ -200,7 +200,7 @@ fn details(face: &Face, k: Theme, width: f32, compact: bool) -> El {
         ("Italic", if face.italic { "Yes" } else { "No" }.into()),
         (
             "Mono",
-            match face.mono {
+            match face.monospace {
                 Some(true) => "Yes",
                 Some(false) => "No",
                 None => "Unknown",

@@ -327,7 +327,7 @@ fn exchange(socket: &Path, args: &[&str]) -> Option<Value> {
     let mut stream = UnixStream::connect(socket).ok()?;
     let timeout = Some(Duration::from_secs(match args.first().copied().unwrap_or_default() {
         "starter-pack" => 300,
-        "audit" | "color" | "font" | "sample" | "import" | "contrast" | "palette-diff" | "export" | "deck" | "digest" | "facets" => 60,
+        "audit" | "color" | "font" | "sample" | "theme" | "import" | "contrast" | "palette-diff" | "export" | "deck" | "digest" | "facets" => 60,
         "portfolio" | "trash" | "item" => 20,
         "board" if args.get(1) == Some(&"restore") => 20,
         "save" if args.get(1) == Some(&"--from-list") => 300,

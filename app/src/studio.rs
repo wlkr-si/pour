@@ -175,7 +175,13 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
         });
     }
     let close = link(k, format!("{key}-close"), "Close", false, |s, _| s.close_studio());
-    let close = if matches!(studio, Studio::Color(_) | Studio::Font(_) | Studio::Sample(_)) { close } else { close.autofocus() };
+    let close = if matches!(studio, Studio::Color(_) | Studio::Font(_) | Studio::Sample(_))
+        || matches!(studio, Studio::Palette(p) if p.theme_focus.is_some())
+    {
+        close
+    } else {
+        close.autofocus()
+    };
     if matches!(studio, Studio::Health(_) | Studio::Activity(_)) {
         let width = w.min(408.);
         panel = panel
@@ -218,7 +224,7 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
         heading = heading.child(font::controls(s, f, k, width));
     }
     if let Studio::Palette(p) = studio {
-        heading = heading.child(palette::modes(p, k, s.busy));
+        heading = heading.child(palette::modes(p, k, s.busy, width));
     }
     if let Studio::Diff(d) = studio
         && let Some(export) = diff::export_button(s, d, k)

@@ -14,6 +14,7 @@ mod cards;
 mod contrast;
 pub(crate) use contrast::Grade;
 mod harmony;
+mod theme;
 mod vision;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -30,6 +31,8 @@ pub struct Studio {
     mode: Mode,
     cvd: cards::State,
     contrast: cards::State,
+    theme: cards::State,
+    pub theme_focus: Option<String>,
     harmony: harmony::State,
 }
 
@@ -238,6 +241,10 @@ impl Pour {
         self.start_palette(trigger, Mode::Specimen);
     }
 
+    pub fn open_ui_theme(&mut self, trigger: &str) {
+        self.start_palette(trigger, Mode::Card(cards::Kind::Theme));
+    }
+
     pub fn open_harmonies(&mut self, trigger: &str) {
         self.start_palette(trigger, Mode::Harmonies);
     }
@@ -256,6 +263,8 @@ impl Pour {
                 mode,
                 cvd: Default::default(),
                 contrast: Default::default(),
+                theme: Default::default(),
+                theme_focus: None,
                 harmony: Default::default(),
             })),
         );
@@ -279,8 +288,10 @@ impl Pour {
         let Some(Panel::Palette(p)) = &mut self.studio else { return };
         p.harmony = harmony::State::new(&colors);
         p.colors = colors;
-        if p.mode == Mode::Harmonies {
-            self.match_harmony();
+        match p.mode {
+            Mode::Harmonies => self.match_harmony(),
+            Mode::Card(kind) => self.load_card(kind),
+            Mode::Specimen => {}
         }
     }
 
@@ -290,6 +301,7 @@ impl Pour {
             return;
         }
         p.mode = mode;
+        p.theme_focus = None;
         self.message.clear();
         self.copied = None;
         match mode {
@@ -366,12 +378,14 @@ fn swatch(s: &Pour, sample: &Specimen, k: Theme, n: usize, width: f32, height: f
     )
 }
 
-pub fn modes(p: &Studio, k: Theme, busy: bool) -> El {
-    let mut tabs =
-        row().gap(24.).child(link(k, "palette-audit", "Audit", false, |s, _| s.open_audit("palette-audit")).disabled(busy || p.board.is_none()));
+pub fn modes(p: &Studio, k: Theme, busy: bool, width: f32) -> El {
+    let mut tabs = row()
+        .gap(if width < 840. { 12. } else { 24. })
+        .child(link(k, "palette-audit", "Audit", false, |s, _| s.open_audit("palette-audit")).disabled(busy || p.board.is_none()));
     for (mode, key, name) in [
         (Mode::Specimen, "specimen", "Specimen"),
         (Mode::Harmonies, "harmonies", "Harmonies"),
+        (Mode::Card(cards::Kind::Theme), "theme", "UI theme"),
         (Mode::Card(cards::Kind::Cvd), "cvd", "Color vision"),
         (Mode::Card(cards::Kind::Contrast), "contrast", "Contrast matrix"),
     ] {
