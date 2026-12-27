@@ -1,0 +1,98 @@
+namespace pour
+
+priv fn export_colors(t: Tokens) -> Vec<str> {
+    let colors = [swatch.hex.clone() for swatch in t.palette]
+    for value in t.styles.colors {
+        let .Some(c) = color(value) else { continue }
+        if !colors.contains(c.hex) { colors.push(c.hex.clone()) }
+    }
+    colors
+}
+
+priv fn css_dimensions(value: str) -> bool {
+    let parts = std.text.split_whitespace(value)
+    if parts.is_empty() || parts.len() > 4 { return false }
+    for part in parts {
+        if dimension(part) || part == "0" { continue }
+        if !part.ends_with("%") || part.len() == 1 { return false }
+        let n = std.num.parse_f64(part[0..part.len()-1]) ?? -1.0
+        if !(n >= 0.0 && n < 100_000.0) { return false }
+    }
+    true
+}
+
+priv fn css_value(group: str, value: str) -> Option<str> {
+    if group == "font" {
+        if value.contains("\n") || value.contains("\r") || value.contains("\0") { return .None }
+        return .Some(std.json.encode(value).replace("<","\\3c "))
+    }
+    if group == "shadow" {
+        for i in 0..value.len() {
+            let c = value.byte(i)
+            if c >= 128 { return .None }
+            if !std.text.is_ascii_alnum(c) && ![" ","-",".",",","(",")","#","%"].any({ v => v == value[i..i+1] }) { return .None }
+        }
+        if std.text.ascii_lower_str(value).contains("url") { return .None }
+    } else if group != "color" && !css_dimensions(value) { return .None }
+    .Some(value.clone())
+}
+
+priv fn dtcg_value(group: str, value: str) -> str {
+    let kind: str = "string"
+    let data = std.json.encode(value)
+    if group == "color" {
+        let rgb = std.enc.hex_decode_vec(value[1..7]) ?? { return "" }
+        kind = "color"
+        let channels = [c.to_f64()/255.0 for c in rgb]
+        data = "{\"colorSpace\":\"srgb\",\"components\":${std.json.encode(channels)},\"hex\":$data}"
+    } else if group == "font" { kind = "fontFamily" }
+    else if dimension(value) && (value.ends_with("px") || value.ends_with("rem")) {
+        let unit = if value.ends_with("px") { "px" } else { "rem" }
+        let size = std.num.parse_f64(value[0..value.len()-unit.len()]) ?? 0.0
+        kind = "dimension"
+        data = "{\"value\":${std.json.encode(size)},\"unit\":\"$unit\"}"
+    }
+    let dollar = "$"
+    "{\"${dollar}type\":\"$kind\",\"${dollar}value\":$data}"
+}
+
+priv fn emit_group(mut entries: Vec<str>, format: str, group: str, values: Vec<str>) {
+    for i in 0..values.len() {
+        let value = values[i].clone()
+        let key = "$group-pour-${i+1}"
+        if format == "dtcg" {
+            entries.push("  \"$key\": ${dtcg_value(group,value)}")
+        } else if css_value(group,value) is .Some(css) {
+            entries.push("  --$key: $css;")
+        }
+    }
+}
+
+pub fn export_tokens(t: Tokens, format: str) -> str {
+    let colors = export_colors(t)
+    if format == "swiftui" || format == "rune" {
+        let swift = format == "swiftui"
+        let text = if swift { "import SwiftUI\n\nextension Color {\n" } else { "" }
+        for i in 0..colors.len() {
+            let rgb = std.enc.hex_decode_vec(colors[i][1..7]) ?? { continue }
+            if swift {
+                text.push("    static let pour${i+1} = Color(.sRGB, red: ${rgb[0]}.0/255, green: ${rgb[1]}.0/255, blue: ${rgb[2]}.0/255)\n")
+            } else {
+                let channels = [std.json.encode(linear(c)) for c in rgb]
+                text.push("pub const POUR_${i+1}: rune::Color = rune::Color { r: ${channels[0]}, g: ${channels[1]}, b: ${channels[2]}, a: 1.0 };\n")
+            }
+        }
+        if swift { text.push("}\n") }
+        return text
+    }
+    let entries: Vec<str> = []
+    emit_group(mut entries,format,"color",colors)
+    emit_group(mut entries,format,"font",t.styles.fonts)
+    emit_group(mut entries,format,"text",t.styles.type_scale)
+    emit_group(mut entries,format,"radius",t.styles.radii)
+    emit_group(mut entries,format,"spacing",t.styles.spacing)
+    emit_group(mut entries,format,"shadow",t.styles.shadows)
+    if format == "dtcg" { return "{\n${std.text.join(entries,",\n")}\n}\n" }
+    let selector = if format == "tailwind" { "@theme" } else { ":root" }
+    "$selector {\n${std.text.join(entries,"\n")}\n}\n"
+}

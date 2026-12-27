@@ -96,3 +96,18 @@ pub fn recipe(root: str, a: Args) -> str needs { World } fails { Problem, std.sy
     }
     reply(changed,a.dry,"result",result.encode())
 }
+
+priv fn token_export(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let format = a.get("tokens")
+    if !["css","tailwind","dtcg","swiftui","rune"].any({ v => v == format }) || a.opts.contains("--static") || a.words.len() != 2 {
+        fail usage("Use pour export --tokens css|tailwind|dtcg|swiftui|rune BOARD")
+    }
+    let b = board(root,a.word(1))?
+    let output = pour.export_tokens(pour.tokens(b),format)
+    let changed = false
+    if a.opts.contains("--out") {
+        if a.get("out").is_empty() { fail usage("Choose an output file") }
+        changed = documents([Document { path:a.get("out"),contents:output.clone() }],a)?
+    } else if !a.json && !a.dry { return output }
+    reply(changed,a.dry,"tokens",std.json.encode(output))
+}

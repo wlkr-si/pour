@@ -1,0 +1,81 @@
+namespace pour.engine
+
+priv fn tag_end(html: str, start: u64) -> u64 fails { Problem } {
+    let quote: u8 = 0
+    for i in start..html.len() {
+        let c = html.byte(i)
+        if quote != 0 {
+            if c == quote { quote = 0 }
+        } else if c == '"' || c == 39 { quote = c }
+        else if c == '>' { return i }
+    }
+    fail refused("Unclosed bookmark tag")
+}
+
+priv fn attribute(tag: str, key: str) -> str {
+    let pos: u64 = 1
+    while pos < tag.len() {
+        while pos < tag.len() && std.text.is_ascii_space(tag.byte(pos)) { pos += 1 }
+        let start = pos
+        while pos < tag.len() && tag.byte(pos) != '=' && !std.text.is_ascii_space(tag.byte(pos)) { pos += 1 }
+        let name = tag[start..pos].clone()
+        while pos < tag.len() && std.text.is_ascii_space(tag.byte(pos)) { pos += 1 }
+        if pos >= tag.len() || tag.byte(pos) != '=' { continue }
+        pos += 1
+        while pos < tag.len() && std.text.is_ascii_space(tag.byte(pos)) { pos += 1 }
+        if pos == tag.len() { break }
+        let c = tag.byte(pos)
+        let quoted = c == '"' || c == 39
+        if quoted { pos += 1 }
+        let begin = pos
+        while pos < tag.len() && (if quoted { tag.byte(pos) != c } else { !std.text.is_ascii_space(tag.byte(pos)) }) { pos += 1 }
+        if std.text.eq_ignore_ascii_case(name,key) { return xml.decode(tag[begin..pos]).trim() }
+        if quoted { pos += 1 }
+    }
+    ""
+}
+
+priv fn bookmarks(html: str, mut rows: Vec<Incoming>) fails { Problem } {
+    let stack: Vec<str> = []
+    let heading: str = ""
+    let active: str = ""
+    let attrs: str = ""
+    let label: str = ""
+    let pos: u64 = 0
+    while pos < html.len() {
+        let start = std.text.find_from(html,"<",pos) ?? { break }
+        if !active.is_empty() { label.push(html[pos..start]) }
+        if html[start..html.len()].starts_with("<!--") {
+            pos = (std.text.find_from(html,"-->",start+4) ?? { fail refused("Unclosed HTML comment") })+3
+            continue
+        }
+        let end = tag_end(html,start+1)?
+        pos = end+1
+        let tag = html[start+1..end].trim()
+        let name = std.text.ascii_lower_str(std.text.split_whitespace(tag).get_cloned(0) ?? "")
+        match name {
+            "h3" | "a" => { active = name.clone(); attrs = tag.clone(); label = "" },
+            "/h3" if active == "h3" => { heading = xml.decode(label.replace("&nbsp;"," ")).trim(); active = "" },
+            "dl" => {
+                if stack.len() >= 64 { fail refused("Too many nested bookmark folders") }
+                stack.push(heading.clone())
+                heading = ""
+            },
+            "/dl" => { let _ = stack.pop() ?? "" },
+            "/a" if active == "a" => {
+                active = ""
+                let url = attribute(attrs,"href")
+                if !http_url(url) || url.contains("\\") || url.len() > 8192 || (try http.parse_url(url)).is_err() { continue }
+                let title = std.text.join(std.text.split_whitespace(xml.decode(label.replace("&nbsp;"," ")))," ")
+                let tags = [s.clone() for s in stack if !s.is_empty()]
+                let section = std.text.join(tags,"/")
+                for tag_value in attribute(attrs,"tags").split(",") {
+                    let value = tag_value.trim()
+                    if !value.is_empty() && !tags.contains(value) { tags.push(value) }
+                }
+                add_source(mut rows,Incoming { name:if title.is_empty() { url.clone() } else { title.clone() },url,section,tags })?
+            },
+            _ => (),
+        }
+    }
+}

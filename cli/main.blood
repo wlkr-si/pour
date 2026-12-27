@@ -6,6 +6,10 @@ pub fn main() -> u8 {
         let result = try {
             let a = pour.engine.parse(argv)?
             match a.word(0) {
+                "export" if a.opts.contains("--tokens") && !a.opts.contains("--out") && !a.json && !a.dry => {
+                    std.sys.Stdio.write_out(pour.engine.run(pour.engine.home(),a)?)?
+                    return 0
+                },
                 "describe" => describe(),
                 "skill" => {
                     if !a.json { std.sys.Stdio.write_out("${SKILL.trim()}\n")?; return 0 }

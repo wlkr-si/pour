@@ -60,6 +60,23 @@ Watch polls the chosen folder every 200 ms, skipping links, hidden files and sub
 
 `clip-url` and MCP `clip_url` take a 1440 × 960 viewport screenshot in a fresh headless Chromium profile. Add `--styleguide` for computed colors, fonts, sizes, radii and spacing. `--flow` creates or appends a step. Dry runs still load the page. Install Node 22+ and Chromium, or set `POUR_CHROMIUM` to the browser executable. Keep `engine/capture.mjs` with the binary tree or set `POUR_CAPTURE_ADAPTER` to its path. Capture accepts public HTTP(S) pages on standard ports over IPv4, or an explicit localhost or 127.0.0.1 page for local development. Local pages load same-origin resources only. Requests are limited to 128 GETs and 32 MB total. Pages requiring login, interaction or slow scripts may be incomplete.
 
+## Migrate a collection and export tokens
+
+```sh
+pour import ./archive --from folder --board studio --dry-run
+pour import ./References.library --from eagle --board studio
+pour import ./bookmarks.html --from bookmarks --board studio
+pour export --tokens css studio
+pour export --tokens tailwind studio --out theme.css
+pour export --tokens dtcg studio --out tokens.json
+pour export --tokens swiftui studio --out Palette.swift
+pour export --tokens rune studio --out palette.rs
+```
+
+Choose an existing board. Folder import walks nonhidden folders, skips links and reads PNG, JPEG, GIF, WebP, SVG and MP4. Relative paths become sections and folder names become tags. Eagle import resolves the first assigned folder to a section, adds folder names to tags and keeps annotations and HTTP(S) sources. Browser HTML imports HTTP(S) bookmarks as notes with folder tags. No links are fetched. Repeating an import keeps existing metadata. Each batch accepts up to 50,000 items at 128 MB per file.
+
+Exports use the board's ranked swatches followed by additional captured colors. SwiftUI uses sRGB and Rune uses linear components. CSS, Tailwind v4 and DTCG also include style guide tokens. CSS omits unsupported values. DTCG keeps compound lengths as strings. Without `--out`, pipe the output directly or use `--json` for a result object. Use `--dry-run` to preview and `--replace` only to update a different existing file.
+
 ## Capture and compare flows
 
 ```sh

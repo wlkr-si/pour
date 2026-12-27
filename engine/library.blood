@@ -167,6 +167,7 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
         "claim" | "verify" => claim_command(root,a)?,
         "follow" | "following" | "sync" => subscriptions(root,a)?,
         "repour" => repour(root,a)?,
+        "import" => import_board(root,a)?,
         "pack" => pack(root,a)?,
         "recipe" => recipe(root,a)?,
         "pin" => pin(root,a)?,
@@ -197,9 +198,10 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
         return claim_command(root,a)?
     }
     if cmd == "discover" { return discover_command(root,a)? }
+    if cmd == "export" && a.opts.contains("--tokens") { return token_export(root,a)? }
     if cmd == "export" { return export_site(root,a)? }
     if cmd == "version" { return "{\"version\":\"${pour.VERSION}\"}" }
-    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status board create|list|show|cover|publish|delete|restore|purge save watch clip-url crawl diff note styleguide flow create|add-step|show item delete|restore|purge search similar reindex serve export follow following sync repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
+    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status board create|list|show|cover|publish|delete|restore|purge save import watch clip-url crawl diff note styleguide flow create|add-step|show item delete|restore|purge search similar reindex serve export follow following sync repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
     if a.dry || cmd == "status" || cmd == "search" || cmd == "similar" || (cmd == "board" && (a.word(1) == "list" || a.word(1) == "show")) || (cmd == "flow" && a.word(1) == "show") { return dispatch(root, a)? }
     if cmd == "init" && !std.sys.Fs.exists(root)? {
         std.sys.Fs.make_dir_all(std.path.parent(root) ?? ".")?
