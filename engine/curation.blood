@@ -245,14 +245,13 @@ priv fn move_item(root: str, a: Args) -> str needs { std.sys.Fs, std.sys.Clock }
     let dst = editable(root,into)?
     check_destination(dst,a)?
     if index == src.items.len() {
-        if dst.items.any({ it => it.id != id && pour.short(it.hash) == id }) {
-            let dest = last_move_target(root,id,src,dst) ?? ""
-            if dst.items.any({ it => it.id == dest && pour.short(it.hash) == id }) {
-                return transfer_reply(a,id,TransferTarget { id:dest,exists:true })
-            }
+        let dest = last_move_target(root,id,src,dst) ?? ""
+        if !dest.is_empty() && dst.items.any({ it => it.id == dest }) {
+            return transfer_reply(a,id,TransferTarget { id:dest,exists:true })
+        }
+        if dst.items.any({ it => it.id == id || pour.short(it.hash) == id }) {
             fail refused("The source is missing and the destination credit is uncertain. Check the destination board.")
         }
-        if dst.items.any({ it => it.id == id }) { return reply(false,a.dry,"id",std.json.encode(id)) }
         fail missing("Item does not exist")
     }
     let target = transfer_target(root,dst,src.items[index])?
