@@ -243,29 +243,94 @@ code, pre { font: 400 12px/16px "Geist Mono", monospace }
 #flow-detail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 32px }
 #step-interaction { font-size: 12px; line-height: 20px; background: var(--control-hover); padding: 0 8px; border-radius: 4px }
 #step-caption { width: 100% }
-#specimens { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); row-gap: 32px }
-#specimens figure { --inset: clamp(8px, 1.2vw, 24px); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums }
-#specimens img { height: clamp(112px, 11vw, 200px); object-fit: cover }
-.sample { display: flex; padding: 0; border-radius: 0; flex-wrap: wrap; justify-content: space-between; width: 100%; row-gap: 12px }
-.sample::before { content: ""; width: 100%; height: clamp(72px, 7vw, 128px); background: var(--color); outline: 1px solid var(--over-picture-edge); outline-offset: -1px }
-.sample code { margin-left: var(--inset) }
-.sample > span { margin-right: var(--inset); color: var(--text-secondary) }
-.sample:is(:hover,:active) { background: transparent }
-.sample:hover > span, .filter-canvas:hover { color: var(--text-primary); text-decoration: underline; text-underline-offset: 3px }
-.sample:focus-visible { position: relative; z-index: 1 }
-#specimens figcaption { display: flex; align-items: center; flex-wrap: wrap; margin: 4px var(--inset) 12px }
+#specimens { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); font-size: 12px; line-height: 16px }
+#specimens figure { --inset: clamp(8px, 1.2vw, 24px) }
+#specimens img { height: clamp(112px, 13vw, 220px); object-fit: cover }
+#specimen-2 img { object-position: top }
+.sample { display: block; padding: 0; width: 100%; border-radius: 0; position: relative }
+.sample::after { content: ""; display: block; height: clamp(64px, 8vw, 128px); background: var(--color); outline: 1px solid var(--over-picture-edge); outline-offset: -1px }
+.sample[aria-pressed=true]::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  border-top: 3px solid var(--surface-page);
+  background: var(--focus);
+}
+.sample:focus-visible { z-index: 1 }
+.sample:hover::after { outline: 2px solid var(--focus); outline-offset: -2px }
+.copy-hex { display: flex; padding: 0 var(--inset); justify-content: space-between; width: 100%; margin-top: 4px }
+.copy-hex span, .filter-canvas { color: var(--text-secondary) }
+.copy-hex:is(:hover,:active), .filter-canvas:is(:hover,:active) { background: transparent }
+.copy-hex:hover > span, .filter-canvas:hover { color: var(--text-primary); text-decoration: underline; text-underline-offset: 3px }
+#specimens figcaption { display: flex; align-items: center; flex-wrap: wrap; margin-inline: var(--inset) }
 #specimens figcaption button { padding: 0; width: 24px; min-height: 32px; background: transparent }
 #specimens figcaption span { margin-right: auto }
 #specimens figcaption button::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--color); border: 1px solid var(--over-picture-edge) }
 #specimens figcaption button:is(:hover,[aria-pressed=true])::before { outline: 1px solid var(--focus); outline-offset: 2px }
-#specimens dl { display: grid; grid-template-columns: auto 1fr; gap: 8px; margin-inline: var(--inset) }
-#specimens :is(dt, dd) { margin: 0; line-height: inherit }
-#specimens dt, #specimens dd span { color: var(--text-secondary) }
-#specimens dd { color: var(--text-primary); text-align: right }
-#specimens dd span { display: inline-block; min-width: 48px }
-#specimens dt:nth-of-type(4), #specimens dd:nth-of-type(4) { margin-top: 8px }
-.filter-canvas { padding: 0; margin: 8px var(--inset) 0; color: var(--text-secondary) }
-.filter-canvas:is(:hover,:active) { background: transparent }
+.filter-canvas { padding: 0; margin-inline: var(--inset) }
+#color-inspector, #color-report { display: flex; justify-content: space-between; align-items: center; gap: clamp(24px, 5cqw, 96px) }
+#color-inspector { margin-top: 16px; padding-block: 24px; border-block: 1px solid var(--line-hairline); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums }
+#color-report { flex: 1 }
+#color-report dl { display: flex; justify-content: space-between; gap: 12px }
+#color-report dt, #color-report th, #color-report td span { color: var(--text-secondary); font-weight: 400; margin: 0 }
+#color-report dd { margin: 4px 0 0; color: var(--text-primary); line-height: inherit }
+.color-value { display: grid; grid-template-columns: 56px auto; align-items: center; gap: 8px 16px }
+.color-value::before, .simulations dd::before { content: ""; background: var(--color); border: 1px solid var(--over-picture-edge) }
+.color-value::before { height: 100%; grid-row: span 2 }
+.color-value > code { font-size: 16px; line-height: 20px }
+#color-report table { border-collapse: collapse; text-align: left; white-space: nowrap }
+#color-report th, #color-report td { padding: 3px 0; min-width: 108px }
+#color-report tr > :first-child { min-width: 92px }
+#color-report td span { margin-left: 4px }
+.simulations > div { flex: 1; min-width: 86px }
+.simulations dd::before { display: block; height: 20px; margin-bottom: 4px }
+#copy-color-command { gap: 16px; border: 1px solid var(--line-strong); min-height: 44px }
+#copy-color-command code { color: var(--text-secondary) }
+@container (max-width: 1199px) {
+  #color-inspector, #color-report { gap: 16px }
+  #color-inspector { flex-wrap: wrap }
+  #color-report { flex-basis: 100% }
+  #copy-color-command { margin-left: auto }
+}
+@container (min-width: 900px) and (max-width: 1259px) {
+  #specimens figcaption span { width: 100% }
+  #specimens figcaption button { width: 25%; min-height: 44px }
+}
+@media (pointer: coarse) {
+  @container (min-width: 1260px) {
+    #specimens figcaption span { width: 100% }
+    #specimens figcaption button { width: 44px; min-height: 44px }
+  }
+}
+@container (max-width: 899px) {
+  #specimens figure { display: contents }
+  #specimens .sample { grid-row: 1 }
+  #specimens .sample[aria-pressed=false] ~ * { display: none }
+  #specimens figcaption { grid-area: 2 / 1 / 3 / -1; margin: 8px 0 0 }
+  #specimens .copy-hex { grid-area: 3 / 1 / 4 / 4; width: max-content; padding: 0; gap: 12px; margin: 0 }
+  #specimens .filter-canvas { grid-area: 3 / 4 / 4 / -1; justify-self: end; margin: 0 }
+  #specimens figcaption button { width: 44px; min-height: 44px }
+  #color-inspector { display: grid; grid-template-columns: minmax(0,1fr); padding-block: 16px; margin-top: 4px }
+  #color-report { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px }
+  #color-report table { grid-column: 2; grid-row: span 2 }
+  #color-report th, #color-report td, #color-report tr > :first-child { min-width: 0 }
+  #copy-color-command { width: 100%; justify-content: space-between }
+}
+@container (max-width: 659px) {
+  #specimen-demo .intro { margin: 20px 0 16px }
+  #specimen-demo .intro p { font-size: 12px; line-height: 16px; margin-top: 4px }
+  #specimens img { height: 80px }
+  .sample::after { height: 56px }
+  #color-report { grid-template-columns: minmax(0,1fr); gap: 12px }
+  #color-report table { grid-area: auto }
+  #color-report tr > :last-child { text-align: right }
+  .simulations > div { min-width: 0 }
+  .color-value { grid-template-columns: 32px auto 1fr; gap: 12px }
+  .color-value::before { grid-row: auto; height: 32px }
+  .color-value > code { font-size: 14px }
+  .color-value dl { margin-left: 4px }
+}
 #taste-demo { container-type: inline-size; max-width: 1200px; margin: 32px auto 0 }
 #taste-card {
   aspect-ratio: 16/9;
@@ -387,19 +452,9 @@ code, pre { font: 400 12px/16px "Geist Mono", monospace }
   #copy-portfolio-command code { font-size: min(12px, 3.5cqw) }
 }
 @media (max-width: 1199px) {
-  #specimens { grid-template-columns: repeat(3, minmax(0,1fr)) }
   .flows { margin-right: calc(-1 * var(--margin)); scroll-padding-inline: 5px }
 }
-@media (min-width: 1200px) and (max-width: 1359px), (max-width: 899px), (pointer: coarse) {
-  #specimens figcaption { margin-top: 12px }
-  #specimens figcaption span { width: 100% }
-  #specimens figcaption button { min-height: 44px; width: 44px }
-}
 @media (max-width: 699px) {
-  #specimens { grid-template-columns: repeat(2, minmax(0,1fr)); margin-inline: clamp(-5px, 50% - 176px, 0px) }
-  #specimens dd span { min-width: 0; margin-left: 4px }
-  #specimens figcaption { margin-inline: 0 }
-  #specimens figcaption span { padding-inline: var(--inset) }
   #modes { column-gap: 20px; padding-bottom: 4px }
   #modes [aria-selected=true] { text-underline-offset: 7px }
   #portfolio-demo { margin-top: 16px }

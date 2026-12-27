@@ -104,6 +104,11 @@ pour search --camera "Leica Q3" --limit 12</code></pre>
       <p>Pour compares palette swatches in OkLab. Search by hex or pass comma-separated hex values to match each color. The dominant swatch determines mood. Available moods are <code>warm</code>, <code>cool</code>, <code>dark</code>, <code>light</code>, <code>vivid</code> and <code>muted</code>. Sort by <code>recent</code>, <code>lightness</code> or <code>hue</code>.</p>
       <pre id="search-color"><code>pour search --color '#dc1f3a,#f7f5f2' --kind save
 pour search --board studio --mood warm --sort hue</code></pre>
+      <h3 id="color">Inspect one color</h3>
+      <p>In v1.11, <code>pour color &lt;color&gt;</code> works without a library. Quote a hex code, <code>rgb(...)</code> or <code>hsl(...)</code> to see its OkLCh coordinates, WCAG contrast, suggested text color, color vision simulations and five harmonies.</p>
+      <pre id="inspect-color"><code>pour color "#e93716"</code></pre>
+      <p>Try a swatch in <a href="/#discover">Palette Specimen</a> on the homepage. Compare the <a href="#contrast">board viewer’s backgrounds</a> in the Matrix row with Paper <code>#F7F6F3</code> and Obsidian <code>#0B0B0C</code> in the <code>pour color</code> row. Choose <strong>Copy</strong> to use the command in your terminal.</p>
+      <p>On a board, open <strong>Palette</strong> → <strong>Specimen</strong>. <strong>Copy color command</strong> uses the first swatch until you focus or select another. Use the left and right arrow keys to move between swatches. Selecting a swatch also copies its hex code.</p>
       <h3 id="palette">Make a palette card</h3>
       <p>Use a board slug or the path to a local image. Pour combines similar colors in OkLab and arranges the swatches from dark to light. Each one shows its mood, lightness, chroma, hue and contrast against Paper and Obsidian.</p>
       <pre id="palette-card"><code>pour palette studio --out card.png
@@ -111,11 +116,11 @@ pour palette poster.png --count 8 --theme dark --out poster-colors.png</code></p
       <p>The 1600 × 900 card defaults to five swatches. Add <code>--count 8</code> for up to eight, as in the board viewer’s <strong>Specimen</strong> tab. Omit <code>--out</code> to inspect the colors without writing a PNG. For a stylesheet or a contrast report, try a <a href="/docs/agents.html#recipes">built-in recipe</a>.</p>
       <h3 id="color-vision">Check which colors look alike</h3>
       <p>Open <strong>Palette</strong> → <strong>Color vision</strong> to see up to five board colors. Read down each column to compare the original with simulations of protanopia, deuteranopia and tritanopia. Dots mark colors that become hard to tell apart. The list below names each pair by its original hex codes.</p>
-      <p>Run <code>pour palette &lt;board&gt; --cvd [--out FILE.png]</code> to inspect the pairs or save all four rows as a PNG. Use <code>pour palette-diff &lt;board-a&gt; &lt;board-b&gt;</code> to find each color’s closest match on another board.</p>
+      <p>Run <code>pour palette &lt;board&gt; --cvd [--out FILE.png]</code> to inspect the pairs or save all four rows as a PNG. Use <code>pour palette-diff &lt;board-a&gt; &lt;board-b&gt; --out diff.png</code> to save a 1600 × 900 poster of the closest matches between two palettes.</p>
       <pre id="color-vision-commands"><code>pour palette studio --cvd
-pour palette studio --cvd --out cvd.png
-pour palette-diff studio print</code></pre>
-      <p>Both commands are available to copy from the tab. Replace <code>&lt;other&gt;</code> in the comparison command with your second board’s slug. Agents can use <a href="/docs/agents.html#color-vision"><code>simulate_palette_cvd</code></a> and <a href="/docs/agents.html#palette-diff"><code>diff_palettes</code></a>.</p>
+pour palette studio --cvd --out cvd.png</code></pre>
+      <pre id="palette-diff"><code>pour palette-diff studio print --out diff.png</code></pre>
+      <p>In the command copied from <strong>Color vision</strong>, replace <code>&lt;other&gt;</code> with your second board’s slug. Add <code>--theme dark</code> for a dark poster or omit <code>--out diff.png</code> for the report alone. Agents can use <a href="/docs/agents.html#color-vision"><code>simulate_palette_cvd</code></a> and <a href="/docs/agents.html#palette-diff"><code>diff_palettes</code></a>.</p>
       <h3 id="contrast">Choose text and background colors</h3>
       <p>Open <strong>Palette</strong> → <strong>Contrast</strong>. Pick a background down the left and a text color across the top. Their intersection shows the WCAG 2.1 contrast ratio and grade. The matrix includes up to six board colors plus Paper (<code>#F5F4F1</code>) and Obsidian (<code>#181817</code>).</p>
       <p>For body text, AA starts at 4.5:1 and AAA at 7:1. <strong>AA+</strong> means only large text passes (at least 3:1). A dash marks a failing pair. Swapping the text and background counts as a second pair, and the AA total includes AAA.</p>
@@ -269,7 +274,7 @@ pour serve --port 4190</code></pre>
       <p>The <a href="https://github.com/wlkr-si/pour/blob/main/docs/self-hosting.md">self-hosting guide</a> covers release installation, a Linux service, GitHub Pages and Cloudflare Pages.</p>
       <p>Once the files are live, <a href="/docs/protocol.html#verify-node">check the public node</a>. To keep a copy of another creator’s originals, <a href="/docs/protocol.html#mirror">mirror their node</a>.</p>
       <h2 id="agents">Work with a coding agent</h2>
-      <p>Pour v1.10 includes <a href="/docs/agents.html#mcp">67 MCP tools</a>. Ask an agent to <a href="/docs/agents.html#design-tokens">import CSS or DTCG design tokens</a>, preview a <a href="/docs/agents.html#deck">carousel deck</a>, count <a href="/docs/agents.html#facets">library facets</a>, <a href="/docs/agents.html#sample">sample an image</a> or prepare a <a href="/docs/agents.html#digest">weekly digest</a>.</p>
+      <p>Pour v1.11 includes <a href="/docs/agents.html#mcp">68 MCP tools</a>. Use <a href="/docs/agents.html#color"><code>inspect_color</code></a> for a single swatch or <a href="/docs/agents.html#palette-diff"><code>diff_palettes</code></a> for a comparison poster. Ask an agent to <a href="/docs/agents.html#design-tokens">import CSS or DTCG design tokens</a>, preview a <a href="/docs/agents.html#deck">carousel deck</a>, count <a href="/docs/agents.html#facets">library facets</a>, <a href="/docs/agents.html#sample">sample an image</a> or prepare a <a href="/docs/agents.html#digest">weekly digest</a>.</p>
       <p>Use <code>audit_board</code> to check a board, <code>export_single_file_board</code> to preview an offline copy or <code>inspect_font</code> to read a typeface’s details.</p>
       <p>Choose from <a href="/docs/agents.html#recipes">17 bundled Psychoscript recipes</a>. Try <code>accessibility-report.js</code> for a Markdown review, <code>svg-contrast-grid.js</code> for a vector matrix or <code>react-tokens.js</code> for TypeScript themes.</p>
       <p><a href="/docs/protocol.html">Connect your domain and handle →</a></p>

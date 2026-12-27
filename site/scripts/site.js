@@ -376,50 +376,112 @@ function luminance(hex) {
   return .2126 * r + .7152 * g + .0722 * b
 }
 
-function contrast(hex, background) {
-  const a = luminance(hex), b = luminance(background)
-  const ratio = (Math.max(a,b) + .05) / (Math.min(a,b) + .05)
-  const grade = ratio >= 7 ? "AAA" : ratio >= 4.5 ? "AA" : ratio >= 3 ? "AA large" : "Low"
-  return `<dd>${ratio.toFixed(2)}:1 <span>${grade}</span></dd>`
+const machado = {
+  Protanopia: [
+     .152286,  1.052583, -.204868,
+     .114503,   .786281,  .099216,
+    -.003882,  -.048116, 1.051998
+  ],
+  Deuteranopia: [
+     .367322,  .860646, -.227968,
+     .280085,  .672501,  .047413,
+    -.011820,  .042940,  .968881
+  ],
+  Tritanopia: [
+    1.255528, -.076749, -.178779,
+    -.078411,  .930809,  .147602,
+     .004733,  .691367,  .303900
+  ]
+}
+
+function simulatedHex([r,g,b], matrix) {
+  return "#" + [0,3,6].map(i => {
+    const v = Math.max(0, Math.min(1, matrix[i]*r + matrix[i+1]*g + matrix[i+2]*b))
+    const value = v <= .0031308 ? 12.92*v : 1.055*v ** (1/2.4) - .055
+    return Math.round(value*255).toString(16).padStart(2, "0")
+  }).join("")
+}
+
+function inspectColor(hex) {
+  const [l,a,b] = oklab(hex)
+  const c = Math.hypot(a,b)
+  const h = c < .000001 ? 0 : (Math.atan2(b,a) * 180 / Math.PI + 360) % 360
+  const light = luminance(hex)
+  function contrast(background) {
+    const base = luminance(background)
+    const ratio = (Math.max(light,base) + .05) / (Math.min(light,base) + .05)
+    const grade = ratio >= 7 ? "AAA" : ratio >= 4.5 ? "AA" : ratio >= 3 ? "AA Large" : "Low"
+    return `<td title="${background}">${ratio.toFixed(2)}:1 <span>${grade}</span></td>`
+  }
+  const rgb = linearRGB(hex)
+  const simulations = Object.entries(machado).map(([name, matrix]) => {
+    const color = simulatedHex(rgb, matrix)
+    return `<div><dt>${name}</dt><dd style="--color:${color}"><code>${color}</code></dd></div>`
+  })
+  byId("color-report").innerHTML = `
+    <div class="color-value" style="--color:${hex}">
+      <code>${hex}</code>
+      <dl aria-label="OkLCh">
+        <div><dt>L</dt><dd>${(l * 100).toFixed(1)}%</dd></div>
+        <div><dt>C</dt><dd>${c.toFixed(3)}</dd></div>
+        <div><dt>H</dt><dd>${h.toFixed(1)}°</dd></div>
+      </dl>
+    </div>
+    <table>
+      <thead><tr><th>WCAG 2.1</th><th>Paper</th><th>Obsidian</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Matrix</th>${contrast("#F5F4F1")}${contrast("#181817")}</tr>
+        <tr><th scope="row"><code>pour color</code></th>${contrast("#F7F6F3")}${contrast("#0B0B0C")}</tr>
+      </tbody>
+    </table>
+    <dl class="simulations" aria-label="Color vision simulations">${simulations.join("")}</dl>`
+  byId("copy-color-command").querySelector("code").textContent = `pour color "${hex}"`
 }
 
 function specimen(item, selected, copy, filter) {
   const column = document.createElement("figure")
+  const sample = button("specimen-" + item.index, "", activate)
+  sample.className = "sample"
+  sample.setAttribute("aria-controls", "color-inspector")
+  sample.setAttribute("aria-pressed", "false")
+  sample.setAttribute("aria-keyshortcuts", "ArrowLeft ArrowRight")
+  sample.append(picture(item))
   const pick = document.createElement("figcaption")
   const title = document.createElement("span")
   title.textContent = item.title
   pick.append(title)
   const chip = button("copy-" + item.index, "", () => copy(chip.querySelector("code")))
-  chip.className = "sample"
-  const metrics = document.createElement("dl")
+  chip.className = "copy-hex"
   const apply = button("filter-" + item.index, "", () => filter(selected))
   apply.textContent = "Filter canvas"
   apply.className = "filter-canvas"
+  function activate() {
+    for (const node of byId("specimens").querySelectorAll(".sample")) {
+      node.setAttribute("aria-pressed", node === sample)
+    }
+    inspectColor(selected)
+  }
   function choose(hex) {
     selected = hex
-    const [l,a,b] = oklab(hex)
-    const c = Math.hypot(a,b)
-    const h = (Math.round(Math.atan2(b,a) * 180 / Math.PI) + 360) % 360
-    chip.style.setProperty("--color", hex)
+    sample.style.setProperty("--color", hex)
+    sample.setAttribute("aria-label", "Inspect " + item.title + " " + hex)
     chip.setAttribute("aria-label", "Copy " + hex)
     chip.innerHTML = `<code><span class="sr-only">#</span>${hex.slice(1)}</code><span>Copy</span>`
     apply.setAttribute("aria-label", "Filter canvas by " + hex)
-    metrics.innerHTML = `
-      <dt>L</dt><dd>${(l * 100).toFixed(1)}%</dd>
-      <dt>C</dt><dd>${c.toFixed(3)}</dd>
-      <dt>H</dt><dd>${h}°</dd>
-      <dt>Paper</dt>${contrast(hex, "#f7f6f3")}
-      <dt>Obsidian</dt>${contrast(hex, "#0b0b0c")}`
     for (const dot of pick.querySelectorAll("button")) dot.setAttribute("aria-pressed", dot.value === hex)
   }
   for (const hex of item.colors) {
-    const dot = button("pick-" + item.index + "-" + hex.slice(1), "Inspect " + hex, () => choose(hex))
+    const dot = button("pick-" + item.index + "-" + hex.slice(1), "Inspect " + hex, () => {
+      choose(hex)
+      activate()
+    })
+    dot.setAttribute("aria-controls", "color-inspector")
     dot.style.setProperty("--color", hex)
     dot.value = hex
     pick.append(dot)
   }
   choose(selected)
-  column.append(picture(item), chip, pick, metrics, apply)
+  column.append(sample, chip, pick, apply)
   return column
 }
 
@@ -817,6 +879,16 @@ function demo(copy) {
   const modes = byId("modes")
   const sheet = byId("specimens")
   showcaseSurfaces()
+  sheet.onkeydown = event => {
+    if (event.altKey || event.ctrlKey || event.metaKey || !event.target.matches(".sample")) return
+    const step = {ArrowLeft:-1, ArrowRight:1}[event.key]
+    if (!step) return
+    event.preventDefault()
+    const samples = Array.from(sheet.querySelectorAll(".sample"))
+    const next = samples[(samples.indexOf(event.target) + step + samples.length) % samples.length]
+    next.click()
+    next.focus({preventScroll:true})
+  }
   function switchMode(active) {
     for (const mode of modes.children) {
       byId(mode.getAttribute("aria-controls")).hidden = mode !== active
@@ -830,6 +902,7 @@ function demo(copy) {
       const samples = filter ? nearestColors(items, filter).slice(0,6) :
         [[0,0], [8,0], [4,1], [7,0], [2,0], [9,1]].map(([i,j]) => ({item:items[i], hex:items[i].colors[j]}))
       sheet.replaceChildren(...samples.map(({item, hex}) => specimen(item, hex, copy, filterCanvas)))
+      sheet.querySelector(".sample").click()
       sheet.dataset.filter = filter
     }
     if (active === byId("tab-canvas") && view === "grid") render()

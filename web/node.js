@@ -718,7 +718,7 @@ function colorVisionPanel(board) {
   if (validSlug(slug)) {
     const actions = el("div", "palette-actions")
     actions.append(paletteCommand("copy-cvd-command", "Copy color vision card command", "pour palette " + slug + " --cvd --out cvd.png"),
-      paletteCommand("copy-palette-diff-command", "Copy palette comparison command", "pour palette-diff " + slug + " <other>"))
+      paletteCommand("copy-palette-diff-command", "Copy palette comparison command", "pour palette-diff " + slug + " <other> --out diff.png"))
     panel.append(actions)
   }
   return panel
@@ -867,10 +867,40 @@ function paletteButton(board, samples) {
     if (!samples.length) return specimen
     const sheet = el("div", "color-sheet")
     sheet.style.setProperty("--samples", samples.length)
-    for (const sample of samples) sheet.append(colorColumn(sample, dialog))
+    const color = el("code")
+    const colorCommand = () => `pour color "${color.textContent}"`
+    const copyColor = copyButton("Copy color command", colorCommand, "", "copy-color-command")
+    copyColor.setAttribute("aria-live", "polite")
+    const swatches = samples.map(sample => {
+      const column = colorColumn(sample, dialog)
+      sheet.append(column)
+      return column.querySelector(".sample-color")
+    })
+    function select(index) {
+      color.textContent = samples[index].hex.toLowerCase()
+      copyColor.title = colorCommand()
+      for (const [i, swatch] of swatches.entries()) {
+        swatch.setAttribute("aria-pressed", i === index)
+        swatch.tabIndex = i === index ? 0 : -1
+      }
+    }
+    for (const [index, swatch] of swatches.entries()) {
+      swatch.onfocus = () => select(index)
+      swatch.addEventListener("click", () => select(index))
+      swatch.setAttribute("aria-keyshortcuts", "ArrowLeft ArrowRight")
+      swatch.onkeydown = event => {
+        const step = {ArrowLeft:-1, ArrowRight:1}[event.key]
+        if (!step || event.altKey || event.ctrlKey || event.metaKey) return
+        event.preventDefault()
+        swatches[(index + step + swatches.length) % swatches.length].focus()
+      }
+    }
+    select(0)
     const actions = el("div", "row palette-actions")
     const css = cssTokens({color:samples.map(s => s.hex.toLowerCase())}, false)
-    actions.append(copyButton("Copy CSS variables", css, "", "copy-palette-css"))
+    const commandLine = el("div", "palette-command")
+    commandLine.append(color, copyColor)
+    actions.append(commandLine, copyButton("Copy CSS variables", css, "", "copy-palette-css"))
     if (validSlug(slug)) {
       const command = "pour palette " + slug + " --out palette.png"
       actions.prepend(paletteCommand("copy-palette-command", "Copy pour palette command", command))
@@ -878,7 +908,7 @@ function paletteButton(board, samples) {
     const legend = el("div", "row meta")
     const surfaces = el("span", "", "WCAG 2.1 AA ≥ 4.5:1 · Paper ")
     surfaces.append(el("code", "", auditPaper.toLowerCase()), " · Obsidian ", el("code", "", auditObsidian.toLowerCase()))
-    legend.append(el("span", "", "OkLab · Lightness / Chroma / Hue"), surfaces)
+    legend.append(el("span", "", "OkLCh · Lightness / Chroma / Hue"), surfaces)
     specimen.append(legend, sheet, actions)
     return specimen
   }

@@ -108,11 +108,14 @@ pour flow sheet studio first-visit --out flow.png</code></pre>
       <p>On live nodes and static sites, <strong>Palette</strong> → <strong>Accessibility check</strong> reads the board manifest in the browser. It checks AA contrast on Paper (<code>#F5F4F1</code>) and Obsidian (<code>#181817</code>) and flags swatches less than 0.04 apart in OkLab. <strong>Copy audit command</strong> gives you a command for the full <a href="/docs/agents.html#audit">local report</a>.</p>
       <pre id="local-audit"><code>pour audit studio</code></pre>
       <p>The MCP tools <code>audit_board</code>, <code>export_single_file_board</code> and <code>inspect_font</code> run locally, as do all <a href="/docs/agents.html#recipes">17 bundled Psychoscript recipes</a>. To inspect a local <code>.ttf</code> or <code>.otf</code> file, run <a href="/docs/#font"><code>pour font Studio-Regular.ttf</code></a>. The font stays on your machine.</p>
+      <h3 id="color">Inspect a published color locally</h3>
+      <p>On a live or static board, open <strong>Palette</strong> → <strong>Specimen</strong> and focus a swatch. <strong>Copy color command</strong> uses its hex code from the viewer. Run <a href="/docs/#color"><code>pour color &lt;color&gt;</code></a> or call <a href="/docs/agents.html#color"><code>inspect_color</code></a> without a library or a request to the node.</p>
+      <pre id="local-color"><code>pour color "#e93716"</code></pre>
       <h3 id="color-vision">Simulate and compare board colors</h3>
       <p>On live nodes and static sites, <strong>Palette</strong> → <a href="/docs/#color-vision"><strong>Color vision</strong></a> simulates protanopia, deuteranopia and tritanopia from the published swatches in <code>board.json</code>. The browser marks colliding pairs without requesting a new route or an image from the node.</p>
-      <p>Run <code>pour palette &lt;board&gt; --cvd [--out FILE.png]</code> in a library containing the board to inspect the report or write a PNG. For <code>pour palette-diff &lt;board-a&gt; &lt;board-b&gt;</code>, either board can also be a followed board cached locally. The comparison works offline.</p>
+      <p>Run <code>pour palette &lt;board&gt; --cvd [--out FILE.png]</code> in a library containing the board to inspect the report or write a PNG. Run <code>pour palette-diff &lt;board-a&gt; &lt;board-b&gt; --out diff.png</code> to save a 1600 × 900 comparison poster locally. Either board can be a local, smart or cached followed board. The comparison works offline and adds no public route.</p>
       <pre id="local-color-vision"><code>pour palette studio --cvd --out cvd.png
-pour palette-diff studio @mono/print</code></pre>
+pour palette-diff studio @mono/print --out diff.png</code></pre>
       <p>Agents can make the same checks locally with <a href="/docs/agents.html#color-vision"><code>simulate_palette_cvd</code></a> and <a href="/docs/agents.html#palette-diff"><code>diff_palettes</code></a>.</p>
       <h3 id="contrast">Check text contrast on a published board</h3>
       <p>On a live node or static site, <strong>Palette</strong> → <a href="/docs/#contrast"><strong>Contrast</strong></a> computes the WCAG 2.1 matrix in the browser. The viewer uses <code>board.json</code> and can sample the existing thumbnail under <code>/thumbs/</code> for a board with one image. No additional route is needed.</p>
@@ -125,7 +128,7 @@ pour palette-diff studio @mono/print</code></pre>
       <p>Use a local library to <a href="/docs/#design-tokens">import a style guide</a> from CSS, Tailwind v4 or W3C DTCG JSON. Preview with <code>--dry-run</code>, then remove it to save. If the board is already public, the new style guide can go live as soon as you save it.</p>
       <pre id="local-css-import"><code>pour import --css tokens.css --board system --dry-run</code></pre>
       <pre id="local-dtcg-import"><code>pour import --tokens tokens.json --board system --dry-run</code></pre>
-      <p>Pour v1.10 includes <a href="/docs/agents.html#mcp">67 MCP tools</a>. <a href="/docs/agents.html#design-tokens"><code>import_css_styleguide</code> and <code>import_dtcg_tokens</code></a> run in the local library over stdio.</p>
+      <p>Pour v1.11 includes <a href="/docs/agents.html#mcp">68 MCP tools</a>. <a href="/docs/agents.html#design-tokens"><code>import_css_styleguide</code> and <code>import_dtcg_tokens</code></a> run in the local library over stdio.</p>
       <h2 id="embed">Embed a board or flow</h2>
       <p>Open the board on its public host. Choose <strong>Export</strong> → <strong>Embed HTML</strong>. If the board has flows, choose the whole board or a single flow under <strong>View</strong>. Copy the iframe into your page.</p>
       <pre id="embed-board"><code>&lt;iframe src="https://art.example/b/studio/?embed=1" width="100%" height="640" style="border:1px solid #d9d6cf;border-radius:10px" loading="lazy"&gt;&lt;/iframe&gt;</code></pre>

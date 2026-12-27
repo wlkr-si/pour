@@ -145,6 +145,11 @@ pour following --status --json</code></pre>
       <pre id="inspect-palette"><code>pour palette studio --count 8 --json
 pour palette studio --count 8 --out card.png --theme dark --json</code></pre>
       <p>The palette card’s <code>contrast_paper</code> and <code>contrast_obsidian</code> use <code>#F7F6F3</code> and <code>#0B0B0C</code>. Use the unrounded ratios for WCAG 2.1 text ratings. AAA starts at 7:1, AA at 4.5:1 and AA for large text at 3:1. The <a href="#recipes">contrast audit recipe</a> compares the swatches with each other.</p>
+      <h3 id="color">Inspect one color without a library</h3>
+      <p>Pass <code>color</code> to <code>inspect_color</code> or run <code>pour color &lt;color&gt;</code>. Use <code>#rgb</code>, <code>#rrggbb</code>, <code>rgb(...)</code> or <code>hsl(...)</code> without alpha. Quote the value in a shell.</p>
+      <pre id="inspect-color"><code>pour color "#e93716" --json</code></pre>
+      <p>Read <code>rgb</code>, <code>hsl</code>, <code>oklab</code>, <code>oklch</code> and <code>mood</code>. The <code>grade_paper</code> and <code>grade_obsidian</code> fields use the palette card’s backgrounds. The <a href="/#discover">homepage inspector</a> labels <code>Fail</code> as <strong>Low</strong>. Check <code>ink</code> and <code>contrast_ink</code> for a readable text color.</p>
+      <p><code>cvd</code> gives simulated hex codes for protanopia, deuteranopia and tritanopia. <code>harmonies</code> contains complementary, analogous, triadic and split-complementary colors plus a lightness ramp.</p>
       <h3 id="color-vision">Find color vision collisions</h3>
       <p>Give <code>simulate_palette_cvd</code> a regular or smart board slug as <code>board</code>. The CLI equivalent is <code>pour palette &lt;board&gt; --cvd [--out FILE.png]</code>. The default <code>count</code> of 5 matches the <a href="/docs/#color-vision">Color vision tab</a>. Choose 5 to 8 for a custom report.</p>
       <pre id="simulate-palette"><code>pour palette studio --cvd --json
@@ -159,6 +164,8 @@ pour contrast studio --out contrast.png --theme dark --json</code></pre>
       <h3 id="palette-diff">Compare palettes offline</h3>
       <p>Run <code>pour palette-diff &lt;board-a&gt; &lt;board-b&gt;</code> or pass <code>board_a</code> and <code>board_b</code> to <code>diff_palettes</code>. Either board can be a local slug, a smart board or a cached <code>@handle/slug</code>.</p>
       <pre id="compare-palettes"><code>pour palette-diff studio print --json</code></pre>
+      <p>To save a 1600 × 900 poster, run <code>pour palette-diff &lt;board-a&gt; &lt;board-b&gt; --out diff.png</code> or set <code>out</code> to <code>diff.png</code> in <code>diff_palettes</code>. The optional <code>theme</code> defaults to <code>light</code>. Use <code>dark</code> for Obsidian. Preview with <code>dry_run</code> and set <code>replace</code> only when you intend to overwrite a file.</p>
+      <pre id="palette-diff-poster"><code>pour palette-diff studio print --out diff.png --theme dark --dry-run --json</code></pre>
       <p>Read <code>pairs</code> and <code>reverse_pairs</code> for nearest matches in both directions. Pour averages the two mean OkLab distances to get <code>distance</code>. Identical palettes score 1 for <code>similarity</code>. A distance of 0.5 or more scores 0. The lightness, chroma and warm-share changes are board B minus board A.</p>
       <h3 id="harmonies">Match a color harmony</h3>
       <p>In v0.9, the MCP tool <code>color_harmony</code> accepts a hex code or board slug as <code>source</code>. Set <code>scheme</code> to a <a href="/docs/#harmonies">harmony scheme</a> and optionally scope matches with <code>board</code>.</p>
@@ -275,7 +282,7 @@ pour recipe studio "$recipes/react-tokens.js" --out tokens.ts</code></pre>
 pour window press tab-flows
 pour window tree --json</code></pre>
       <h2 id="mcp">Connect over MCP</h2>
-      <p>Pour v1.10 exposes 67 MCP tools, including <a href="#design-tokens"><code>import_css_styleguide</code> and <code>import_dtcg_tokens</code></a>. Use <code>tools/list</code> to inspect the names and input schemas in your installed version.</p>
+      <p>Pour v1.11 exposes 68 MCP tools. <a href="#color"><code>inspect_color</code></a> reads a single color and <a href="#palette-diff"><code>diff_palettes</code></a> can now write a PNG. Use <code>tools/list</code> to inspect the names and input schemas in your installed version.</p>
       <p>The client starts <code>pour mcp</code> over standard input and output. It needs access to the Pour executable and your library. Use a separate <code>POUR_HOME</code> if you want to share only a subset of references.</p>
       <h3>Codex</h3>
       <pre id="codex"><code>codex mcp add pour -- pour mcp</code></pre>
