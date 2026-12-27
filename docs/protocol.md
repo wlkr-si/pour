@@ -17,17 +17,21 @@ Start with `GET /.well-known/pour.json`. Require `protocol: 1`, then fetch the b
 | `/og.png` | 1200 × 630 profile card, `image/png` |
 | `/b/<slug>/og.png` | 1200 × 630 board card, `image/png` |
 | `/b/<slug>/sheet.png` | 2400px-wide board contact sheet at variable height, `image/png`. Uses four columns, light theme and a palette strip when colors are available. |
+| `/taste.png` | 1600 × 900 public library Taste Card, `image/png` |
+| `/b/<slug>/taste.png` | 1600 × 900 public board Taste Card, `image/png` |
 | `/feed.xml` | Atom feed, `application/atom+xml; charset=utf-8`. One entry per public board followed by up to 50 of the newest items across those boards. Board entries link to `/b/<slug>/`. Item entries link to the original blob. |
 | `/oembed.json?url=<encoded-board-url>` | JSON `Embed` describing a public board or a flow on it |
 | `/`, `/index.html`, `/b/<slug>`, `/b/<slug>/`, `/b/<slug>/index.html` | HTML profile or public board viewer |
 
 Live node responses carry `X-Content-Type-Options: nosniff`. Blob and thumbnail responses carry `Cache-Control: public, max-age=31536000, immutable`. Blob responses also carry `Content-Security-Policy: sandbox; default-src 'none'`. Board and media routes use the public board list. Media shared by several boards is accessible when any public board references it.
 
+Successful live GET responses for the non-HTML resources in the table send `Access-Control-Allow-Origin: *` and omit `Access-Control-Allow-Credentials`. The node's `/api/*` routes are outside this public CORS policy. The default loopback server returns HTTP 403 for `GET /api/boards` and `OPTIONS /api/clip` with an untrusted web origin. With `--public`, the node API is disabled. Registry API routes belong to the separate registry service.
+
 The oEmbed request must contain exactly one `url` parameter. Its decoded value is the node's configured origin followed by `/b/<slug>` with an optional trailing slash. A board URL may carry `?embed=1`. To address a flow, append `?flow=<flow-slug>`, optionally with `embed=1` in either order. If a node has no configured origin, the live server supports oEmbed only when the request's `Host` matches `localhost` or `127.0.0.1` and the listening port. It also accepts either host without a port on port 80. The iframe always targets the trailing-slash board URL with `?embed=1` and appends `&flow=<flow-slug>` for a flow.
 
 A malformed oEmbed query, a URL outside the configured board origin and path prefix, or an unusable configured origin produce HTTP 400 `usage`. Unknown public boards and flows produce HTTP 404 `not-found`. The application returns 404 for missing public routes, 403 `refused` for refused operations and 500 for internal failures. Its JSON errors carry `code`, `message` and `changed` (false by default). Missing or unreadable backing files can return 500 `failed` even when a manifest advertises the resource.
 
-Static exports include the manifest, profile, board JSON, exported media, Atom feed, social cards, HTML and available design briefs. Use `pour export --static DIR --with-sheets` to include contact sheets and advertise `sheets: true`. Static exports omit `oembed` and have no oEmbed endpoint. A static host controls HTTP status and headers. Set the correct content types for extensionless media. With `--strip-exif`, the exporter clears item `exif` fields, strips metadata from JPEG blobs and recalculates their hashes and item IDs. It copies their preview bytes to the new hash paths and updates affected cover and flow step references.
+Static exports include the manifest, profile, board JSON, exported media, Atom feed, social cards, HTML and available design briefs. Use `pour export --static DIR --with-sheets` to include contact sheets and advertise `sheets: true`. Static exports omit `oembed` and have no oEmbed endpoint. A static host controls HTTP status and headers. Set the correct content types for extensionless media. Static exports include a `_headers` file with wildcard CORS for `/.well-known/*`, `/profile.json`, `/boards/*`, `/thumbs/*` and `/blobs/*`. Configure equivalent headers where the host ignores this file. With `--strip-exif`, the exporter clears item `exif` fields, strips metadata from JPEG blobs and recalculates their hashes and item IDs. It copies their preview bytes to the new hash paths and updates affected cover and flow step references.
 
 ## JSON schemas
 
@@ -151,9 +155,9 @@ The registry stores handle reservations, profile and board metadata, and URLs fo
 | `GET /api/discover` | Optional `tag`, `color`, `kind`, `sort` and `q` query parameters | `{"changed":false,"dry_run":false,"boards":[...]}`. Only verified entries appear. |
 | `GET /api/config` | None | `{"clerk_publishable_key":"..."}`. The value is empty in development mode. |
 
-Registry profiles have `handle`, `node_url` and `display_name` strings, `verified` and `changed` booleans, and a `boards` array of listings. `domain_alias`, `bio` and `website` are omitted when empty. `pinned_boards` is a string array omitted when empty. Lookup and discovery do not return the ownership challenge.
+Registry profiles have `handle`, `node_url` and `display_name` strings, `verified` and `changed` booleans, and a `boards` array of listings. `domain_alias`, `bio` and `website` are omitted when empty. `pinned_boards` is a string array omitted when empty. The optional boolean `sheets` is copied from the verified node manifest during verification and refresh. Lookup and discovery do not return the ownership challenge.
 
-A listing carries `handle`, `node_url`, `slug`, `title` and `description` strings, with `domain_alias` and `bio` omitted when empty. `tags`, `kinds` and `thumbnails` are string arrays. `palette` is a `Swatch[]`. `item_count`, `flow_count`, `updated_at` and `repours` are `uint64`. The index uses the node's `updated_at` for each listing, adds `flow` to `kinds` when a board has flows, and includes up to six thumbnail URLs with the cover first when it has a thumbnail. It merges board and flow tags and stops adding item tags once the list reaches 256. It collects up to 256 distinct-enough, positive-weight colors, accepting a new swatch when its nearest OkLab distance is greater than 0.01.
+A listing carries `handle`, `node_url`, `slug`, `title` and `description` strings, with `domain_alias` and `bio` omitted when empty. Each listing also carries the manifest's optional `sheets` boolean, including in `/api/discover`. When true, the node advertises board contact sheets at `/b/<slug>/sheet.png`. `tags`, `kinds` and `thumbnails` are string arrays. `palette` is a `Swatch[]`. `item_count`, `flow_count`, `updated_at` and `repours` are `uint64`. The index uses the node's `updated_at` for each listing, adds `flow` to `kinds` when a board has flows, and includes up to six thumbnail URLs with the cover first when it has a thumbnail. It merges board and flow tags and stops adding item tags once the list reaches 256. It collects up to 256 distinct-enough, positive-weight colors, accepting a new swatch when its nearest OkLab distance is greater than 0.01.
 
 Discovery matches exact `tag` and `kind` values. `color` is a percent-encoded `#rrggbb` matched within OkLab distance 0.14. `q` is a case-insensitive ASCII substring over the handle, domain alias, bio, title, description and tags. Results sort by descending repour count, then descending `updated_at`. `sort=recent` sorts only by descending `updated_at`. Discovery computes repour counts from stored external item attributions by source origin and board slug.
 
@@ -176,6 +180,46 @@ The peer reader accepts at most 512 unique board slugs per manifest and 10,000 i
 `pour following --status --json` reports `peers` with `handle`, `node_url`, `synced_at` (last successful sync, in Unix milliseconds), `boards`, `items`, `mirror`, `mirrored_blobs`, `mirrored_bytes` and `last_error`. An empty `last_error` is the normal success value. Status counts cached files and bytes. Use the board hashes to reverify their contents offline. Cached boards and media can be read without the source node. Repour fetches its originals from the live source and checks their SHA-256 before ingestion.
 
 `pour verify-node <url-or-@handle> --json` checks the node manifest and each listed board. It samples up to eight unique originals, with a 32,000,000-byte limit per original, and checks their SHA-256. It checks samples' corresponding previews where applicable, parses `/feed.xml` for a well-formed `feed` root, and decodes `/og.png` as PNG. The feed and OG PNG each have an 8,000,000-byte fetch limit, and the PNG also has an 8,000,000-pixel cap. The audit yields `ok`, `boards`, `checked_blobs`, `checked_thumbs`, `checked_thumb_hashes` and `issues`. Inspect `ok` to determine whether the audit passed.
+
+## Starter Pack
+
+A Starter Pack is a local UTF-8 JSON document of at most 1,000,000 bytes (1 MB). It lists 1–50 peers in follow order. A peer handle is a bare slug or a domain alias as described above. Handles must be unique across the pack. Each `node_url` is a node origin accepted by the peer fetcher. A domain alias must match its HTTPS origin. Peer `display_name` and `bio` default to empty strings. `curator` is the pack creator's local handle, which may be empty.
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Pour Starter Pack v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "title", "description", "curator", "created_at", "nodes"],
+  "properties": {
+    "format": { "const": "pour-starter-pack" },
+    "version": { "const": 1 },
+    "title": { "type": "string", "pattern": "\\S" },
+    "description": { "type": "string" },
+    "curator": { "type": "string" },
+    "created_at": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["handle", "node_url"],
+        "properties": {
+          "handle": { "type": "string", "minLength": 1 },
+          "node_url": { "type": "string", "format": "uri" },
+          "display_name": { "type": "string", "default": "" },
+          "bio": { "type": "string", "default": "" }
+        }
+      }
+    }
+  }
+}
+```
+
+The reader validates the whole document before contacting peers. It follows each origin directly and checks the live manifest against the listed handle. A failed peer yields an error entry and following continues with the remaining peers. Previously cached boards remain available offline.
 
 ## Portable .pourpack archive
 

@@ -129,6 +129,7 @@ pour tag remove BOARD ID,... --tags CSV
 pour section list [--board SLUG]
 pour section rename OLD NEW [--board SLUG]
 pour move ID --from BOARD --to BOARD [--section NAME]
+pour copy ID --from BOARD --to BOARD [--section NAME] [--dry-run]
 pour board delete SLUG
 pour board restore SLUG
 pour board purge SLUG --yes
@@ -145,6 +146,8 @@ pour reindex
 ```
 
 Taxonomy lists return `tags` or `sections`. Renames report `boards_updated` and `items_updated`. Tag edits return changed `ids`. `move` returns `id` and can report `cleared_cover` and `removed_steps` from the source board.
+
+`copy` adds a save, note or style guide to another regular board using the same item ID and original blob. It preserves the source item, cover and flow steps. Use `--section` to set the destination section. The response includes `id`, `changed` and `dry_run`. A repeat reports `changed: false` and leaves the destination item's metadata intact.
 
 Delete moves a board or item to trash. Restore brings it back. Purge permanently removes its trash record. `dedupe` returns visual `clusters` for review. `doctor` checks the library and can repair previews and the index with `--fix`. `gc` previews by default and reports `orphan_blobs`, `orphan_thumbs`, `reclaimable_bytes` and `deleted`. `reindex` rebuilds `index.sqlite`.
 
@@ -193,6 +196,8 @@ The response includes `changed`, `dry_run`, `directory`, `boards` (an array of s
 pour serve [--port NUMBER] [--public]
 pour export --static DIRECTORY [--strip-exif] [--with-sheets]
 pour follow HANDLE_DOMAIN_OR_URL [--mirror]
+pour starter-pack create --out FILE.json --title TEXT [--description TEXT] [--handles CSV] [--replace] [--dry-run]
+pour starter-pack follow FILE.json [--mirror] [--dry-run]
 pour following [--status]
 pour sync [--mirror]
 pour verify-node HANDLE_DOMAIN_OR_URL
@@ -208,7 +213,11 @@ The node and registry listen on loopback by default, on ports 4190 and 4191 resp
 
 `follow` caches public boards and previews. `sync` refreshes them, and `--mirror` also keeps verified original media offline. `following` returns `boards`, or `peers` with `--status`. `verify-node` audits a live node. `repour` copies a public board or item into a local board with attribution.
 
-`claim` obtains a `claim_token`. Add it to the node manifest with `init --claim-token` before calling `verify`. Keep the token private. `registry refresh` updates a verified listing. `--all` refreshes verified accounts from the registry's own state directory and returns `refreshed` and `skipped`. `discover` returns `boards` and can cache its results locally with `--cache`. See [Self-hosting](self-hosting.md) for production setup.
+`starter-pack create` writes a [Starter Pack](protocol.md#starter-pack) using 1–50 cached followed peers. Supply `--handles @atelier,@mono` to select peers, or omit it to include all followed peers. The response includes `changed`, `dry_run`, `file`, `nodes` and `bytes`. Overwriting an existing pack requires `--replace`.
+
+`starter-pack follow` attempts each peer and returns `followed`, `already_following`, `failed` and per-peer `errors` with `handle`, `code` and `message`, alongside `changed` and `dry_run`. Inspect `failed` even when the command exits successfully. Reachable peers can be cached when others fail. Use `--mirror` to include original media. Dry runs still contact the nodes.
+
+`claim` obtains a `claim_token`. Publish the challenge with `init --claim-token` before calling `verify`. Keep the registry session credentials private. `registry refresh` updates a verified listing. `--all` refreshes verified accounts from the registry's own state directory and returns `refreshed` and `skipped`. `discover` returns `boards` and can cache its results locally with `--cache`. See [Self-hosting](self-hosting.md) for production setup.
 
 ## Posters and packs
 
@@ -262,7 +271,7 @@ Open a new connection for each request. Send one UTF-8 JSON object with a newlin
 
 The reply is one newline-terminated JSON object with the command's result, such as `{"events":[]}`, or a problem with `code`, `message` and `changed`. The daemon limits requests to 64,000,000 bytes and uses a three-second read timeout. `pour stop` sends the literal `{"args":["stop"]}` frame and receives `{"running":false,"changed":true}`.
 
-Supported command groups are `status`, `history`, `profile`, `snapshot`, `sheet`, `diff`, `board` (including `board edit`), `dedupe`, `doctor`, `tag`, `section`, `palette`, `harmony`, `cluster`, `related`, `stats`, `verify-node`, `move`, `bundle create`, `export --tokens`, `save`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search`, `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. The aliases accept the same arguments as the following forms.
+Supported command groups are `status`, `history`, `profile`, `snapshot`, `sheet`, `diff`, `board` (including `board edit`), `dedupe`, `doctor`, `tag`, `section`, `palette`, `harmony`, `cluster`, `related`, `stats`, `verify-node`, `move`, `copy`, `bundle create`, `export --tokens`, `save`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search`, `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. The aliases accept the same arguments as the following forms.
 
 | Socket alias | Command |
 | --- | --- |
@@ -273,6 +282,7 @@ Supported command groups are `status`, `history`, `profile`, `snapshot`, `sheet`
 | `rename_section` | `section rename` |
 | `edit_board` | `board edit` |
 | `move_item` | `move` |
+| `copy_save` | `copy` |
 
 ## MCP tools
 
@@ -280,7 +290,7 @@ Supported command groups are `status`, `history`, `profile`, `snapshot`, `sheet`
 pour mcp
 ```
 
-Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tool array as `pour describe --json` under `mcp.tools`. The table covers the 49 v1.2 tools.
+Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tool array as `pour describe --json` under `mcp.tools`. The table covers the 52 v1.3 tools.
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"library_history","arguments":{"board":"studio","limit":10}}}
@@ -322,6 +332,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `groups`, `l
 | `rename_section` | `old`, `new` | `board`, `dry_run` | Rename or merge a section. |
 | `tag_items` | `action`, `board`, `ids`, `tags` | `dry_run` | Add or remove tags for comma-separated item IDs. |
 | `move_item` | `item_id`, `from`, `to` | `section`, `dry_run` | Move a saved item between boards. |
+| `copy_save` | `item_id`, `from`, `to` | `section`, `dry_run` | Copy a save, note or style guide, preserving the source and sharing the original blob. |
 | `dedupe` | — | `board`, `threshold` | List visual duplicate clusters. |
 | `doctor` | — | `fix`, `dry_run` | Check or repair the library. |
 | `create_snapshot` | `board`, `name` | `note`, `replace`, `dry_run` | Save a board snapshot. |
@@ -332,6 +343,8 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `groups`, `l
 | `create_backup` | `out` | `replace`, `dry_run` | Write a private `.pourbackup`. |
 | `verify_backup` | `path` | — | Verify a backup archive. |
 | `restore_backup` | `path`, `into` | `dry_run` | Restore into a new or empty directory. |
+| `create_starter_pack` | `out`, `title` | `description`, `handles`, `replace`, `dry_run` | Write a Starter Pack from selected followed peers. |
+| `follow_starter_pack` | `path` | `mirror`, `dry_run` | Follow peers in a local Starter Pack and report per-peer failures. |
 | `follow_node` | `node` | `mirror`, `dry_run` | Cache a node's public boards. |
 | `following_status` | — | — | Read peer status. |
 | `sync_peers` | — | `mirror`, `dry_run` | Refresh followed boards. |
@@ -344,7 +357,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `groups`, `l
 
 The search tools return `total` and `results`, with at most 20 returned hits by default. An explicit `search_saves.limit` applies before `total` is calculated. `dedupe` returns `clusters` of references with `board`, `id` and `title`. `list_boards` without `board` gives summaries with `slug`, `title`, `visibility`, `cover_item_id`, `items`, `flows` and `smart` when applicable. `repour` returns a board summary.
 
-The history, harmony, cluster, related, stats, backup, board edit, vault export and batch save tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
+The history, harmony, cluster, related, stats, backup, board edit, vault export, batch save, copy and Starter Pack tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
 
 ## Environment variables
 

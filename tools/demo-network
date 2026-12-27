@@ -69,13 +69,13 @@ from contextlib import ExitStack
 import socket
 
 with ExitStack() as stack:
-    sockets = [stack.enter_context(socket.socket()) for _ in range(4)]
+    sockets = [stack.enter_context(socket.socket()) for _ in range(5)]
     for server in sockets:
         server.bind(("127.0.0.1", 0))
     print(*(server.getsockname()[1] for server in sockets))
 PY
 )
-read -r registry_port atelier_port mono_port capture_port <<< "$ports"
+read -r registry_port atelier_port mono_port capture_port offline_port <<< "$ports"
 export POUR_REGISTRY="http://127.0.0.1:$registry_port"
 export POUR_WEB="${POUR_WEB:-$root/web}"
 export POUR_CAPTURE_ADAPTER="${POUR_CAPTURE_ADAPTER:-$root/engine/capture.mjs}"
@@ -85,7 +85,7 @@ capture_url="http://127.0.0.1:$capture_port"
 
 command_name() {
   case "$1" in
-    backup|board|bundle|flow|item|registry|section|snapshot|tag) printf 'pour %s %s' "$1" "$2" ;;
+    backup|board|bundle|flow|item|registry|section|snapshot|starter-pack|tag) printf 'pour %s %s' "$1" "$2" ;;
     styleguide) if [ "$2" = sheet ]; then printf 'pour styleguide sheet'; else printf 'pour styleguide'; fi ;;
     *) printf 'pour %s' "$1" ;;
   esac
@@ -270,13 +270,16 @@ claim_node() {
 }
 
 prove_node() {
-  local library=$1 url=$2 receipt="$run/$1-manifest.json" registry_record="$run/registry-$1.json"
+  local library=$1 url=$2 receipt="$run/$1-manifest.json" registry_record="$run/registry-$1.json" profile
   pour "$library" verify "@$library" --node-url "$url" > "$run/verified-$library.json"
   http_get "$POUR_REGISTRY/api/handles/$library" > "$registry_record" || die "Registry cannot resolve @$library."
-  require_json '.verified == true and .node_url == $url' \
-    "The registry did not confirm @$library's ownership" "$registry_record" --arg url "$url"
+  for profile in "$run/verified-$library.json" "$registry_record"; do
+    require_json '.verified == true and .node_url == $url and .sheets == true and
+      (.boards | length) > 0 and all(.boards[]; .sheets == true)' \
+      "The registry did not confirm @$library's ownership and sheet capability" "$profile" --arg url "$url"
+  done
   http_get "$url/.well-known/pour.json" > "$receipt" || die "Cannot read @$library's live manifest."
-  require_json '.protocol == 1 and .handle == $handle and .node_url == $url and (.boards | sort) == ($profile[0].boards | map(.slug) | sort)' \
+  require_json '.protocol == 1 and .handle == $handle and .node_url == $url and .sheets == true and (.boards | sort) == ($profile[0].boards | map(.slug) | sort)' \
     "Node @$library does not list the seeded public boards" "$receipt" \
     --arg handle "$library" --arg url "$url" --slurpfile profile "$demo/nodes/$library.json"
 }
@@ -401,13 +404,16 @@ HTML
 }
 
 prove_registry_refresh() {
-  local mono_pid=$1 editorial=$2 target=$3 status attempt
+  local mono_pid=$1 editorial=$2 target=$3 status attempt profile
   printf 'Authorization: Bearer %s\n' "$(cat "$run/mono/run/registry-session")" |
     http_get -H @- -H 'Content-Type: application/json' --data-binary '{"handle":"mono"}' \
       "$POUR_REGISTRY/api/handles/refresh" > "$run/refresh-post.json"
-  require_json '.verified and .changed and any(.boards[]; .slug == $board and .item_count == 1)' \
-    'POST refresh did not index the newly published repour board' "$run/refresh-post.json" --arg board "$target"
+  require_json '.changed == true' 'POST refresh did not update the listing' "$run/refresh-post.json"
   http_get "$POUR_REGISTRY/api/handles/mono" > "$run/mono-cached-before.json"
+  for profile in "$run/refresh-post.json" "$run/mono-cached-before.json"; do
+    require_json '.verified == true and .sheets == true and any(.boards[]; .slug == $board and .item_count == 1 and .sheets == true)' \
+      'Refresh did not index the newly published repour board with sheet support' "$profile" --arg board "$target"
+  done
   kill "$mono_pid"
   wait "$mono_pid" 2>/dev/null || true
   forget_pid "$mono_pid"
@@ -417,9 +423,11 @@ prove_registry_refresh() {
     'Batch refresh did not update the online node and skip the offline node' "$run/refresh-all.json"
   http_get "$POUR_REGISTRY/api/handles/mono" > "$run/mono-cached-after.json"
   cmp -s "$run/mono-cached-before.json" "$run/mono-cached-after.json" || die 'Batch refresh changed the offline node listing.'
-  pour atelier discover > "$run/discover-refreshed.json"
-  require_json 'any(.boards[]; .handle == "atelier" and .slug == $editorial and .repours == 1 and .thumbnails[0] == $thumb and (.kinds | index("note") != null)) and any(.boards[]; .handle == "mono" and .slug == $target)' \
-    'Discovery lost the offline listing or missed the online note cover and repour count' "$run/discover-refreshed.json" \
+  http_get "$POUR_REGISTRY/api/discover" > "$run/discover-refreshed.json"
+  require_json 'all(.boards[]; .sheets == true) and
+    any(.boards[]; .handle == "atelier" and .slug == $editorial and .repours == 1 and .thumbnails[0] == $thumb and (.kinds | index("note") != null)) and
+    any(.boards[]; .handle == "mono" and .slug == $target)' \
+    'Discovery lost sheet support or missed the offline listing, online note cover, or repour count' "$run/discover-refreshed.json" \
     --arg editorial "$editorial" --arg target "$target" --arg thumb "$atelier_url/thumbs/$(jq -er '.item.hash' "$run/note.json")"
 
   for ((attempt = 0; attempt < 100; attempt++)); do
@@ -560,6 +568,109 @@ prove_public_taste() {
   cmp -s "$run/live-taste.png" "$run/cli-public-taste.png" || die 'The live and CLI public Taste Cards differ.'
 }
 
+prove_starter_pack() {
+  local pack="$run/starter-pack.json" offline_url="http://127.0.0.1:$offline_port" offline_pid
+  pour pack-curator init --handle curator >/dev/null
+  pour pack-reader init --handle reader >/dev/null
+  pour offline init --handle offline --node-url "$offline_url" >/dev/null
+  start_server offline "$offline_url" /.well-known/pour.json serve --port "$offline_port"
+  offline_pid=$server_pid
+  pour pack-curator follow "$offline_url" >/dev/null
+  kill "$offline_pid"
+  wait "$offline_pid" 2>/dev/null || true
+  forget_pid "$offline_pid"
+  if http_get "$offline_url/.well-known/pour.json" >/dev/null 2>&1; then die '@offline should be unreachable.'; fi
+
+  pour pack-curator follow @atelier >/dev/null
+  pour pack-curator follow @mono >/dev/null
+  pour pack-curator starter-pack create --out "$pack" --title 'Studio Picks' --handles @offline,@atelier,@mono \
+    > "$run/starter-pack-create.json"
+  require_json '.changed == true and .nodes == 3 and .bytes > 0 and .bytes <= 1000000' \
+    'Starter Pack creation did not report three peers' "$run/starter-pack-create.json"
+  require_json '.format == "pour-starter-pack" and .version == 1 and .curator == "curator" and
+    [.nodes[] | [.handle, .node_url]] == [["offline", $offline], ["atelier", $atelier], ["mono", $mono]]' \
+    'The Starter Pack lost a cached peer or changed its origin' "$pack" \
+    --arg offline "$offline_url" --arg atelier "$atelier_url" --arg mono "$mono_url"
+
+  local pass followed existing changed
+  while read -r pass followed existing changed; do
+    pour pack-reader starter-pack follow "$pack" > "$run/starter-pack-$pass.json"
+    require_json '.followed == $followed and .already_following == $existing and .failed == 1 and .changed == $changed and
+      ([.errors[].handle] == ["offline"]) and (.errors[0].code | strings | length > 0)' \
+      "Starter Pack $pass follow returned incorrect peer counts or errors" "$run/starter-pack-$pass.json" \
+      --argjson followed "$followed" --argjson existing "$existing" --argjson changed "$changed"
+  done <<PASSES
+first 2 0 true
+repeat 0 2 false
+PASSES
+  pour pack-reader following > "$run/starter-pack-online.json"
+  require_json '(.boards | map(.owner) | unique) == ["atelier", "mono"]' \
+    'Both reachable Starter Pack peers should have cached boards' "$run/starter-pack-online.json"
+}
+
+prove_starter_pack_offline() {
+  if http_get "$atelier_url/.well-known/pour.json" >/dev/null 2>&1 ||
+    http_get "$mono_url/.well-known/pour.json" >/dev/null 2>&1; then
+    die 'Both Starter Pack nodes should be offline.'
+  fi
+  pour pack-reader following > "$run/starter-pack-offline.json"
+  cmp -s "$run/starter-pack-online.json" "$run/starter-pack-offline.json" \
+    || die 'The Starter Pack boards changed after both nodes went offline.'
+}
+
+prove_copy() {
+  local source=mobile-onboarding-flow target=copy-proof item hash
+  item=$(jq -er '.flow.steps[0].item_id' "$run/flow-onboarding.json")
+  pour mono board cover "$source" "$item" > "$run/copy-source-before.json"
+  require_json '.board.cover_item_id == $item and any(.board.flows[].steps[]; .item_id == $item)' \
+    'The copy source must be both the cover and a flow step' "$run/copy-source-before.json" --arg item "$item"
+  hash=$(jq -er --arg item "$item" '.board.items[] | select(.id == $item) | .hash' "$run/copy-source-before.json")
+  pour mono board create "$target" --visibility private >/dev/null
+  find "$run/mono/blobs" -type f -print | LC_ALL=C sort > "$run/copy-blobs-before.txt"
+  pour mono copy "$item" --from "$source" --to "$target" --section 'Copied Screens' > "$run/copy.json"
+  require_json '.changed == true and .id == $item' 'The copy did not add the item' "$run/copy.json" --arg item "$item"
+  pour mono board show "$target" > "$run/copy-target.json"
+  require_json '(.board.items | map({id, hash, section})) == [{id: $item, hash: $hash, section: "Copied Screens"}]' \
+    'The destination must contain exactly one copy with the original hash and requested section' "$run/copy-target.json" \
+    --arg item "$item" --arg hash "$hash"
+  pour mono copy "$item" --from "$source" --to "$target" --section 'Other Screens' > "$run/copy-repeat.json"
+  require_json '.changed == false and .id == $item' 'The repeat copy changed the destination' "$run/copy-repeat.json" --arg item "$item"
+  pour mono board show "$target" > "$run/copy-target-after.json"
+  cmp -s "$run/copy-target.json" "$run/copy-target-after.json" || die 'The repeat copy rewrote the destination board.'
+  pour mono board show "$source" > "$run/copy-source-after.json"
+  require_json '.board == $before[0].board' 'Copy changed the source board, cover, or flow' "$run/copy-source-after.json" \
+    --slurpfile before "$run/copy-source-before.json"
+  find "$run/mono/blobs" -type f -print | LC_ALL=C sort > "$run/copy-blobs-after.txt"
+  cmp -s "$run/copy-blobs-before.txt" "$run/copy-blobs-after.txt" || die 'Copy changed the set of original blob files.'
+}
+
+prove_cors() {
+  local board=$1 method path expected headers status
+  local request
+  while read -r method path expected; do
+    headers="$run/cors-${path##*/}.headers"
+    request=(-X "$method" -H 'Origin: https://evil.example')
+    if [ "$method" = OPTIONS ]; then
+      request+=(-H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: authorization,content-type')
+    fi
+    status=$(curl -q --noproxy '*' --silent --show-error --connect-timeout 1 --max-time 5 "${request[@]}" \
+      -D "$headers" -o /dev/null -w '%{http_code}' "$atelier_url$path")
+    [ "$status" = "$expected" ] || die "$method $path returned HTTP $status, expected $expected."
+    if grep -qi '^Access-Control-Allow-Credentials:' "$headers"; then die "$method $path advertised CORS credentials."; fi
+    if [ "$expected" = 200 ]; then
+      grep -Eqi '^Access-Control-Allow-Origin:[[:blank:]]*\*[[:space:]]*$' "$headers" \
+        || die "$method $path did not allow public cross-origin reads."
+    elif grep -qi '^Access-Control-Allow-Origin:' "$headers"; then
+      die "$method $path allowed an untrusted origin."
+    fi
+  done <<ROUTES
+GET /.well-known/pour.json 200
+GET /boards/$board/board.json 200
+GET /api/boards 403
+OPTIONS /api/clip 403
+ROUTES
+}
+
 prove_network() {
   local editorial="editorial-objects" design_board="mono-design-system" target_board="material-references"
   local source_id hash mono_pid status path remote="$run/remote-board.json" exported="$run/static"
@@ -587,6 +698,14 @@ prove_network() {
   pour mono discover > "$run/discover.json"
   require_json '(.boards | map(.handle) | unique) == ["atelier","mono"]' \
     'Discovery did not list both verified nodes' "$run/discover.json"
+
+  printf 'demo-network: verifying #60 Starter Packs, copy, public CORS, and registry sheets\n' >&2
+  http_get "$POUR_REGISTRY/api/discover" > "$run/discover-verified.json"
+  require_json '(.boards | map(.handle) | unique) == ["atelier","mono"] and all(.boards[]; .sheets == true)' \
+    'Discovery did not expose sheet support for both verified nodes' "$run/discover-verified.json"
+  prove_starter_pack
+  prove_cors "$editorial"
+  prove_copy
 
   http_get "$atelier_url/boards/$editorial/board.json" > "$remote" || die 'Cannot fetch the live editorial board.'
   source_id=$(jq -er '.color["#2349DC"].id' "$run/visual.json")
@@ -1602,6 +1721,8 @@ else
   printf '{"status":"passed"}\n' > "$run/issue-32.json"
   printf 'demo-network: verifying #33 offline mirror, taxonomy, and palette cards\n' >&2
   prove_mirror_offline
+  prove_starter_pack_offline
+  printf '{"status":"passed"}\n' > "$run/issue-60.json"
   prove_taxonomy
   prove_palette
   printf '{"status":"passed"}\n' > "$run/issue-33.json"
@@ -1633,9 +1754,10 @@ else
     --slurpfile v05 "$run/issue-24.json" --slurpfile v06 "$run/issue-28.json" --slurpfile recipes "$run/issue-32.json" \
     --slurpfile v07 "$run/issue-33.json" --slurpfile v08 "$run/issue-38.json" --slurpfile v09 "$run/issue-42.json" \
     --slurpfile v10 "$run/issue-46.json" --slurpfile v11 "$run/issue-50.json" --slurpfile v12 "$run/issue-55.json" \
+    --slurpfile v13 "$run/issue-60.json" \
     '{"13": $diff[0], "14": $migration[0], "15": $portability[0], "18": $curation[0], "24": $v05[0],
       "28": $v06[0], "32": $recipes[0], "33": $v07[0], "38": $v08[0], "42": $v09[0], "46": $v10[0], "50": $v11[0],
-      "55": $v12[0]}' > "$run/milestones.json"
+      "55": $v12[0], "60": $v13[0]}' > "$run/milestones.json"
 fi
 pour atelier status > "$run/atelier-status.json"
 pour mono status > "$run/mono-status.json"
