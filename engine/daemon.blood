@@ -86,6 +86,7 @@ priv fn listen(root: str) -> str needs { World } fails { Problem, std.sys.IoErro
         }
         let result = try { answer(root,line)? } catch {
             Problem { code,message,changed } => std.json.encode(Problem { code,message,changed }),
+            std.sys.IoError { kind:.WouldBlock,.. } => std.json.encode(refused("Library is busy")),
             std.sys.IoError { .. } => std.json.encode(failed("Library operation failed")),
         }
         std.sys.Net.send(client,"$result\n") ?? ()

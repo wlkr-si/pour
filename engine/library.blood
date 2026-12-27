@@ -129,7 +129,8 @@ pub fn board_command(root: str, a: Args) -> str needs { World } fails { Problem,
         }
         return reply(false,a.dry,"board",std.json.encode(b))
     }
-    let b = board(root, slug)?
+    let review = op == "publish" && (a.dry || a.opts.contains("--if-revision"))
+    let b = if review { editable(root,slug)? } else { board(root,slug)? }
     let before = b.visibility.clone()
     let cover = b.cover_item_id.clone()
     if op == "cover" {
@@ -137,11 +138,34 @@ pub fn board_command(root: str, a: Args) -> str needs { World } fails { Problem,
         if !b.items.any({ it => it.id == id && it.kind != "styleguide" }) { fail missing("Choose a picture or note on this board") }
         b.cover_item_id = id
     }
-    if op == "publish" { b.visibility = visibility(a.opt("visibility","public"))? }
+    if op == "publish" {
+        let target = visibility(a.opt("visibility","public"))?
+        if review {
+            let path = "$dir/design.md"
+            let brief: Option<str> = try {
+                if present(path,false)? { std.json.encode(read(path)?) } else { "null" }
+            }
+            let unreadable = brief.is_none()
+            if unreadable && target == "public" { fail refused("Cannot read design.md. Check the brief before publishing.") }
+            let design = brief ?? "null"
+            let revision = pour.digest("${pour.digest(std.sys.Fs.resolve(root)?)}:${fingerprint(b)}:$target:$unreadable:$design")
+            if a.opts.contains("--if-revision") && a.get("if-revision") != revision {
+                fail refused("The board or visibility changed. Review it again with --dry-run.")
+            }
+            if a.dry {
+                b.visibility = target.clone()
+                return "{\"changed\":${before != target},\"dry_run\":true,\"current_visibility\":${std.json.encode(before)},\"revision\":\"$revision\",\"design_md\":$design,\"board\":${std.json.encode(b)}}"
+            }
+        }
+        b.visibility = target
+    }
     let changed = before != b.visibility || cover != b.cover_item_id
     if changed && !a.dry {
-        persist(root,b)?
+        let reindex = if op == "publish" { persist_visibility(root,b)? } else { persist(root,b)?; false }
         activity(root,Activity { action:"board",board:slug.clone(),target:if op == "cover" { b.cover_item_id.clone() } else { b.visibility.clone() },detail:op.clone() })
+        if reindex {
+            return "{\"changed\":true,\"dry_run\":false,\"board\":${std.json.encode(b)},\"warning\":\"Visibility changed. Run pour reindex to refresh the library index.\"}"
+        }
     }
     reply(changed, a.dry, "board", std.json.encode(b))
 }
@@ -285,7 +309,7 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
     if cmd == "board" && a.word(1) == "edit" { return edit_board(root,a)? }
     if cmd == "export" && a.opts.contains("--markdown") { return export_markdown(root,a)? }
     if std.sys.Fs.exists("$root/.dirty")? {
-        if a.dry || read_only(a) {
+        if a.dry || read_only(a) || (cmd == "board" && a.word(1) == "publish") {
             if read("$root/.dirty")?.starts_with("{") { fail refused("Interrupted move. Run pour reindex to finish it.") }
         } else if cmd != "reindex" { rebuild(root)? }
     }
@@ -395,7 +419,7 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
         if a.opts.contains("--static") { return export_site(root,a)? }
     }
     if cmd == "version" { return "{\"version\":\"${pour.VERSION}\"}" }
-    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status history trash list profile snapshot create|list|diff|restore board create|edit|list|show|cover|publish|delete|restore|purge save [--from-list FILE] annotate import --from|--css|--tokens backup create|verify|restore bundle create|import merge watch clip-url crawl diff note styleguide FILE|sheet flow create|add-step|edit-step|move-step|show|sheet tag add|remove|list|rename section list|rename move copy dedupe doctor gc item delete|restore|purge search [--save-smart SLUG] similar reindex serve export --static|--tokens|--markdown|--slideshow|--single-file|--pdf|--svg audit contrast theme color font [--out FILE.png] sample digest sheet deck portfolio palette [--all] [--cvd] palette-diff [--out FILE.png] harmony cluster related stats facets follow following starter-pack create|follow sync verify-node repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
+    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status history trash list profile snapshot create|list|diff|restore board create|edit|list|show|cover|publish|delete|restore|purge save [--from-list FILE] annotate import --from|--css|--tokens backup create|verify|restore bundle create|import merge watch clip-url crawl diff note styleguide FILE|sheet flow create|add-step|edit-step|move-step|show|sheet tag add|remove|list|rename section list|rename move copy dedupe doctor gc item delete|restore|purge search [--save-smart SLUG] similar reindex serve export --static|--tokens|--markdown|--slideshow|--single-file|--pdf|--svg audit contrast theme color font [--out FILE.png] sample digest sheet deck portfolio palette [--all] [--cvd] palette-diff [--out FILE.png] harmony cluster related stats facets follow following starter-pack create|follow sync verify-node repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\",\"board_publish\":\"board publish SLUG [--visibility private|unlisted|public] --dry-run returns current_visibility, proposed board, design_md and revision. Confirm with the same target and --if-revision REVISION. A revision matches reviewed content even after an edit is undone. If warning is present, check board.visibility and run pour reindex.\"}" }
     if cmd == "status" || (a.dry && cmd == "init") { return dispatch(root, a)? }
     if cmd == "init" && !std.sys.Fs.exists(root)? {
         std.sys.Fs.make_dir_all(std.path.parent(root) ?? ".")?

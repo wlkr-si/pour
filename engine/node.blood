@@ -259,9 +259,18 @@ priv fn export_media(root: str, dir: str, mut b: pour.Board, strip: bool, dry: b
 
 pub fn export_site(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
     let dir = a.get("static")
-    if dir.is_empty() { fail usage("Use export --static DIR") }
+    if dir.is_empty() || a.words.len() != 1 || !a.steps.is_empty() || a.yes || a.opts.keys_view().any({ k => k != "--static" && k != "--board" && k != "--strip-exif" && k != "--with-sheets" }) {
+        fail usage("Use export --static DIR [--board SLUG] [--strip-exif] [--with-sheets]")
+    }
     if std.sys.Fs.exists(dir)? && !std.sys.Fs.list(dir)?.is_empty() { fail refused("Choose a new or empty export directory") }
-    let source = public_boards(root)?
+    let targeted = a.opts.contains("--board")
+    let slug = a.get("board")
+    let source: Vec<pour.Board> = if targeted {
+        let selected = editable(root,slug)?
+        if !selected.owner.is_empty() || !selected.node_url.is_empty() { fail refused("Choose a board owned by this library") }
+        if selected.visibility != "public" { fail refused("Board $slug must already be public for static export") }
+        [selected]
+    } else { public_boards(root)? }
     let list = source.clone()
     let strip = a.opts.contains("--strip-exif")
     let m = manifest(root,source)?
@@ -311,6 +320,7 @@ pub fn export_site(root: str, a: Args) -> str needs { World } fails { Problem, s
             if designs.contains(b.slug) { put("$target/design.md",read(design)?)? }
         }
     }
+    if targeted { return "{\"changed\":true,\"dry_run\":${a.dry},\"board\":${std.json.encode(slug)},\"boards\":${std.json.encode(m.boards)}}" }
     reply(true,a.dry,"boards",std.json.encode(m.boards))
 }
 

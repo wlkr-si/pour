@@ -85,6 +85,13 @@ pub fn parse(argv: Vec<str>) -> Args fails { Problem } {
             "--json" => a.json = true,
             "--dry-run" => a.dry = true,
             "--yes" => a.yes = true,
+            "--if-revision" => {
+                if a.word(0) != "board" || a.word(1) != "publish" || a.opts.contains(v) || i == argv.len() || argv[i].is_empty() || argv[i].starts_with("--") {
+                    fail usage("Use board publish SLUG --if-revision REVISION with the revision from --dry-run")
+                }
+                a.opts.insert(v.clone(),argv[i].clone())
+                i += 1
+            },
             "--require-private" => {
                 if !["save","note","styleguide","import","repour","clip-url","copy","move"].any({ cmd => cmd == a.word(0) }) { fail usage("Unknown option $v") }
                 a.opts.insert(v.clone(),"true")
@@ -105,6 +112,11 @@ pub fn parse(argv: Vec<str>) -> Args fails { Problem } {
                 }
             }
         }
+    }
+    if a.word(0) == "export" && a.opts.contains("--static") {
+        let selectors = [flag.clone() for flag in argv if flag == "--static" || flag == "--board"]
+        let expected: u64 = if a.opts.contains("--board") { 2 } else { 1 }
+        if selectors.len() != expected { fail usage("Use --static once and --board at most once") }
     }
     a
 }

@@ -262,15 +262,25 @@ priv fn registry_request(root: str, path: str, req: http.Request, limits: std.sy
 }
 
 @derive(std.Json)
-priv struct Feed { boards: Vec<Listing> }
+priv struct Feed { boards: Vec<Listing>, registry: str = "" }
 
 priv fn discovery_dir(root: str, handle: str, create: bool) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     let dir = "$root/discover/$handle/thumbs"
     if create && !present(root,true)? { std.sys.Fs.make_dir_all(backup_parent(root))? }
-    for path in [root.clone(),"$root/discover","$root/discover/$handle",dir.clone()] {
+    let paths: Vec<str> = [root.clone(),"$root/discover"]
+    if !handle.is_empty() { paths.append_move(["$root/discover/$handle",dir.clone()]) }
+    for path in paths {
         if !present(path,true)? && create { std.sys.Fs.create_dir_mode(path,448)? }
     }
-    dir
+    if handle.is_empty() { "$root/discover" } else { dir }
+}
+
+priv fn cache_preview(root: str, p: Preview, bytes: [u8]) -> bool needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let dir = discovery_dir(root,p.handle,false)?
+    let path = "$dir/${p.hash}.png"
+    if present(path,false)? { return false }
+    put_bytes(path,bytes)?
+    true
 }
 
 priv fn cache_listings(root: str, listings: Vec<Listing>, local: bool, dry: bool, until: u64) -> bool needs { World } fails { Problem, std.sys.IoError } {
@@ -288,16 +298,17 @@ priv fn cache_listings(root: str, listings: Vec<Listing>, local: bool, dry: bool
         }
     }
     if dry { return !jobs.is_empty() }
-    let changed = false
-    let results = preview_batch(jobs,local,8_000_000,until)
-    for i in 0..results.len() {
-        let .Ok(bytes) = results[i] else { continue }
-        if !valid_png(bytes) { continue }
-        let dir = discovery_dir(root,jobs[i].handle,true)?
-        put_bytes("$dir/${jobs[i].hash}.png",bytes)?
-        changed = true
+    for p in jobs { let _ = discovery_dir(root,p.handle,true)? }
+    let results: Vec<Option<bool>> = std.tasks.par_map_dynamic(jobs,1) { p =>
+        let clock = std.sys.Clock.now()
+        let timeout = if clock < until { (until-clock)/1_000_000_000 } else { 0u64 }
+        if timeout > 0 && (try download(p.url,"/thumbs/${p.hash}",local,8_000_000,timeout)) is .Ok(bytes) && valid_png(bytes) {
+            let written: Option<bool> = try cache_preview(root,p,bytes)
+            written
+        } else { .Some(false) }
     }
-    changed
+    if results.any({ written => written.is_none() }) { fail failed("Could not save discovery previews") }
+    results.any({ written => written ?? false })
 }
 
 pub fn discover_command(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
@@ -312,8 +323,17 @@ pub fn discover_command(root: str, a: Args) -> str needs { World } fails { Probl
         std.enc.push_percent(mut path,value,.Component)
         path.push("&")
     }
-    let data = node_request(registry,path,true)?
+    let status = a.opts.contains("--status")
+    let cache = a.opts.contains("--cache")
+    let full = path == "/api/discover?"
+    let file = "$root/discover/boards.json"
+    let data = if status {
+        if cache || !full { fail usage("Use discover --status without filters or --cache") }
+        let _ = discovery_dir(root,"",false)?
+        std.text.from_utf8(disk_bytes(file,16_000_000)?) ?? { fail failed("Invalid discovery cache") }
+    } else { node_request(registry,path,true)? }
     let feed = std.json.decode<Feed>(data) ?? { fail failed("Invalid discovery response") }
+    if status && feed.registry != registry { fail missing("No cached boards for this registry") }
     for b in mut feed.boards {
         b.handle = handle_name(b.handle)?
         let _ = valid(b.slug)?
@@ -329,7 +349,15 @@ pub fn discover_command(root: str, a: Args) -> str needs { World } fails { Probl
         }
         b.thumbnails = links
     }
-    let changed = a.opts.contains("--cache") && cache_listings(root,feed.boards,local,a.dry,until)?
+    let changed = false
+    if cache && full {
+        let _ = discovery_dir(root,"",!a.dry)?
+        feed.registry = registry
+        let snapshot = std.json.encode(feed)
+        changed = !present(file,false)? || (std.text.from_utf8(disk_bytes(file,16_000_000) ?? []) ?? "") != snapshot
+        if changed && !a.dry { put(file,snapshot)? }
+    }
+    if cache && cache_listings(root,feed.boards,local,a.dry,until)? { changed = true }
     reply(changed,a.dry,"boards",std.json.encode(feed.boards))
 }
 

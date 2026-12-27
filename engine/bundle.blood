@@ -182,9 +182,7 @@ priv fn bundle_create(root: str, a: Args) -> str needs { World } fails { Problem
     let same = exists && std.sys.Fs.lstat(path)?.len == bytes.len() && pour.digest(disk_bytes(path,FILE_LIMIT)?) == pour.digest(bytes)
     if !same && !a.dry {
         if exists && !a.opts.contains("--replace") { fail refused("Use --replace to update this bundle") }
-        let dir = std.path.parent(path) ?? "."
-        if !dir.is_empty() && !std.sys.Fs.exists(dir)? { std.sys.Fs.make_dir_all(dir)? }
-        put_bytes(path,bytes)?
+        backup_write(path,bytes,exists)?
     }
     "{\"changed\":${!same},\"dry_run\":${a.dry},\"file\":${std.json.encode(path)},\"entries\":${data.payloads.len()+1},\"bytes\":${bytes.len()}}"
 }

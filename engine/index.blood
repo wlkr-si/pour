@@ -98,6 +98,19 @@ pub fn persist(root: str, b: pour.Board) needs { std.sys.Fs } fails { Problem, s
     refresh(root, b.slug)?
 }
 
+priv fn persist_visibility(root: str, b: pour.Board) -> bool needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let pending = present("$root/.dirty",false)?
+    if !pending { std.sys.Fs.write_durable("$root/.dirty",b.slug,.Ordered)? }
+    let saved: Option<()> = try {
+        std.sys.Fs.write_durable("$root/boards/${b.slug}/board.json",std.json.encode(b),.Ordered)?
+        if !pending { refresh(root,b.slug)? }
+    }
+    if saved.is_none() && fingerprint(board(root,b.slug)?) != fingerprint(b) {
+        fail failed("Could not save the board visibility")
+    }
+    pending || saved.is_none()
+}
+
 
 priv fn rows(root: str, kind: str, camera: str) -> Vec<Hit> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     let out: Vec<Hit> = []
