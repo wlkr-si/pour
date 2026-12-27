@@ -15,7 +15,7 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"export_board_pdf",description:"Export a light or dark US Letter lookbook with private previews, quotes and flow storyboards. Preview pages and bytes with dry_run. Limited to 12 pages and 32 MB.",required:["board","out"],optional:["theme","replace","dry_run"] },
         Tool { name:"export_board_svg",description:"Export a local or smart board as a 1600px light or dark SVG sheet with editable text, swatches and embedded PNG previews. Includes up to 18 items and 16 MB. Preview dimensions and bytes with dry_run.",required:["board","out"],optional:["theme","replace","dry_run"] },
         Tool { name:"export_single_file_board",description:"Export a private offline HTML board with embedded previews, notes and flows up to 32 MB. Preview before replacing a file.",required:["board","out"],optional:["theme","replace","dry_run"] },
-        Tool { name:"inspect_font",description:"Read names, license, style flags, glyph count and table tags from a local TrueType or OpenType font up to 16 MB. No library required.",required:["path"] },
+        Tool { name:"inspect_font",description:"Read names, license, style flags, glyph count and table tags from a local TrueType or OpenType font up to 16 MB. Optionally export a 1600×900 PNG in light or dark. No library required.",required:["path"],optional:["out","theme","replace","dry_run"] },
         Tool { name:"inspect_color",description:"Inspect #rgb, #rrggbb, rgb(...) or hsl(...) without a library. Returns RGB, HSL, OkLab, OkLCh, mood, WCAG contrast and ink, color vision simulations and five harmonies.",required:["color"] },
         Tool { name:"sample_image",description:"Read a local PNG, JPEG, WebP or GIF up to 32 MB and 40 million pixels without a library. Returns dimensions, dHash, 1–8 color swatches (default 5), contrast, ink and JPEG camera metadata without GPS.",required:["path"],optional:["count"] },
         Tool { name:"list_trash",description:"Inspect deleted boards and items, restore eligibility and conflicts. Optionally filter both lists by board slug.",optional:["board"] },
@@ -42,6 +42,7 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"color_harmony",description:"Build an OkLCh harmony from a #rrggbb source or board slug and find three close visual saves per color. Choose complementary (default), analogous, triadic, split or ramp. Limit matches with board.",required:["source"],optional:["scheme","board"] },
         Tool { name:"simulate_palette_cvd",description:"Simulate protanopia, deuteranopia and tritanopia on a local or smart board. Inspect collapsed color pairs or export a 1600×900 four-row PNG.",required:["board"],optional:["count","theme","out","replace","dry_run"] },
         Tool { name:"diff_palettes",description:"Compare local, smart or cached @handle/board palettes offline. Returns symmetric OkLab distance, similarity, B minus A deltas, shared moods and nearest matches both ways. Set out for a 1600×900 PNG in light (default) or dark theme.",required:["board_a","board_b"],optional:["out","theme","replace","dry_run"] },
+        Tool { name:"library_palette",description:"Combine all local regular boards, including private boards, into 1–8 OkLab swatches (default 6). Set cvd for color vision simulations and collisions (default 5). Optionally export a 1600×900 PNG in light or dark.",optional:["count","cvd","out","theme","replace","dry_run"] },
         Tool { name:"extract_palette",description:"Get 5–8 OkLab swatches, mood, contrast and ink for a board slug or image path. Optionally render a light or dark 1600×900 PNG.",required:["source"],optional:["count","theme","out","replace","dry_run"] },
         Tool { name:"tag_items",description:"Apply action add or remove to comma-separated ids and tags.",required:["action","board","ids","tags"],optional:["dry_run"] },
         Tool { name:"annotate_save",description:"Record why a reference was saved. Supply text (1–2048 bytes) or set clear to true. Captions on public boards are public.",required:["board","item_id"],optional:["text","clear","dry_run"] },
@@ -83,7 +84,7 @@ priv fn tools() -> Vec<Tool> {
 }
 
 priv fn boolean_arg(key: str) -> bool {
-    ["clear","public","apply_sections","include_following","dry_run","all","styleguide","headless","mobile","fix","palette","replace","mirror"].any({ k => k == key })
+    ["clear","public","apply_sections","include_following","dry_run","all","styleguide","headless","mobile","fix","palette","cvd","replace","mirror"].any({ k => k == key })
 }
 
 priv fn integer_arg(key: str) -> bool {
@@ -186,6 +187,10 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
         "color_harmony" => {
             let source = a.opts.remove("--source") ?? ""
             ["harmony",source]
+        },
+        "library_palette" => {
+            a.opts.insert("--all","true")
+            ["palette"]
         },
         "extract_palette" => ["palette",a.get("source")],
         "simulate_palette_cvd" => {

@@ -362,17 +362,11 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
         return std.json.encode(report)
     }
     if a.word(0) == "sample" { return sample_image(a)? }
-    if a.word(0) == "font" {
-        let path = a.word(1)
-        if a.words.len() != 2 || path.is_empty() || !a.opts.is_empty() || !a.steps.is_empty() || a.yes { fail usage("Use font FILE.ttf|FILE.otf") }
-        let bytes = disk_bytes(path,16_000_000)?
-        let font = pour.inspect_font(bytes) ?? { fail refused("Invalid or truncated TrueType or OpenType font.") }
-        return std.json.encode(font)
-    }
+    if a.word(0) == "font" { return font_command(a)? }
     if root.is_empty() || root == "/" { fail refused("Choose a private library directory") }
     let cmd = a.word(0)
     if cmd == "backup" && a.word(1) != "create" { return backup_read(a)? }
-    if cmd == "palette" && !a.opts.contains("--cvd") && (!pour.slug(a.word(1)) || (!std.sys.Fs.exists("$root/boards/${a.word(1)}/board.json")? && std.sys.Fs.exists(a.word(1))?)) {
+    if cmd == "palette" && !a.opts.contains("--all") && !a.opts.contains("--cvd") && (!pour.slug(a.word(1)) || (!std.sys.Fs.exists("$root/boards/${a.word(1)}/board.json")? && std.sys.Fs.exists(a.word(1))?)) {
         return palette_command(root,a,true)?
     }
     if cmd == "verify-node" { return verify_node(a)? }
@@ -395,7 +389,7 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
         if a.opts.contains("--static") { return export_site(root,a)? }
     }
     if cmd == "version" { return "{\"version\":\"${pour.VERSION}\"}" }
-    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status history trash list profile snapshot create|list|diff|restore board create|edit|list|show|cover|publish|delete|restore|purge save [--from-list FILE] annotate import --from|--css|--tokens backup create|verify|restore bundle create|import merge watch clip-url crawl diff note styleguide FILE|sheet flow create|add-step|edit-step|move-step|show|sheet tag add|remove|list|rename section list|rename move copy dedupe doctor gc item delete|restore|purge search [--save-smart SLUG] similar reindex serve export --static|--tokens|--markdown|--single-file|--pdf|--svg audit contrast color font sample digest sheet deck portfolio palette [--cvd] palette-diff [--out FILE.png] harmony cluster related stats facets follow following starter-pack create|follow sync verify-node repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
+    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status history trash list profile snapshot create|list|diff|restore board create|edit|list|show|cover|publish|delete|restore|purge save [--from-list FILE] annotate import --from|--css|--tokens backup create|verify|restore bundle create|import merge watch clip-url crawl diff note styleguide FILE|sheet flow create|add-step|edit-step|move-step|show|sheet tag add|remove|list|rename section list|rename move copy dedupe doctor gc item delete|restore|purge search [--save-smart SLUG] similar reindex serve export --static|--tokens|--markdown|--single-file|--pdf|--svg audit contrast color font [--out FILE.png] sample digest sheet deck portfolio palette [--all] [--cvd] palette-diff [--out FILE.png] harmony cluster related stats facets follow following starter-pack create|follow sync verify-node repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
     if cmd == "status" || (a.dry && cmd == "init") { return dispatch(root, a)? }
     if cmd == "init" && !std.sys.Fs.exists(root)? {
         std.sys.Fs.make_dir_all(std.path.parent(root) ?? ".")?
@@ -411,7 +405,7 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
     }
     let shared = a.dry || read_only(a)
     let mode: std.os.FlockMode = if shared { .SharedNonBlocking } else { .ExclusiveNonBlocking }
-    if (cmd == "search" && shared) || (cmd == "trash" && read_only(a)) || cmd == "digest" || cmd == "deck" || cmd == "facets" || cmd == "audit" || cmd == "contrast" || cmd == "palette-diff" || cmd == "export" && (a.opts.contains("--single-file") || a.opts.contains("--pdf") || a.opts.contains("--svg")) {
+    if (cmd == "search" && shared) || (cmd == "palette" && a.opts.contains("--all")) || (cmd == "trash" && read_only(a)) || cmd == "digest" || cmd == "deck" || cmd == "facets" || cmd == "audit" || cmd == "contrast" || cmd == "palette-diff" || cmd == "export" && (a.opts.contains("--single-file") || a.opts.contains("--pdf") || a.opts.contains("--svg")) {
         if !present("$root/.lock",false)? { return dispatch(root,a)? }
         let fd = std.sys.Fs.open("$root/.lock",.ReadNonBlockNoFollow)?
         defer std.sys.Fs.close_quiet(move fd)

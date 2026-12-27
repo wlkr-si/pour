@@ -1,0 +1,127 @@
+namespace pour.engine
+
+@derive(std.Json)
+priv struct FontReport {
+    @std.Json(flatten: true)
+    font: pour.Font
+    dry_run: bool
+    file: str
+    width: u64 = 1600
+    height: u64 = 900
+}
+
+priv fn font_command(a: Args) -> str needs { std.sys.Fs, std.sys.Random } fails { Problem, std.sys.IoError } {
+    let path = a.word(1)
+    if a.words.len() != 2 || path.is_empty() || !a.steps.is_empty() || a.yes || a.opts.keys_view().any({ key => key != "--out" && key != "--theme" && key != "--replace" }) {
+        fail usage("Use font FILE.ttf|FILE.otf [--out FILE.png] [--theme dark|light] [--replace] [--dry-run]")
+    }
+    let theme = svg_theme(a.opt("theme","light"))?
+    let replace = a.opts.contains("--replace")
+    if replace && !a.opts.contains("--out") { fail usage("Use --replace with --out") }
+    let bytes = disk_bytes(path,16_000_000)?
+    let font = pour.inspect_font(bytes) ?? { fail refused("Invalid or truncated TrueType or OpenType font.") }
+    if !a.opts.contains("--out") { return std.json.encode(font) }
+    let out = a.get("out")
+    let exists = specimen_destination(out,replace)?
+    if exists && std.sys.Fs.resolve(path)? == std.sys.Fs.resolve(out)? { fail refused("Choose a destination different from the font") }
+    if !a.dry { backup_write(out,font_card(font,theme)?,exists)? }
+    font.changed = true
+    std.json.encode(FontReport { font,dry_run:a.dry,file:out })
+}
+
+priv fn font_number(n: u64) -> str {
+    let digits = std.text.show(n)
+    let text = ""
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len()-i)%3 == 0 { text.push(",") }
+        text.push(digits[i..i+1])
+    }
+    text
+}
+
+priv fn font_width(n: u64) -> str {
+    let widths = ["—","Ultra-condensed","Extra-condensed","Condensed","Semi-condensed","Normal","Semi-expanded","Expanded","Extra-expanded","Ultra-expanded"]
+    if n == 0 { return "—" }
+    if n >= widths.len() { return "$n" }
+    "$n   ·   ${widths[n]}"
+}
+
+priv fn font_flags(face: pour.Font) -> str {
+    let flags: Vec<str> = []
+    if face.bold { flags.push("Bold") }
+    if face.italic { flags.push("Italic") }
+    if face.regular { flags.push("Regular") }
+    if flags.is_empty() && face.tables.contains("OS/2") { return "None" }
+    std.text.join(flags,"   ·   ")
+}
+
+priv fn font_field(font: Map<u32,Glyph>, key: str, value: str, x: u64, y: u64, theme: Paper) -> str {
+    let width: u64 = 448
+    let text = if value.is_empty() { "—" } else { value.clone() }
+    let size = if measure(font,text,36) <= width { 36u64 } else { 29u64 }
+    let art = label(font,key,x,y,24,width,theme.muted)
+    art.push(label(font,text,x,y+50,size,width,theme.ink))
+    art
+}
+
+priv fn weight_scale(font: Map<u32,Glyph>, weight: u64, edge: str, theme: Paper) -> str {
+    let value = if weight == 0 { "—" } else { "$weight" }
+    let art = font_field(font,"Weight class",value,560,294,theme)
+    art.push("<rect x=\"576\" y=\"394\" width=\"400\" height=\"4\" fill=\"$edge\"/>")
+    let w = (std.num.clamp(weight,100u64,900u64)-100)/2
+    if w > 0 { art.push("<rect x=\"576\" y=\"394\" width=\"$w\" height=\"4\" fill=\"${theme.ink}\"/>") }
+    for i in 0..9u64 {
+        let x = 576+50*i
+        let text = "${100*(i+1)}"
+        art.push("<rect x=\"${x-1}\" y=\"388\" width=\"2\" height=\"16\" fill=\"${theme.muted}\"/>")
+        art.push(label(font,text,x-measure(font,text,19)/2,440,19,46,theme.muted))
+    }
+    if weight > 0 { art.push("<circle cx=\"${576+w}\" cy=\"396\" r=\"11\" fill=\"${theme.ink}\"/>") }
+    art
+}
+
+priv fn font_heading(font: Map<u32,Glyph>, face: pour.Font, theme: Paper) -> str {
+    let art = specimen_page(font,theme)
+    let preferred = !face.typographic_family.is_empty() && !face.typographic_subfamily.is_empty()
+    let family = if preferred { face.typographic_family.clone() } else if !face.family.is_empty() { face.family.clone() } else { "Unnamed family" }
+    let style = if preferred { face.typographic_subfamily.clone() } else { face.subfamily.clone() }
+    let available = 1224-std.num.min(420u64,measure(font,style,48))
+    let size = if measure(font,family,92) <= available { 92u64 } else { 66u64 }
+    let width = std.num.min(available,measure(font,family,size))
+    art.push(label(font,family,64,121,size,width,theme.ink))
+    art.push(label(font,style,96+width,121,48,1224-width,theme.muted))
+    let format = std.text.ascii_upper_str(face.format)
+    art.push("<rect x=\"64\" y=\"164\" width=\"86\" height=\"40\" rx=\"20\" fill=\"${theme.ink}\"/>")
+    art.push(label(font,format,107-measure(font,format,23)/2,192,23,72,theme.page))
+    art.push(label(font,"${font_number(face.bytes)} bytes",170,193,26,580,theme.muted))
+    let title = "Font specimen"
+    art.push(label(font,title,1536-measure(font,title,26),193,26,310,theme.muted))
+    art
+}
+
+priv fn font_card(face: pour.Font, theme: Paper) -> Vec<u8> fails { Problem } {
+    let font = lettering()?
+    let edge = if theme.page == "#181817" { "#494843" } else { "#C9C5BB" }
+    let art = font_heading(font,face,theme)
+    art.push("<rect x=\"64\" y=\"238\" width=\"1472\" height=\"1\" fill=\"$edge\"/>")
+    art.push(font_field(font,"Full name",face.full_name,64,294,theme))
+    art.push(font_field(font,"PostScript name",face.postscript_name,64,410,theme))
+    art.push(font_field(font,"Version",face.version,64,526,theme))
+    art.push(font_field(font,"Style flags",font_flags(face),64,642,theme))
+    art.push(weight_scale(font,face.weight_class,edge,theme))
+    art.push(font_field(font,"Width class",font_width(face.width_class),560,526,theme))
+    let glyphs = if face.tables.contains("maxp") { font_number(face.glyphs) } else { "—" }
+    art.push(font_field(font,"Glyph count",glyphs,560,642,theme))
+    art.push(font_field(font,"Designer",face.designer,1056,294,theme))
+    art.push(font_field(font,"Manufacturer",face.manufacturer,1056,410,theme))
+    art.push(label(font,"License",1056,526,24,480,theme.muted))
+    let lines: Vec<str> = if face.license.is_empty() { ["—"] } else { svg_lines(font,face.license,480,25,5) }
+    for i in 0..lines.len() { art.push(label(font,lines[i],1056,570+32*i,25,480,theme.ink)) }
+    art.push("<rect x=\"64\" y=\"746\" width=\"1472\" height=\"1\" fill=\"$edge\"/>")
+    art.push(label(font,"OpenType tables   ·   ${face.tables.len()}",64,797,24,720,theme.muted))
+    let tags = std.text.join([tag.trim() for tag in face.tables],"  ·  ")
+    let size = if measure(font,tags,25) <= 1472 { 25u64 } else { 21u64 }
+    art.push(label(font,tags,64,846,size,1472,theme.ink))
+    art.push("</svg>")
+    image.png_encode(rendered(art)?) ?? { fail failed("Cannot encode font specimen PNG") }
+}

@@ -436,10 +436,19 @@ priv fn specimen_header(font: Map<u32,Glyph>, title: str, theme: Paper) -> str {
     art
 }
 
-priv fn specimen_card(title: str, colors: Vec<pour.Specimen>, theme: Paper) -> Vec<u8> fails { Problem } {
+priv fn palette_header(font: Map<u32,Glyph>, title: str, summary: str, theme: Paper) -> str {
+    let art = specimen_header(font,title,theme)
+    if !summary.is_empty() {
+        let x = 96+std.num.min(1180u64,measure(font,title,78))
+        art.push(label(font,summary,x,119,28,1312-x,theme.muted))
+    }
+    art
+}
+
+priv fn specimen_card(title: str, summary: str, colors: Vec<pour.Specimen>, theme: Paper) -> Vec<u8> fails { Problem } {
     let font = lettering()?
     let edge = if theme.page == "#0B0B0C" { "#3D3D40" } else { "#C9C5BB" }
-    let art = specimen_header(font,title,theme)
+    let art = palette_header(font,title,summary,theme)
     for i in 0..colors.len() {
         let x = 64+1472*i/colors.len()
         let w = 64+1472*(i+1)/colors.len()-x
@@ -478,9 +487,9 @@ priv fn cvd_row(font: Map<u32,Glyph>, mode: str, colors: Vec<pour.CvdSwatch>, pa
     art
 }
 
-priv fn cvd_card(title: str, data: pour.CvdPalette, theme: Paper) -> Vec<u8> fails { Problem } {
+priv fn cvd_card(title: str, summary: str, data: pour.CvdPalette, theme: Paper) -> Vec<u8> fails { Problem } {
     let font = lettering()?
-    let art = specimen_header(font,title,theme)
+    let art = palette_header(font,title,summary,theme)
     art.push(cvd_row(font,"normal",data.normal,data,172,theme))
     art.push(cvd_row(font,"protanopia",data.protanopia,data,324,theme))
     art.push(cvd_row(font,"deuteranopia",data.deuteranopia,data,476,theme))
@@ -500,6 +509,10 @@ priv fn cvd_card(title: str, data: pour.CvdPalette, theme: Paper) -> Vec<u8> fai
 @derive(std.Json)
 priv struct CvdReport {
     board: str
+    @std.Json(omit_empty: true)
+    boards: Option<u64> = .None
+    @std.Json(omit_empty: true)
+    items: Option<u64> = .None
     changed: bool
     dry_run: bool
     @std.Json(flatten: true)
@@ -534,24 +547,57 @@ priv fn board_samples(root: str, b: pour.Board, count: u64) -> Vec<pour.Swatch> 
     samples
 }
 
+priv fn specimen_destination(path: str, replace: bool) -> bool needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if !std.text.ascii_lower_str(path).ends_with(".png") { fail usage("Choose a PNG destination") }
+    let exists = present(path,false)?
+    if exists && !replace { fail refused("Use --replace to overwrite the PNG") }
+    exists
+}
+
+priv fn palette_count(a: Args, all: bool, cvd: bool) -> u64 fails { Problem } {
+    let count = std.num.parse_u64(a.opt("count",if all && !cvd { "6" } else { "5" })) ?? 0
+    let extra = a.yes || !a.steps.is_empty() || a.opts.keys_view().any({ k => k != "--all" && k != "--cvd" && k != "--out" && k != "--theme" && k != "--count" && k != "--replace" })
+    if all {
+        if a.words.len() != 1 || count < 1 || count > 8 || extra {
+            fail usage("Use palette --all [--count 1..8] [--cvd] [--out FILE.png] [--theme dark|light] [--replace]")
+        }
+    } else {
+        if a.words.len() != 2 || a.word(1).is_empty() || count < 5 || count > 8 { fail usage("Use palette BOARD_OR_IMAGE [--count 5..8] [--out FILE.png]") }
+        if cvd && extra {
+            fail usage("Use palette BOARD --cvd [--count 5..8] [--out FILE.png] [--theme dark|light] [--replace]")
+        }
+    }
+    if (all || cvd) && !a.opts.contains("--out") && a.opts.contains("--replace") { fail usage("Use --replace with --out") }
+    count
+}
+
 priv fn palette_command(root: str, a: Args, from_file: bool) -> str needs { std.sys.Fs, std.sys.Random } fails { Problem, std.sys.IoError } {
-    let source = a.word(1)
+    let all = a.opts.contains("--all")
+    let cvd = a.opts.contains("--cvd")
+    let count = palette_count(a,all,cvd)?
+    let source = if all { "all" } else { a.word(1) }
     let path = a.get("out")
     let output = a.opts.contains("--out")
-    let count = std.num.parse_u64(a.opt("count","5")) ?? 0
-    if a.words.len() != 2 || source.is_empty() || count < 5 || count > 8 { fail usage("Use palette BOARD_OR_IMAGE [--count 5..8] [--out FILE.png]") }
-    if output && !std.text.ascii_lower_str(path).ends_with(".png") { fail usage("Choose a PNG destination") }
-    let cvd = a.opts.contains("--cvd")
-    if cvd && (a.yes || !a.steps.is_empty() || a.opts.keys_view().any({ k => k != "--cvd" && k != "--out" && k != "--theme" && k != "--count" && k != "--replace" })) {
-        fail usage("Use palette BOARD --cvd [--count 5..8] [--out FILE.png] [--theme dark|light] [--replace]")
-    }
-    if cvd && !output && a.opts.contains("--replace") { fail usage("Use --replace with --out") }
     let theme = if cvd { poster_theme(a)? } else { paper_theme(a)? }
-    let exists = output && present(path,false)?
-    if exists && !a.opts.contains("--replace") { fail refused("Use --replace to overwrite the PNG") }
+    let exists = output && specimen_destination(path,a.opts.contains("--replace"))?
     let title = std.path.file_name(source) ?? source.clone()
+    let summary = ""
+    let nboards: u64 = 0
+    let nitems: u64 = 0
     let samples: Vec<pour.Swatch> = []
-    if from_file {
+    if all {
+        let list = taxonomy_boards(root,a)?
+        let items: Vec<pour.Item> = []
+        for b in mut list { items.append_move(std.mem.take(mut b.items)) }
+        nboards = list.len()
+        nitems = items.len()
+        samples = pour.visible_swatches(pour.unified_palette(items,count))
+        if samples.is_empty() { fail refused("No visible colors in this library") }
+        title = if cvd { "Library color vision" } else { "Library palette" }
+        let board_text = if nboards == 1 { "1 board" } else { "$nboards boards" }
+        let item_text = if nitems == 1 { "1 item" } else { "$nitems items" }
+        summary = "$board_text   ·   $item_text"
+    } else if from_file {
         if exists && std.sys.Fs.resolve(path)? == std.sys.Fs.resolve(source)? { fail refused("Choose a destination different from the source image") }
         samples = file_palette(source,count)?
     } else {
@@ -562,17 +608,19 @@ priv fn palette_command(root: str, a: Args, from_file: bool) -> str needs { std.
     if cvd {
         let palette = pour.simulate_palette_cvd(samples)
         if palette.normal.is_empty() { fail refused("No visible colors in this board") }
-        if output && !a.dry { backup_write(path,cvd_card(title,palette,theme)?,exists)? }
+        if output && !a.dry { backup_write(path,cvd_card(title,summary,palette,theme)?,exists)? }
         return std.json.encode(CvdReport {
             board:source,changed:output,dry_run:a.dry,palette,file:path,
+            boards:if all { .Some(nboards) } else { .None },items:if all { .Some(nitems) } else { .None },
             width:if output { .Some(1600) } else { .None },height:if output { .Some(900) } else { .None },
         })
     }
-    let colors = pour.specimens(samples)
+    let colors = if all { pour.aa_specimens(samples) } else { pour.specimens(samples) }
     if colors.is_empty() { fail refused("No visible colors in this source") }
-    if output && !a.dry { backup_write(path,specimen_card(title,colors,theme)?,exists)? }
+    if output && !a.dry { backup_write(path,specimen_card(title,summary,colors,theme)?,exists)? }
+    let scope = if all { ",\"board\":\"all\",\"boards\":$nboards,\"items\":$nitems" } else { "" }
     let target = if output { ",\"file\":${std.json.encode(path)},\"width\":1600,\"height\":900" } else { "" }
-    "{\"changed\":$output,\"dry_run\":${a.dry},\"title\":${std.json.encode(title)},\"swatches\":${std.json.encode(colors)}$target}"
+    "{\"changed\":$output,\"dry_run\":${a.dry}$scope,\"title\":${std.json.encode(title)},\"swatches\":${std.json.encode(colors)}$target}"
 }
 
 priv struct Strip {
