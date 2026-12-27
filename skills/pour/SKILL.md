@@ -6,11 +6,12 @@ description: Inspect and curate a local Pour visual library, find related images
 Run `pour status --json` to identify the library and `pour describe --json` for the command and MCP contracts. Set `POUR_HOME` to select a library. Initialize a new one with `pour init` only when requested.
 
 - Browse with `pour board list --json` and `pour board show BOARD --json`. Reuse returned slugs and item IDs.
-- Save a private live view with `pour board create prints --smart --query poster --tag print --kind save`. Combine `--color`, `--mood`, `--tag` and `--kind` as needed. Use `pour search --board prints --json` for the source boards. Edit those originals.
+- Save a private live view with `pour board create prints --smart --query poster --tag print --kind save`. Combine `--section`, `--color`, `--mood`, `--tag` and `--kind` as needed. Use `pour search --board prints --json` for the source boards. Edit those originals.
 - Inspect near duplicates with `pour dedupe --threshold 6 --json` or limit the scan with `--board BOARD`. A cluster may include indirect matches. Never delete a cluster automatically.
 - Preview `pour tag add BOARD ID,ID --tags red,print --dry-run` or `tag remove`. Use `pour move ID --from A --to B --section Ideas --dry-run` and check removed flow steps and cover before committing.
 - Run `pour doctor --json` to check manifests, hashes, previews and the index. Preview repairs with `pour doctor --fix --dry-run`. Recover missing or damaged originals from backup. Inspect `pour gc --dry-run` and only use `--yes` with explicit approval. Trashed boards and items retain their media.
 - Find references with `pour search "checkout" --tag onboarding --kind flow --json`, `pour search --color '#dc1f3a' --json` or `pour similar ID --json`. Lower distances are closer.
+- Rank all terms with `pour search "brutlist concrete" --orientation landscape --kind save --camera Leica --limit 10 --json` or MCP `search_saves`. Search includes tags, notes, authors, sections, URLs, fonts and camera names. Orientation also accepts portrait or square.
 - Group saves with `--section NAME`. Use `pour note "Text" --author Name --board BOARD` for quotes and `pour board cover BOARD ID` to feature a save. Search with `--mood warm`, `--sort hue` or `--color '#dc1f3a,#f7f5f2'`.
 - Capture an ordered flow and merged styles with `pour crawl URL --board BOARD --flow FLOW --routes /,/pricing --mobile` or MCP `crawl_flow`. Omit routes for same-origin discovery (5 pages by default, 12 maximum). Dry runs still visit pages.
 - Compare local or followed boards with `pour diff BOARD @handle/board --json` or MCP `diff_boards`. Use `pour sync` to refresh the offline cache first if needed.
@@ -22,6 +23,9 @@ Run `pour status --json` to identify the library and `pour describe --json` for 
 - Create a portable board with `pour bundle create BOARD --out FILE.pourpack`. Import privately with `pour bundle import FILE.pourpack --into SLUG --dry-run`. Bundles include original media, URLs and notes.
 - Merge another library with `pour merge DIRECTORY --board BOARD --dry-run`. Check retained local edits, renamed flows and destination visibility. Omit the board selector to include all regular boards. Smart searches stay local.
 - Preview a migration with `pour import PATH --from folder --board BOARD --dry-run`. Use `eagle` for a .library directory or `bookmarks` for browser HTML. Duplicates retain local metadata.
+- Import offline with `pour import --from arena channel.json --board BOARD --dry-run` or `pour import --from markdown board.md --board BOARD --dry-run`. Keep local image paths under the source directory. Markdown headings set sections and blockquotes accept an em dash and author. New boards stay local. MCP offers `import_moodboard`.
+- Render a 2400px PNG with `pour sheet BOARD --out sheet.png --theme light --cols 4 --palette` or MCP `export_sheet`. Choose light or dark and 3, 4 or 5 columns. Preview with `--dry-run` and inspect existing files before `--replace`.
+- Camera fields exclude GPS. Originals retain embedded metadata. Use `pour export --static DIR --strip-exif` to omit camera fields and remove JPEG APP1 and APP13 segments. Other files, including PNGs, keep their original bytes.
 - Export native tokens with `pour export --tokens css BOARD --out tokens.css`. Formats include tailwind, dtcg, swiftui and rune. Inspect existing files before using `--replace`.
 - Preview a design brief with `pour pack BOARD --dry-run --json`. Run `pour pack BOARD` to save it locally. Inspect custom scripts before running `pour recipe BOARD SCRIPT.js --json`.
 - Capture with `pour shot wall.png --page wall --theme dark --tree --json`. For live actions read `pour window tree --json` first and use the returned control keys.

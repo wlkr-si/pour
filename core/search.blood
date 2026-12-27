@@ -1,0 +1,72 @@
+namespace pour
+
+pub fn camera_text(it: Item) -> str {
+    let .Some(e) = it.exif else { return "" }
+    std.text.lower("${e.make} ${e.model} ${e.lens}").trim()
+}
+
+pub fn oriented(it: Item, orientation: str) -> bool {
+    if orientation.is_empty() { return true }
+    if it.width == 0 || it.height == 0 { return false }
+    match orientation {
+        "portrait" => it.height > it.width,
+        "landscape" => it.width > it.height,
+        "square" => it.width == it.height,
+        _ => false,
+    }
+}
+
+priv fn token_byte(c: u8) -> bool {
+    c >= 128 || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+}
+
+priv fn relevance(field: str, term: str) -> u64 {
+    if field == term { return 120 }
+    let best: u64 = if field.contains(term) { 62 } else { 0 }
+    let pos: u64 = 0
+    while pos < field.len() {
+        if !token_byte(field.byte(pos)) { pos += 1; continue }
+        let start = pos
+        while pos < field.len() && token_byte(field.byte(pos)) { pos += 1 }
+        let word = field[start..pos]
+        if word == term { return 100 }
+        if word.starts_with(term) { best = 85; continue }
+        if best >= 50 || term.len() < 4 || term.len() > 64 { continue }
+        let cap: u64 = if term.len() >= 8 { 2 } else { 1 }
+        if std.text.damerau_levenshtein(term,word,cap) is .Some(distance) {
+            best = std.num.max(best,if distance == 1 { 50u64 } else { 35u64 })
+        }
+    }
+    best
+}
+
+priv fn score_field(terms: Vec<str>, mut scores: Vec<u64>, value: str, weight: u64) {
+    if value.is_empty() { return }
+    let field = std.text.lower(value)
+    for i in 0..terms.len() {
+        if scores[i] < weight*120 { scores[i] = std.num.max(scores[i],weight*relevance(field,terms[i])) }
+    }
+}
+
+pub fn search_rank(terms: Vec<str>, board: str, it: Item) -> Option<u64> {
+    if terms.is_empty() { return .Some(0) }
+    let scores = Vec.filled(terms.len(),0u64)
+    score_field(terms,mut scores,it.title,12)
+    for tag in it.tags { score_field(terms,mut scores,tag,10) }
+    if it.styleguide is .Some(style) {
+        for font in style.fonts { score_field(terms,mut scores,font,9) }
+    }
+    score_field(terms,mut scores,it.author,9)
+    score_field(terms,mut scores,it.section,8)
+    score_field(terms,mut scores,camera_text(it),8)
+    score_field(terms,mut scores,it.note,7)
+    score_field(terms,mut scores,it.source_url,5)
+    score_field(terms,mut scores,board,4)
+    score_field(terms,mut scores,it.id,3)
+    let rank: u64 = 0
+    for score in scores {
+        if score == 0 { return .None }
+        rank += score
+    }
+    .Some(rank)
+}

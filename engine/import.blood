@@ -3,6 +3,7 @@ namespace pour.engine
 priv struct Incoming {
     file: str = ""
     name: str = ""
+    author: str = ""
     tags: Vec<str> = []
     section: str = ""
     note: str = ""
@@ -114,8 +115,169 @@ priv fn eagle(dir: str, mut rows: Vec<Incoming>) needs { World } fails { Problem
     }
 }
 
+priv fn local_asset(dir: str, raw: str) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let name = raw.trim()
+    if name.is_empty() || name.len() > 4096 || name.starts_with("/") || name.contains("\\") || name.contains(":") || name.contains("\0") {
+        fail refused("Use a relative image path inside the export")
+    }
+    let parts = name.split("/")
+    if parts.len() > 64 || parts.contains("..") { fail refused("Image path leaves the export directory") }
+    let path = dir.clone()
+    for i in 0..parts.len() {
+        if parts[i].is_empty() || parts[i] == "." { continue }
+        path = std.path.join(path,parts[i])
+        if i+1 < parts.len() { require_dir(path)? }
+    }
+    if !present(path,false)? { fail missing("Missing bundled image $name") }
+    if std.sys.Fs.lstat(path)?.len > PART_LIMIT { fail refused("Bundled image exceeds 128 MB") }
+    path
+}
+
+priv fn first_text(value: std.json.Value, keys: Vec<str>) -> str {
+    for key in keys {
+        let text = field(value,key).trim()
+        if !text.is_empty() { return text }
+    }
+    ""
+}
+
+priv fn block_field(block: std.json.Value, key: str, keys: Vec<str>) -> str {
+    let .Some(value) = block.get_view(key) else { return "" }
+    value.as_str() ?? first_text(value,keys)
+}
+
+priv fn block_image(block: std.json.Value) -> str {
+    let remote: str = ""
+    for key in ["image","attachment"] {
+        let .Some(value) = block.get_view(key) else { continue }
+        let paths: Vec<str> = [value.as_str() ?? "",first_text(value,["path","local_path","file_path","file","url"])]
+        for size in ["original","display","large","thumb"] {
+            paths.push(block_field(value,size,["path","local_path","file_path","file","url"]))
+        }
+        for path in paths {
+            if path.trim().is_empty() { continue }
+            if !http_url(path) { return path.clone() }
+            if remote.is_empty() { remote = path.clone() }
+        }
+    }
+    remote
+}
+
+priv fn arena(raw: str, dir: str, mut rows: Vec<Incoming>) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let channel = std.json.Value.parse(raw) ?? { fail refused("Invalid Are.na channel JSON") }
+    let .Some(blocks) = channel.get_view("contents") else { fail refused("Missing Are.na contents") }
+    if !blocks.is_array() || blocks.len() > 50_000 { fail refused("Use an Are.na contents array of up to 50,000 blocks") }
+    for i in 0..blocks.len() {
+        let .Some(block) = blocks.at_view(i) else { continue }
+        let kind = std.text.lower(first_text(block,["class","type"]))
+        if kind != "image" && kind != "text" && kind != "link" { continue }
+        let row = Incoming { name:first_text(block,["title","generated_title"]),url:first_text(block,["source_url","url"]) }
+        if row.url.is_empty() { row.url = block_field(block,"source",["url"]) }
+        if !http_url(row.url) { row.url = "" }
+        for key in ["author","user","created_by"] {
+            row.author = block_field(block,key,["full_name","name","username","slug"])
+            if !row.author.is_empty() { break }
+        }
+        let description = first_text(block,["description","description_plain"])
+        let content = first_text(block,["content","text"])
+        if kind != "text" {
+            let image = block_image(block)
+            if http_url(image) {
+                if row.url.is_empty() { row.url = image.clone() }
+            } else if !image.is_empty() {
+                row.file = local_asset(dir,image)?
+                if row.name.is_empty() { row.name = std.path.file_name(row.file) ?? "Image" }
+            }
+        }
+        row.note = content.clone()
+        if !description.is_empty() && description != content {
+            if !row.note.is_empty() { row.note.push("\n\n") }
+            row.note.push(description)
+        }
+        if row.name.is_empty() { row.name = if row.note.is_empty() { row.url.clone() } else { row.note.clone() } }
+        if row.name.is_empty() { continue }
+        add_source(mut rows,row)?
+    }
+}
+
+priv fn attribution(text: str) -> str {
+    for prefix in ["— ","-- "] {
+        if text.starts_with(prefix) { return text[prefix.len()..text.len()].trim() }
+    }
+    ""
+}
+
+priv fn quote_row(lines: Vec<str>, section: str, byline: str, mut rows: Vec<Incoming>) fails { Problem } {
+    let text = std.text.join(lines,"\n").trim()
+    let author = byline.clone()
+    if author.is_empty() {
+        for separator in [" — "," -- "] {
+            if (try std.text.rsplit_once(text,separator)) is .Ok(parts) {
+                author = parts.after.trim()
+                text = parts.before.trim()
+                break
+            }
+        }
+    }
+    if !text.is_empty() { add_source(mut rows,Incoming { name:text.clone(),note:text,section:section.clone(),author })? }
+}
+
+priv fn markdown(raw: str, dir: str, mut rows: Vec<Incoming>) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let section: str = ""
+    let quote: Vec<str> = []
+    let gap = false
+    for part in std.text.lines_views(raw) {
+        let line = part.trim()
+        if line.is_empty() { gap = true; continue }
+        let quoted = line.starts_with(">")
+        let body = if quoted { line[1..line.len()].trim() } else { line.clone() }
+        if !quote.is_empty() {
+            let author = attribution(body)
+            if !quoted || gap || !author.is_empty() {
+                quote_row(quote,section,author,mut rows)?
+                quote = []
+                if !author.is_empty() { continue }
+            }
+        }
+        gap = false
+        if quoted { quote.push(body); continue }
+        if line.starts_with("## ") {
+            section = line[3..line.len()].trim()
+            if section.len() > 4096 { fail refused("Section title too long") }
+            continue
+        }
+        let pos: u64 = 0
+        while pos < line.len() {
+            let start = std.text.find_from(line,"![",pos) ?? { break }
+            let end = std.text.find_from(line,"](",start+2) ?? { break }
+            let close = end+2
+            let depth: u64 = 1
+            while close < line.len() {
+                if line.byte(close) == '(' { depth += 1 }
+                if line.byte(close) == ')' { depth -= 1 }
+                if depth == 0 { break }
+                close += 1
+            }
+            if depth != 0 { fail refused("Unclosed Markdown image path") }
+            let alt = line[start+2..end].trim()
+            let name = line[end+2..close].trim()
+            if name.starts_with("<") && name.ends_with(">") { name = name[1..name.len()-1].clone() }
+            let file = local_asset(dir,name)?
+            let title = if alt.is_empty() { std.path.file_name(file) ?? "Image" } else { alt }
+            add_source(mut rows,Incoming { file,name:title,section:section.clone() })?
+            pos = close+1
+        }
+    }
+    quote_row(quote,section,"",mut rows)?
+}
+
 priv fn import_board(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
-    let b = board(root,a.get("board"))?
+    let slug = valid(a.get("board"))?
+    let offline = a.get("from") == "arena" || a.get("from") == "markdown"
+    let b = if offline && !std.sys.Fs.exists("$root/boards/$slug/board.json")? {
+        if std.sys.Fs.exists("$root/trash/board-$slug")? { fail refused("Restore or purge the old board first") }
+        pour.Board { slug:slug.clone(),title:slug.clone(),visibility:"local" }
+    } else { board(root,slug)? }
     let path = a.word(1)
     if path.is_empty() || a.words.len() != 2 { fail usage("Choose one import path") }
     if !std.sys.Fs.exists(path)? { fail missing("Import path not found") }
@@ -124,7 +286,14 @@ priv fn import_board(root: str, a: Args) -> str needs { World } fails { Problem,
         "folder" => gather(path,[],mut rows)?,
         "eagle" => eagle(path,mut rows)?,
         "bookmarks" => bookmarks(source_text(path,32_000_000)?,mut rows)?,
-        _ => fail usage("Use --from folder, eagle or bookmarks"),
+        "arena" | "markdown" => {
+            let raw = source_text(path,16_000_000) ?? { fail refused("Expected a UTF-8 file up to 16 MB without links") }
+            let parent = std.path.parent(path) ?? "."
+            let dir = std.sys.Fs.resolve(if parent.is_empty() { "." } else { parent })?
+            if a.get("from") == "arena" { arena(raw,dir,mut rows)? }
+            else { markdown(raw,dir,mut rows)? }
+        },
+        _ => fail usage("Use --from folder, eagle, bookmarks, arena or markdown"),
     }
     let count: u64 = 0
     for row in rows {
@@ -132,19 +301,27 @@ priv fn import_board(root: str, a: Args) -> str needs { World } fails { Problem,
         opts.opts.insert("--title",row.name.clone())
         opts.opts.insert("--section",row.section.clone())
         opts.opts.insert("--source-url",row.url.clone())
+        opts.opts.insert("--author",row.author.clone())
         let bytes: Vec<u8> = []
         if row.file.is_empty() {
-            opts.words = ["note",row.name.clone()]
-            let art = note_art(row.name,"")?.replace("</svg>","<metadata>${escape(row.url)}</metadata></svg>")
+            let text = if row.note.is_empty() { row.name.clone() } else { row.note.clone() }
+            opts.words = ["note",text.clone()]
+            let art = note_art(text,row.author)?.replace("</svg>","<metadata>${escape(row.url)}</metadata></svg>")
             bytes = std.slice.to_vec(art)
         } else {
-            let data = std.sys.Fs.read_regular_bounded_nofollow(row.file,128_000_000)?
-            bytes = std.bytes.Bytes.into_vec(move data)
+            bytes = disk_bytes(row.file,PART_LIMIT)?
+            if offline && image.probe(bytes,image.Caps { max_pixels:40_000_000 }).is_none() {
+                let prefix = std.text.from_utf8_slice(bytes[0..std.num.min(bytes.len(),1024u64)]) ?? ""
+                if !svg_prefix(prefix) {
+                    fail refused("Expected a bundled picture")
+                }
+            }
         }
         let saved = stage_item(root,mut b,opts,bytes,.None)?
         if !saved.changed { continue }
         let pos = b.items.len()-1
         b.items[pos].tags = row.tags.clone()
+        b.items[pos].author = row.author.clone()
         if !row.note.is_empty() { b.items[pos].note = row.note.clone() }
         count += 1
     }

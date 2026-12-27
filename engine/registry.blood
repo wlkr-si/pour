@@ -206,7 +206,7 @@ priv fn registry_request(root: str, path: str, req: http.Request, limits: std.sy
         }
         return asset("claim.html")?
     }
-    if path == "/" { return asset("claim.html")? }
+    if path == "/" || path == "/claim" || path == "/claim/" { return asset("claim.html")? }
     if path == "/discover" { return asset("discover.html")? }
     if path == "/api/config" { return http.Response.text(200,"{\"clerk_publishable_key\":${std.json.encode(clerk_key()?)}}").with_content_type("application/json") }
     if path == "/api/discover" { return discover(dir,req)? }

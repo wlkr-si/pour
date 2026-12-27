@@ -1,0 +1,154 @@
+namespace pour
+
+@derive(std.Json)
+pub struct Exif {
+    @std.Json(omit_empty: true)
+    pub make: str = ""
+    @std.Json(omit_empty: true)
+    pub model: str = ""
+    @std.Json(omit_empty: true)
+    pub lens: str = ""
+    @std.Json(omit_empty: true)
+    pub focal_mm: Option<f64> = .None
+    @std.Json(omit_empty: true)
+    pub aperture: Option<f64> = .None
+    @std.Json(omit_empty: true)
+    pub iso: Option<u64> = .None
+    @std.Json(omit_empty: true)
+    pub taken_at: str = ""
+}
+
+priv fn short_value(data: [u8], at: u64, little: bool) -> u64 {
+    if little { std.bytes.load_u16_le(data,at).to_u64() } else { std.bytes.load_u16_be(data,at).to_u64() }
+}
+
+priv fn long_value(data: [u8], at: u64, little: bool) -> u64 {
+    if little { std.bytes.load_u32_le(data,at).to_u64() } else { std.bytes.load_u32_be(data,at).to_u64() }
+}
+
+priv fn directory(data: [u8], at: u64, little: bool, mut photo: Exif) -> u64 {
+    if at < 8 || at+2 > data.len { return 0 }
+    let count = short_value(data,at,little)
+    if count > 4096 || at+2+12*count > data.len { return 0 }
+    let sub: u64 = 0
+    for i in 0..count {
+        let entry = at+2+i*12
+        let tag = short_value(data,entry,little)
+        if tag == 0x8825 { continue }
+        let format = short_value(data,entry+2,little)
+        let n = long_value(data,entry+4,little)
+        let value = entry+8
+        if tag == 0x8769 && format == 4 && n == 1 {
+            sub = long_value(data,value,little)
+        } else if format == 2 && n > 0 && n <= 512 && (tag == 0x010f || tag == 0x0110 || tag == 0xa434 || tag == 0x9003 || tag == 0x0132) {
+            let pos = if n <= 4 { value } else { long_value(data,value,little) }
+            if pos < 8 || pos+n > data.len { continue }
+            let end = pos
+            while end < pos+n && data[end] != 0 { end += 1 }
+            let text = (std.text.from_utf8_slice(data[pos..end]) ?? "").trim()
+            if text.is_empty() { continue }
+            match tag {
+                0x010f => photo.make = text,
+                0x0110 => photo.model = text,
+                0xa434 => photo.lens = text,
+                0x9003 => photo.taken_at = text,
+                _ => { if photo.taken_at.is_empty() { photo.taken_at = text } },
+            }
+        } else if format == 5 && n == 1 && (tag == 0x920a || tag == 0x829d) {
+            let pos = long_value(data,value,little)
+            if pos < 8 || pos+8 > data.len { continue }
+            let num = long_value(data,pos,little)
+            let den = long_value(data,pos+4,little)
+            if num == 0 || den == 0 { continue }
+            let ratio = num.to_f64()/den.to_f64()
+            if tag == 0x920a { photo.focal_mm = .Some(ratio) } else { photo.aperture = .Some(ratio) }
+        } else if (tag == 0x8827 || tag == 0x8833) && n == 1 && (format == 3 || format == 4) {
+            let iso = if format == 3 { short_value(data,value,little) } else { long_value(data,value,little) }
+            if iso > 0 { photo.iso = .Some(iso) }
+        }
+    }
+    sub
+}
+
+priv fn tiff_metadata(data: [u8]) -> Option<Exif> {
+    if data.len < 8 || data[0] != data[1] || (data[0] != 'I' && data[0] != 'M') { return .None }
+    let little = data[0] == 'I'
+    if short_value(data,2,little) != 42 { return .None }
+    let photo = Exif {}
+    let first = long_value(data,4,little)
+    let sub = directory(data,first,little,mut photo)
+    if sub != 0 && sub != first { let _ = directory(data,sub,little,mut photo) }
+    if photo.make.is_empty() && photo.model.is_empty() && photo.lens.is_empty() && photo.taken_at.is_empty() && photo.iso.is_none() && photo.aperture.is_none() && photo.focal_mm.is_none() { return .None }
+    .Some(photo)
+}
+
+priv fn jpeg(data: [u8]) -> bool { data.len >= 2 && data[0] == 255 && data[1] == 216 }
+
+@derive(Copy)
+priv struct Segment { marker: u8, start: u64, body: u64, end: u64 }
+
+priv fn segment(data: [u8], offset: u64, scan: bool) -> Option<Segment> {
+    let pos = offset
+    loop {
+        if scan { while pos < data.len && data[pos] != 255 { pos += 1 } }
+        if pos >= data.len || data[pos] != 255 { return .None }
+        let start = pos
+        while pos < data.len && data[pos] == 255 { pos += 1 }
+        if pos >= data.len { return .None }
+        let marker = data[pos]
+        pos += 1
+        if scan && (marker == 0 || (marker >= 208 && marker <= 215)) { continue }
+        if marker == 217 || marker == 1 { return .Some(Segment { marker,start,body:pos,end:pos }) }
+        if marker == 0 || (marker >= 208 && marker <= 216) || pos+2 > data.len { return .None }
+        let len = short_value(data,pos,false)
+        if len < 2 || pos+len > data.len { return .None }
+        return .Some(Segment { marker,start,body:pos+2,end:pos+len })
+    }
+}
+
+pub fn photo_metadata(data: [u8]) -> Option<Exif> {
+    if jpeg(data) {
+        let pos: u64 = 2
+        while pos < data.len {
+            let .Some(s) = segment(data,pos,false) else { break }
+            if s.marker == 217 || s.marker == 218 { break }
+            if s.marker == 225 && s.body+6 <= s.end && (std.text.from_utf8_slice(data[s.body..s.body+6]) ?? "") == "Exif\0\0" {
+                return tiff_metadata(data[s.body+6..s.end])
+            }
+            pos = s.end
+        }
+    } else if data.len >= 8 && long_value(data,0,false) == 0x89504e47 && long_value(data,4,false) == 0x0d0a1a0a {
+        let pos: u64 = 8
+        while pos+12 <= data.len {
+            let len = long_value(data,pos,false)
+            if len > data.len-pos-12 { break }
+            let kind = long_value(data,pos+4,false)
+            if kind == 0x65584966 { return tiff_metadata(data[pos+8..pos+8+len]) }
+            if kind == 0x49454e44 { break }
+            pos += len+12
+        }
+    }
+    .None
+}
+
+pub fn strip_jpeg(data: [u8]) -> Option<Vec<u8>> {
+    if !jpeg(data) { return .Some(std.slice.to_vec(data)) }
+    let out = std.bytes.Bytes.new()
+    let pos: u64 = 2
+    let keep: u64 = 0
+    let scan = false
+    while pos < data.len {
+        let .Some(s) = segment(data,pos,scan) else { return .None }
+        if s.marker == 217 {
+            out.push_bytes(data[keep..data.len])
+            return .Some(std.bytes.Bytes.into_vec(move out))
+        }
+        if s.marker == 225 || s.marker == 237 {
+            out.push_bytes(data[keep..s.start])
+            keep = s.end
+        }
+        scan = s.marker == 218 || (scan && (s.marker == 220 || s.marker == 1))
+        pos = s.end
+    }
+    .None
+}

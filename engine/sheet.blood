@@ -1,0 +1,156 @@
+namespace pour.engine
+
+priv struct Paper {
+    page: str = "#F7F6F3"
+    surface: str = "#FFFFFF"
+    ink: str = "#141413"
+    muted: str = "#6E6C66"
+}
+
+priv fn gallery(items: Vec<pour.Item>, cols: u64) -> Vec<Frame> fails { Problem } {
+    let boxes: Vec<Frame> = []
+    let y: u64 = 264
+    while boxes.len() < items.len() {
+        let start = boxes.len()
+        let n = std.num.min(cols,items.len()-start)
+        let span = 2208-28*(n-1)
+        let width = span/n
+        let total: u64 = 0
+        let pictures: u64 = 0
+        for i in start..start+n {
+            let it = items[i]
+            if it.kind == "note" { continue }
+            if it.width == 0 || it.height == 0 || it.height > 40_000_000 { fail refused("Invalid picture dimensions") }
+            total += std.num.min(1480u64,std.num.min(width*17/10,std.num.max(width*3/5,it.height*width/it.width)))
+            pictures += 1
+        }
+        let height = if pictures == 0 { std.num.min(386u64,width) } else { total/pictures }
+        for j in 0..n {
+            boxes.push(Frame { x:96+j*28+j*span/n,y,w:(j+1)*span/n-j*span/n,h:height })
+        }
+        y += height+28
+        if y > 16_000 { fail refused("Sheet too tall. Use more columns or a smaller board.") }
+    }
+    boxes
+}
+
+priv fn sheet_colors(items: Vec<pour.Item>) -> Vec<pour.Swatch> {
+    let samples = std.bytes.Bytes.new()
+    let photos = items.any({ it => it.kind == "save" && !it.palette.is_empty() })
+    for it in items {
+        if photos && it.kind == "note" { continue }
+        for c in it.palette {
+            if c.weight <= 0.0 || c.hex.len() != 7 || !c.hex.starts_with("#") { continue }
+            let rgb = std.enc.hex_decode_vec(c.hex[1..7]) ?? { continue }
+            for _i in 0..(std.num.min(1.0f64,c.weight)*100.0+0.5).to_u64() {
+                samples.push_bytes(rgb)
+                samples.push_byte(255)
+            }
+        }
+    }
+    let colors = pour.palette(samples.view_of())
+    colors.sort_by { x,y => if x.l < y.l { .Less } else if x.l > y.l { .Greater } else { .Equal } }
+    colors
+}
+
+priv fn quote_tile(font: Map<u32,Glyph>, it: pour.Item, f: Frame, theme: Paper) -> str {
+    let pad = std.num.min(50u64,f.w/12)
+    let width = f.w-2*pad
+    let text = std.text.join(std.text.split_whitespace(it.note)," ")
+    let size = std.num.min(62u64,width/9)
+    if text.char_count() > 85 { size = size*4/5 }
+    let step = size*7/6
+    let lines: Vec<str> = []
+    let line: str = ""
+    let max_lines = std.num.max(1u64,(f.h-2*pad-48)/step)
+    for word in text.split(" ") {
+        let next = if line.is_empty() { word.clone() } else { "$line $word" }
+        if !line.is_empty() && measure(font,next,size) > width {
+            if lines.len()+1 >= max_lines { line.push("…"); break }
+            lines.push(line)
+            line = word.clone()
+        } else { line = next }
+    }
+    lines.push(line)
+    let art = "<rect x=\"${f.x}\" y=\"${f.y}\" width=\"${f.w}\" height=\"${f.h}\" fill=\"${theme.surface}\"/>"
+    for i in 0..lines.len() {
+        art.push(label(font,lines[i],f.x+pad,f.y+pad+size*4/5+i*step,size,width,theme.ink))
+    }
+    if !it.author.is_empty() {
+        art.push(label(font,it.author,f.x+pad,f.y+f.h-pad,30,width,theme.muted))
+    }
+    art
+}
+
+priv fn sheet_art(b: pour.Board, handle: str, boxes: Vec<Frame>, colors: Vec<pour.Swatch>, theme: Paper, height: u64) -> str fails { Problem } {
+    let font = lettering()?
+    let art = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"2400\" height=\"$height\"><rect width=\"2400\" height=\"$height\" fill=\"${theme.page}\"/>"
+    art.push("<g transform=\"translate(96 84) scale(1.6)\"><path fill=\"${theme.ink}\" d=\"M16 0h24v32H15V1h1z\"/><path fill=\"#8B8543\" d=\"M16 0v56H0V16A16 16 0 0 1 16 0z\"/></g>")
+    let count = if b.items.len() == 1 { "1 item" } else { "${b.items.len()} items" }
+    let meta = if handle.is_empty() { count.clone() } else { "@$handle   ·   $count" }
+    let meta_width = std.num.min(730u64,measure(font,meta,42))
+    let width = 2016-meta_width
+    let size: u64 = if measure(font,b.title,112) <= width { 112 } else if measure(font,b.title,84) <= width { 84 } else { 66 }
+    art.push(label(font,b.title,204,170,size,width,theme.ink))
+    art.push(label(font,meta,2304-meta_width,166,42,meta_width,theme.muted))
+    for i in 0..boxes.len() {
+        if b.items[i].kind == "note" { art.push(quote_tile(font,b.items[i],boxes[i],theme)) }
+    }
+    for i in 0..colors.len() {
+        let x = 96+i*444
+        art.push("<rect x=\"$x\" y=\"${height-228}\" width=\"432\" height=\"88\" fill=\"${colors[i].hex}\"/>")
+        art.push(label(font,std.text.ascii_upper_str(colors[i].hex),x,height-82,32,432,theme.muted))
+    }
+    art.push("</svg>")
+    art
+}
+
+priv fn render_sheet(root: str, b: pour.Board, boxes: Vec<Frame>, colors: Vec<pour.Swatch>, theme: Paper, height: u64) -> Vec<u8> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let art = sheet_art(b,config(root)?.handle,boxes,colors,theme,height)?
+    let canvas = rendered(art)?
+    for i in 0..boxes.len() {
+        if b.items[i].kind == "note" { continue }
+        let hash = b.items[i].hash.clone()
+        check_hash(hash)?
+        let path = "$root/thumbs/${hash}_960.png"
+        let data = disk_bytes(if present(path,false)? { path.clone() } else { "$root/thumbs/${hash}_400.png" },PART_LIMIT)?
+        let pic = image.decode(data,image.Caps { max_pixels:16_000_000 }) ?? { fail refused("Invalid preview. Run pour doctor.") }
+        place(mut canvas,pic,boxes[i])?
+    }
+    image.png_encode(canvas) ?? { fail failed("Cannot encode sheet") }
+}
+
+priv fn sheet(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let path = a.get("out")
+    if a.words.len() != 2 || !std.text.ascii_lower_str(path).ends_with(".png") { fail usage("Use sheet BOARD --out FILE.png") }
+    let theme = match a.opt("theme","light") {
+        "light" => Paper {},
+        "dark" => Paper { page:"#0B0B0C",surface:"#161617",ink:"#F3F2EE",muted:"#8E8C84" },
+        _ => fail usage("Choose light or dark"),
+    }
+    let cols = std.num.parse_u64(a.opt("cols","4")) ?? 0
+    if cols < 3 || cols > 5 { fail usage("Use 3, 4 or 5 columns") }
+    let exists = present(path,false)?
+    if exists && !a.opts.contains("--replace") { fail refused("Use --replace to overwrite a sheet") }
+    let b = view_board(root,a.word(1))?
+    b.items.retain { it => it.kind == "save" || it.kind == "note" }
+    if b.items.is_empty() { fail refused("Choose a board with pictures or notes") }
+    let boxes = gallery(b.items,cols)?
+    let last = boxes[boxes.len()-1]
+    let colors = if a.opts.contains("--palette") { sheet_colors(b.items) } else { [] }
+    let height = last.y+last.h+if colors.is_empty() { 96u64 } else { 304u64 }
+    if !a.dry {
+        let png = render_sheet(root,b,boxes,colors,theme,height)?
+        let dir = std.path.parent(path) ?? "."
+        std.sys.Fs.make_dir_all(if dir.is_empty() { "." } else { dir })?
+        if exists {
+            if !present(path,false)? { fail refused("Sheet destination changed") }
+            put_bytes(path,png)?
+        } else {
+            let fd = std.sys.Fs.open(path,.CreateNew)?
+            defer std.sys.Fs.close_quiet(move fd)
+            std.sys.Fs.write_all(fd,png)?
+        }
+    }
+    "{\"changed\":true,\"dry_run\":${a.dry},\"file\":${std.json.encode(path)},\"width\":2400,\"height\":$height,\"items\":${b.items.len()},\"palette\":${std.json.encode([c.hex.clone() for c in colors])}}"
+}

@@ -94,7 +94,7 @@ priv fn place(mut card: image.Image, pic: image.Image, frame: Frame) fails { Pro
     let fit = image.resample(crop,frame.w.to_u32(),frame.h.to_u32(),.Lanczos) ?? { fail failed("Cannot fit image") }
     for y in 0..frame.h {
         for x in 0..frame.w {
-            let dest = ((y+frame.y)*1200+x+frame.x)*4
+            let dest = ((y+frame.y)*card.w.to_u64()+x+frame.x)*4
             let src = (y*frame.w+x)*4
             let a = fit.pixels[src+3].to_u64()
             for c in 0..3u64 {

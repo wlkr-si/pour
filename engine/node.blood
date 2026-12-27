@@ -63,34 +63,72 @@ priv fn page(m: pour.NodeManifest, list: Vec<pour.Board>, slug: str) -> str need
     social(web("node.html")?,Share { origin:m.node_url.clone(),slug:slug.clone(),title }).replace("<div id=\"fallback\"></div>",html).replace("Loading library…","")
 }
 
+priv fn export_media(root: str, dir: str, mut b: pour.Board, strip: bool, dry: bool) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let ids: Map<str,str> = Map.new()
+    let seen: Set<str> = Set.new()
+    let items: Vec<pour.Item> = []
+    for it in b.items {
+        let path = blob(root,it)?
+        let item = it.clone()
+        if strip { item.exif = .None }
+        if strip && it.mime == "image/jpeg" {
+            let original = disk_bytes(path,PART_LIMIT)?
+            let .Some(clean) = pour.strip_jpeg(original) else { fail refused("Invalid JPEG marker length in ${it.id}") }
+            item.hash = pour.digest(clean)
+            item.id = pour.short(item.hash)
+            ids.insert(it.id.clone(),item.id.clone())
+            if !dry { put_bytes("$dir/blobs/${item.hash}",clean)? }
+        } else if !dry {
+            let _ = std.sys.Fs.copy_file(path,"$dir/blobs/${it.hash}")?
+        }
+        if seen.contains(item.hash) { continue }
+        seen.insert(item.hash.clone())
+        if !dry && it.kind != "styleguide" {
+            let _ = std.sys.Fs.copy_file("$root/thumbs/${it.hash}_400.png","$dir/thumbs/${item.hash}")?
+        }
+        items.push(item)
+    }
+    b.items = items
+    if ids.lookup(b.cover_item_id) is .Some(id) { b.cover_item_id = id }
+    for flow in mut b.flows {
+        for step in mut flow.steps {
+            if ids.lookup(step.item_id) is .Some(id) { step.item_id = id }
+        }
+    }
+}
+
 pub fn export_site(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
     let dir = a.get("static")
     if dir.is_empty() { fail usage("Use export --static DIR") }
     if std.sys.Fs.exists(dir)? && !std.sys.Fs.list(dir)?.is_empty() { fail refused("Choose a new or empty export directory") }
-    let list = public_boards(root)?
-    let m = manifest(root,list)?
+    let source = public_boards(root)?
+    let list = source.clone()
+    let strip = a.opts.contains("--strip-exif")
+    let m = manifest(root,source)?
     if !a.dry {
         for name in [".well-known","blobs","thumbs","styles","boards","b"] { std.sys.Fs.make_dir_all("$dir/$name")? }
+    }
+    if strip || !a.dry {
+        for b in mut list { export_media(root,dir,mut b,strip,a.dry)? }
+    }
+    if !a.dry {
         for name in ASSETS { put("$dir/$name",web(name)?)? }
         put("$dir/.nojekyll","")?
         put("$dir/_headers","/blobs/*\n  Content-Security-Policy: sandbox; default-src 'none'\n  X-Content-Type-Options: nosniff\n/thumbs/*\n  Content-Type: image/png\n")?
         put("$dir/.well-known/pour.json",std.json.encode(m))?
         put("$dir/feed.xml",atom_feed(m,list))?
-        put_bytes("$dir/og.png",card_png(root,m,list,true)?)?
+        put_bytes("$dir/og.png",card_png(root,m,source,true)?)?
         put("$dir/index.html",page(m,list,"")?)?
-        for b in list {
+        for i in 0..list.len() {
+            let b = list[i]
             let target = "$dir/boards/${b.slug}"
             std.sys.Fs.make_dir_all(target)?
             std.sys.Fs.make_dir_all("$dir/b/${b.slug}")?
             put("$target/board.json",std.json.encode(b))?
-            put_bytes("$dir/b/${b.slug}/og.png",card_png(root,m,[b.clone()],false)?)?
+            put_bytes("$dir/b/${b.slug}/og.png",card_png(root,m,[source[i].clone()],false)?)?
             put("$dir/b/${b.slug}/index.html",page(m,list,b.slug)?)?
             let design = "$root/boards/${b.slug}/design.md"
             if std.sys.Fs.exists(design)? { put("$target/design.md",read(design)?)? }
-            for it in b.items {
-                let _ = std.sys.Fs.copy_file(blob(root,it)?,"$dir/blobs/${it.hash}")?
-                if it.kind != "styleguide" { let _ = std.sys.Fs.copy_file("$root/thumbs/${it.hash}_400.png","$dir/thumbs/${it.hash}")? }
-            }
         }
     }
     reply(true,a.dry,"boards",std.json.encode(m.boards))

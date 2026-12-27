@@ -9,6 +9,10 @@ pub struct Hit {
 }
 
 priv fn insert_hit(mut db: bsqlite.Database, slug: str, item: pour.Item) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let camera = pour.camera_text(item)
+    if !camera.is_empty() {
+        let _ = db.exec_params("INSERT INTO cameras(board,id,camera) VALUES(?,?,?)",[bsqlite.OwnedVal.text(slug),bsqlite.OwnedVal.text(item.id),bsqlite.OwnedVal.text(camera)])?
+    }
     let params = [bsqlite.OwnedVal.text(slug), bsqlite.OwnedVal.text(item.id), bsqlite.OwnedVal.text(item.kind), bsqlite.OwnedVal.text(item.hash), bsqlite.OwnedVal.text(std.json.encode(Hit { board: slug.clone(), item: item.clone() }))]
     let _ = db.exec_params("INSERT INTO items(board,id,kind,hash,record) VALUES(?,?,?,?,?)", params)?
 }
@@ -33,9 +37,12 @@ priv fn index_data(path: str, list: Vec<pour.Board>, partial: bool) needs { std.
     let db = bsqlite.Database.open_rw(path)?
     defer bsqlite.Database.close(move db)
     let _ = db.exec("BEGIN; CREATE TABLE IF NOT EXISTS items(board TEXT,id TEXT,kind TEXT,hash TEXT,record TEXT,PRIMARY KEY(board,id)); CREATE INDEX IF NOT EXISTS kind_idx ON items(kind); CREATE INDEX IF NOT EXISTS hash_idx ON items(hash);")?
-    if !partial { let _ = db.exec("DELETE FROM items")? }
+    let _ = db.exec("CREATE TABLE IF NOT EXISTS cameras(board TEXT,id TEXT,camera TEXT,PRIMARY KEY(board,id)); CREATE INDEX IF NOT EXISTS camera_idx ON cameras(camera);")?
+    if !partial { let _ = db.exec("DELETE FROM items; DELETE FROM cameras")? }
     for b in list {
-        if partial { let _ = db.exec_params("DELETE FROM items WHERE board=?", [bsqlite.OwnedVal.text(b.slug)])? }
+        if partial {
+            for table in ["items","cameras"] { let _ = db.exec_params("DELETE FROM $table WHERE board=?", [bsqlite.OwnedVal.text(b.slug)])? }
+        }
         for item in flatten(b) { insert_hit(mut db, b.slug, item)? }
     }
     let _ = db.exec("COMMIT")?
@@ -74,7 +81,7 @@ pub fn persist(root: str, b: pour.Board) needs { std.sys.Fs } fails { Problem, s
 }
 
 
-priv fn rows(root: str, kind: str) -> Vec<Hit> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+priv fn rows(root: str, kind: str, camera: str) -> Vec<Hit> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     let out: Vec<Hit> = []
     if !std.sys.Fs.exists("$root/index.sqlite")? || std.sys.Fs.exists("$root/.dirty")? {
         for b in boards(root)? {
@@ -89,7 +96,14 @@ priv fn rows(root: str, kind: str) -> Vec<Hit> needs { std.sys.Fs } fails { Prob
     let sql = if kind.is_empty() { "SELECT record FROM items" } else { "SELECT record FROM items WHERE kind=?" }
     let params: Vec<bsqlite.OwnedVal> = []
     if !kind.is_empty() { params.push(bsqlite.OwnedVal.text(kind)) }
-    let result = db.query_params(sql, params) ?? { fail failed("Cannot query index.sqlite") }
+    if !camera.is_empty() {
+        sql = "SELECT items.record FROM cameras JOIN items ON items.board=cameras.board AND items.id=cameras.id WHERE instr(cameras.camera,?)>0"
+        params = [bsqlite.OwnedVal.text(camera)]
+    }
+    let result = db.query_params(sql, params) ?? {
+        if !camera.is_empty() { return rows(root,kind,"")? }
+        fail failed("Cannot query index.sqlite")
+    }
     for n in 0..result.len() {
         if result.cell(n, 0) is .Some(v) && v is .Text(bytes) {
             let raw = std.text.from_utf8(bytes) ?? ""
@@ -99,15 +113,26 @@ priv fn rows(root: str, kind: str) -> Vec<Hit> needs { std.sys.Fs } fails { Prob
     out
 }
 
+@derive(Copy)
+priv struct Ranked { index: u64, score: u64, order: f64 }
+
 pub fn search(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     let similar = a.word(0) == "similar"
-    let spec = query_spec(a,if similar { "" } else { a.word(1) })
+    let spec = query_spec(a,"")
+    let text = if similar { "" } else if a.words.len() > 1 { std.text.join(a.words.slice(1,a.words.len())," ") } else { a.get("query") }
+    let terms = std.text.split_whitespace(std.text.lower(text))
+    let camera = std.text.split_whitespace(std.text.lower(a.get("camera")))
+    let orientation = a.get("orientation")
+    if !["","portrait","landscape","square"].any({ value => value == orientation }) { fail usage("Choose portrait, landscape or square") }
+    let limit = std.num.parse_u64(a.get("limit")) ?? 0
+    if a.opts.contains("--limit") && limit == 0 { fail usage("Use a positive --limit") }
     if similar {
         spec.kind = "save"
         spec.color = ""
     }
     let filter = compile_filter(spec)?
-    let list = scoped_rows(root,if similar { "" } else { a.get("board") },spec.kind)?
+    let list = if !similar && !camera.is_empty() && a.get("board").is_empty() { rows(root,spec.kind,camera[0])? }
+        else { scoped_rows(root,if similar { "" } else { a.get("board") },spec.kind)? }
     let order = a.get("sort")
     if !["","recent","lightness","hue"].any({ k => k == order }) { fail usage("Sort by recent, lightness or hue") }
     let target = pour.Item { id: "", kind: "", title: "", hash: "", mime: "" }
@@ -116,26 +141,37 @@ pub fn search(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, s
         for h in list { if h.item.id == id { target = h.item.clone(); break } }
         if target.id.is_empty() { fail missing("Unknown visual save") }
     }
-    let out: Vec<Hit> = []
+    let ranked: Vec<Ranked> = []
     let scope = if similar && !a.get("board").is_empty() { scoped_rows(root,a.get("board"),spec.kind)? } else { list }
-    for h in scope {
+    for i in 0..scope.len() {
+        let h = scope[i]
         let it = h.item
-        if !a.get("section").is_empty() && a.get("section") != it.section { continue }
+        if !pour.oriented(it,orientation) { continue }
+        if !camera.is_empty() {
+            let lens = pour.camera_text(it)
+            if camera.any({ term => !lens.contains(term) }) { continue }
+        }
         let .Some(distance) = matches(filter,h.board,it) else { continue }
-        let hit = h.clone()
-        hit.distance = distance
+        let .Some(score) = pour.search_rank(terms,h.board,it) else { continue }
+        let metric = distance
+        let bits: u64 = 0
         if similar {
             if it.id == target.id { continue }
-            hit.hamming = (it.phash ^ target.phash).popcount()
-            hit.distance = hit.hamming.to_f64()
-            if !target.palette.is_empty() { hit.distance += 12.0 * pour.closest(it.palette, target.palette[0]) }
+            bits = (it.phash ^ target.phash).popcount()
+            metric = bits.to_f64()
+            if !target.palette.is_empty() { metric += 12.0 * pour.closest(it.palette, target.palette[0]) }
         }
-        out.push(hit)
+        let value = pour.order_value(it,order,metric)
+        scope[i].distance = metric
+        scope[i].hamming = bits
+        ranked.push(Ranked { index:i,score,order:value })
     }
-    out.sort_by { x,y =>
-        let left = pour.order_value(x.item,order,x.distance)
-        let right = pour.order_value(y.item,order,y.distance)
-        if left < right { .Less } else if left > right { .Greater } else { .Equal }
+    ranked.sort_by { x,y =>
+        if order.is_empty() && x.score != y.score { y.score.cmp(x.score) }
+        else if x.order < y.order { .Less } else if x.order > y.order { .Greater }
+        else { y.score.cmp(x.score) }
     }
+    let count = if limit == 0 { ranked.len() } else { std.num.min(limit,ranked.len()) }
+    let out = [scope[ranked[i].index].clone() for i in 0..count]
     reply(false, false, "results", std.json.encode(out))
 }

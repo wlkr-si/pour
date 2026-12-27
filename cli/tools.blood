@@ -10,11 +10,14 @@ priv struct Tool {
 priv fn tools() -> Vec<Tool> {
     [
         Tool { name:"list_boards",description:"List counts and smart filters, or supply board for the resolved contents.",optional:["board"] },
-        Tool { name:"create_smart_board",description:"Save a private live search across regular boards.",required:["board"],optional:["query","color","mood","tag","kind","title","description","dry_run"] },
+        Tool { name:"create_smart_board",description:"Save a private live search across regular boards.",required:["board"],optional:["query","color","mood","tag","kind","section","title","description","dry_run"] },
         Tool { name:"dedupe",description:"Group visual duplicates by dHash (0–64, default 6) and palette.",optional:["board","threshold"] },
         Tool { name:"doctor",description:"Check media, trash and index. Set fix to restore previews and index.",optional:["fix","dry_run"] },
         Tool { name:"tag_items",description:"Apply action add or remove to comma-separated ids and tags.",required:["action","board","ids","tags"],optional:["dry_run"] },
         Tool { name:"move_item",description:"Move an item, clearing source cover and flow links. Preview first.",required:["item_id","from","to"],optional:["section","dry_run"] },
+        Tool { name:"search_saves",description:"Rank references by all query terms, including typos. Filter by camera, portrait, landscape or square orientation, and limit the result count.",optional:["query","color","board","tag","kind","section","mood","sort","orientation","camera","limit"] },
+        Tool { name:"export_sheet",description:"Render a 2400px board PNG. Choose light or dark, 3–5 columns and optional palette. Preview with dry_run.",required:["board","out"],optional:["theme","cols","palette","replace","dry_run"] },
+        Tool { name:"import_moodboard",description:"Import a local arena JSON or markdown file and its bundled images offline. Preview with dry_run.",required:["from","path","board"],optional:["dry_run"] },
         Tool { name:"search_visual",description:"Find local references by text or a similar item_id. Filter by board, tag or kind (save, note, flow, styleguide), mood or section.",optional:["query","item_id","board","tag","kind","section","mood","sort"] },
         Tool { name:"search_by_color",description:"Find local references closest to all comma-separated hex colors in OkLab.",required:["color"],optional:["board","tag","kind","section","mood","sort"] },
         Tool { name:"get_flow",description:"Read a board's ordered screen IDs, names, captions and interactions.",required:["board","slug"] },
@@ -31,6 +34,14 @@ priv fn tools() -> Vec<Tool> {
     ]
 }
 
+priv fn boolean_arg(key: str) -> bool {
+    ["dry_run","styleguide","headless","mobile","fix","palette","replace"].any({ k => k == key })
+}
+
+priv fn integer_arg(key: str) -> bool {
+    ["pages","threshold","limit","cols"].any({ k => k == key })
+}
+
 priv fn tool_list() -> str {
     let entries: Vec<str> = []
     for tool in tools() {
@@ -38,7 +49,7 @@ priv fn tool_list() -> str {
         fields.append_move(tool.optional.clone())
         let props: Vec<str> = []
         for key in fields {
-            let kind = if key == "dry_run" || key == "styleguide" || key == "headless" || key == "mobile" || key == "fix" { "boolean" } else if key == "pages" || key == "threshold" { "integer" } else { "string" }
+            let kind = if boolean_arg(key) { "boolean" } else if integer_arg(key) { "integer" } else { "string" }
             props.push("\"$key\":{\"type\":\"$kind\"}")
         }
         let schema = "{\"type\":\"object\",\"properties\":{${std.text.join(props,",")}},\"required\":${std.json.encode(tool.required)},\"additionalProperties\":false}"
@@ -61,14 +72,14 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
     for i in 0..keys.len() {
         let key = keys[i].clone()
         if !tool.required.contains(key) && !tool.optional.contains(key) { fail pour.engine.usage("Unknown argument $key") }
-        if key == "styleguide" || key == "headless" || key == "mobile" || key == "fix" {
+        if boolean_arg(key) {
             let enabled = values[i].as_bool() ?? { fail pour.engine.usage("$key must be boolean") }
-            if enabled { a.opts.insert("--$key","true") }
-        } else if key == "pages" || key == "threshold" {
+            if key == "dry_run" { a.dry = enabled }
+            else if enabled { a.opts.insert("--$key","true") }
+        } else if integer_arg(key) {
             if !values[i].is_number() { fail pour.engine.usage("$key must be an integer") }
             a.opts.insert("--$key",values[i].encode())
-        } else if key == "dry_run" { a.dry = values[i].as_bool() ?? { fail pour.engine.usage("dry_run must be boolean") } }
-        else {
+        } else {
             let value = values[i].as_str() ?? { fail pour.engine.usage("$key must be a string") }
             if value.contains("\0") { fail pour.engine.usage("Unexpected NUL character") }
             a.opts.insert("--${key.replace("_","-")}",value)
@@ -83,6 +94,12 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
         "dedupe" | "doctor" => [tool.name.clone()],
         "tag_items" => ["tag",a.get("action"),a.get("board"),a.get("ids")],
         "move_item" => ["move",a.get("item-id")],
+        "search_saves" => ["search",a.get("query")],
+        "export_sheet" => ["sheet",a.get("board")],
+        "import_moodboard" => {
+            if a.get("from") != "arena" && a.get("from") != "markdown" { fail pour.engine.usage("Use arena or markdown") }
+            ["import",a.get("path")]
+        },
         "search_visual" => {
             if !a.get("item-id").is_empty() {
                 if !a.get("query").is_empty() || (!a.get("kind").is_empty() && a.get("kind") != "save") { fail pour.engine.usage("Use item_id for similar saves or query for text search") }
@@ -156,7 +173,7 @@ priv fn compact(tool: str, result: str, args: pour.engine.Args) -> str fails { p
     if tool.starts_with("search_") {
         let data = std.json.decode<Matches>(result) ?? { fail pour.engine.failed("Invalid search results") }
         let n = data.results.len()
-        let hits = data.results.slice(0,std.num.min(n,20u64))
+        let hits = data.results.slice(0,if args.opts.contains("--limit") { n } else { std.num.min(n,20u64) })
         return "{\"total\":$n,\"results\":${std.json.encode(hits)}}"
     }
     result.clone()
