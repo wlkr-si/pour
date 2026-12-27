@@ -35,6 +35,12 @@ struct Travel {
 }
 
 pub fn poll(s: &mut Pour, now: f64, tx: &mut Tx) -> bool {
+    if s.undo.is_some() && tx.unix_ms() >= s.undo_until && !s.undo_hover && !matches!(tx.focused(), Some("bulk-undo" | "dismiss-notice")) {
+        s.undo = None;
+        s.message.clear();
+        tx.instant();
+        return true;
+    }
     let e = s.explorer_mut();
     let Some(travel) = &e.travel else { return false };
     let t = ((now - travel.at) * 1000. / f64::from(shared("motion", "travel"))).clamp(0., 1.);
@@ -123,7 +129,7 @@ impl Pour {
         self.covers.get_or_init(|| {
             let filter = self.feed_color.and_then(rune::hex);
             let mut unfollowed = true;
-            let saved_hashes: HashSet<_> = self.destination().into_iter().flat_map(|b| &self.boards[b].items).map(|it| it.hash.as_str()).collect();
+            let saved_hashes: HashSet<_> = self.writable_board().into_iter().flat_map(|b| &self.boards[b].items).map(|it| it.hash.as_str()).collect();
             self.network
                 .iter()
                 .enumerate()
@@ -159,6 +165,10 @@ impl Pour {
     }
 
     fn inspect(&mut self, p: Pick, tx: &mut Tx) {
+        if self.bulk.is_some() && !p.remote {
+            self.toggle_pick(p);
+            return;
+        }
         self.selection = Some(p);
         tx.scroll_to_instant("inspector-drawer", 0., 0.);
     }
@@ -256,8 +266,9 @@ fn hud(s: &Pour, k: Theme, w: f32, h: f32) -> El {
             .press_fill(k.pressed)
             .child(label(text, if width == 32. { "heading" } else { "caption" }, k.ink).a11y_hidden())
     };
-    let width = if e.list { 80. } else { 288. };
-    if !e.list {
+    let compact = s.bulk.is_some();
+    let width = if e.list || compact { 80. } else { 288. };
+    if !e.list && !compact {
         bar = bar
             .child(control("spatial-zoom-out", "Zoom out", "−", 32., |e| e.zoom(0.8)))
             .child(control("spatial-zoom-reset", "Reset zoom", &format!("{:.0}%", e.camera.zoom * 100.), 52., |e| {
@@ -409,7 +420,7 @@ pub fn explore(s: &Pour, k: Theme, w: f32, h: f32, reduced: bool) -> El {
         canvas = canvas.child(tile.absolute(card.x, card.y));
     }
     let mut outer = outer.key(key).child(canvas).child(hud(s, k, w, h));
-    if s.minimap {
+    if s.minimap && s.bulk.is_none() {
         outer = outer.child(minimap(s, k, [w, h], aspect, reduced));
     }
     outer
@@ -419,11 +430,14 @@ fn save(s: &Pour, k: Theme, card: Card, suffix: &str, caption: bool) -> El {
     let Card { item: index, w, h, .. } = card;
     let p = s.saves()[index];
     let item = s.item(p);
-    let selected = s.selection == Some(p) && suffix.is_empty();
+    let order = if suffix.is_empty() { s.ordinal(p) } else { None };
+    let selected = order.is_some() || (s.selection == Some(p) && suffix.is_empty());
     let photo = image(item, w, h, k);
-    let frame = if caption { el().size(w, h).child(photo) } else { photo };
+    let frame = if caption || order.is_some() { el().size(w, h).child(photo) } else { photo };
     let mut tile = target(frame, format!("save-{}{suffix}", s.key(p)), &item.title, p).a11y_selected(selected);
-    if selected {
+    if let Some(n) = order {
+        tile = marked(tile, k, n);
+    } else if selected {
         tile = tile.outline(2., 3., k.focus);
     }
     let loc = card.location;
@@ -442,7 +456,7 @@ fn save(s: &Pour, k: Theme, card: Card, suffix: &str, caption: bool) -> El {
                 tx.instant();
             });
     }
-    if caption && (s.wall.hovered == Some(loc) || s.wall.focused == Some(loc)) {
+    if caption && order.is_none() && (s.wall.hovered == Some(loc) || s.wall.focused == Some(loc)) {
         let dots = item.palette.iter().take(5).fold(row().gap(4.), |r, c| r.child(el().size(8., 8.).radius(4.).fill(rgb(&c.hex)).border(1., k.edge)));
         tile = tile.child(
             row()
@@ -564,6 +578,16 @@ fn collage(s: &Pour, k: Theme, card: Card, copy: &str) -> El {
     tile
 }
 
+fn marked(tile: El, k: Theme, n: usize) -> El {
+    tile.outline(2., 3., k.olive).child(
+        row().absolute(-10., -10.).min_w(24.).px(5.).h(24.).radius(6.).center().fill(k.raised).border(1., k.olive).child(label(
+            n.to_string(),
+            "caption",
+            k.ink,
+        )),
+    )
+}
+
 fn list_row(s: &Pour, k: Theme, index: usize, w: f32) -> El {
     let p = s.entry(index);
     let board = s.group(p);
@@ -580,7 +604,11 @@ fn list_row(s: &Pour, k: Theme, index: usize, w: f32) -> El {
         let key = if p.remote { format!("remote-{}-{}", board.owner, s.key(p)) } else { format!("save-{}", s.key(p)) };
         let is_note = !p.remote && it.kind == "note";
         let width = if is_note { w - 2. * margin - 204. } else { 104. };
-        let pic = action(key, name, move |s, tx| s.inspect(p, tx)).focusable(false).child(image(it, width, 80., k));
+        let mut pic = action(key, name, move |s, tx| s.inspect(p, tx)).focusable(false).child(image(it, width, 80., k));
+        if let Some(n) = s.ordinal(p) {
+            line = line.a11y_selected(true);
+            pic = marked(pic.a11y_selected(true), k, n);
+        }
         line = line
             .label(name)
             .on_press(move |s: &mut Pour, tx: &mut Tx| s.inspect(p, tx))

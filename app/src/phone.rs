@@ -12,8 +12,11 @@ pub fn phone(s: &Pour, k: Theme, flow: usize, n: usize, w: f32, h: f32) -> El {
     let paper = rgb(if travel { "#F4F2E9" } else { "#FFF8EE" });
     let bright = if travel { rgb("#D8F6B9") } else { rgb("#FE643D") };
     let art = |id: usize, width, height| {
-        let item = s.boards.iter().flat_map(|b| &b.items).find(|a| a.poster == Some(id)).unwrap();
-        image(item, width, height, k)
+        s.boards
+            .iter()
+            .flat_map(|b| &b.items)
+            .find(|a| a.poster == Some(id))
+            .map_or_else(|| el().size(width, height).fill(k.tint), |item| image(item, width, height, k))
     };
     let words = if travel {
         ["Roam", "Where next?", "Costa Blanca", "Choose dates", "You’re going."]

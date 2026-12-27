@@ -1,0 +1,391 @@
+use crate::{
+    Dialog, Pour,
+    brand::*,
+    library::{self, Flow, Step},
+    view::{action, button, field_rule, image, link},
+};
+use rune::{El, Key, ScrollSpec, TextEdit, Tx, col, el, row, text_input};
+
+pub struct Editor {
+    name: TextEdit,
+    caption: TextEdit,
+    original: Step,
+}
+
+impl Pour {
+    fn flows(&self) -> impl Iterator<Item = (usize, &Flow)> {
+        self.boards.iter().enumerate().flat_map(|(b, board)| board.flows.iter().map(move |f| (b, f)))
+    }
+
+    pub fn current_flow(&self) -> Option<(usize, &Flow)> {
+        self.flows().nth(self.flow)
+    }
+
+    pub fn flow_index(&self, board: &str, slug: &str) -> Option<usize> {
+        self.flows().position(|(b, f)| self.boards[b].slug == board && f.slug == slug)
+    }
+
+    fn choose_step(&mut self, i: usize, tx: &mut Tx) {
+        self.selection = None;
+        self.step = i;
+        self.message.clear();
+        tx.scroll_into_view(format!("step-{i}"));
+        tx.scroll_into_view(format!("jump-{i}"));
+    }
+
+    fn show_flow(&mut self, board: &str, slug: &str, tx: &mut Tx) {
+        let Some(index) = self.flow_index(board, slug) else {
+            self.message = "Couldn’t confirm flow".into();
+            return;
+        };
+        self.go(2);
+        self.flow = index;
+        tx.scroll_to_instant("flow-strip", 0., 0.);
+        tx.scroll_to_instant("flow-jumps", 0., 0.);
+        tx.scroll_into_view(format!("flow-{board}-{slug}"));
+    }
+
+    pub fn new_flow(&mut self, tx: &mut Tx) {
+        let Some(picks) = self.bulk.as_ref().filter(|ps| !ps.is_empty()) else { return };
+        if self.busy {
+            return;
+        }
+        if picks.iter().any(|&p| self.item(p).kind != "save") {
+            self.message = "Choose only screens for a flow".into();
+            return;
+        }
+        let b = picks[0].b;
+        let mixed = picks.iter().any(|p| p.b != b);
+        let title = format!("{} flow", self.item(picks[0]).title.chars().take(48).collect::<String>());
+        let slug = format!("flow-{}", tx.unix_ms());
+        let board = if mixed && !self.demo { slug.clone() } else { self.boards[b].slug.clone() };
+        let steps: Vec<_> = picks
+            .iter()
+            .map(|&p| {
+                let it = self.item(p);
+                Step { item_id: it.id.clone(), screen_name: it.title.clone(), ..Default::default() }
+            })
+            .collect();
+        if steps.windows(2).any(|pair| pair[0] == pair[1]) {
+            self.message = "Choose distinct screens for adjacent steps".into();
+            return;
+        }
+        if self.demo {
+            self.boards[b].flows.push(Flow { slug: slug.clone(), title, steps, ..Default::default() });
+            self.show_flow(&board, &slug, tx);
+            return;
+        }
+        let pictures: Vec<_> = if mixed { picks.iter().map(|&p| self.item(p).clone()).collect() } else { vec![] };
+        self.update_library(
+            move |socket| {
+                if mixed {
+                    let created = library::call(socket, &["board", "create", &board, "--title", &title])?;
+                    if created["changed"] != true {
+                        return Err("Choose a new board for these screens".into());
+                    }
+                    for item in pictures {
+                        let path = library::blob(socket, &item.hash, &item.mime).ok_or("Original unavailable")?;
+                        let path = path.to_str().ok_or("Invalid file path")?;
+                        let reply = library::call(
+                            socket,
+                            &[
+                                "save",
+                                path,
+                                "--board",
+                                &board,
+                                "--title",
+                                &item.title,
+                                "--source-url",
+                                &item.source_url,
+                                "--tags",
+                                &item.tags.join(","),
+                                "--section",
+                                &item.section,
+                            ],
+                        )?;
+                        if reply["item"]["id"] != item.id {
+                            return Err("Couldn’t verify a copied screen".into());
+                        }
+                    }
+                }
+                let created = library::call(socket, &["flow", "create", &board, &slug, "--title", &title])?;
+                if created["changed"] != true {
+                    return Err("This flow already exists".into());
+                }
+                for (i, step) in steps.iter().enumerate() {
+                    let result = library::call(socket, &["flow", "add-step", &board, &slug, &step.item_id, "--screen-name", &step.screen_name]);
+                    if !result.is_ok_and(|v| v["changed"] == true) {
+                        return Err(format!("Created flow with {i} of {} screens", steps.len()));
+                    }
+                }
+                Ok((board, slug))
+            },
+            |s, tx, (board, slug)| s.show_flow(&board, &slug, tx),
+        );
+    }
+
+    fn edit_step(&mut self, tx: &mut Tx) {
+        let Some(step) = self.current_flow().and_then(|(_, f)| f.steps.get(self.step)) else { return };
+        self.editor = Some(Editor { name: TextEdit::new(&step.screen_name), caption: TextEdit::new(&step.caption), original: step.clone() });
+        self.selection = None;
+        tx.focus("step-name", true);
+    }
+
+    fn save_step(&mut self, tx: &mut Tx) {
+        let Some(editor) = &self.editor else { return };
+        let name = editor.name.text.trim().to_owned();
+        let caption = editor.caption.text.trim().to_owned();
+        if name.starts_with("--") || caption.starts_with("--") {
+            self.message = "Choose text that doesn’t start with a command flag".into();
+            return;
+        }
+        self.modify_step(Edit::Update(name, caption), tx);
+    }
+
+    pub fn add_step(&mut self, i: usize, tx: &mut Tx) {
+        let Some((b, _)) = self.current_flow() else { return };
+        let item = &self.boards[b].items[i];
+        self.modify_step(Edit::Append(Step { item_id: item.id.clone(), screen_name: item.title.clone(), ..Default::default() }), tx);
+    }
+
+    fn modify_step(&mut self, edit: Edit, tx: &mut Tx) {
+        if self.busy {
+            return;
+        }
+        let Some((b, flow)) = self.current_flow() else { return };
+        let board = self.boards[b].slug.clone();
+        let slug = flow.slug.clone();
+        let current = self.step;
+        if let Some(editor) = &self.editor
+            && flow.steps.get(current) != Some(&editor.original)
+        {
+            self.message = "This step changed. Cancel and reopen the editor.".into();
+            return;
+        }
+        let mut steps = flow.steps.clone();
+        let mut i = current;
+        let mut args = vec!["flow".to_owned(), String::new(), board, slug];
+        let moving = matches!(edit, Edit::Move(_));
+        match edit {
+            Edit::Append(step) => {
+                if steps.last() == Some(&step) {
+                    self.message = "That screen is already the last step".into();
+                    return;
+                }
+                i = steps.len();
+                args[1] = "add-step".into();
+                args.extend([step.item_id.clone(), "--screen-name".into(), step.screen_name.clone()]);
+                steps.push(step);
+            }
+            other => {
+                let Some(step) = steps.get_mut(current) else { return };
+                args.extend(["--index".into(), current.to_string(), "--item".into(), step.item_id.clone()]);
+                if let Edit::Update(name, caption) = other {
+                    args[1] = "edit-step".into();
+                    args.extend(["--screen-name".into(), name.clone(), "--caption".into(), caption.clone()]);
+                    step.screen_name = name;
+                    step.caption = caption;
+                } else if let Edit::Move(to) = other {
+                    if to >= steps.len() {
+                        return;
+                    }
+                    args[1] = "move-step".into();
+                    args.extend(["--to".into(), to.to_string()]);
+                    steps.swap(current, to);
+                    i = to;
+                }
+            }
+        }
+        let finish = move |s: &mut Pour, tx: &mut Tx, ()| {
+            s.dialog = None;
+            if !moving {
+                s.editor = None;
+            }
+            s.choose_step(i, tx);
+            if !moving {
+                tx.focus("btn-edit-step", false);
+            }
+        };
+        if self.demo {
+            let offset = self.boards[..b].iter().map(|b| b.flows.len()).sum::<usize>();
+            self.boards[b].flows[self.flow - offset].steps = steps;
+            finish(self, tx, ());
+        } else {
+            let original = flow.steps.clone();
+            self.update_library(
+                move |socket| {
+                    let before = library::call(socket, &["flow", "show", &args[2], &args[3]])?;
+                    let before: Flow = serde_json::from_value(before["flow"].clone()).map_err(|_| "Couldn’t read this flow")?;
+                    if before.steps != original {
+                        return Err("The flow changed. Check the latest steps.".into());
+                    }
+                    let reply = library::command(socket, &args)?;
+                    let changed: Flow = serde_json::from_value(reply["flow"].clone()).map_err(|_| "Couldn’t read updated flow")?;
+                    if changed.steps != steps {
+                        return Err("The flow changed. Check the latest steps.".into());
+                    }
+                    Ok(())
+                },
+                finish,
+            );
+        }
+    }
+}
+
+enum Edit {
+    Move(usize),
+    Update(String, String),
+    Append(Step),
+}
+
+fn tools(s: &Pour, k: Theme, flow: &Flow, margin: f32) -> El {
+    let i = s.step;
+    let mut bar = row()
+        .w_full()
+        .px(margin)
+        .h(64.)
+        .center_y()
+        .gap(16.)
+        .child(label(format!("Step {} of {}", i + 1, flow.steps.len()), "label", k.ink))
+        .child(
+            link(k, "flow-step-prev", "Move left", false, |s, tx| s.modify_step(Edit::Move(s.step.saturating_sub(1)), tx)).disabled(i == 0 || s.busy),
+        )
+        .child(
+            link(k, "flow-step-next", "Move right", false, |s, tx| s.modify_step(Edit::Move(s.step + 1), tx))
+                .disabled(i + 1 >= flow.steps.len() || s.busy),
+        );
+    if let Some(edit) = &s.editor {
+        let field = |value: &TextEdit, key: &'static str, title: &'static str, bind: fn(&mut Editor) -> &mut TextEdit| {
+            col().grow(1.).min_w(0.).gap(4.).child(label(title, "caption", k.soft)).child(field_rule(
+                text_input(value, font("body"))
+                    .key(key)
+                    .label(title)
+                    .single_line()
+                    .w_full()
+                    .h(32.)
+                    .color(k.ink)
+                    .selection_color(k.selected)
+                    .on_edit_opt(move |s: &mut Pour| s.editor.as_mut().map(bind))
+                    .on_submit(Pour::save_step)
+                    .on_key_preview(|s: &mut Pour, e, tx| {
+                        if e.key != Key::Escape {
+                            return false;
+                        }
+                        s.editor = None;
+                        tx.focus("btn-edit-step", false);
+                        tx.instant();
+                        true
+                    }),
+                s,
+                k,
+                key,
+                false,
+            ))
+        };
+        bar = bar
+            .child(field(&edit.name, "step-name", "Screen name", |e| &mut e.name))
+            .child(field(&edit.caption, "step-caption", "Caption", |e| &mut e.caption))
+            .child(
+                link(k, "cancel-step", "Cancel", false, |s, tx| {
+                    s.editor = None;
+                    tx.focus("btn-edit-step", false)
+                })
+                .disabled(s.busy),
+            )
+            .child(button(k, "save-step", "Save", true, Pour::save_step).disabled(s.busy));
+    } else {
+        bar = bar.child(link(k, "btn-edit-step", "Edit step", true, Pour::edit_step).disabled(s.busy));
+    }
+    bar
+}
+
+pub fn view(s: &Pour, k: Theme, width: f32, height: f32) -> El {
+    let margin = Grid::new(width).margin;
+    let Some((b, flow)) = s.current_flow() else {
+        return col().px(margin).pt(32.).gap(12.).child(label("No flows yet.", "heading", k.ink)).child(link(
+            k,
+            "btn-new-flow",
+            "New flow",
+            true,
+            |s, _| s.toggle_bulk(),
+        ));
+    };
+    let mut selector = row().key("flow-selector").center_y().gap(24.).scroll_x().shrink().min_w(0.);
+    for (i, (board, f)) in s.flows().enumerate() {
+        let title = if f.app_name.is_empty() { f.title.clone() } else { format!("{}   /   {}", f.title, f.app_name) };
+        selector = selector.child(
+            link(k, format!("flow-{}-{}", s.boards[board].slug, f.slug), &title, s.flow == i, move |s, tx| {
+                s.flow = i;
+                s.editor = None;
+                s.choose_step(0, tx);
+                tx.scroll_to_instant("flow-strip", 0., 0.);
+                tx.scroll_to_instant("flow-jumps", 0., 0.);
+            })
+            .disabled(s.busy),
+        );
+    }
+    let lookup = |id: &str| {
+        s.pick(&s.boards[b].slug, id).or_else(|| {
+            if !s.demo {
+                return None;
+            }
+            s.boards.iter().find_map(|board| s.pick(&board.slug, id))
+        })
+    };
+    let aspect = |step: &Step| if step.demo_screen.is_some() { 2.08 } else { lookup(&step.item_id).map_or(1., |p| s.item(p).aspect()) };
+    let first = flow.steps.first().map_or(1., aspect);
+    let t = tier("flow", width);
+    let gap = t["gap"].as_f64().unwrap() as f32;
+    let n = t[if first > 1. { "tallScreens" } else { "wideScreens" }].as_f64().unwrap() as f32;
+    let h = (first * (width - margin - n * gap) / (n + shared("flow", "peek"))).min((height - 280.).max(160.));
+    let mut jump = row().key("flow-jumps").center_y().gap(24.).w_full().scroll_x().px(margin).h(36.);
+    let mut strip = row().key("flow-strip").scroll_x().scroll_x_wheel(true).w_full().gap(gap).px(margin).pt(6.).pb(8.);
+    for (i, step) in flow.steps.iter().enumerate() {
+        let name = if step.screen_name.is_empty() { format!("Screen {}", i + 1) } else { step.screen_name.clone() };
+        let pick = lookup(&step.item_id);
+        let w = h / aspect(step);
+        let index = format!("{:02}", i + 1);
+        let active = s.step == i;
+        let lock = s.busy || s.editor.is_some();
+        jump = jump.child(link(k, format!("jump-{i}"), &format!("{index}  {name}"), active, move |s, tx| s.choose_step(i, tx)).disabled(lock));
+        let mut screen = if let Some(p) = pick {
+            let pic =
+                if let Some((flow, screen)) = step.demo_screen { crate::phone::phone(s, k, flow, screen, w, h) } else { image(s.item(p), w, h, k) };
+            action(format!("step-{i}"), &name, move |s, tx| {
+                s.choose_step(i, tx);
+                s.selection = Some(p);
+            })
+            .a11y_selected(active)
+            .disabled(lock)
+            .child(pic)
+        } else {
+            el().size(w, h).fill(k.tint).center().child(label("Missing screen", "body", k.soft))
+        };
+        if active {
+            screen = screen.outline(2., 3., k.focus);
+        }
+        let note = [step.caption.as_str(), step.interaction.as_str()].into_iter().filter(|a| !a.is_empty()).collect::<Vec<_>>().join("  ·  ");
+        let caption = action(format!("select-step-{i}"), format!("Select {name}"), move |s, tx| s.choose_step(i, tx))
+            .w(w)
+            .gap(8.)
+            .justify_start()
+            .a11y_selected(active)
+            .disabled(lock)
+            .child(label(index, "body", k.soft))
+            .child(label(if note.is_empty() { name } else { note }, "body", k.ink).wrap().max_w((w - 28.).max(1.)));
+        strip = strip.child(col().w(w).gap(12.).child(screen).child(caption));
+    }
+    let header = row().w_full().px(margin).gap(24.).center_y().justify_between().child(selector).child(
+        link(k, "btn-add-step", "+ Add step", true, |s, _| s.open_dialog(Dialog::AddStep))
+            .disabled(s.busy || s.editor.is_some() || s.boards[b].smart()),
+    );
+    let mut page = col().w(width).h_full().scroll(ScrollSpec::default()).pt(16.).gap(12.).child(header);
+    if !flow.steps.is_empty() {
+        page = page.child(jump);
+        if !s.boards[b].smart() {
+            page = page.child(tools(s, k, flow, margin));
+        }
+        page = page.child(strip);
+    }
+    page
+}

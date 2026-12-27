@@ -1,0 +1,504 @@
+use crate::{
+    Dialog, Pick, Pour,
+    brand::*,
+    library::{self, Board, Item},
+    view::{action, button, image, link},
+};
+use rune::{El, ScrollSpec, Tx, col, el, row};
+use std::{collections::BTreeMap, path::PathBuf};
+
+pub enum Undo {
+    Demo(Vec<Board>),
+    Live(Vec<(String, String)>),
+}
+
+fn tags(value: &str) -> Vec<String> {
+    let mut out = vec![];
+    for tag in value.split(',').map(str::trim).filter(|t| !t.is_empty()) {
+        if !out.iter().any(|t| t == tag) {
+            out.push(tag.to_owned());
+        }
+    }
+    out
+}
+
+impl Pour {
+    pub fn pick(&self, slug: &str, id: &str) -> Option<Pick> {
+        let b = self.boards.iter().position(|b| b.slug == slug)?;
+        let i = self.boards[b].items.iter().position(|item| item.id == id)?;
+        Some(Pick { b, i, remote: false })
+    }
+
+    pub fn demo_id(&self, prefix: &str) -> String {
+        let mut n = 1;
+        loop {
+            let id = format!("{prefix}-{n}");
+            if !self.boards.iter().flat_map(|b| &b.items).any(|it| it.id == id) {
+                return id;
+            }
+            n += 1;
+        }
+    }
+
+    pub fn toggle_bulk(&mut self) {
+        if self.busy {
+            return;
+        }
+        if self.bulk.is_some() {
+            self.clear_bulk();
+            return;
+        }
+        if self.page != 0 {
+            self.go(0);
+        }
+        self.selection = None;
+        self.show_boards = false;
+        self.message.clear();
+        self.undo = None;
+        self.bulk = Some(vec![]);
+    }
+
+    pub fn clear_bulk(&mut self) {
+        self.bulk = None;
+        self.message.clear();
+    }
+
+    pub fn toggle_pick(&mut self, p: Pick) {
+        if self.busy {
+            return;
+        }
+        if self.group(p).smart() {
+            self.message = "Select this save on its original board".into();
+            return;
+        }
+        self.message.clear();
+        if let Some(picks) = &mut self.bulk {
+            if let Some(i) = picks.iter().position(|&q| q == p) {
+                picks.remove(i);
+            } else {
+                picks.push(p);
+            }
+        }
+    }
+
+    pub fn ordinal(&self, p: Pick) -> Option<usize> {
+        self.bulk.as_ref()?.iter().position(|&q| q == p).map(|i| i + 1)
+    }
+
+    fn finish_bulk(&mut self) {
+        self.dialog = None;
+        self.clear_bulk();
+        self.selection = None;
+        self.saves.take();
+        self.sections.take();
+        self.covers.take();
+    }
+
+    pub fn tag_selection(&mut self, value: &str) {
+        let tags = tags(value);
+        if tags.is_empty() {
+            self.message = "Enter a tag".into();
+            return;
+        }
+        if tags.iter().any(|tag| tag.starts_with("--")) {
+            self.message = "Tags can’t start with --".into();
+            return;
+        }
+        let Some(picks) = &self.bulk else { return };
+        let count = picks.len();
+        let message = if count == 1 { "Tagged 1 save".to_owned() } else { format!("Tagged {count} saves") };
+        if self.demo {
+            for p in picks {
+                let current = &mut self.boards[p.b].items[p.i].tags;
+                for tag in &tags {
+                    if !current.contains(tag) {
+                        current.push(tag.clone());
+                    }
+                }
+            }
+            self.finish_bulk();
+            self.message = message;
+            return;
+        }
+        let mut by_board: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for &p in picks {
+            by_board.entry(self.group(p).slug.clone()).or_default().push(self.item(p).id.clone());
+        }
+        self.update_library(
+            move |socket| {
+                for (slug, ids) in by_board {
+                    library::call(socket, &["tag", "add", &slug, &ids.join(","), "--tags", &tags.join(",")])?;
+                }
+                Ok(())
+            },
+            move |s, _, ()| {
+                s.finish_bulk();
+                s.message = message;
+            },
+        );
+    }
+
+    fn move_selection(&mut self, b: usize) {
+        let Some(picks) = &self.bulk else { return };
+        let slug = self.boards[b].slug.clone();
+        let targets = picks.iter().filter(|p| p.b != b).map(|&p| (self.group(p).slug.clone(), self.item(p).id.clone())).collect::<Vec<_>>();
+        let mut unique = std::collections::HashSet::new();
+        if targets.iter().any(|(_, id)| !unique.insert(id)) {
+            self.message = "Choose one copy of each save to move".into();
+            return;
+        }
+        if self.demo {
+            for (from, id) in targets {
+                let Some(p) = self.pick(&from, &id) else { continue };
+                let board = &mut self.boards[p.b];
+                if board.cover_item_id == id {
+                    board.cover_item_id.clear();
+                }
+                for flow in &mut board.flows {
+                    flow.steps.retain(|step| step.item_id != id);
+                }
+                let item = board.items.remove(p.i);
+                self.boards[b].items.push(item);
+            }
+            self.finish_bulk();
+            self.go(0);
+            self.select_board(Some(b));
+            return;
+        }
+        self.update_library(
+            move |socket| {
+                for (from, id) in &targets {
+                    library::call(socket, &["move", id, "--from", from, "--to", &slug, "--dry-run"])?;
+                }
+                for (from, id) in targets {
+                    library::call(socket, &["move", &id, "--from", &from, "--to", &slug])?;
+                }
+                Ok(slug)
+            },
+            |s, _, slug| {
+                s.finish_bulk();
+                s.go(0);
+                s.select_board(s.boards.iter().position(|b| b.slug == slug));
+            },
+        );
+    }
+
+    fn delete_selection(&mut self, tx: &mut Tx) {
+        let Some(picks) = &self.bulk else { return };
+        if self.busy || picks.is_empty() {
+            return;
+        }
+        let ids: Vec<_> = picks.iter().map(|&p| (self.group(p).slug.clone(), self.item(p).id.clone())).collect();
+        if self.demo {
+            let before = self.boards.clone();
+            for (slug, id) in &ids {
+                for board in &mut self.boards {
+                    if board.slug == *slug {
+                        board.items.retain(|it| it.id != *id);
+                        if board.cover_item_id == *id {
+                            board.cover_item_id.clear();
+                        }
+                    }
+                    for flow in &mut board.flows {
+                        flow.steps.retain(|step| step.item_id != *id);
+                    }
+                }
+            }
+            self.deleted(Undo::Demo(before), ids.len(), tx);
+            return;
+        }
+        self.update_library(
+            move |socket| {
+                for (board, id) in &ids {
+                    library::call(socket, &["delete", id, "--board", board, "--dry-run"])?;
+                }
+                let mut removed = vec![];
+                for (board, id) in ids {
+                    match library::call(socket, &["delete", &id, "--board", &board]) {
+                        Ok(v) if v["changed"] == true => removed.push((board, id)),
+                        Ok(_) => (),
+                        Err(e) => return Ok((removed, Some(e))),
+                    }
+                }
+                Ok((removed, None))
+            },
+            |s, tx, (removed, error)| {
+                let n = removed.len();
+                if n > 0 {
+                    s.deleted(Undo::Live(removed), n, tx);
+                } else {
+                    s.finish_bulk();
+                }
+                if let Some(e) = error {
+                    s.message = format!("{n} moved to trash. {e}");
+                }
+            },
+        );
+    }
+
+    fn deleted(&mut self, undo: Undo, n: usize, tx: &mut Tx) {
+        self.finish_bulk();
+        self.undo = Some(undo);
+        self.message = format!("{n} moved to trash");
+        self.undo_hover = false;
+        self.undo_until = tx.unix_ms() + shared("motion", "noticeStay") as i64;
+        tx.wake_at_unix(self.undo_until);
+        if tx.focus_visible() {
+            tx.focus("bulk-undo", true);
+        }
+    }
+
+    pub fn undo_delete(&mut self) {
+        if self.busy {
+            return;
+        }
+        match self.undo.take() {
+            Some(Undo::Demo(boards)) => {
+                self.boards = boards;
+                self.finish_bulk();
+            }
+            Some(Undo::Live(mut ids)) => {
+                self.update_library(
+                    move |socket| {
+                        while let Some((slug, id)) = ids.last() {
+                            if let Err(error) = library::call(socket, &["restore", id, "--board", slug]) {
+                                return Ok(Some((ids, error)));
+                            }
+                            ids.pop();
+                        }
+                        Ok(None)
+                    },
+                    |s, tx, failure| {
+                        if let Some((ids, error)) = failure {
+                            s.undo_until = tx.unix_ms() + shared("motion", "noticeStay") as i64;
+                            tx.wake_at_unix(s.undo_until);
+                            s.undo = Some(Undo::Live(ids));
+                            s.message = error;
+                        } else {
+                            s.message = "Restored".into();
+                        }
+                    },
+                );
+            }
+            None => (),
+        }
+    }
+
+    pub fn save_picture(&mut self, source: String) {
+        let mut title = self.title.text.trim().to_owned();
+        let section = self.note_section.text.trim().to_owned();
+        let tags = tags(&self.tags.text);
+        if [&title, &section].into_iter().chain(tags.iter()).any(|s| s.starts_with("--")) {
+            self.message = "Choose text that doesn’t start with a command flag".into();
+            return;
+        }
+        let url = source.starts_with("http://") || source.starts_with("https://");
+        if (url && (source.chars().any(char::is_whitespace) || source.split_once("://").unwrap().1.split('/').next().unwrap_or_default().is_empty()))
+            || (!url && source.contains("://"))
+        {
+            self.message = "Enter a file path or an HTTP or HTTPS URL".into();
+            return;
+        }
+        let source = if url {
+            source
+        } else {
+            let path = match source.strip_prefix("~/") {
+                Some(rest) => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(rest),
+                None => PathBuf::from(&source),
+            };
+            let Some(path) = path.canonicalize().ok().filter(|p| p.is_file()) else {
+                self.message = "Couldn’t find that file".into();
+                return;
+            };
+            path.display().to_string()
+        };
+        let dest = self.writable_board();
+        let slug = dest.map_or_else(|| "inbox".to_owned(), |b| self.boards[b].slug.clone());
+        if self.demo {
+            let Some(b) = dest else { return };
+            if title.is_empty() {
+                title = if url { source.clone() } else { source.rsplit('/').next().unwrap_or("Untitled").into() };
+            }
+            let mut item = Item { id: self.demo_id("save"), kind: "save".into(), title, section, tags, ..Default::default() };
+            if url {
+                item.source_url = source;
+                item.width = 720;
+                item.height = 480;
+                let seed = item.source_url.bytes().fold(0u32, |v, b| v.wrapping_mul(31).wrapping_add(u32::from(b)));
+                let palette = [0xe5e4dd, 0x345258, 0x181c23, 0xd0ccbd, seed & 0xffffff];
+                item.pixels = Some(crate::art::render(8, &palette, item.width, item.height));
+                item.palette = palette.into_iter().map(|v| library::Swatch::from_hex(format!("#{v:06x}"))).collect();
+            } else {
+                let decoded =
+                    std::fs::metadata(&source).ok().filter(|m| m.len() <= 128_000_000).and_then(|_| std::fs::read(&source).ok()).and_then(|bytes| {
+                        rune::image::raster_rgba_contain(&bytes, 960, 960, rune::image::ImageLimits::new())
+                            .ok()
+                            .or_else(|| rune::image::svg_rgba(&bytes, 960).ok())
+                    });
+                let Some((w, h, rgba)) = decoded else {
+                    self.message = "Couldn’t read that image".into();
+                    return;
+                };
+                item.width = w;
+                item.height = h;
+                item.pixels = Some(rune::Pixels::from_rgba(w, h, rgba));
+            }
+            self.boards[b].items.insert(0, item);
+            self.go(0);
+            self.select_board(Some(b));
+            self.selection = Some(Pick { b, i: 0, remote: false });
+            return;
+        }
+        self.update_library(
+            move |socket| {
+                if dest.is_none() {
+                    library::call(socket, &["board", "create", &slug, "--title", "Inbox"])?;
+                }
+                let csv = tags.join(",");
+                let mut args = vec![if url { "clip-url" } else { "save" }, &source, "--board", &slug, "--tags", &csv, "--section", &section];
+                if !title.is_empty() {
+                    args.extend(["--title", &title]);
+                }
+                let reply = if url {
+                    crate::share::cli(&library::root(socket), &args).ok_or("Couldn’t capture that page. Check the URL and Chromium.")?
+                } else {
+                    library::call(socket, &args)?
+                };
+                let id = reply["item"]["id"].as_str().ok_or("Couldn’t confirm the save")?.to_owned();
+                Ok((slug, id, reply["changed"] == true))
+            },
+            |s, tx, (slug, id, changed)| {
+                s.go(0);
+                s.selection = s.pick(&slug, &id);
+                if let Some(p) = s.selection {
+                    s.select_board(Some(p.b));
+                    s.selection = Some(p);
+                    tx.scroll_into_view(format!("save-{}", s.key(p)));
+                    if !changed {
+                        s.message = "Already saved".into();
+                    }
+                } else {
+                    s.message = "Couldn’t find that save on the board".into();
+                }
+            },
+        );
+    }
+}
+
+pub fn bar(s: &Pour, k: Theme, height: f32, picks: &[Pick]) -> El {
+    let n = picks.len();
+    let idle = n == 0 || s.busy;
+    let panel = row()
+        .key("bulk-bar")
+        .label(format!("{n} selected"))
+        .role("toolbar")
+        .h(52.)
+        .pl(20.)
+        .pr(8.)
+        .gap(4.)
+        .center_y()
+        .fill(k.raised)
+        .border(1., k.strong)
+        .radius(10.)
+        .child(label(format!("{n} selected"), "label", k.ink))
+        .child(el().size(1., 20.).mx(12.).fill(k.strong))
+        .child(button(k, "bulk-tag", "Tag", false, |s, _| s.open_dialog(Dialog::Tag)).disabled(idle))
+        .child(button(k, "bulk-move", "Move", false, |s, _| s.open_dialog(Dialog::Move)).disabled(idle))
+        .child(button(k, "bulk-flow", "New flow", false, Pour::new_flow).disabled(idle))
+        .child(
+            action("bulk-delete", "Delete", Pour::delete_selection)
+                .h(36.)
+                .px(14.)
+                .radius(6.)
+                .hover_fill(k.tint)
+                .press_fill(k.pressed)
+                .disabled(idle)
+                .child(label("Delete", "label", if idle { k.disabled } else { k.danger }).a11y_hidden()),
+        )
+        .child(link(k, "bulk-clear", "Clear", false, |s, _| s.clear_bulk()).px(12.).disabled(s.busy));
+    row().absolute(0., height - 76.).w_full().center().child(panel)
+}
+
+pub fn picker(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
+    let adding = d == Dialog::AddStep;
+    let (title, key, trigger) = if adding { ("Add step", "step-picker", "btn-add-step") } else { ("Move to board", "move-picker", "bulk-move") };
+    let mut list = col().key(format!("{key}-list")).w_full().max_h((h - 200.).min(360.)).scroll(ScrollSpec::default()).gap(4.);
+    let mut count = 0;
+    type Press = Box<dyn Fn(&mut Pour, &mut Tx)>;
+    let mut option = |key: String, title: &str, picture: Option<&Item>, f: Press| {
+        let mut line = action(key, title, f)
+            .h(56.)
+            .w_full()
+            .justify_start()
+            .gap(12.)
+            .px(8.)
+            .radius(6.)
+            .hover_fill(k.tint)
+            .press_fill(k.pressed)
+            .disabled(s.busy);
+        if let Some(it) = picture {
+            line = line.child(image(it, 48., 44., k));
+        }
+        count += 1;
+        line.child(label(title, "body", k.ink).min_w(0.).truncate().a11y_hidden())
+    };
+    if adding {
+        if let Some((b, _)) = s.current_flow() {
+            for (i, item) in s.boards[b].items.iter().enumerate().filter(|(_, it)| it.kind == "save") {
+                list = list.child(option(format!("add-step-{}", item.id), &item.title, Some(item), Box::new(move |s, tx| s.add_step(i, tx))));
+            }
+        }
+    } else {
+        let picks = s.bulk.as_deref().unwrap_or_default();
+        for (b, board) in s.boards.iter().enumerate().filter(|(b, board)| !board.smart() && picks.iter().any(|p| p.b != *b)) {
+            let steps = picks
+                .iter()
+                .filter(|p| p.b != b)
+                .map(|&p| s.group(p).flows.iter().flat_map(|f| &f.steps).filter(|step| step.item_id == s.item(p).id).count())
+                .sum::<usize>();
+            let mut choice = option(
+                format!("move-to-{}", board.slug),
+                &board.title,
+                board.cover_indices().next().map(|i| &board.items[i]),
+                Box::new(move |s, _| s.move_selection(b)),
+            );
+            if steps > 0 {
+                let note = if steps == 1 { "Removes 1 flow step".to_string() } else { format!("Removes {steps} flow steps") };
+                choice = choice.child(label(note, "caption", k.danger));
+            }
+            list = list.child(choice);
+        }
+    }
+    if count == 0 {
+        list = list.child(label(if adding { "No screens on this board." } else { "No other boards yet." }, "body", k.soft));
+    }
+    let mut panel = col()
+        .key(key)
+        .label(title)
+        .role("dialog")
+        .modal_tx(true, |s: &mut Pour, tx| {
+            s.close_dialog();
+            tx.instant()
+        })
+        .focus_return(trigger)
+        .w(400.)
+        .px(24.)
+        .py(20.)
+        .gap(16.)
+        .fill(k.raised)
+        .radius(10.)
+        .border(1., k.strong)
+        .child(
+            row()
+                .w_full()
+                .center_y()
+                .justify_between()
+                .child(label(title, "heading", k.ink))
+                .child(link(k, "picker-close", "Cancel", false, |s, _| s.close_dialog()).autofocus()),
+        )
+        .child(list);
+    if !s.message.is_empty() {
+        panel = panel.child(label(&s.message, "body", k.danger).max_w(350.).wrap().role("alert"));
+    }
+    el().absolute(0., 0.).w_full().h_full().fill(k.scrim).center().child(panel)
+}

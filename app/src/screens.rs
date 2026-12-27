@@ -1,5 +1,5 @@
 use crate::{Dialog, Pick, Pour, brand::*, gallery, view::*};
-use rune::{Drag, El, Phase, ScrollSpec, col, el, row};
+use rune::{Drag, El, Phase, col, el, row};
 
 pub fn zoom(s: &mut Pour, f: f32, cx: f32, cy: f32) {
     let z = (s.zoom * f).clamp(0.2, 4.);
@@ -132,66 +132,6 @@ pub fn pinboard(s: &Pour, k: Theme, w: f32, h: f32) -> El {
         .child(canvas)
 }
 
-pub fn flows(s: &Pour, k: Theme, width: f32) -> El {
-    let all = s.boards.iter().enumerate().flat_map(|(b, board)| board.flows.iter().map(move |f| (b, f))).collect::<Vec<_>>();
-    let margin = Grid::new(width).margin;
-    let Some(&(b, flow)) = all.get(s.flow) else {
-        return col().px(margin).pt(32.).child(label("No flows yet.", "heading", k.ink));
-    };
-    let mut selector = row().center_y().gap(24.).scroll_x().shrink().min_w(0.);
-    for (i, (board, f)) in all.iter().enumerate() {
-        let title = if f.app_name.is_empty() { f.title.clone() } else { format!("{}   /   {}", f.title, f.app_name) };
-        selector = selector.child(link(k, format!("flow-{}-{}", s.boards[*board].slug, f.slug), &title, s.flow == i, move |s, tx| {
-            s.flow = i;
-            s.selection = None;
-            tx.scroll_to_instant("flow-strip", 0., 0.);
-        }));
-    }
-    let lookup = |id: &str| {
-        s.boards
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| *i == b || s.demo)
-            .find_map(|(b, board)| board.items.iter().position(|i| i.id == id).map(|i| Pick { b, i, remote: false }))
-    };
-    let aspect = |p: Option<Pick>| if s.demo { 2.08 } else { p.map_or(1., |p| s.item(p).aspect()) };
-    let first = aspect(flow.steps.first().and_then(|step| lookup(&step.item_id)));
-    let t = tier("flow", width);
-    let gap = t["gap"].as_f64().unwrap() as f32;
-    let n = t[if first > 1. { "tallScreens" } else { "wideScreens" }].as_f64().unwrap() as f32;
-    let h = first * (width - margin - n * gap) / (n + shared("flow", "peek"));
-    let mut jump = row().center_y().gap(24.).w_full().scroll_x().px(margin).h(36.);
-    let mut strip = row().key("flow-strip").scroll_x().scroll_x_wheel(true).w_full().gap(gap).px(margin).pb(24.);
-    let mut x = 0.;
-    for (i, step) in flow.steps.iter().enumerate() {
-        let name = if step.screen_name.is_empty() { format!("Screen {}", i + 1) } else { step.screen_name.clone() };
-        let pick = lookup(&step.item_id);
-        let w = h / aspect(pick);
-        let index = format!("{:02}", i + 1);
-        jump = jump
-            .child(link(k, format!("jump-{i}"), &format!("{index}  {name}"), x + w <= width - margin, move |_, tx| tx.scroll_to_x("flow-strip", x)));
-        let screen = if let Some(p) = pick {
-            let pic = if s.demo { crate::phone::phone(s, k, s.flow, i, w, h) } else { image(s.item(p), w, h, k) };
-            action(format!("step-{i}"), &name, move |s, _| s.selection = Some(p)).child(pic)
-        } else {
-            el().size(w, h).fill(k.tint).center().child(label("Missing screen", "body", k.soft))
-        };
-        let note = [step.caption.as_str(), step.interaction.as_str()].into_iter().filter(|a| !a.is_empty()).collect::<Vec<_>>().join("  ·  ");
-        let caption = row()
-            .w(w)
-            .gap(8.)
-            .child(label(index, "body", k.soft))
-            .child(label(if note.is_empty() { name } else { note }, "body", k.ink).wrap().max_w(w - 28.));
-        strip = strip.child(col().w(w).gap(12.).child(screen).child(caption));
-        x += w + gap;
-    }
-    let mut page = col().w(width).h_full().scroll(ScrollSpec::default()).pt(24.).gap(16.).child(row().w_full().px(margin).center_y().child(selector));
-    if flow.steps.len() >= shared("flow", "jumpFromScreens") as usize {
-        page = page.child(jump);
-    }
-    page.child(strip)
-}
-
 pub fn discover(s: &Pour, k: Theme, width: f32, height: f32, reduced: bool) -> El {
     let g = Grid::new(width);
     let mut tabs = row().gap(24.).px(g.margin).h(64.).center_y().w_full();
@@ -205,7 +145,7 @@ pub fn discover(s: &Pour, k: Theme, width: f32, height: f32, reduced: bool) -> E
         tabs = tabs.child(link(k, "follow-node", "Follow node", false, |s, _| s.open_dialog(Dialog::Follow)));
     }
     tabs = tabs.child(colors(s, k));
-    if let Some(dest) = s.destination()
+    if let Some(dest) = s.writable_board()
         && width >= 900.
     {
         tabs = tabs.child(el().grow(1.)).child(label(format!("Repour to {}", s.boards[dest].title), "body", k.soft).max_w(width * 0.32).truncate());

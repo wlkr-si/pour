@@ -3,7 +3,9 @@ mod art;
 mod brand;
 mod commands;
 mod compare;
+mod curate;
 mod demo;
+mod flows;
 mod gallery;
 mod library;
 mod phone;
@@ -39,6 +41,10 @@ enum Dialog {
     Board,
     Note,
     Follow,
+    Save,
+    Tag,
+    Move,
+    AddStep,
 }
 
 struct Pour {
@@ -53,8 +59,17 @@ struct Pour {
     query: TextEdit,
     draft: TextEdit,
     author: TextEdit,
+    title: TextEdit,
+    tags: TextEdit,
+    bulk: Option<Vec<Pick>>,
+    undo: Option<curate::Undo>,
+    undo_until: i64,
+    undo_hover: bool,
+    step: usize,
+    editor: Option<flows::Editor>,
     note_section: TextEdit,
     dialog: Option<Dialog>,
+    field_focus: Option<&'static str>,
     dark: Option<bool>,
     commands: Option<commands::Palette>,
     comparison: Option<compare::Pair>,
@@ -109,8 +124,17 @@ impl Pour {
             query: TextEdit::new(""),
             draft: TextEdit::new(""),
             author: TextEdit::new(""),
+            title: TextEdit::new(""),
+            tags: TextEdit::new(""),
+            bulk: None,
+            undo: None,
+            undo_until: 0,
+            undo_hover: false,
+            step: 0,
+            editor: None,
             note_section: TextEdit::new(""),
             dialog: None,
+            field_focus: None,
             dark: None,
             commands: None,
             comparison: None,
@@ -146,6 +170,10 @@ impl Pour {
         }
     }
     fn go(&mut self, page: usize) {
+        self.undo = None;
+        self.bulk = None;
+        self.editor = None;
+        self.step = 0;
         self.commands = None;
         self.share = None;
         self.dialog = None;
@@ -162,6 +190,8 @@ impl Pour {
         self.message.clear();
     }
     fn select_board(&mut self, b: Option<usize>) {
+        self.undo = None;
+        self.bulk = None;
         self.wall.center();
         self.saves.take();
         self.covers.take();
@@ -175,12 +205,19 @@ impl Pour {
         self.zoom = 1.;
     }
     fn open_dialog(&mut self, dialog: Dialog) {
-        if dialog == Dialog::Note && self.destination().is_none() {
+        if self.busy {
+            return;
+        }
+        if dialog == Dialog::Note && self.writable_board().is_none() {
             self.open_dialog(Dialog::Board);
             self.message = "Create a board for your note first".into();
             return;
         }
+        self.undo = None;
+        self.field_focus = None;
         self.draft = TextEdit::new("");
+        self.title = TextEdit::new("");
+        self.tags = TextEdit::new("");
         self.author = TextEdit::new("");
         self.note_section = TextEdit::new(self.section.as_deref().unwrap_or_default());
         self.message.clear();
@@ -200,6 +237,14 @@ impl Pour {
     fn submit(&mut self) {
         let name = self.draft.text.trim().to_string();
         if self.busy || name.is_empty() {
+            return;
+        }
+        if self.dialog == Some(Dialog::Save) {
+            self.save_picture(name);
+            return;
+        }
+        if self.dialog == Some(Dialog::Tag) {
+            self.tag_selection(&name);
             return;
         }
         if self.dialog == Some(Dialog::Note) {
@@ -235,7 +280,7 @@ impl Pour {
         }
     }
     fn save_note(&mut self, body: String) {
-        let Some(b) = self.destination() else { return };
+        let Some(b) = self.writable_board() else { return };
         let author = self.author.text.trim().to_owned();
         let section = self.note_section.text.trim().to_owned();
         if body.len() > 16384 || author.len() > 512 {
@@ -248,7 +293,7 @@ impl Pour {
         }
         let slug = self.boards[b].slug.clone();
         if self.demo {
-            let id = format!("note-{}", self.boards[b].items.len());
+            let id = self.demo_id("note");
             self.boards[b].items.insert(0, demo::note(id, body, author, section));
             self.go(0);
             self.select_board(Some(b));
@@ -341,6 +386,9 @@ impl Pour {
         self.apply_filters();
     }
     fn apply_filters(&mut self) {
+        if let Some(picks) = &mut self.bulk {
+            picks.clear();
+        }
         self.wall.center();
         self.saves.take();
         self.selection = None;
@@ -404,7 +452,7 @@ impl Pour {
         if let (0, Some(ids)) = (self.page, &self.matches) {
             let mut by_id = std::collections::HashMap::new();
             for (b, board) in self.boards.iter().enumerate() {
-                if self.board.is_some_and(|v| v != b) {
+                if self.board.map_or(board.smart(), |v| v != b) {
                     continue;
                 }
                 for (i, item) in board.items.iter().enumerate() {
@@ -414,7 +462,7 @@ impl Pour {
             return ids.iter().filter_map(|(slug, id)| by_id.get(&(slug, id)).copied()).filter(|p| self.item(*p).matches(&q, None)).collect();
         }
         for (b, board) in self.boards.iter().enumerate() {
-            if self.board.is_some_and(|n| n != b) {
+            if self.board.map_or(board.smart(), |n| n != b) {
                 continue;
             }
             for (i, item) in board.items.iter().enumerate() {
@@ -447,6 +495,22 @@ impl Pour {
         self.select_board(None);
     }
     fn change(&mut self, args: Vec<String>, done: impl FnOnce(&mut Self) + Send + 'static) {
+        self.update_library(
+            move |socket| {
+                if args.is_empty() {
+                    return Ok(());
+                }
+                library::command(socket, &args).map(|_| ())
+            },
+            move |s, _, ()| done(s),
+        );
+    }
+
+    fn update_library<T: Send + 'static>(
+        &mut self,
+        work: impl FnOnce(&std::path::Path) -> Result<T, String> + Send + 'static,
+        done: impl FnOnce(&mut Self, &mut Tx, T) + Send + 'static,
+    ) {
         if self.busy {
             return;
         }
@@ -455,44 +519,47 @@ impl Pour {
         self.message.clear();
         let (handle, socket) = (self.handle.clone(), self.socket.clone());
         std::thread::spawn(move || {
-            let ok = args.is_empty() || library::request(&socket, &args.iter().map(String::as_str).collect::<Vec<_>>()).is_some();
-            let data = ok.then(|| library::load(&socket, discover)).flatten();
+            let result = work(&socket);
+            let data = library::load(&socket, discover);
             handle.update(move |s, tx| {
                 tx.instant();
                 s.busy = false;
-                if let Some((boards, mut network, offline)) = data {
-                    let slug = s.board.and_then(|i| s.boards.get(i)).map(|b| b.slug.clone());
-                    s.commands = None;
-                    s.share = None;
-                    s.boards = boards;
-                    s.sections.take();
-                    if offline {
-                        for board in s.network.drain(..).filter(|b| !b.following) {
-                            if !network.iter().any(|b| b.slug == board.slug && b.owner == board.owner) {
-                                network.push(board);
-                            }
+                let Some((boards, mut network, offline)) = data else {
+                    s.message = "Couldn’t refresh the library. Check the daemon before retrying.".into();
+                    return;
+                };
+                let slug = s.board.map(|i| s.boards[i].slug.clone());
+                let flow = s.current_flow().map(|(b, f)| (s.boards[b].slug.clone(), f.slug.clone()));
+                let selected = s.bulk.as_ref().map(|ps| ps.iter().map(|&p| (s.group(p).slug.clone(), s.item(p).id.clone())).collect::<Vec<_>>());
+                s.commands = None;
+                s.share = None;
+                s.boards = boards;
+                if offline {
+                    for board in s.network.drain(..).filter(|b| !b.following) {
+                        if !network.iter().any(|b| b.slug == board.slug && b.owner == board.owner) {
+                            network.push(board);
                         }
-                        s.message = "Discover unavailable".into();
                     }
-                    s.network = network;
-                    s.discover.center();
-                    s.covers.take();
-                    s.board = slug.and_then(|slug| s.boards.iter().position(|b| b.slug == slug));
-                    s.demo = false;
-                    s.clear_search();
-                    s.selection = None;
-                    s.close_preview();
-                    s.flow = 0;
-                    done(s);
+                    s.message = "Discover unavailable".into();
+                }
+                s.network = network;
+                s.discover.center();
+                s.demo = false;
+                s.clear_search();
+                s.select_board(slug.and_then(|slug| s.boards.iter().position(|b| b.slug == slug)));
+                s.close_preview();
+                if let Some(i) = flow.and_then(|(board, slug)| s.flow_index(&board, &slug)) {
+                    s.flow = i;
+                    s.step = s.step.min(s.current_flow().unwrap().1.steps.len().saturating_sub(1));
                 } else {
-                    s.message = match args.first().map(String::as_str) {
-                        Some("follow") => "Couldn’t confirm follow",
-                        Some("repour") => "Couldn’t confirm repour",
-                        Some("note") => "Couldn’t confirm note",
-                        Some("board") => "Couldn’t confirm board",
-                        _ => "Library unavailable",
-                    }
-                    .into();
+                    s.flow = 0;
+                    s.step = 0;
+                    s.editor = None;
+                }
+                s.bulk = selected.map(|ids| ids.into_iter().filter_map(|(slug, id)| s.pick(&slug, &id)).collect());
+                match result {
+                    Ok(value) => done(s, tx, value),
+                    Err(error) => s.message = error,
                 }
             });
         });
@@ -532,18 +599,21 @@ impl Pour {
             self.change(vec!["follow".into(), if node.is_empty() { format!("@{who}") } else { node.clone() }], |s| s.message = "Following".into());
         }
     }
-    fn destination(&self) -> Option<usize> {
-        self.board.or_else(|| self.boards.iter().position(|b| b.slug == "inbox")).or_else(|| (!self.boards.is_empty()).then_some(0))
+    fn writable_board(&self) -> Option<usize> {
+        self.board
+            .filter(|&b| !self.boards[b].smart())
+            .or_else(|| self.boards.iter().position(|b| b.slug == "inbox" && !b.smart()))
+            .or_else(|| self.boards.iter().position(|b| !b.smart()))
     }
     fn already_saved(&self, b: usize, i: usize) -> bool {
-        self.destination().is_some_and(|dest| {
+        self.writable_board().is_some_and(|dest| {
             self.boards[dest].items.iter().any(|it| {
                 if self.demo { it.id == format!("repour-{b}-{i}") } else { it.hash == self.network[b].items[i].hash && !it.hash.is_empty() }
             })
         })
     }
     fn repour(&mut self, b: usize, index: Option<usize>) {
-        let Some(target) = self.destination() else {
+        let Some(target) = self.writable_board() else {
             self.go(0);
             self.open_dialog(Dialog::Board);
             self.message = "Create a local board first".into();
@@ -587,6 +657,8 @@ fn keys(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Escape if s.lightbox => s.close_preview(),
         _ if s.dialog.is_some() || s.commands.is_some() || s.comparison.is_some() || s.share.is_some() => return false,
         Key::Command('k') if !s.lightbox => s.open_commands(tx),
+        Key::Escape if s.bulk.is_some() => s.clear_bulk(),
+        Key::Escape if s.editor.is_some() => s.editor = None,
         Key::Escape if s.selection.is_some() => s.selection = None,
         Key::Escape if s.searching => s.reset(),
         Key::Escape if s.page == 3 && s.feed_color.is_some() => s.filter_feed(None, tx),

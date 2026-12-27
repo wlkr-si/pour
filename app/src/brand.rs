@@ -55,6 +55,7 @@ pub struct Theme {
     pub selected: Color,
     pub danger: Color,
     pub focus: Color,
+    pub olive: Color,
     pub action: [Color; 4],
 }
 
@@ -79,6 +80,7 @@ impl Theme {
             selected: color(&t["selection"]["fill"]),
             danger: color(&t["danger"]),
             focus: color(&t["focus"]),
+            olive: color(&TOKENS["brand"]["olive"]),
             action: ["rest", "hover", "pressed", "text"].map(|key| color(&t["action"][key])),
         }
     }

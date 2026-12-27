@@ -103,7 +103,9 @@ pub fn library() -> (Vec<Board>, Vec<Board>) {
             app_name: app.into(),
             steps: steps
                 .into_iter()
-                .map(|(i, name, caption)| Step {
+                .enumerate()
+                .map(|(n, (i, name, caption))| Step {
+                    demo_screen: Some((b, n)),
                     item_id: art[i].id.clone(),
                     screen_name: name.into(),
                     caption: caption.into(),

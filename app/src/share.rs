@@ -7,6 +7,7 @@ use crate::{
 use rune::{El, ScrollSpec, Tx, col, el, row};
 use serde::Deserialize;
 use std::{
+    os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -21,11 +22,12 @@ struct Profile {
 pub struct Drawer {
     board: Option<usize>,
     profile: Profile,
-    working: bool,
+    working: Option<&'static str>,
+    bundle: Option<PathBuf>,
     error: Option<&'static str>,
 }
 
-fn cli(root: &Path, args: &[&str]) -> Option<serde_json::Value> {
+pub fn cli(root: &Path, args: &[&str]) -> Option<serde_json::Value> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
     let path = [dir.join("../Helpers/pour"), dir.join("pour"), dir.join("../../../build/pour")]
@@ -41,16 +43,98 @@ fn site(root: &Path, now: i64) -> Option<PathBuf> {
     (reply["boards"].is_array() && path.join("index.html").is_file()).then_some(path)
 }
 
-fn sample_brief(board: &Board) -> String {
-    let mut text = format!("---\nversion: alpha\nname: {}\ncolors:\n", serde_json::json!(board.title));
-    for (i, swatch) in board.items.iter().flat_map(|item| &item.palette).take(5).enumerate() {
-        text.push_str(&format!("  swatch-{}: \"{}\"\n", i + 1, swatch.hex.to_lowercase()));
+struct Sample(PathBuf);
+
+impl Drop for Sample {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
     }
-    text.push_str("---\n\n## References\n\n");
+}
+
+fn sample_library(board: &Board) -> Option<Sample> {
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+    let root = std::env::temp_dir().join(format!("pour-sample-{}-{nonce}", std::process::id()));
+    std::fs::DirBuilder::new().mode(0o700).create(&root).ok()?;
+    let sample = Sample(root.clone());
+    cli(&root, &["init"])?;
+    cli(&root, &["board", "create", &board.slug, "--title", &board.title])?;
+    let path = root.join("picture.png");
+    let mut ids = std::collections::HashMap::new();
     for item in &board.items {
-        text.push_str(&format!("- {}\n", item.title));
+        let tags = item.tags.join(",");
+        let mut args = if item.kind == "note" {
+            vec!["note", &item.note, "--author", &item.author]
+        } else {
+            let png = item.pixels.as_ref()?.with_rgba(rune::encode_png_rgba8)?.ok()?;
+            std::fs::write(&path, png).ok()?;
+            vec!["save", path.to_str()?]
+        };
+        args.extend(["--board", &board.slug, "--title", &item.title, "--section", &item.section, "--source-url", &item.source_url, "--tags", &tags]);
+        let value = cli(&root, &args)?;
+        let id = value["item"]["id"].as_str()?.to_owned();
+        if board.cover_item_id == item.id {
+            cli(&root, &["board", "cover", &board.slug, &id])?;
+        }
+        ids.insert(&item.id, id);
     }
-    text
+    for flow in &board.flows {
+        cli(&root, &["flow", "create", &board.slug, &flow.slug, "--title", &flow.title, "--app", &flow.app_name])?;
+        for step in &flow.steps {
+            cli(
+                &root,
+                &[
+                    "flow",
+                    "add-step",
+                    &board.slug,
+                    &flow.slug,
+                    ids.get(&step.item_id)?,
+                    "--screen-name",
+                    &step.screen_name,
+                    "--caption",
+                    &step.caption,
+                    "--interaction",
+                    &step.interaction,
+                ],
+            )?;
+        }
+    }
+    Some(sample)
+}
+
+enum Output {
+    Copy(String),
+    Bundle(PathBuf),
+}
+
+fn export(socket: &Path, slug: &str, format: &str, now: i64, demo: Option<&Board>) -> Option<Output> {
+    let sample = match demo {
+        Some(board) => Some(sample_library(board)?),
+        None => None,
+    };
+    let root = library::root(socket);
+    let execute = |args: &[&str]| {
+        if let Some(sample) = &sample {
+            return cli(&sample.0, args);
+        }
+        if args[0] == "pack" {
+            return cli(&root, args);
+        }
+        match library::call(socket, args) {
+            Ok(reply) => Some(reply),
+            Err(error) if error == "Unsupported socket command" => cli(&root, args),
+            Err(_) => None,
+        }
+    };
+    match format {
+        "bundle" => {
+            let path = root.join("exports").join(format!("{slug}-{now}.pourpack"));
+            let result = execute(&["bundle", "create", slug, "--out", path.to_str()?])?;
+            let bytes = std::fs::metadata(&path).ok()?.len();
+            (bytes > 0 && result["bytes"].as_u64() == Some(bytes)).then_some(Output::Bundle(path))
+        }
+        "design" => Some(Output::Copy(execute(&["pack", slug, "--dry-run"])?["pack"]["design_md"].as_str()?.to_owned())),
+        _ => Some(Output::Copy(execute(&["export", "--tokens", format, slug])?["tokens"].as_str()?.to_owned())),
+    }
 }
 
 impl Pour {
@@ -67,7 +151,7 @@ impl Pour {
             .or(self.board)
             .or_else(|| self.boards.iter().position(|b| b.visibility == "public" && !b.items.is_empty()))
             .or_else(|| self.boards.iter().position(|b| !b.items.is_empty()))
-            .or_else(|| self.destination());
+            .or_else(|| self.writable_board());
         let profile = if let Some(p) = self.selection.filter(|p| p.remote) {
             let remote = self.group(p);
             Profile { handle: remote.owner.clone(), node_url: remote.node_url.clone() }
@@ -77,33 +161,49 @@ impl Pour {
             std::fs::File::open(library::root(&self.socket).join("pour.json")).ok().and_then(|f| serde_json::from_reader(f).ok()).unwrap_or_default()
         };
         self.message.clear();
-        self.share = Some(Drawer { board, profile, working: false, error: None });
+        self.undo = None;
+        self.share = Some(Drawer { board, profile, working: None, bundle: None, error: None });
     }
 
-    fn copy_design(&mut self, tx: &mut Tx) {
+    fn export_board(&mut self, key: &'static str, format: &'static str, tx: &mut Tx) {
         let Some(drawer) = &mut self.share else { return };
         let Some(index) = drawer.board else { return };
-        let board = &self.boards[index];
-        if self.demo {
-            self.copy("btn-copy-design-brief", sample_brief(board), tx);
+        if drawer.working.is_some() || self.busy {
             return;
         }
-        drawer.working = true;
+        let board = &self.boards[index];
+        let demo = self.demo.then(|| {
+            let mut sample = board.clone();
+            for step in board.flows.iter().flat_map(|flow| &flow.steps) {
+                if !sample.items.iter().any(|it| it.id == step.item_id)
+                    && let Some(item) = self.boards.iter().flat_map(|b| &b.items).find(|it| it.id == step.item_id)
+                {
+                    sample.items.push(item.clone());
+                }
+            }
+            sample
+        });
+        drawer.working = Some(key);
         drawer.error = None;
-        let (handle, root, slug) = (self.handle.clone(), library::root(&self.socket), board.slug.clone());
+        self.copied = None;
+        self.message.clear();
+        let (handle, socket, slug, now) = (self.handle.clone(), self.socket.clone(), board.slug.clone(), tx.unix_ms());
         std::thread::spawn(move || {
-            let brief = cli(&root, &["pack", &slug, "--dry-run"]).and_then(|reply| reply["pack"]["design_md"].as_str().map(str::to_owned));
+            let result = export(&socket, &slug, format, now, demo.as_ref());
             handle.update(move |s, tx| {
                 let Some(drawer) = &mut s.share else { return };
-                if !drawer.working || drawer.board != Some(index) {
+                if drawer.working != Some(key) || drawer.board != Some(index) {
                     return;
                 }
-                drawer.working = false;
+                drawer.working = None;
                 tx.instant();
-                if let Some(text) = brief {
-                    s.copy("btn-copy-design-brief", text, tx);
-                } else {
-                    drawer.error = Some("Couldn’t compile this board");
+                match result {
+                    Some(Output::Copy(text)) => s.copy(key, text, tx),
+                    Some(Output::Bundle(path)) => {
+                        drawer.bundle = Some(path);
+                        tx.scroll_into_view("btn-copy-bundle-path");
+                    }
+                    None => drawer.error = Some("Couldn’t export this board. Check the Pour CLI."),
                 }
             });
         });
@@ -209,7 +309,7 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
         .px(24.)
         .pb(24.)
         .scroll(ScrollSpec::default())
-        .gap(24.)
+        .gap(16.)
         .child(head);
     if let Some(board) = board {
         let mut summary = col().w(inside).gap(12.);
@@ -261,16 +361,63 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
     }
     panel = panel.child(links);
     let mut tools = col().w(inside).gap(4.);
-    if remote.is_none() && board.is_some_and(|b| !b.items.is_empty()) {
-        let copied = s.copied.as_ref().is_some_and(|(id, until)| id == "btn-copy-design-brief" && *until > now);
-        let name = if drawer.working {
-            "Compiling…"
-        } else if copied {
-            "Copied DESIGN.md"
-        } else {
-            "Copy DESIGN.md brief"
-        };
-        tools = tools.child(link(k, "btn-copy-design-brief", name, true, Pour::copy_design).justify_start().disabled(drawer.working));
+    if remote.is_none() && board.is_some_and(|b| !b.smart()) {
+        let busy = drawer.working.is_some() || s.busy;
+        let copied = |key: &str| s.copied.as_ref().is_some_and(|(id, until)| id == key && *until > now);
+        let bundle = if drawer.working == Some("btn-export-bundle") { "Exporting…" } else { "Export .pourpack bundle" };
+        tools = tools.child(
+            link(k, "btn-export-bundle", bundle, true, |s, tx| s.export_board("btn-export-bundle", "bundle", tx)).justify_start().disabled(busy),
+        );
+        if let Some(path) = &drawer.bundle {
+            tools = tools.child(copy_button(s, k, now, "btn-copy-bundle-path", "bundle path", path.display().to_string(), true));
+        }
+        if board.is_some_and(|b| !b.items.is_empty()) {
+            let name = if drawer.working == Some("btn-copy-design-brief") {
+                "Compiling…"
+            } else if copied("btn-copy-design-brief") {
+                "Copied DESIGN.md"
+            } else {
+                "Copy DESIGN.md brief"
+            };
+            tools = tools.child(
+                link(k, "btn-copy-design-brief", name, true, |s, tx| s.export_board("btn-copy-design-brief", "design", tx))
+                    .justify_start()
+                    .disabled(busy),
+            );
+            let mut formats = row().key("token-formats").label("Copy tokens").w_full().justify_between().center_y();
+            for (format, key, name) in [
+                ("css", "btn-tokens-css", "CSS"),
+                ("tailwind", "btn-tokens-tailwind", "Tailwind"),
+                ("dtcg", "btn-tokens-dtcg", "DTCG"),
+                ("swiftui", "btn-tokens-swiftui", "SwiftUI"),
+                ("rune", "btn-tokens-rune", "Rune"),
+            ] {
+                formats = formats.child(
+                    action(key, format!("Copy {name} tokens"), move |s, tx| s.export_board(key, format, tx))
+                        .h(36.)
+                        .px(8.)
+                        .radius(6.)
+                        .hover_fill(k.tint)
+                        .press_fill(k.pressed)
+                        .disabled(busy)
+                        .child(
+                            label(
+                                if copied(key) {
+                                    "Copied"
+                                } else if drawer.working == Some(key) {
+                                    "…"
+                                } else {
+                                    name
+                                },
+                                "label",
+                                k.ink,
+                            )
+                            .a11y_hidden(),
+                        ),
+                );
+            }
+            tools = tools.child(label("Copy tokens", "body", k.soft).mt(12.)).child(formats);
+        }
     }
     if !s.demo && s.boards.iter().any(|b| b.visibility == "public") {
         tools = tools.child(

@@ -44,13 +44,15 @@ pub struct Item {
     pub demo_order: usize,
 }
 
-#[derive(Default, Clone, Deserialize)]
+#[derive(Default, Clone, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Step {
     pub item_id: String,
     pub screen_name: String,
     pub caption: String,
     pub interaction: String,
+    #[serde(skip)]
+    pub demo_screen: Option<(usize, usize)>,
 }
 
 #[derive(Default, Clone, Deserialize)]
@@ -66,6 +68,7 @@ pub struct Flow {
 #[serde(default)]
 pub struct Board {
     pub visibility: String,
+    pub smart: Option<Value>,
     pub slug: String,
     pub title: String,
     #[serde(alias = "handle")]
@@ -83,6 +86,10 @@ pub struct Board {
 }
 
 impl Board {
+    pub fn smart(&self) -> bool {
+        self.smart.as_ref().is_some_and(Value::is_object)
+    }
+
     pub fn cover_indices(&self) -> impl Iterator<Item = usize> + '_ {
         let cover = if self.cover_item_id.is_empty() {
             None
@@ -167,22 +174,38 @@ pub fn home() -> PathBuf {
 }
 
 pub fn request(socket: &Path, args: &[&str]) -> Option<Value> {
+    call(socket, args).ok()
+}
+
+pub fn command(socket: &Path, args: &[String]) -> Result<Value, String> {
+    call(socket, &args.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+pub fn call(socket: &Path, args: &[&str]) -> Result<Value, String> {
+    let v = exchange(socket, args).ok_or("Library unavailable")?;
+    if v.get("error").is_some() || v.get("ok") == Some(&Value::Bool(false)) || v.get("code").is_some() {
+        return Err(v["message"].as_str().unwrap_or("The library couldn’t complete that change").to_string());
+    }
+    Ok(v)
+}
+
+fn exchange(socket: &Path, args: &[&str]) -> Option<Value> {
     let mut stream = UnixStream::connect(socket).ok()?;
-    let timeout = Some(Duration::from_secs(if matches!(args.first(), Some(&"follow" | &"repour" | &"discover")) { 20 } else { 4 }));
+    let timeout =
+        Some(Duration::from_secs(if matches!(args.first(), Some(&"follow" | &"repour" | &"discover" | &"save" | &"bundle")) { 20 } else { 4 }));
     stream.set_write_timeout(timeout).ok()?;
     stream.set_read_timeout(timeout).ok()?;
     writeln!(stream, "{}", json!({"args":args})).ok()?;
     let mut response = String::new();
     BufReader::new(stream.take(64 * 1024 * 1024)).read_line(&mut response).ok()?;
-    let v: Value = serde_json::from_str(&response).ok()?;
-    (v.get("error").is_none() && v.get("ok") != Some(&Value::Bool(false)) && v.get("code").is_none()).then_some(v)
+    serde_json::from_str(&response).ok()
 }
 
 pub fn root(socket: &Path) -> PathBuf {
     socket.parent().filter(|dir| dir.ends_with("run")).and_then(Path::parent).map(Path::to_owned).unwrap_or_else(home)
 }
 
-pub fn original(socket: &Path, hash: &str, mime: &str) -> Option<Pixels> {
+pub fn blob(socket: &Path, hash: &str, mime: &str) -> Option<PathBuf> {
     if hash.len() != 64 || !hash.bytes().all(|c| c.is_ascii_hexdigit()) {
         return None;
     }
@@ -193,9 +216,18 @@ pub fn original(socket: &Path, hash: &str, mime: &str) -> Option<Pixels> {
         "image/gif" => "gif",
         "image/svg+xml" => "svg",
         "image/webp" => "webp",
-        _ => "",
+        "text/html" => "html",
+        "video/mp4" => "mp4",
+        "video/webm" => "webm",
+        "font/ttf" => "ttf",
+        "font/otf" => "otf",
+        _ => return None,
     };
-    let paths = [root.join("blobs").join(&hash[..2]).join(format!("{hash}.{ext}")), root.join("thumbs").join(format!("{hash}_960.png"))];
+    Some(root.join("blobs").join(&hash[..2]).join(format!("{hash}.{ext}")))
+}
+
+pub fn original(socket: &Path, hash: &str, mime: &str) -> Option<Pixels> {
+    let paths = [blob(socket, hash, mime)?, root(socket).join("thumbs").join(format!("{hash}_960.png"))];
     paths.into_iter().find_map(|path| {
         let bytes = std::fs::read(path).ok()?;
         let (w, h, rgba) = if mime == "image/svg+xml" && bytes.starts_with(b"<") {

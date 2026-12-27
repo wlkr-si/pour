@@ -1,4 +1,4 @@
-use crate::{Dialog, Pick, Pour, TABS, brand::*, commands, compare, gallery, library::Item, screens, share};
+use crate::{Dialog, Pick, Pour, TABS, brand::*, commands, compare, curate, flows, gallery, library::Item, screens, share};
 use rune::{Cx, El, Icon, ScrollSpec, SurfaceFit, TextEdit, Tx, col, el, icon, row, text, text_input};
 
 static RELOAD: Icon =
@@ -31,8 +31,8 @@ pub fn button(k: Theme, key: impl Into<String>, name: &str, filled: bool, f: imp
 
 fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
     let w = cx.window_width();
-    let compact = w < 1000.;
-    let gap = shared("header", if compact { "linkGapPhone" } else { "linkGap" });
+    let compact = w < 1160.;
+    let gap = if w < 900. { 12. } else { shared("header", if compact { "linkGapPhone" } else { "linkGap" }) };
     let mut left = row().center_y().gap(shared("header", if compact { "nameGapPhone" } else { "nameGap" })).child(logo(k));
     let mut right = row().gap(gap).center_y();
     if s.searching {
@@ -47,7 +47,11 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
                 if event.key != rune::Key::Escape {
                     return false;
                 }
-                s.reset();
+                if s.bulk.is_some() {
+                    s.clear_bulk();
+                } else {
+                    s.reset();
+                }
                 tx.blur();
                 tx.instant();
                 true
@@ -74,6 +78,7 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
             }));
         }
         left = left.child(field);
+        right = right.child(link(k, "btn-select-mode", if s.bulk.is_some() { "Done" } else { "Select" }, s.bulk.is_some(), |s, _| s.toggle_bulk()));
         right = right.child(link(k, "close-search", "Close", true, |s, _| s.reset()));
     } else {
         let mut tabs = row().gap(gap).center_y().role("tablist").label("Views");
@@ -84,7 +89,7 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
             tabs = tabs.child(link(k, format!("tab-{}", name.to_lowercase()), name, n == s.page, move |s, _| s.go(n)).role("tab"));
         }
         left = left.child(tabs);
-        if !s.scene && w >= 1160. {
+        if !s.scene && w >= 1220. {
             right = right.child(
                 action("refresh-library", "Refresh library", |s, _| s.change(vec![], |_| {}))
                     .size(36., 36.)
@@ -95,6 +100,10 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
             );
         }
         if s.page == 0 {
+            right =
+                right.child(link(k, "btn-select-mode", if s.bulk.is_some() { "Done" } else { "Select" }, s.bulk.is_some(), |s, _| s.toggle_bulk()));
+        }
+        if s.page == 0 && w >= 840. {
             let title = s.board.map_or("All saves", |b| s.boards[b].title.as_str());
             right = right.child(
                 action("toggle-boards", "Choose board", |s, _| s.show_boards = !s.show_boards)
@@ -125,12 +134,13 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
             tx.focus("search-input", false)
         }));
         right = right.child(link(k, "btn-share", "Share", false, |s, _| s.open_share()));
-        if w >= 980. {
+        if w >= 1040. {
             right = right.child(link(k, "btn-new-note", "+ Note", false, |s, _| s.open_dialog(Dialog::Note)));
         }
-        if w >= 880. {
+        if w >= 940. {
             right = right.child(link(k, "btn-new-board", "+ Board", true, |s, _| s.open_dialog(Dialog::Board)));
         }
+        right = right.child(link(k, "btn-new-save", "+ Save", true, |s, _| s.open_dialog(Dialog::Save)));
         right = right.child(
             action("btn-command", "Command palette", |s, tx| s.open_commands(tx))
                 .size(44., 32.)
@@ -152,8 +162,33 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
         .child(right)
 }
 
-fn dialog(s: &Pour, k: Theme, d: Dialog) -> El {
+pub fn field_rule(field: El, s: &Pour, k: Theme, key: &'static str, invalid: bool) -> El {
+    let focused = s.field_focus == Some(key);
+    let color = if invalid {
+        k.danger
+    } else if focused {
+        k.ink
+    } else {
+        k.soft
+    };
+    field.no_focus_ring().border_sides([0., 0., if invalid || focused { 2. } else { 1. }, 0.], color).on_focus_change(
+        move |s: &mut Pour, active, tx| {
+            if active || s.field_focus == Some(key) {
+                s.field_focus = active.then_some(key);
+                tx.instant();
+            }
+        },
+    )
+}
+
+fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
+    if matches!(d, Dialog::AddStep | Dialog::Move) {
+        return curate::picker(s, k, d, h);
+    }
     let (title, input, placeholder, send, trigger) = match d {
+        Dialog::Tag => ("Add tags", "bulk-tags", "Tags, separated by commas", "Add tags", "bulk-tag"),
+        Dialog::Save => ("New save", "save-source", "Image path or URL", "Save", "btn-new-save"),
+        Dialog::Move | Dialog::AddStep => unreachable!(),
         Dialog::Board => ("New board", "board-name", "Board name", "Create", "btn-new-board"),
         Dialog::Note => ("New note", "note-body", "Quote or note", "Save note", "btn-new-note"),
         Dialog::Follow => ("Follow node", "node-input", "@handle or node URL", "Follow", "follow-node"),
@@ -165,19 +200,24 @@ fn dialog(s: &Pour, k: Theme, d: Dialog) -> El {
         .w_full()
         .color(k.ink)
         .selection_color(k.selected)
-        .placeholder(placeholder, k.soft)
+        .placeholder(if d == Dialog::Save { "" } else { placeholder }, k.soft)
         .on_edit(|s: &mut Pour| &mut s.draft)
         .on_input_change(|s: &mut Pour, _| s.message.clear())
         .on_submit(|s: &mut Pour, tx| {
             tx.instant();
             s.submit()
         })
-        .no_focus_ring()
-        .autofocus()
-        .border_sides([0., 0., 2., 0.], if invalid { k.danger } else { k.ink });
+        .autofocus();
+    let field = field_rule(field, s, k, input, invalid);
     let field = if d == Dialog::Note { field.h(96.).return_inserts_newline(true).indent_with_tab(false) } else { field.h(36.).single_line() };
+    let mut head = row().w_full().center_y().justify_between().gap(12.).child(label(title, "heading", k.ink));
+    if matches!(d, Dialog::Note | Dialog::Save) {
+        let board = s.writable_board().map_or("Inbox", |b| s.boards[b].title.as_str());
+        head = head.child(label(format!("In {board}"), "body", k.soft).min_w(0.).truncate());
+    }
+    let labeled = |title: &str, field: El| col().w_full().gap(2.).child(label(title, "caption", k.soft)).child(field);
     let mut form = col()
-        .key("composer")
+        .key(if d == Dialog::Save { "save-modal" } else { "composer" })
         .label(title)
         .role("dialog")
         .modal_tx(true, |s: &mut Pour, tx| {
@@ -188,42 +228,45 @@ fn dialog(s: &Pour, k: Theme, d: Dialog) -> El {
         .w(shared("dialog", "width"))
         .px(shared("dialog", "padding"))
         .py(shared("dialog", "padding"))
-        .gap(24.)
+        .gap(if d == Dialog::Save { 16. } else { 24. })
         .fill(k.raised)
         .radius(shared("radius", "panel"))
         .border(1., k.strong)
-        .child(label(title, "heading", k.ink));
-    if d == Dialog::Note
-        && let Some(b) = s.destination()
-    {
-        form = form.child(label(format!("In {}", s.boards[b].title), "body", k.soft).max_w(shared("dialog", "width") - 48.).truncate());
-    }
-    form = form.child(field);
-    if d == Dialog::Note {
-        let extra = |edit: &TextEdit, key: &str, name: &str, bind: fn(&mut Pour) -> &mut TextEdit| {
-            text_input(edit, font("body"))
+        .child(head)
+        .child(if d == Dialog::Save { labeled(placeholder, field) } else { field });
+    if matches!(d, Dialog::Note | Dialog::Save) {
+        let extra = |edit: &TextEdit, key: &'static str, name: &str, bind: fn(&mut Pour) -> &mut TextEdit| {
+            let field = text_input(edit, font("body"))
                 .key(key.to_owned())
                 .label(name.to_owned())
-                .placeholder(name.to_owned(), k.soft)
+                .placeholder(if d == Dialog::Save { String::new() } else { name.to_owned() }, k.soft)
                 .w_full()
                 .h(36.)
                 .single_line()
                 .color(k.ink)
                 .selection_color(k.selected)
                 .on_edit(bind)
-                .on_submit(|s: &mut Pour, _| s.submit())
-                .no_focus_ring()
-                .border_sides([0., 0., 1., 0.], k.soft)
+                .on_input_change(|s: &mut Pour, _| s.message.clear())
+                .on_submit(|s: &mut Pour, _| s.submit());
+            let field = field_rule(field, s, k, key, false);
+            if d == Dialog::Save { labeled(name, field) } else { field }
         };
-        form = form.child(extra(&s.author, "note-author", "Author (optional)", |s| &mut s.author)).child(extra(
-            &s.note_section,
-            "note-section",
-            "Section (optional)",
-            |s| &mut s.note_section,
-        ));
+        if d == Dialog::Save {
+            form = form
+                .child(extra(&s.title, "save-title", "Title", |s| &mut s.title))
+                .child(extra(&s.tags, "save-tags", "Tags, separated by commas", |s| &mut s.tags))
+                .child(extra(&s.note_section, "save-section", "Section", |s| &mut s.note_section));
+        } else {
+            form = form.child(extra(&s.author, "note-author", "Author (optional)", |s| &mut s.author)).child(extra(
+                &s.note_section,
+                "note-section",
+                "Section (optional)",
+                |s| &mut s.note_section,
+            ));
+        }
     }
     if invalid {
-        form = form.child(label(&s.message, "body", k.danger).role("alert"));
+        form = form.child(label(&s.message, "body", k.danger).role("alert").wrap().max_w(350.));
     }
     let disabled = s.busy || s.draft.text.trim().is_empty();
     let submit = if disabled {
@@ -407,7 +450,7 @@ fn filters(s: &Pour, k: Theme, g: Grid) -> El {
         s.boards
             .iter()
             .enumerate()
-            .filter(|(i, _)| s.board.is_none_or(|b| b == *i))
+            .filter(|(i, board)| s.board.map_or(!board.smart(), |b| b == *i))
             .flat_map(|(_, b)| &b.items)
             .filter(|it| !it.section.is_empty())
             .map(|it| it.section.clone())
@@ -546,7 +589,7 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, now: i64) -> El {
         };
         contents = contents.child(row().gap(8.).center_y().child(label("Section", "body", k.soft)).child(badge.border(1., k.line)));
     }
-    if !p.remote && item.kind != "styleguide" {
+    if !p.remote && !board.smart() && item.kind != "styleguide" {
         let active = item.id == board.cover_item_id;
         contents = contents.child(
             link(k, "btn-set-cover", if active { "Board cover" } else { "Set as board cover" }, true, move |s, _| s.set_cover(p))
@@ -694,7 +737,7 @@ pub fn view(s: &Pour, cx: &mut Cx<Pour>) -> El {
     let page = match s.page {
         0 => wall(s, k, w, h, g, reduced),
         1 => screens::pinboard(s, k, w, h),
-        2 => screens::flows(s, k, w),
+        2 => flows::view(s, k, w, h),
         _ => screens::discover(s, k, w, h, reduced),
     };
     let mut body = row().w_full().h(h).child(page);
@@ -706,6 +749,9 @@ pub fn view(s: &Pour, cx: &mut Cx<Pour>) -> El {
     if s.scrolled {
         root = root.child(el().absolute(0., 63.).w_full().h(1.).fill(k.line));
     }
+    if let Some(picks) = &s.bulk {
+        root = root.child(curate::bar(s, k, height, picks));
+    }
     if let Some(palette) = &s.commands {
         root = root.child(commands::view(palette, k, w, height));
     } else if let Some(pair) = &s.comparison {
@@ -713,25 +759,33 @@ pub fn view(s: &Pour, cx: &mut Cx<Pour>) -> El {
     } else if let Some(drawer) = &s.share {
         root = root.child(share::view(s, drawer, k, w, h, cx.unix_ms()));
     } else if let Some(d) = s.dialog {
-        root = root.child(dialog(s, k, d));
+        root = root.child(dialog(s, k, d, height));
     } else if let Some(p) = s.selection
         && s.lightbox
     {
         root = root.child(lightbox(s, k, p, w, height));
     } else if s.busy || !s.message.is_empty() {
         let msg = if s.busy { "Syncing…" } else { &s.message };
-        root = root.child(
-            row().absolute(0., height - 68.).w_full().center().child(
-                action("dismiss-notice", msg, |s, _| s.message.clear())
-                    .role("status")
-                    .h(44.)
-                    .px(16.)
-                    .radius(10.)
-                    .fill(k.raised)
-                    .border(1., k.strong)
-                    .child(label(msg, "body", k.ink)),
-            ),
+        let mut notice = row().center_y().h(44.).px(16.).gap(16.).radius(10.).fill(k.raised).border(1., k.strong).child(
+            action("dismiss-notice", msg, |s, _| {
+                s.message.clear();
+                s.undo = None;
+            })
+            .role("status")
+            .h(44.)
+            .child(label(msg, "body", k.ink).max_w(w - 160.).truncate()),
         );
+        if s.undo.is_some() && !s.busy {
+            notice = notice
+                .on_hover_change(|s: &mut Pour, active, tx| {
+                    s.undo_hover = active;
+                    if !active {
+                        tx.wake_at_unix(s.undo_until.max(tx.unix_ms() + 1));
+                    }
+                })
+                .child(link(k, "bulk-undo", "Undo", true, |s, _| s.undo_delete()));
+        }
+        root = root.child(row().absolute(0., height - if s.bulk.is_some() { 136. } else { 68. }).w_full().center().child(notice));
     }
     root
 }

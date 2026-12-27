@@ -14,6 +14,7 @@ enum Command {
     Flow(usize),
     Section(usize),
     Mood(&'static str),
+    Select,
     Layout,
     Center,
     Zoom(u16),
@@ -93,6 +94,8 @@ impl Pour {
         for (n, name) in TABS.iter().enumerate() {
             add(format!("cmd-{}", name.to_lowercase()), &format!("Switch to {name}"), "View", Command::View(n));
         }
+        add("cmd-new-save".into(), "New save", "File or URL", Command::New(Dialog::Save));
+        add("cmd-select-mode".into(), if self.bulk.is_some() { "Exit Select mode" } else { "Select mode" }, "Wall", Command::Select);
         add("cmd-new-board".into(), "New board", "Create", Command::New(Dialog::Board));
         add("cmd-new-note".into(), "New note", "Create", Command::New(Dialog::Note));
         add("cmd-layout".into(), "Toggle Spatial / List", "Canvas", Command::Layout);
@@ -132,6 +135,7 @@ impl Pour {
         tx.blur();
         tx.instant();
         match choice.command {
+            Command::Select => self.toggle_bulk(),
             Command::View(n) => self.go(n),
             Command::New(dialog) => self.open_dialog(dialog),
             Command::Board(b) | Command::Section(b) => {
