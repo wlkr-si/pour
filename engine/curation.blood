@@ -27,6 +27,30 @@ priv fn update_step(mut f: pour.Flow, a: Args) -> bool fails { Problem } {
     before != std.json.encode(f.steps)
 }
 
+priv fn annotate(root: str, a: Args) -> str needs { std.sys.Fs, std.sys.Clock } fails { Problem, std.sys.IoError } {
+    let clear = a.opts.contains("--clear")
+    let text = a.word(3)
+    if a.words.len() != (if clear { 3u64 } else { 4u64 }) || !a.steps.is_empty() || a.yes || a.opts.keys_view().any({ key => key != "--clear" }) {
+        fail usage("Use annotate BOARD ITEM_ID TEXT or annotate BOARD ITEM_ID --clear")
+    }
+    if !clear && (text.trim().is_empty() || text.starts_with("--") || text.len() > pour.CAPTION_LIMIT) {
+        fail usage("Use 1–2048 bytes of caption text without a leading --, or use --clear")
+    }
+    let id = valid(a.word(2))?
+    let b = editable(root,a.word(1))?
+    for i in 0..b.items.len() {
+        if b.items[i].id != id { continue }
+        let changed = b.items[i].caption != text
+        b.items[i].caption = text.clone()
+        if changed && !a.dry {
+            persist(root,b)?
+            activity(root,Activity { action:"annotate",board:b.slug.clone(),target:id.clone(),detail:if clear { "clear" } else { "set" } })
+        }
+        return reply(changed,a.dry,"item",std.json.encode(b.items[i]))
+    }
+    fail missing("Item does not exist on this board")
+}
+
 priv fn tag_items(root: str, a: Args) -> str needs { std.sys.Fs, std.sys.Clock } fails { Problem, std.sys.IoError } {
     let op = a.word(1)
     let tags = a.tags()

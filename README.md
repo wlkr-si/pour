@@ -23,11 +23,13 @@ Use the ID from a save or a search result for the next commands.
 
 ```sh
 pour similar "$ID"
+pour annotate studio "$ID" "Wide gutters separate the type from the image."
 pour flow create studio signup --title "First visit" --app "Studio"
 pour flow add-step studio signup "$ID" --screen-name Welcome --caption "Opening screen" --interaction "Tap Start"
 pour flow show studio signup
 pour flow sheet studio signup --out signup.png --theme dark --cols 5
 pour styleguide tokens.json --board studio
+pour styleguide sheet studio --out guide.png --theme light
 pour search --kind flow
 pour search poster --tag print
 pour note "Look twice." --author Studio --board studio --section Ideas
@@ -40,6 +42,8 @@ pour board show studio
 ```
 
 Use `--section` on saves and notes. A note keeps the full text and author alongside its typeset SVG preview. Long previews are shortened. The cover leads the board's share image and discovery thumbnails. Color search requires a swatch within 0.14 OkLab units of each requested color and ranks by mean distance. The lead swatch determines mood (warm, cool, dark, light, vivid or muted) and hue or lightness order. Recent puts the newest saves first.
+
+Captions are searchable and appear in `pour pack` design briefs. They are public on published boards. Use up to 2048 bytes or clear one with `pour annotate studio "$ID" --clear`.
 
 A style guide is a JSON object with string arrays. Colors use six-digit hex.
 
@@ -171,7 +175,7 @@ pour repour @gallery/studio --into inbox
 
 Export to an empty directory and serve it at a domain root. Preserve `.well-known`. Serve extensionless thumbnails as PNG and configure safe content types and sandbox headers for original blobs. Dynamic serving reads the repository's `web` directory next to `build`. Set `POUR_WEB` to its absolute path if moving the executable.
 
-Set your profile with `pour profile --display-name Studio --bio "Interface studies" --website https://example.org --pin-boards studio`. Only public pins appear in `/profile.json`. Live nodes provide oEmbed discovery for public boards, accept board and flow links at `/oembed.json?url=ENCODED_URL` and render `/b/studio/sheet.png`. Add `--with-sheets` to a static export to include the same posters.
+Set your profile with `pour profile --display-name Studio --bio "Interface studies" --website https://example.org --pin-boards studio`. Only public pins appear in `/profile.json`. Live nodes provide oEmbed discovery for public boards, accept board and flow links at `/oembed.json?url=ENCODED_URL` and render `/b/studio/sheet.png`. Preview the public Taste Card data with `pour stats --public --json`. Live nodes serve `/taste.png` across public boards and `/b/studio/taste.png` for one public board. Add `--with-sheets` to a static export to include the same posters.
 
 Both serving and static export include an Atom feed of public boards and the 50 latest saves at `/feed.xml`, and 1200 × 630 social previews at `/og.png` and `/b/studio/og.png`. Set the public origin with `pour init --node-url` for absolute share links. The renderer uses Geist 500 outlines from the bundled font under the [SIL Open Font License](brand/fonts/OFL.txt).
 

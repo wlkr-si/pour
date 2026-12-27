@@ -59,6 +59,7 @@ pub fn search_rank(terms: Vec<str>, board: str, it: Item) -> Option<u64> {
     score_field(terms,mut scores,it.author,9)
     score_field(terms,mut scores,it.section,8)
     score_field(terms,mut scores,camera_text(it),8)
+    score_field(terms,mut scores,it.caption,8)
     score_field(terms,mut scores,it.note,7)
     score_field(terms,mut scores,it.source_url,5)
     score_field(terms,mut scores,board,4)

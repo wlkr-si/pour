@@ -75,7 +75,11 @@ pub fn parse(argv: Vec<str>) -> Args fails { Problem } {
     while i < argv.len() {
         let v = if argv[i] == "-o" && a.word(0) == "bundle" { "--out" } else { argv[i].clone() }
         i += 1
+        if a.word(0) == "annotate" && v.starts_with("--") && v != "--dry-run" && v != "--json" && v != "--clear" {
+            fail usage("Supply caption text or --clear")
+        }
         match v {
+            "--clear" if a.word(0) == "annotate" => a.opts.insert(v.clone(),"true"),
             "--json" => a.json = true,
             "--dry-run" => a.dry = true,
             "--yes" => a.yes = true,

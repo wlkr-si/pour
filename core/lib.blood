@@ -1,6 +1,7 @@
 namespace pour
 
 pub const VERSION: str = "0.1.0"
+pub const CAPTION_LIMIT: u64 = 2048
 
 @derive(std.Json)
 pub struct Swatch {
@@ -26,6 +27,8 @@ pub struct Item {
     pub height: u64 = 0
     @std.Json(omit_empty: true)
     pub note: str = ""
+    @std.Json(omit_empty: true)
+    pub caption: str = ""
     @std.Json(omit_empty: true)
     pub author: str = ""
     @std.Json(omit_empty: true)

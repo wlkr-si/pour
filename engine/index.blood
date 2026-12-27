@@ -38,14 +38,32 @@ priv fn index_data(path: str, list: Vec<pour.Board>, partial: bool) needs { std.
     defer bsqlite.Database.close(move db)
     let _ = db.exec("BEGIN; CREATE TABLE IF NOT EXISTS items(board TEXT,id TEXT,kind TEXT,hash TEXT,record TEXT,PRIMARY KEY(board,id)); CREATE INDEX IF NOT EXISTS kind_idx ON items(kind); CREATE INDEX IF NOT EXISTS hash_idx ON items(hash);")?
     let _ = db.exec("CREATE TABLE IF NOT EXISTS cameras(board TEXT,id TEXT,camera TEXT,PRIMARY KEY(board,id)); CREATE INDEX IF NOT EXISTS camera_idx ON cameras(camera);")?
-    if !partial { let _ = db.exec("DELETE FROM items; DELETE FROM cameras")? }
+    if !partial {
+        let _ = db.exec("CREATE TABLE IF NOT EXISTS published(board TEXT PRIMARY KEY); DELETE FROM published; DELETE FROM items; DELETE FROM cameras")?
+    }
+    let indexed = !partial || (try db.query("SELECT board FROM published LIMIT 0")).is_ok()
     for b in list {
         if partial {
             for table in ["items","cameras"] { let _ = db.exec_params("DELETE FROM $table WHERE board=?", [bsqlite.OwnedVal.text(b.slug)])? }
         }
+        if indexed {
+            if partial { let _ = db.exec_params("DELETE FROM published WHERE board=?", [bsqlite.OwnedVal.text(b.slug)])? }
+            if b.visibility == "public" && b.smart.is_none() {
+                let _ = db.exec_params("INSERT INTO published(board) VALUES(?)",[bsqlite.OwnedVal.text(b.slug)])?
+            }
+        }
         for item in flatten(b) { insert_hit(mut db, b.slug, item)? }
     }
     let _ = db.exec("COMMIT")?
+}
+
+priv fn published_slugs(root: str) -> Vec<str> needs { std.sys.Fs } fails { Problem, bsqlite.Error } {
+    let db = bsqlite.Database.open("$root/index.sqlite")?
+    defer bsqlite.Database.close(move db)
+    let rows = db.query("SELECT board FROM published ORDER BY board")?
+    let names: Vec<str> = []
+    for i in 0..rows.len() { names.push(text_column(rows,i,0)?) }
+    names
 }
 
 pub fn rebuild(root: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {

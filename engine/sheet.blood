@@ -262,6 +262,165 @@ priv fn write_png(path: str, png: [u8], exists: bool) needs { std.sys.Fs } fails
     }
 }
 
+priv struct GuideMeasure {
+    name: str
+    value: str
+    px: f64
+}
+
+priv fn guide_measure(raw: str) -> GuideMeasure {
+    let name = ""
+    let value = raw.trim()
+    if (try std.text.split_once(raw,":")) is .Ok(parts) {
+        name = pour.capitalized(parts.before.trim())
+        value = parts.after.trim()
+    }
+    let number = std.text.split_whitespace(value.replace("/"," ").replace(","," ")).get_cloned(0) ?? ""
+    let factor: f64 = 1.0
+    for unit in ["px","rem","em"] {
+        if number.ends_with(unit) {
+            factor = if unit == "px" { 1.0 } else { 16.0 }
+            number = number[0..number.len()-unit.len()].clone()
+            break
+        }
+    }
+    let n = std.num.parse_f64(number) ?? 0.0
+    GuideMeasure { name,value,px:if n > 0.0 && n < 100000.0 { n*factor } else { 0.0 } }
+}
+
+priv fn guide_rule(x: u64, y: u64, width: u64, theme: Paper) -> str {
+    let line = if theme.page == "#0B0B0C" { "#3D3D40" } else { "#C9C5BB" }
+    "<rect x=\"$x\" y=\"$y\" width=\"$width\" height=\"2\" fill=\"$line\"/>"
+}
+
+priv fn guide_colors(mut art: str, font: Map<u32,Glyph>, colors: Vec<str>, top: u64, theme: Paper) -> u64 fails { Problem } {
+    let y = top
+    let start: u64 = 0
+    while start < colors.len() {
+        let n = std.num.min(8u64,colors.len()-start)
+        let height: u64 = if colors.len() > 8 { 184 } else { 340 }
+        for i in 0..n {
+            let x = 96+2208*i/n
+            let w = 96+2208*(i+1)/n-x
+            let .Some(color) = pour.color(colors[start+i]) else { fail refused("Invalid style guide color") }
+            art.push("<rect x=\"$x\" y=\"$y\" width=\"$w\" height=\"$height\" fill=\"${color.hex}\"/>")
+            art.push(label(font,color.hex,x,y+height+60,36,w-12,theme.ink))
+        }
+        y += height+100
+        start += n
+    }
+    y
+}
+
+priv fn guide_type(mut art: str, font: Map<u32,Glyph>, style: pour.StyleGuide, top: u64, theme: Paper) -> u64 {
+    if style.type_scale.is_empty() && style.fonts.is_empty() { return top }
+    let y = top+82
+    art.push(label(font,"Typography",96,y,48,448,theme.ink))
+    let names = std.text.join(style.fonts,"   ·   ")
+    let width = std.num.min(1650u64,measure(font,names,38))
+    art.push(label(font,names,2304-width,y,38,width,theme.muted))
+    y += 36
+    for raw in style.type_scale {
+        let token = guide_measure(raw)
+        let size = if token.px == 0.0 { 64u64 } else { std.num.clamp((token.px*3.0+0.5).to_u64(),38u64,152u64) }
+        art.push(guide_rule(96,y,2208,theme))
+        let row = size+64
+        let baseline = y+row/2+12
+        art.push(label(font,"Aa Rr Gg 012345",96,y+row/2+size*3/10,size,1220,theme.ink))
+        art.push(label(font,token.name,1376,baseline,36,270,theme.ink))
+        let detail = token.value.replace("/", " / ").replace(", ", "   ·   ")
+        art.push(label(font,detail,1672,baseline,34,632,theme.muted))
+        y += row
+    }
+    y
+}
+
+priv fn guide_radii(mut art: str, font: Map<u32,Glyph>, radii: Vec<str>, y: u64, theme: Paper) -> u64 {
+    if radii.is_empty() { return 0 }
+    art.push(label(font,"Corner radii",96,y,48,1024,theme.ink))
+    art.push(guide_rule(96,y+36,1024,theme))
+    let cols = std.num.min(4u64,radii.len())
+    let step = 1056/cols
+    for i in 0..radii.len() {
+        let token = guide_measure(radii[i])
+        let x = 96+(i%cols)*step
+        let top = y+84+(i/cols)*322
+        let radius = std.num.min((token.px*4.0+0.5).to_u64(),100u64)
+        art.push("<rect x=\"$x\" y=\"$top\" width=\"${step-32}\" height=\"200\" rx=\"$radius\" fill=\"${theme.ink}\"/>")
+        let text = if token.name.is_empty() { token.value.clone() } else { "${token.name}   ·   ${token.value}" }
+        art.push(label(font,text,x,top+260,34,step-32,theme.muted))
+    }
+    36+322*((radii.len()+cols-1)/cols)
+}
+
+priv fn guide_spacing(mut art: str, font: Map<u32,Glyph>, spacing: Vec<str>, y: u64, theme: Paper) -> u64 {
+    if spacing.is_empty() { return 0 }
+    art.push(label(font,"Spacing",1248,y,48,1056,theme.ink))
+    art.push(guide_rule(1248,y+36,1056,theme))
+    let tokens = [guide_measure(s) for s in spacing]
+    let largest = 0.0
+    for t in tokens { largest = std.num.max(largest,t.px) }
+    for i in 0..tokens.len() {
+        let t = tokens[i]
+        let baseline = y+112+50*i
+        art.push(label(font,t.name,1248,baseline,32,216,theme.ink))
+        art.push(label(font,t.value,1480,baseline,32,180,theme.muted))
+        if t.px > 0.0 {
+            let width = std.num.max(1u64,(608.0*t.px/largest+0.5).to_u64())
+            art.push("<rect x=\"1696\" y=\"${baseline-20}\" width=\"$width\" height=\"18\" fill=\"${theme.ink}\"/>")
+        }
+    }
+    74+50*tokens.len()
+}
+
+priv fn styleguide_sheet(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let path = a.get("out")
+    if a.words.len() != 3 || !std.text.ascii_lower_str(path).ends_with(".png") || !a.steps.is_empty() || a.yes || a.opts.keys_view().any({ key => key != "--out" && key != "--theme" && key != "--replace" }) {
+        fail usage("Use styleguide sheet BOARD --out FILE.png [--theme dark|light] [--replace]")
+    }
+    let theme = paper_theme(a)?
+    let exists = present(path,false)?
+    if exists && !a.opts.contains("--replace") { fail refused("Use --replace to overwrite a sheet") }
+    let b = view_board(root,a.word(2))?
+    let font = lettering()?
+    let title = if b.title.is_empty() { b.slug.clone() } else { b.title.clone() }
+    let art = label(font,title,96,168,title_size(font,title,1840),1840,theme.ink)
+    let square = if theme.page == "#0B0B0C" { "#F7F6F3" } else { "#0B0B0C" }
+    art.push("<g transform=\"translate(2070 92) scale(1.4)\"><path fill=\"$square\" d=\"M16 0h24v32H15V1h1z\"/><path fill=\"#98904A\" d=\"M16 0v56H0V16A16 16 0 0 1 16 0z\"/></g>")
+    art.push(label(font,"Pour",2146,168,76,158,theme.ink))
+    let count: u64 = 0
+    let y: u64 = 250
+    for it in b.items {
+        if it.kind != "styleguide" { continue }
+        let .Some(style) = it.styleguide else { fail refused("Missing style guide tokens") }
+        if style.colors.len()+style.type_scale.len()+style.radii.len()+style.spacing.len()+style.fonts.len() > 512 { fail refused("Too many tokens for one poster") }
+        if count > 0 {
+            art.push(guide_rule(96,y,2208,theme))
+            y += 100
+        }
+        let name = if it.title.is_empty() { "Style guide" } else { it.title.clone() }
+        art.push(label(font,name,96,y,48,2208,theme.muted))
+        y = guide_colors(mut art,font,style.colors,y+66,theme)?
+        y = guide_type(mut art,font,style,y,theme)
+        if !style.radii.is_empty() || !style.spacing.is_empty() {
+            y += 84
+            let left = guide_radii(mut art,font,style.radii,y,theme)
+            let right = guide_spacing(mut art,font,style.spacing,y,theme)
+            y += std.num.max(left,right)
+        }
+        count += 1
+        y += 80
+        if y > 16000 { fail refused("Poster too tall. Choose a smaller board.") }
+    }
+    if count == 0 { fail refused("Choose a board with a saved style guide") }
+    if !a.dry {
+        let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"2400\" height=\"$y\"><rect width=\"2400\" height=\"$y\" fill=\"${theme.page}\"/>$art</svg>"
+        let png = image.png_encode(rendered(svg)?) ?? { fail failed("Cannot encode style guide poster") }
+        write_png(path,png,exists)?
+    }
+    "{\"changed\":true,\"dry_run\":${a.dry},\"file\":${std.json.encode(path)},\"width\":2400,\"height\":$y,\"items\":$count}"
+}
+
 priv fn hundredths(value: f64) -> str {
     let n = (value*100.0+0.5).to_u64()
     "${n/100}.${(n/10)%10}${n%10}"

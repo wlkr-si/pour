@@ -23,13 +23,15 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"rename_section",description:"Rename an item section across regular boards. Preview with dry_run.",required:["old","new"],optional:["board","dry_run"] },
         Tool { name:"cluster_board",description:"Group visual saves deterministically by color or visual hash. Choose 3–6 groups (default 4). Preview apply_sections with dry_run. Replace includes previously named sections.",required:["board"],optional:["groups","by","apply_sections","replace","dry_run"] },
         Tool { name:"related_boards",description:"Rank local boards by palette, tags and visual similarity. Optionally include cached followed boards and limit the result count.",required:["board"],optional:["include_following","limit"] },
-        Tool { name:"library_stats",description:"Summarize regular boards or one board. Optionally export a light or dark 1600×900 taste card PNG with creator, top tags and source domains.",optional:["board","out","theme","replace","dry_run"] },
+        Tool { name:"library_stats",description:"Summarize regular boards or one board. Set public to preview only published data without storage or snapshots. Optionally export a light or dark 1600×900 taste card PNG with creator, top tags and source domains.",optional:["board","public","out","theme","replace","dry_run"] },
         Tool { name:"color_harmony",description:"Build an OkLCh harmony from a #rrggbb source or board slug and find three close visual saves per color. Choose complementary (default), analogous, triadic, split or ramp. Limit matches with board.",required:["source"],optional:["scheme","board"] },
         Tool { name:"extract_palette",description:"Get 5–8 OkLab swatches, mood, contrast and ink for a board slug or image path. Optionally render a light or dark 1600×900 PNG.",required:["source"],optional:["count","theme","out","replace","dry_run"] },
         Tool { name:"tag_items",description:"Apply action add or remove to comma-separated ids and tags.",required:["action","board","ids","tags"],optional:["dry_run"] },
+        Tool { name:"annotate_save",description:"Record why a reference was saved. Supply text (1–2048 bytes) or set clear to true. Captions on public boards are public.",required:["board","item_id"],optional:["text","clear","dry_run"] },
         Tool { name:"move_item",description:"Move an item, clearing source cover and flow links. Preview first.",required:["item_id","from","to"],optional:["section","dry_run"] },
         Tool { name:"search_saves",description:"Rank references by all query terms, including typos. Filter by camera, portrait, landscape or square orientation, and limit the result count.",optional:["query","color","board","tag","kind","section","mood","sort","orientation","camera","min_width","limit"] },
         Tool { name:"export_sheet",description:"Render a 2400px board PNG. Choose light or dark, 3–5 columns and optional palette. Preview with dry_run.",required:["board","out"],optional:["theme","cols","palette","replace","dry_run"] },
+        Tool { name:"export_styleguide_sheet",description:"Export a board’s style guides as a 2400px PNG specimen of colors, typography, corner radii and spacing. Choose light or dark.",required:["board","out"],optional:["theme","replace","dry_run"] },
         Tool { name:"export_flow_sheet",description:"Render a 2400px storyboard PNG with numbered screens and palette. Use a flow slug and 3–5 columns.",required:["board","flow","out"],optional:["theme","cols","replace","dry_run"] },
         Tool { name:"create_snapshot",description:"Save a board snapshot under a unique slug of up to 64 characters.",required:["board","name"],optional:["note","replace","dry_run"] },
         Tool { name:"list_snapshots",description:"List a board's snapshots in name order.",required:["board"] },
@@ -40,11 +42,11 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"search_visual",description:"Find local references by text or a similar item_id. Filter by board, tag or kind (save, note, flow, styleguide), mood or section.",optional:["query","item_id","board","tag","kind","section","mood","sort"] },
         Tool { name:"search_by_color",description:"Find local references closest to all comma-separated hex colors in OkLab.",required:["color"],optional:["board","tag","kind","section","mood","sort"] },
         Tool { name:"get_flow",description:"Read a board's ordered screen IDs, names, captions and interactions.",required:["board","slug"] },
-        Tool { name:"save_item",description:"Save a trusted file path or HTTP(S) URL into a board. Use comma-separated tags and optional kind styleguide.",required:["source","board"],optional:["title","source_url","tags","kind","section","dry_run"] },
+        Tool { name:"save_item",description:"Save a trusted file path or HTTP(S) URL into a board. Use comma-separated tags and optional kind styleguide.",required:["source","board"],optional:["title","caption","source_url","tags","kind","section","dry_run"] },
         Tool { name:"crawl_flow",description:"Capture up to 12 same-origin screens and a merged style guide. Use comma-separated paths for routes.",required:["url","board","flow"],optional:["routes","pages","mobile","dry_run"] },
         Tool { name:"diff_boards",description:"Compare local or cached @handle/board references. Supply out for a 2400px PNG poster in light or dark.",required:["board_a","board_b"],optional:["out","theme","replace","dry_run"] },
         Tool { name:"clip_url",description:"Capture a public page with isolated headless Chromium. Optionally extract computed styles or append a flow step.",required:["url","board"],optional:["title","tags","section","flow","styleguide","headless","dry_run"] },
-        Tool { name:"save_note",description:"Save a quote or typography note on a board.",required:["text","board"],optional:["author","source_url","tags","section","dry_run"] },
+        Tool { name:"save_note",description:"Save a quote or typography note on a board.",required:["text","board"],optional:["author","caption","source_url","tags","section","dry_run"] },
         Tool { name:"board_cover",description:"Select a picture or note as a board cover.",required:["board","item_id"],optional:["dry_run"] },
         Tool { name:"follow_node",description:"Cache public boards from a URL or @handle. Enable mirror to retain verified originals offline.",required:["node"],optional:["mirror","dry_run"] },
         Tool { name:"sync_peers",description:"Refresh followed boards. Enable mirror to download and verify all originals.",optional:["mirror","dry_run"] },
@@ -57,7 +59,7 @@ priv fn tools() -> Vec<Tool> {
 }
 
 priv fn boolean_arg(key: str) -> bool {
-    ["apply_sections","include_following","dry_run","all","styleguide","headless","mobile","fix","palette","replace","mirror"].any({ k => k == key })
+    ["clear","public","apply_sections","include_following","dry_run","all","styleguide","headless","mobile","fix","palette","replace","mirror"].any({ k => k == key })
 }
 
 priv fn integer_arg(key: str) -> bool {
@@ -138,9 +140,15 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
             if a.get("action") != "add" && a.get("action") != "remove" { fail pour.engine.usage("Use add or remove") }
             ["tag",a.get("action"),a.get("board"),a.get("ids")]
         },
+        "annotate_save" => {
+            let args = ["annotate",a.opts.remove("--board") ?? "",a.opts.remove("--item-id") ?? ""]
+            if a.opts.remove("--text") is .Some(text) { args.push(text) }
+            args
+        },
         "move_item" => ["move",a.get("item-id")],
         "search_saves" => ["search",a.get("query")],
         "export_sheet" => ["sheet",a.get("board")],
+        "export_styleguide_sheet" => ["styleguide","sheet",a.opts.remove("--board") ?? ""],
         "export_flow_sheet" => ["flow","sheet",a.get("board"),a.get("flow")],
         "create_snapshot" => ["snapshot","create",a.get("board"),a.get("name")],
         "list_snapshots" => ["snapshot","list",a.get("board")],

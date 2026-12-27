@@ -110,6 +110,14 @@ pub fn design(b: Board, t: Tokens) -> str {
     if !families.is_empty() || !sizes.is_empty() {
         text.push("\n## Typography\n\nCheck the captured type sizes and families against the source before pairing them. The samples are independent.\n")
     }
+    if b.items.any({ it => !it.caption.is_empty() }) {
+        text.push("\n## References\n\n")
+        for it in b.items {
+            if it.caption.is_empty() { continue }
+            let title = if it.title.trim().is_empty() { label(it.id) } else { "${label(it.title)} (${label(it.id)})" }
+            text.push("- $title — ${label(it.caption)}\n")
+        }
+    }
     if b.flows.any({ f => !f.steps.is_empty() }) {
         text.push("\n## Layout\n")
         for flow in b.flows {
@@ -134,6 +142,8 @@ pub fn design(b: Board, t: Tokens) -> str {
 pub struct ReferenceOrigin {
     pub id: str
     pub section: str
+    @std.Json(omit_empty: true)
+    pub caption: str = ""
     @std.Json(omit_empty: true)
     pub source_url: str = ""
     @std.Json(omit_empty: true)
@@ -164,7 +174,7 @@ pub fn combined_pack(boards: Vec<Board>) -> CombinedPack {
         let src = PackSource { slug:b.slug.clone(),title:b.title.clone() }
         for tag in b.tags { if !out.board.tags.contains(tag) { out.board.tags.push(tag.clone()) } }
         for it in b.items {
-            src.items.push(ReferenceOrigin { id:it.id.clone(),section:it.section.clone(),source_url:it.source_url.clone(),source:it.source.clone() })
+            src.items.push(ReferenceOrigin { id:it.id.clone(),section:it.section.clone(),caption:it.caption.clone(),source_url:it.source_url.clone(),source:it.source.clone() })
             if seen.lookup(it.hash) is .Some(i) {
                 for tag in it.tags {
                     if !out.board.items[i].tags.contains(tag) { out.board.items[i].tags.push(tag.clone()) }
@@ -196,6 +206,7 @@ pub fn combined_pack(boards: Vec<Board>) -> CombinedPack {
 
 pub fn pack_sources(sources: Vec<PackSource>) -> str {
     let text = "\n## Source boards\n"
+    let seen: Set<str> = Set.new()
     for src in sources {
         let sections: Vec<str> = []
         for it in src.items {
@@ -203,6 +214,11 @@ pub fn pack_sources(sources: Vec<PackSource>) -> str {
         }
         text.push("\n- ${label(src.title)} (${src.slug})")
         if !sections.is_empty() { text.push(" — ${label(std.text.join(sections,", "))}") }
+        for it in src.items {
+            if !seen.insert(it.id.clone()) && !it.caption.is_empty() {
+                text.push("\n  - ${label(it.id)} — ${label(it.caption)}")
+            }
+        }
     }
     text.push("\n")
     text

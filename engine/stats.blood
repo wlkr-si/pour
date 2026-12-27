@@ -140,21 +140,22 @@ priv fn summarize_items(mut data: LibraryStats, items: Vec<pour.Item>) {
     for domain in pour.ranked_names(domains,5) { data.top_domains.push(DomainCount { domain:domain.clone(),count:domains.lookup(domain) ?? 0 }) }
 }
 
-priv fn stats_command(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
-    if a.words.len() != 1 || !a.steps.is_empty() || a.opts.keys_view().any({ k => k != "--board" && k != "--theme" && k != "--out" && k != "--replace" }) {
-        fail usage("Use stats [--board SLUG] [--out FILE.png] [--theme dark|light] [--replace]")
+priv fn stats_public(list: Vec<pour.Board>) -> LibraryStats fails { Problem } {
+    let data = LibraryStats {}
+    let items: Vec<pour.Item> = []
+    for b in list {
+        if b.visibility != "public" || b.smart.is_some() { continue }
+        data.counts.boards += 1
+        data.counts.flows += b.flows.len()
+        items.append_move(b.items.clone())
     }
-    let path = a.get("out")
-    let output = a.opts.contains("--out")
-    if output && !std.text.ascii_lower_str(path).ends_with(".png") { fail usage("Choose a PNG destination") }
-    if !output && a.opts.contains("--replace") { fail usage("Use --replace with --out") }
-    let theme = paper_theme(a)?
-    let exists = output && present(path,false)?
-    if exists && !a.opts.contains("--replace") { fail refused("Use --replace to overwrite the PNG") }
-    let scoped = a.opts.contains("--board")
-    let list = taxonomy_boards(root,a)?
-    if scoped && list.is_empty() { fail refused("Choose a regular board for stats") }
-    let data = LibraryStats { changed:output,dry_run:a.dry }
+    if data.counts.boards == 0 { fail missing("No public boards") }
+    summarize_items(mut data,items)
+    data
+}
+
+priv fn stats_local(root: str, list: Vec<pour.Board>, scoped: bool) -> LibraryStats needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let data = LibraryStats {}
     let items: Vec<pour.Item> = []
     for b in list {
         data.counts.boards += 1
@@ -164,6 +165,30 @@ priv fn stats_command(root: str, a: Args) -> str needs { std.sys.Fs } fails { Pr
     }
     data.bytes = storage_bytes(root,items,scoped)?
     summarize_items(mut data,items)
+    data
+}
+
+priv fn stats_command(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if a.words.len() != 1 || !a.steps.is_empty() || a.opts.keys_view().any({ k => k != "--public" && k != "--board" && k != "--theme" && k != "--out" && k != "--replace" }) {
+        fail usage("Use stats [--public] [--board SLUG] [--out FILE.png] [--theme dark|light] [--replace]")
+    }
+    let path = a.get("out")
+    let output = a.opts.contains("--out")
+    if output && !std.text.ascii_lower_str(path).ends_with(".png") { fail usage("Choose a PNG destination") }
+    if !output && a.opts.contains("--replace") { fail usage("Use --replace with --out") }
+    let theme = paper_theme(a)?
+    let exists = output && present(path,false)?
+    if exists && !a.opts.contains("--replace") { fail refused("Use --replace to overwrite the PNG") }
+    let scoped = a.opts.contains("--board")
+    let public = a.opts.contains("--public")
+    let list = if public {
+        let slug = if scoped { valid(a.get("board"))? } else { "" }
+        [b.clone() for b in public_boards(root)? if !scoped || b.slug == slug]
+    } else { taxonomy_boards(root,a)? }
+    if !public && scoped && list.is_empty() { fail refused("Choose a regular board for stats") }
+    let data = if public { stats_public(list)? } else { stats_local(root,list,scoped)? }
+    data.changed = output
+    data.dry_run = a.dry
     if output {
         data.file = path.clone()
         data.width = .Some(1600)

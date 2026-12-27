@@ -47,6 +47,7 @@ priv fn validate_local(b: pour.Board) fails { Problem } {
     let ids: Map<str,str> = Map.new()
     for it in b.items {
         check_hash(it.hash)?
+        if it.caption.len() > pour.CAPTION_LIMIT { fail refused("Item caption exceeds 2048 bytes") }
         if it.id != pour.short(it.hash) || ids.contains(it.id) { fail refused("Duplicate or inconsistent item ID") }
         let _ = extension(it.mime)?
         if it.kind != "styleguide" && (it.palette.len() > 32 || it.styleguide.is_some()) { fail refused("Invalid visual metadata") }

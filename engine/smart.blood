@@ -55,7 +55,7 @@ priv fn matches(filter: Filter, slug: str, it: pour.Item) -> Option<f64> {
     if !s.section.is_empty() && s.section != it.section { return .None }
     if !s.tag.is_empty() && !it.tags.contains(s.tag) { return .None }
     if !s.mood.is_empty() && !pour.matches_mood(it.palette,s.mood) { return .None }
-    if !s.query.is_empty() && !std.text.ascii_lower_str("${it.title} ${it.note} ${it.author} ${it.section} ${it.source_url} ${std.text.join(it.tags, " ")} $slug ${it.id}").contains(s.query) { return .None }
+    if !s.query.is_empty() && !std.text.ascii_lower_str("${it.title} ${it.note} ${it.caption} ${it.author} ${it.section} ${it.source_url} ${std.text.join(it.tags, " ")} $slug ${it.id}").contains(s.query) { return .None }
     if filter.colors.is_empty() { return .Some(0.0) }
     let distance = 0.0
     for color in filter.colors {

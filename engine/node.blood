@@ -13,8 +13,34 @@ pub fn escape(s: str) -> str {
     s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&#39;")
 }
 
+@derive(std.Json)
+priv struct Publication { visibility: str = "private" }
+
+priv fn legacy_public_slugs(root: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let names: Vec<str> = []
+    for entry in std.sys.Fs.list("$root/boards")? {
+        if !(entry.kind is .Dir) || !pour.slug(entry.name) { continue }
+        let path = "$root/boards/${entry.name}/board.json"
+        if !(present(path,false) ?? false) { continue }
+        let raw = std.sys.Fs.read_text(path) ?? { continue }
+        let header = std.json.decode<Publication>(raw) ?? { continue }
+        if header.visibility == "public" { names.push(entry.name.clone()) }
+    }
+    names.sort()
+    names
+}
+
 pub fn public_boards(root: str) -> Vec<pour.Board> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
-    [b.clone() for b in boards(root)? if b.visibility == "public"]
+    let names = if present("$root/index.sqlite",false)? && !present("$root/.dirty",false)? {
+        published_slugs(root) ?? legacy_public_slugs(root)?
+    } else { legacy_public_slugs(root)? }
+    let list: Vec<pour.Board> = []
+    for slug in names {
+        if !pour.slug(slug) || !(present("$root/boards/$slug",true) ?? false) || !(present("$root/boards/$slug/board.json",false) ?? false) { continue }
+        let b = stored_board(root,slug) ?? { continue }
+        if b.visibility == "public" && b.smart.is_none() { list.push(b) }
+    }
+    list
 }
 
 priv fn design_boards(root: str, list: Vec<pour.Board>) -> Vec<str> needs { std.sys.Fs } {
@@ -131,6 +157,9 @@ pub fn export_site(root: str, a: Args) -> str needs { World } fails { Problem, s
         put("$dir/feed.xml",atom_feed(m,list))?
         put_bytes("$dir/og.png",card_png(root,m,source,true)?)?
         put("$dir/index.html",page(m,list,"")?)?
+        if m.sheets == .Some(true) && !list.is_empty() {
+            put_bytes("$dir/taste.png",taste_card(stats_public(list)?,m.display_name,m.handle,Paper {})?)?
+        }
         for i in 0..list.len() {
             let b = list[i]
             let target = "$dir/boards/${b.slug}"
@@ -138,7 +167,10 @@ pub fn export_site(root: str, a: Args) -> str needs { World } fails { Problem, s
             std.sys.Fs.make_dir_all("$dir/b/${b.slug}")?
             put("$target/board.json",std.json.encode(b))?
             put_bytes("$dir/b/${b.slug}/og.png",card_png(root,m,[source[i].clone()],false)?)?
-            if m.sheets == .Some(true) { put_bytes("$dir/b/${b.slug}/sheet.png",contact_sheet(root,source[i])?)? }
+            if m.sheets == .Some(true) {
+                put_bytes("$dir/b/${b.slug}/sheet.png",contact_sheet(root,source[i])?)?
+                put_bytes("$dir/b/${b.slug}/taste.png",taste_card(stats_public([b.clone()])?,b.title,m.handle,Paper {})?)?
+            }
             put("$dir/b/${b.slug}/index.html",page(m,list,b.slug)?)?
             let design = "$root/boards/${b.slug}/design.md"
             if designs.contains(b.slug) { put("$target/design.md",read(design)?)? }
@@ -215,12 +247,18 @@ priv fn embed_response(m: pour.NodeManifest, list: Vec<pour.Board>, req: http.Re
     fail missing("Unknown public board")
 }
 
+priv fn taste_response(list: Vec<pour.Board>, title: str, handle: str) -> http.Response fails { Problem } {
+    let bytes = taste_card(stats_public(list)?,title,handle,Paper {})?
+    http.Response.bytes(200,bytes).with_content_type("image/png").with_header("Cache-Control","no-store")
+}
+
 priv fn serve_node(root: str, path: str, req: http.Request, port: u64) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
     for name in ASSETS { if path == "/$name" { return asset(name)? } }
     let list = public_boards(root)?
     let m = manifest(root,list)?
     m.sheets = .Some(true)
     if path == "/feed.xml" { return http.Response.text(200,atom_feed(m,list)).with_content_type("application/atom+xml; charset=utf-8") }
+    if path == "/taste.png" { return taste_response(list,m.display_name,m.handle)? }
     if path == "/og.png" { return http.Response.bytes(200,card_png(root,m,list,true)?).with_content_type("image/png") }
     if path == "/.well-known/pour.json" || path == "/profile.json" {
         m.design_boards = .Some(design_boards(root,list))
@@ -232,6 +270,7 @@ priv fn serve_node(root: str, path: str, req: http.Request, port: u64) -> http.R
     if path == "/" || path == "/index.html" { return http.Response.text(200,page(m,list,"")?).with_content_type("text/html; charset=utf-8") }
     for b in list {
         let slug = b.slug.clone()
+        if path == "/b/$slug/taste.png" { return taste_response([b.clone()],b.title,m.handle)? }
         if path == "/b/$slug/og.png" { return http.Response.bytes(200,card_png(root,m,[b.clone()],false)?).with_content_type("image/png") }
         if path == "/b/$slug/sheet.png" { return http.Response.bytes(200,contact_sheet(root,b)?).with_content_type("image/png") }
         if path == "/b/$slug" || path == "/b/$slug/" || path == "/b/$slug/index.html" {
