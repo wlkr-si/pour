@@ -19,33 +19,38 @@ jq -r '.boards[] as $board | $board.items[] |
   [$board.handle, $board.slug, $board.node_url, .id, .hash, .title] | @tsv' "$work/matches.json"
 ```
 
-Choose the picture called **Claim a handle**. This preview uses the source ID and hash returned by the registry and only runs when the title identifies one match.
+Open **Claim a handle** on [@mono’s site](https://mono.pour.sh/b/mobile-onboarding-flow/?item=4cb49e28a71590bd) and review the picture and credit. Use the exact site and handle you trust. The example reads the hash when the listing has one result for that site, handle, board and picture ID.
 
 ```sh
-unset ref hash
-if hit=$(jq -ce '
-  [.boards[] as $board | $board.items[]
-   | select(.title == "Claim a handle")
-   | {ref: ("@" + $board.handle + "/" + $board.slug + "/" + .id), hash}]
-  | select(length == 1) | .[0]
+origin=https://mono.pour.sh
+handle=mono
+board=mobile-onboarding-flow
+id=4cb49e28a71590bd
+ref="$origin/b/$board/$id"
+unset hash
+if hash=$(jq -er --arg site "$origin" --arg handle "$handle" --arg board "$board" --arg id "$id" '
+  [.boards[]
+   | select(.node_url == $site and .handle == $handle and .slug == $board)
+   | .items[] | select(.id == $id)]
+  | select(length == 1) | .[0].hash
 ' "$work/matches.json"); then
-  ref=$(printf '%s\n' "$hit" | jq -er '.ref')
-  hash=$(printf '%s\n' "$hit" | jq -er '.hash')
-  pour repour "$ref" --hash "$hash" --require-private --dry-run --json
+  pour repour "$ref" --handle "$handle" --hash "$hash" --require-private --dry-run --json
 fi
 ```
 
-Match the preview’s top-level `source` to the selected creator, site, board and item ID. If several titles match, refine the query or narrow the selection to the creator and board you want. Once the preview confirms the source and private destination, run the same repour without `--dry-run`.
+Match the preview’s top-level `source` to the reviewed creator, site, board and item ID. If the match is missing or the site has moved, review the current source before continuing. Once the preview confirms the source and private destination, use the same address, handle and hash to save.
 
 ```sh
-pour repour "${ref:?Choose one result first}" --hash "${hash:?Choose one result first}" --require-private --json
+pour repour "$ref" --handle "$handle" --hash "${hash:?Review one picture first}" --require-private --json
 pour following --status --json
 pour search "claim a handle" --board inbox --json
 ```
 
-Check the returned `source` again. `changed: false` means the copy was already in Inbox. Use `--into SLUG` in both commands for an existing private board. Following stays as it was and the saved picture works offline. A changed hash is refused. See the [CLI reference](cli.md#networking-and-registry) to pin the exact site address.
+Check the returned `source` again. `changed: false` means the copy was already in Inbox. Use `--into SLUG` in both commands for an existing private board. The saved picture works offline with its source credit. A changed hash is refused.
 
-Over MCP, call `discover_public` with `{"query":"claim a handle"}`. Pass the selected reference and hash to `repour` with `require_private: true` and preview with `dry_run: true`. Check `structuredContent.source` on preview and apply. The [agent guide](https://pour.sh/docs/agents.html#public-search) has both tool argument objects.
+If you already follow the creator in this library, you can start with `pour following --recent --json` while offline. Each result gives the cached site, handle, board slug, and the picture’s ID and hash. Go online to review the picture from the trusted site and preview the same pinned repour. Keeping a picture needs no follow.
+
+Over MCP, start with `discover_public` or `following_recent`. Pass the trusted item URL as `ref` to `repour` with `handle`, `hash` and `require_private: true`. Preview with `dry_run: true` and check `structuredContent.source` on preview and apply. The [agent guide](https://pour.sh/docs/agents.html#public-search) has the arguments.
 
 ## Keep and share one public flow
 

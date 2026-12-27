@@ -14,4 +14,8 @@ On 2026-12-27 the [0.4.0 release](https://github.com/wlkr-si/pour/releases/tag/v
 
 That led to [#167](https://github.com/wlkr-si/pour/issues/167). A visitor can keep the author’s sequence and labels, or arrange their own screenshots into a flow on the Mac. People who just want to share a selection can take a single illustrated file from Saved. The file opens offline and includes credits.
 
+In [0.5.0](https://github.com/wlkr-si/pour/releases/tag/v0.5.0) a visitor kept all five screens from First run, opened an illustrated brief offline and brought the originals into a private Mac board. A second import left the library unchanged.
+
+The next visit raised a different question. What did the people I follow add since I was here? [#176](https://github.com/wlkr-si/pour/issues/176) puts the newest pictures first in Following, even when a board’s cover stays the same. The browser reads public boards at the sites you chose. On the Mac you can look through the local copies offline and choose when to sync.
+
 See the [original product spec](../docs/spec.md) and [decision log](log.md).

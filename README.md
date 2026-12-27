@@ -10,6 +10,8 @@ Search [Van Gogh chair](https://pour.sh/discover?q=Van%20Gogh%20chair) in Discov
 
 On an Apple silicon Mac running macOS 15 or later, unzip Pour, move it to Applications, and open it. Drop images on the Wall to review and save them to a private board. Choose **New flow** after saving to start with the screens in review order. The library works offline without an account. **Discover** lets you review and keep public flows, pictures and boards with their source credits.
 
+[Following](https://pour.sh/discover?view=following) shows the newest 24 pictures it finds on already-listed public boards from the sites you follow in this browser. Open a picture or visit its board. Review any site move before following the new address. On Mac, Following reads your private cache. Choose **Sync** to check for new pictures. Follows are kept separately in each browser and Mac library.
+
 To bring one browser board to the Mac, open it in Saved and choose **Share board → Download JSON**. To take all your boards, choose **Export JSON** on the Saved overview. Drop the file on the Wall or choose **⌘K → Import from web**. Review the boards, then choose **Import to private boards**. Pour retrieves the originals from their public sites. If Saved offers numbered parts, download and import each in order. Keep the files to retry unavailable items. Your follows stay in the browser.
 
 ## Give an agent something to look at
@@ -36,18 +38,17 @@ curl -fsSL https://pour.sh/install | sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Find one signup screen and make a private copy with its source. You can do this without following the creator.
+Find one signup screen and preview a private copy from @mono’s site. Check the picture, source and Inbox, then repeat the repour without `--dry-run` to keep the picture with its credit.
 
 ```sh
 pour init
 pour discover --items "claim a handle" --json
-pour repour @mono/mobile-onboarding-flow/4cb49e28a71590bd \
+pour repour https://mono.pour.sh/b/mobile-onboarding-flow/4cb49e28a71590bd --handle mono \
   --hash 4cb49e28a71590bd28c96f3b4b470fa0298058ac17d3abd585b4c01756c8294e \
-  --require-private --json
-pour board show inbox --json
+  --require-private --dry-run --json
 ```
 
-Use `pour save ./reference.png` with a local image of your own. The default library is `~/.pour`. Set `POUR_HOME` to keep a separate library. Use `pour describe --json` for the command contract or [read the CLI and MCP guide](docs/cli.md).
+Use `pour following --recent --json` to read recent pictures from your followed cache offline or `pour save ./reference.png` to keep a local image of your own. The default library is `~/.pour`. Set `POUR_HOME` to keep a separate library. Use `pour describe --json` for the command contract or [read the CLI and MCP guide](docs/cli.md).
 
 ## Build and verify
 

@@ -307,7 +307,7 @@ pour export --static DIRECTORY [--board SLUG] [--strip-exif] [--with-sheets] [--
 pour follow HANDLE_DOMAIN_OR_URL [--mirror] [--registry URL] [--handle NAME]
 pour starter-pack create --out FILE.json --title TEXT [--description TEXT] [--handles CSV] [--replace] [--dry-run]
 pour starter-pack follow FILE.json [--mirror] [--dry-run]
-pour following [--status]
+pour following [--status | --recent [--limit N]]
 pour sync [--mirror]
 pour verify-node HANDLE_DOMAIN_OR_URL [--registry URL]
 pour public-flows BOARD_REF [--registry URL] [--handle NAME] [--cache --flow SLUG --flow-revision HEX [--dry-run]]
@@ -337,6 +337,8 @@ Discovery and handle lookups use `https://pour.sh` by default. Set `POUR_REGISTR
 For a trusted creator URL, `follow ORIGIN --handle NAME` and `repour BOARD_OR_ITEM_URL --handle NAME` check the handle reported by that node. Direct root origins work without the registry. Use an `@handle` and `--registry URL` to require a fresh registry lookup. For a creator hosted at `REGISTRY/nodes/NAME`, use `@NAME` or pair the URL with `--handle NAME`. Pour checks that the configured registry still lists that exact address as verified.
 
 `follow` caches public boards and previews. `sync` refreshes them, and `--mirror` also keeps verified original media offline. `following` returns `boards`, or `peers` with `--status`. `verify-node` audits a live node.
+
+`pour following --recent --json` reads individual public visual saves from the local follow cache, newest first, without a network request. The default is 24. Use `--limit` for 1–100. The response has `changed: false`, `dry_run: false`, `items` and `truncated`. Each row has `handle`, `node_url`, `board_slug`, `board_title` and the [public `Item`](protocol.md#item) under `item`, including its `id`, `hash` and `created_at`. `truncated: true` means more saves matched than fit in the response. Run `pour sync` when you want to refresh the cache.
 
 `repour @handle/board[/item]` copies a public board or item. Use `@handle/board/ID` with `--hash HASH --require-private` to keep just one public picture without following its creator. The ID is 16 lowercase hexadecimal characters and the hash is 64. The hash checks that the current public item still matches the selected picture. An `@handle` repour with `--hash` or `--registry` resolves the current verified site. Other `@handle` repours can use the followed site.
 
@@ -455,7 +457,7 @@ Supported command groups are `version`, `status`, `history`, `trash list`, `prof
 pour mcp
 ```
 
-Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same 75 tools as `pour describe --json` under `mcp.tools`.
+Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same 76 tools as `pour describe --json` under `mcp.tools`.
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"library_history","arguments":{"board":"studio","limit":10}}}
@@ -536,6 +538,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `gro
 | `follow_node` | `node` | `registry`, `mirror`, `dry_run` | Cache public boards from a URL or @handle. Enable mirror to retain verified originals offline. |
 | `sync_peers` | — | `mirror`, `dry_run` | Refresh followed boards. Enable mirror to download and verify all originals. |
 | `following_status` | — | — | Read peer sync times, errors and offline media counts. |
+| `following_recent` | — | `limit` | Read recent public visual saves from the local follow cache. Uses the `following --recent --json` response in `structuredContent`. |
 | `verify_node` | `node` | `registry` | Audit a live node or @handle including public boards, feed, PNG and sampled media. |
 | `discover_public` | `query` | — | Find public pictures through the server’s configured registry. Read `boards[].items` for the actual IDs and hashes. |
 | `public_flows` | `reference` | `registry`, `handle` | List public flows with ordered steps, media hashes and revisions. Pass `handle` for a direct board URL. |

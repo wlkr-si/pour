@@ -85,9 +85,12 @@ pour search Inter --kind styleguide --json</code></pre>
       <h3 id="public-search">Find and privately save a public picture</h3>
       <p>Call <code>discover_public</code> with these arguments. It sends the query to the public registry configured for the MCP server. Use <code>search_saves</code> for your offline local library, including private saves.</p>
       <pre id="discover-public-args"><code>{"query":"claim a handle"}</code></pre>
-      <p>In <code>structuredContent.boards</code>, find the picture called <strong>Claim a handle</strong> inside a board’s <code>items</code>. Use that board’s <code>handle</code> and <code>slug</code> and the picture’s actual <code>id</code> and <code>hash</code> in <code>repour</code>.</p>
-      <pre id="repour-args"><code>{"ref":"@HANDLE/SLUG/ID","hash":"HASH","require_private":true,"dry_run":true}</code></pre>
-      <p>Compare the preview’s <code>structuredContent.source</code> with the chosen creator, site, board and picture. <code>board.items</code> is the destination’s item count. Remove <code>dry_run</code> to save and check <code>source</code> again. <code>changed: false</code> means the copy was already there. Omit <code>into</code> for private Inbox or name an existing private board. The copy works offline and repour leaves Following as it was.</p>
+      <p>Find <strong>Claim a handle</strong> in the board’s <code>items</code> under <code>structuredContent.boards</code>. You can also pick a picture from <a href="#following-recent">the local Following cache</a>. Review the picture at the creator’s trusted site. Use that exact site, the board slug and the picture’s ID in <code>ref</code>, along with the reviewed handle and hash.</p>
+      <pre id="repour-args"><code>{"ref":"https://TRUSTED-SITE/b/SLUG/ID","handle":"HANDLE","hash":"HASH","require_private":true,"dry_run":true}</code></pre>
+      <p>Compare the preview’s <code>structuredContent.source</code> with the chosen creator, site, board and picture. <code>board.items</code> is the destination’s item count. Omit <code>into</code> for private Inbox or name an existing private board. Repeat with the same URL, handle and hash, removing <code>dry_run</code> to keep the picture with credit. Check <code>source</code> again. <code>changed: false</code> means the copy was already there. The copy works offline.</p>
+      <h3 id="following-recent">Read recent pictures from Following</h3>
+      <p>Call <code>following_recent</code> with <code>{}</code> for the newest 24 public pictures in the local follow cache. Use <code>{"limit":12}</code> for 12, or any integer from 1 to 100. This works offline. To refresh the cache, choose <strong>Sync</strong> on Mac or run <code>pour sync</code>.</p>
+      <p>In <code>structuredContent</code>, <code>changed</code> and <code>dry_run</code> are both false. Each entry in <code>items</code> has <code>handle</code>, <code>node_url</code>, <code>board_slug</code>, <code>board_title</code> and a public <code>item</code> with its <code>id</code>, <code>hash</code> and <code>created_at</code>. <code>truncated: true</code> means more pictures matched than fit in the response.</p>
       <h3 id="save-smart">Save a ranked search as a smart board</h3>
       <p>Use <code>promote_search_smart_board</code> with a new <code>board</code> slug and at least one of <code>query</code>, <code>color</code>, <code>mood</code>, <code>tag</code>, <code>kind</code>, <code>section</code>, <code>orientation</code>, <code>camera</code> or <code>min_width</code>. Pass <code>title</code> to name the private board and <code>dry_run</code> to preview <code>matches</code> and <code>board.smart</code>.</p>
       <pre id="preview-smart"><code>pour search "concrete poster" --tag print --save-smart prints --title "Print studies" --dry-run --json</code></pre>
@@ -334,7 +337,7 @@ pour window tree --json</code></pre>
       <pre id="drop-screens"><code>pour window show wall --json
 pour window drop wall-drop "Before tap.png" "After tap.png" --json</code></pre>
       <h2 id="mcp">Connect over MCP</h2>
-      <p>Pour exposes 75 tools. Use <code>tools/list</code> to inspect the input schemas in your installed version.</p>
+      <p>Pour exposes 76 tools. Use <code>tools/list</code> to inspect the input schemas in your installed version.</p>
       <details id="mcp-tools">
         <summary>MCP tool names</summary>
         <pre id="mcp-tool-names"><code>audit_board
@@ -406,6 +409,7 @@ follow_starter_pack
 follow_node
 sync_peers
 following_status
+following_recent
 verify_node
 discover_public
 public_flows
