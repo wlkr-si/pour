@@ -1,0 +1,20 @@
+namespace pour.engine
+
+@derive(std.Json)
+pub struct Status {
+    pub version: str
+    pub library: str
+    pub boards: u64
+    pub items: u64
+    pub running: bool
+}
+
+pub fn default_status(library: str) -> Status {
+    Status {
+        version: pour.VERSION,
+        library: library.clone(),
+        boards: 0,
+        items: 0,
+        running: false,
+    }
+}

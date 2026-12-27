@@ -1,0 +1,8 @@
+Package {
+    name: "pour.cli"
+    entry: "pour.cli.main"
+    deps: [
+        Dep { name: "pour", caps: [] }
+        Dep { name: "pour.engine" }
+    ]
+}

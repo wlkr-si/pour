@@ -1,0 +1,65 @@
+namespace pour
+
+pub const VERSION: str = "0.1.0"
+
+@derive(std.Json)
+pub struct Swatch {
+    pub hex: str
+    pub l: f64
+    pub a: f64
+    pub b: f64
+    pub weight: f64
+}
+
+@derive(std.Json)
+pub struct Item {
+    pub id: str
+    pub kind: str
+    pub title: str
+    pub hash: str
+    pub mime: str
+    pub width: u64 = 0
+    pub height: u64 = 0
+    pub source_url: str = ""
+    pub tags: Vec<str> = []
+    pub palette: Vec<Swatch> = []
+    pub phash: u64 = 0
+    pub created_at: u64 = 0
+}
+
+@derive(std.Json)
+pub struct FlowStep {
+    pub item_id: str
+    pub caption: str = ""
+    pub screen_name: str = ""
+}
+
+@derive(std.Json)
+pub struct Flow {
+    pub id: str
+    pub slug: str
+    pub title: str
+    pub app_name: str = ""
+    pub steps: Vec<FlowStep> = []
+}
+
+@derive(std.Json)
+pub struct Board {
+    pub slug: str
+    pub title: str
+    pub description: str = ""
+    pub visibility: str = "private"
+    pub items: Vec<Item> = []
+    pub flows: Vec<Flow> = []
+    pub tags: Vec<str> = []
+}
+
+@derive(std.Json)
+pub struct NodeManifest {
+    pub protocol: u64 = 1
+    pub handle: str
+    pub display_name: str
+    pub bio: str = ""
+    pub node_url: str
+    pub boards: Vec<str> = []
+}

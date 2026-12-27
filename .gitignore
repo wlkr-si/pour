@@ -1,0 +1,11 @@
+.blood/
+.DS_Store
+build/
+app/target/
+web/node_modules/
+web/.next/
+web/dist/
+*.sock
+.env
+.env.local
+.dev.vars

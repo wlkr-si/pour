@@ -1,0 +1,11 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.cargo/bin:$PATH"
+blood check
+blood lint core engine cli
+mkdir -p build
+blood build pour.cli.main --opt 3 -o build/pour
+if [ "${1:-}" != "--core" ] && [ -f app/Cargo.toml ]; then
+  (cd app && cargo fmt --check && cargo clippy -j "${POUR_JOBS:-4}" -- -D warnings)
+fi
