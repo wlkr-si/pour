@@ -10,11 +10,15 @@ Search [Van Gogh chair](https://pour.sh/discover?q=Van%20Gogh%20chair) in Discov
 
 On an Apple silicon Mac running macOS 15 or later, unzip Pour, move it to Applications, and open it. Drop images on the Wall to review and save them to a private board. Choose **New flow** after saving to start with the screens in review order. The library works offline without an account. **Discover** lets you review and keep public flows, pictures and boards with their source credits.
 
+To keep a page address, choose **Save a link** on the empty Mac Wall or **+ Save → Link**. Paste the address, pick **Inbox** or another private board and choose **Save link**. The bookmark works offline. To save what the page shows, use [Clipper capture](docs/clipper.md).
+
 [Following](https://pour.sh/discover?view=following) shows the newest 24 pictures it finds on already-listed public boards from the sites you follow in this browser. Open a picture or visit its board. Review any site move before following the new address. On Mac, Following reads your private cache. Choose **Sync** to check for new pictures. Follows are kept separately in each browser and Mac library.
 
 To bring one browser board to the Mac, open it in Saved and choose **Share board → Download JSON**. To take all your boards, choose **Export JSON** on the Saved overview. Drop the file on the Wall or choose **⌘K → Import from web**. Review the boards, then choose **Import to private boards**. Pour retrieves the originals from their public sites. If Saved offers numbered parts, download and import each in order. Keep the files to retry unavailable items. Your follows stay in the browser.
 
 ## Give an agent something to look at
+
+Try [Rainkeep](https://pour.sh/rain), a playable rain diary an agent made from three references. It used a Hiroshige print for framing, the style guide for type and the Fieldnote flow for progression. The brief and sources are below the demo.
 
 An agent used the yellow chair from *The Bedroom* to make [this interactive catalogue](https://pour.sh/chair). Try the three paint finishes. The painting, credit and an example prompt are under the chair.
 
@@ -48,7 +52,7 @@ pour repour https://mono.pour.sh/b/mobile-onboarding-flow/4cb49e28a71590bd --han
   --require-private --dry-run --json
 ```
 
-Use `pour following --recent --json` to read recent pictures from your followed cache offline or `pour save ./reference.png` to keep a local image of your own. The default library is `~/.pour`. Set `POUR_HOME` to keep a separate library. Use `pour describe --json` for the command contract or [read the CLI and MCP guide](docs/cli.md).
+To bookmark a page without fetching it, use `pour link "https://example.org/reference" --json`. Use `pour following --recent --json` to read recent pictures from your followed cache offline or `pour save ./reference.png` to keep a local image of your own. The default library is `~/.pour`. Set `POUR_HOME` to keep a separate library. Use `pour describe --json` for the command contract or [read the CLI and MCP guide](docs/cli.md).
 
 ## Build and verify
 

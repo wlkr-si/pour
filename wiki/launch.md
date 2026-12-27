@@ -24,4 +24,8 @@ A board can hold contradictory ideas. For [#184](https://github.com/wlkr-si/pour
 
 The first handoff needed a separate copy of the originals. [#191](https://github.com/wlkr-si/pour/issues/191) puts the selected files beside the brief. On a Mac, changing a tag or making the board public after preview stops the save. A collector can review the change without typing the directions again.
 
+In [0.7.0](https://github.com/wlkr-si/pour/releases/tag/v0.7.0) the three selections from a fresh browser brought seven originals into a private Mac board. They matched the files in the signed export. Open the [rain diary](https://pour.sh/rain) to see how an agent used each choice and try skipping the first entry.
+
+Sometimes all you have is a link and a reason to come back. [#193](https://github.com/wlkr-si/pour/issues/193) starts a private collection with that address, even offline. A page capture is a separate choice.
+
 See the [original product spec](../docs/spec.md) and [decision log](log.md).

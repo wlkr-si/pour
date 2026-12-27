@@ -55,6 +55,7 @@ Use `board publish SLUG --visibility public --dry-run --json` for a review. Chec
 ```text
 pour save FILE_OR_URL [--board SLUG] [--require-private] [--title TEXT] [--tags CSV] [--source-url URL] [--kind styleguide] [--section NAME] [--caption TEXT]
 pour save --from-list FILE [--board SLUG] [--require-private] [--tags CSV] [--section NAME] [--dry-run]
+pour link URL [--board SLUG] [--title TEXT] [--caption TEXT] [--dry-run] --json
 pour note TEXT --board SLUG [--require-private] [--author TEXT] [--tags CSV] [--source-url URL] [--section NAME] [--caption TEXT]
 pour styleguide FILE_OR_URL --board SLUG [--require-private] [--title TEXT] [--tags CSV] [--source-url URL] [--caption TEXT]
 pour annotate BOARD ITEM_ID (TEXT | --clear) [--dry-run]
@@ -73,6 +74,12 @@ pour flow show BOARD SLUG
 ```
 
 Omit `--board` on `save` or `--into` on `repour` to use Inbox. The first successful write creates a private `inbox` board. A dry run leaves it uncreated. If Inbox is public, unlisted, smart or in the trash, the implicit save is refused. Other destinations must already exist. An explicit public destination can make additions visible immediately.
+
+`link` saves an HTTP or HTTPS URL as a private bookmark without contacting the site. Omit `--board` for private Inbox or choose an existing private regular board. The first successful write creates Inbox if needed. Use `--dry-run` to preview without creating the board or item.
+
+The JSON response contains `changed`, `dry_run` and `item`. The item has `kind: "note"`, the normal `id`, `hash` and `mime`, and the original URL in `source_url`. Use `--title` to label the bookmark and `--caption` to add context. A blank or omitted title uses the full address.
+
+Saving the exact address on the same board again returns the original bookmark with `changed: false`, even if you supply a new title or caption. Use `annotate` to change the caption. Two different addresses can have the same title.
 
 To make a flow from existing pictures in one write, pass `--screens` with their comma-separated IDs in display order. Each step starts with the save’s title. A missing picture leaves the board unchanged. Retry the same slug and ordered IDs to get the existing flow with `changed: false`, including any edits to the labels. A different sequence needs a new slug. Use `--dry-run --json` to inspect the proposed `flow.steps` before writing.
 
@@ -297,7 +304,7 @@ Choose a new or empty destination directory. The export writes `index.md`, `boar
 
 The response includes `changed`, `dry_run`, `directory`, `boards` (an array of slugs) and `assets` (the unique original count). `--dry-run` validates the export and counts the originals without writing the vault.
 
-Check the source links and creator credits before sharing a folder. Keep `index.md` and `assets/` in place when importing a board file so Pour can verify its local media. Markdown import reads supported images, their captions and source URLs, and quoted notes with authors. It treats creator links as text and combines identical files. To move a board between libraries with distinct creator records and ordered flows intact, use a `.pourpack` archive.
+Check the source links and creator credits before sharing a folder. Keep `index.md` and `assets/` in place when importing a board file so Pour can verify its local media. A Pour vault keeps captions and source URLs on supported images and quoted notes, including saved links. Notes also keep their authors. It treats creator links as text and combines identical files. To move a board between libraries with distinct creator records and ordered flows intact, use a `.pourpack` archive.
 
 ## Networking and registry
 
@@ -451,9 +458,11 @@ To list the onboarding board’s public flows over the same socket, send `{"args
 
 Preview a selected design brief with `{"args":["pack","studio","--selection","[{\"flow_slug\":\"onboarding\",\"use_for\":\"sequence\"}]","--require-private","--dry-run"]}`. To save it, pass `--if-revision`, its revision, `--out` and the directory as separate entries in the request and omit `--dry-run`.
 
+Preview a private bookmark with `{"args":["link","https://example.org/reference","--dry-run"]}`. Apply it by omitting `--dry-run`.
+
 The reply is one newline-terminated JSON object with the command's result, such as `{"events":[]}`, or a problem with `code`, `message` and `changed`. The daemon limits requests to 64,000,000 bytes and uses a three-second read timeout. `pour stop` sends the literal `{"args":["stop"]}` frame and receives `{"running":false,"changed":true}`.
 
-Supported command groups are `version`, `status`, `history`, `trash list`, `profile`, `snapshot`, `sheet`, `deck`, `portfolio`, `diff`, `board` (including `board edit`), `dedupe`, `doctor`, `tag`, `section`, `palette`, `palette-diff`, `theme`, `contrast`, `harmony`, `cluster`, `related`, `stats`, `digest`, `facets`, `audit`, `verify-node`, `move`, `copy`, `bundle create`, `color`, `font`, `sample`, `import --from pour`, `import --css`, `import --tokens`, `starter-pack`, `export BOARD --slideshow`, `export --tokens`, `export --single-file`, `export --pdf`, `export --svg`, `save`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search` (including `search --save-smart`), `similar`, `follow`, `following`, `sync`, `public-flows`, `repour`, `discover` and `pin`. The aliases accept the same arguments as the following forms.
+Supported command groups are `version`, `status`, `history`, `trash list`, `profile`, `snapshot`, `sheet`, `deck`, `portfolio`, `diff`, `board` (including `board edit`), `dedupe`, `doctor`, `tag`, `section`, `palette`, `palette-diff`, `theme`, `contrast`, `harmony`, `cluster`, `related`, `stats`, `digest`, `facets`, `audit`, `verify-node`, `move`, `copy`, `bundle create`, `color`, `font`, `sample`, `import --from pour`, `import --css`, `import --tokens`, `starter-pack`, `export BOARD --slideshow`, `export --tokens`, `export --single-file`, `export --pdf`, `export --svg`, `save`, `link`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search` (including `search --save-smart`), `similar`, `follow`, `following`, `sync`, `public-flows`, `repour`, `discover` and `pin`. The aliases accept the same arguments as the following forms.
 
 | Socket alias | Command |
 | --- | --- |
@@ -472,7 +481,7 @@ Supported command groups are `version`, `status`, `history`, `trash list`, `prof
 pour mcp
 ```
 
-Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same 76 tools as `pour describe --json` under `mcp.tools`.
+Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tools as `pour describe --json` under `mcp.tools`.
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"library_history","arguments":{"board":"studio","limit":10}}}
@@ -543,6 +552,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `gro
 | `search_by_color` | `color` | `board`, `tag`, `kind`, `section`, `mood`, `sort` | Find local references closest to all comma-separated hex colors in OkLab. |
 | `get_flow` | `board`, `slug` | — | Read a board's ordered screen IDs, names, captions and interactions. |
 | `save_item` | `source` | `board`, `title`, `caption`, `source_url`, `tags`, `kind`, `section`, `dry_run` | Save a trusted file path or HTTP(S) URL into a board. Use comma-separated tags and optional kind styleguide. |
+| `save_link` | `url` | `board`, `title`, `caption`, `dry_run` | Save an HTTP(S) URL as a private bookmark without contacting the site. Omit the board for private Inbox. |
 | `crawl_flow` | `url`, `board`, `flow` | `routes`, `pages`, `mobile`, `dry_run` | Capture up to 12 same-origin screens and a merged style guide. Use comma-separated paths for routes. |
 | `diff_boards` | `board_a`, `board_b` | `out`, `theme`, `replace`, `dry_run` | Compare local or cached @handle/board references. Supply out for a 2400px PNG poster in light or dark. |
 | `clip_url` | `url`, `board` | `title`, `tags`, `section`, `flow`, `styleguide`, `headless`, `dry_run` | Capture a public page with isolated headless Chromium. Optionally extract computed styles or append a flow step. |
@@ -566,6 +576,8 @@ The search tools return `total` and `results`, with at most 20 returned hits by 
 To keep one flow, call `public_flows` with `reference`, then preview `repour` with `ref`, `flow`, `flow_revision`, `require_private: true` and `dry_run: true`. After review, apply with the same revision and call `get_flow` with `board` and `slug` from `structuredContent.board.slug` and `structuredContent.flow.local_slug`.
 
 The history, harmony, cluster, related, stats, facets, color inspection, image sampling, library digest, library palette, palette simulation, palette diff, backup, board edit, audit, board theme, contrast matrix, deck export, PDF export, SVG export, slideshow export, single-file HTML export, search promotion, font inspection, vault export, batch save, copy, trash, portfolio and Starter Pack tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
+
+`save_link` returns the same `changed`, `dry_run` and `item` fields as `pour link` in `structuredContent`. Use `dry_run: true` to preview the bookmark.
 
 `import_css_styleguide` and `import_dtcg_tokens` return the token-import receipt in `structuredContent`. Use `dry_run: true` to preview the style guide before saving it.
 

@@ -30,9 +30,10 @@
       <h1>Coding agents</h1>
       <p>Give your agent the references it needs. Ask it to find a matching color, compare the steps in a flow or capture the current wall without opening a window. <a href="#mcp">Connect your agent over MCP →</a></p>
       <h2 id="first-brief">Start with a visual brief</h2>
-      <p>Keep a print and a style guide in one board. Open <a href="https://mono.pour.sh/b/mobile-onboarding-flow/?flow=onboarding" data-key="agent-flow">First run by @mono</a> and choose <strong>Save flow</strong> to add the five screens to the same board. In <a href="/discover?view=saved" data-key="saved-brief">Saved</a>, open the board and choose <strong>Share board</strong>.</p>
+      <p>Try <a href="/rain" data-key="agent-rain">Rainkeep</a>, a playable rain diary an agent made with a Hiroshige print for framing, a style guide for type and the Fieldnote flow for progression. See the three sources and the collector’s instructions below the demo.</p>
+      <p>You can make a brief in your browser without installing Pour. Keep a print and a style guide in one board. Open <a href="https://mono.pour.sh/b/mobile-onboarding-flow/?flow=onboarding" data-key="agent-flow">First run by @mono</a> and choose <strong>Save flow</strong> to add the five screens to the same board. In <a href="/discover?view=saved" data-key="saved-brief">Saved</a>, open the board and choose <strong>Share board</strong>.</p>
       <p>Choose <strong>Clear selection</strong> and check the print, the guide and the flow. Under <strong>Use for (optional)</strong>, give the print “framing”, the guide “type” and the flow “progression”. <strong>Copy brief</strong> includes those notes in the agent text. <strong>Download visual brief</strong> includes them in offline HTML with previews and credits. The notes clear when you close the dialog. <strong>Download JSON</strong> carries just the checked sources, including the flow’s ordered steps.</p>
-      <p>On your Mac, choose <strong>Select</strong> on the Wall, pick saves from one regular private board and choose <strong>Design brief</strong>. Add <strong>Use for</strong> notes and choose <strong>Add flow</strong> under a flow if you need it. Set the order with <strong>Up</strong> and <strong>Down</strong>, then choose <strong>Preview</strong> and review the brief before choosing <strong>Save brief</strong>.</p>
+      <p>For a folder with the originals, <a href="/docs/#install" data-key="brief-install">set up Pour on your Mac</a>. Choose <strong>Select</strong> on the Wall, pick saves from one regular private board and choose <strong>Design brief</strong>. Add <strong>Use for</strong> notes and choose <strong>Add flow</strong> under a flow if you need it. Set the order with <strong>Up</strong> and <strong>Down</strong>, then choose <strong>Preview</strong> and review the brief before choosing <strong>Save brief</strong>.</p>
       <p>For a whole-board handoff, leave every reference checked in Saved or use <strong>Share → Export Markdown with originals</strong> on your Mac. Review the exported originals before sharing.</p>
       <p>For an example, see <a href="/chair" data-key="chair">how an agent turned a chair in a painting into an illustrated catalogue</a>. The source and a prompt to try are below the chair.</p>
       <p><a href="/first-run" data-key="first-run">Try the prototype an agent made from five saved screens</a> and see what happens when you skip the import.</p>
@@ -59,6 +60,11 @@ pour save poster.png --board studio --dry-run --json</code></pre>
         <dt>4 · Refused or busy</dt><dd>Resolve the refusal or wait for the current operation.</dd>
         <dt>5 · Service stopped</dt><dd>Start the required service before retrying.</dd>
       </dl>
+      <h2 id="save-link">Save a private bookmark</h2>
+      <p>Use <code>pour link</code> or the MCP tool <code>save_link</code> to keep an HTTP or HTTPS page address without fetching the page. Omit the board for private Inbox or specify an existing private board. The title and caption are optional.</p>
+      <pre id="preview-link"><code>pour link "https://example.org/reference" --title "Print reference" --dry-run --json</code></pre>
+      <pre id="save-link-args"><code>{"url":"https://example.org/reference","title":"Print reference","dry_run":true}</code></pre>
+      <p>Check <code>item.source_url</code> in the CLI preview or MCP <code>structuredContent</code>. Remove <code>--dry-run</code> or <code>dry_run</code> to save. If the exact address is already bookmarked on this board, Pour returns <code>changed: false</code> and keeps the original title and caption. For page screenshots or quotes, use <a href="/docs/#clipper">Clipper capture</a>.</p>
       <h2 id="batch">Preview a batch of saves</h2>
       <p>Give <code>save_from_list</code> a <code>path</code> to a UTF-8 file and a destination <code>board</code>. Each line names one local file, up to 500 per batch. Relative paths resolve from the agent’s working directory.</p>
       <pre id="preview-list"><code>pour save --from-list paths.txt --board studio --tags print --section References --dry-run --json</code></pre>
@@ -343,7 +349,7 @@ pour window tree --json</code></pre>
       <pre id="drop-screens"><code>pour window show wall --json
 pour window drop wall-drop "Before tap.png" "After tap.png" --json</code></pre>
       <h2 id="mcp">Connect over MCP</h2>
-      <p>Pour exposes 76 tools. Use <code>tools/list</code> to inspect the input schemas in your installed version.</p>
+      <p>Use <code>tools/list</code> to see Pour’s MCP tools and their input schemas in your installed version.</p>
       <details id="mcp-tools">
         <summary>MCP tool names</summary>
         <pre id="mcp-tool-names"><code>audit_board
@@ -409,6 +415,7 @@ crawl_flow
 diff_boards
 clip_url
 save_note
+save_link
 board_cover
 create_starter_pack
 follow_starter_pack

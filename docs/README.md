@@ -12,11 +12,13 @@
 - Open [@mono’s First run flow](https://mono.pour.sh/b/mobile-onboarding-flow/?flow=onboarding), choose **Present** to step through the screens or **Share flow** for its link and text brief. Choose **Save flow** to review the source and ordered screens before saving to a private board in this browser.
 - In [Saved](https://pour.sh/discover?view=saved), open a board and choose **Share board**. Keep the references you need and add **Use for** notes to the text or illustrated brief. **Download JSON** transfers the checked sources to Pour. For all browser boards use **Export JSON** in the Saved overview. Import numbered parts in order. A retry keeps the copies you already have.
 - On the Mac, open a public board’s **Flow** or **Flows** in **Discover → Community**, or choose **View board flows** from a public picture. Check the sequence and destination, then choose **Save flow**. The saved flow is available offline in **Flows**.
+- Try [Rainkeep](https://pour.sh/rain) and see how its agent used a print for framing, a style guide for type and the Fieldnote flow for progression.
 - In the Mac app, [brief an agent from a private board selection](workflows.md#brief-an-agent-with-selected-references). For the whole board, choose **Share → Export Markdown with originals** and give the exported folder to your agent so it can see the images and read the flow steps.
 - To publish just one board, use **Share → Review for publishing** on your Mac. Read the preview before confirming. You can serve the board from your own site or [export a static folder](self-hosting.md).
 
 ## Work with a local library
 
+- [Keep a page address privately](workflows.md#keep-a-page-address-privately) as an offline bookmark with an optional title and caption. For screenshots and other page content, use [Clipper capture](clipper.md).
 - Drop several images on the Mac Wall or choose **+ Save → Choose files…**. Review them, save to a private board and choose **New flow** to start with the saved screens in order. The [Mac intake workflow](workflows.md#make-a-flow-from-files-on-mac) includes the inspector command.
 - Open Rune’s UI Theme Studio with **Palette → UI theme** or **Cmd+K → UI theme**. The [semantic UI theme workflow](workflows.md#18-semantic-ui-theme) shows how to inspect 11 tokens per mode with `pour theme`, check Light and Dark text contrast and export both previews on one [specimen card](self-hosting.md#ui-theme-specimen-card).
 - Press **Cmd+K → Sample image** to sample a local file and copy its palette in the Image Sampler Studio.

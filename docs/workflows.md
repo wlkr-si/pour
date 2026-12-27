@@ -9,6 +9,21 @@ pour init
 pour status --json
 ```
 
+## Keep a page address privately
+
+On the Mac Wall, choose **Save a link** if the Wall is empty or **+ Save → Link**. Paste one HTTP or HTTPS address into **Web address**. Add a title or caption if you like, choose **Inbox** or another private board, then choose **Save link**. You can also drop a Finder `.webloc` file on the Wall by itself. A browser drag works when it supplies the address as plain text. For other drags, copy and paste the address.
+
+Pour keeps the address and your notes on the Mac without visiting the site. Save the same address to that board again and the original title and caption stay intact. Select the bookmark on the Wall and click its address under **Link** in the inspector to copy it. To keep a screenshot or quote from the page, use the [Clipper capture tools](clipper.md).
+
+From the terminal, preview and then save to private Inbox. Add `--board SLUG` to both commands for an existing private board. Check `item.source_url` in the receipt.
+
+```sh
+pour link "https://example.org/reference" --title "Print reference" --dry-run --json
+pour link "https://example.org/reference" --title "Print reference" --json
+```
+
+For MCP, see [Save a private bookmark](https://pour.sh/docs/agents.html#save-link).
+
 ## Find and keep one public picture
 
 Search the public registry for **claim a handle**. The `--items` flag finds pictures. Omit it to search public board listings, or run `pour search` to search your local library offline.
@@ -74,7 +89,7 @@ To go directly from the creator’s board to the library, use the [exact flow co
 
 ## Brief an agent with selected references
 
-Keep a print, a style guide and one flow in the same browser board. In **Saved → Share board**, choose **Clear selection** and check those three references. In **Use for (optional)**, give the print `framing`, the style guide `type` and the flow `progression`. Leave the other saves unchecked.
+Try [Rainkeep](https://pour.sh/rain) and open its brief to find the Hiroshige print, the type guide and the Fieldnote flow. Save those references into the same browser board, or choose three of your own. In **Saved → Share board**, choose **Clear selection** and check those three references. In **Use for (optional)**, give the print `framing`, the style guide `type` and the flow `progression`. Leave the other saves unchecked.
 
 Use **Copy brief** for agent text or **Download visual brief** for offline HTML with previews and credits. Both include the notes, which clear when you close the dialog. **Download JSON** carries just the checked sources for import, including the flow’s steps.
 
