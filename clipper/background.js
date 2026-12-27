@@ -205,6 +205,13 @@ async function pagePreview() {
   }
 }
 
+async function inspectGuide(tab) {
+  const styles = await pageStyles(tab)
+  if (!styles) throw new Error("This page cannot be inspected.")
+  await ensureActive(tab)
+  return {...styles, tab:{id:tab.id, windowId:tab.windowId, url:tab.url}}
+}
+
 function base64(bytes) {
   let encoded = ""
   for (let offset = 0; offset < bytes.length; offset += 24576) {
@@ -392,8 +399,10 @@ async function run(message, picker) {
   const destination = await connection()
   if (picker && picker.port !== destination.port) throw new Error("The local port changed. Pick the region again.")
   if (type === "quote") {
-    const metadata = await siteMetadata(message.tab.url)
-    const {queued} = await save("note", {...meta(message.tab, board, metadata), text:message.text, author:message.tab.title || ""}, destination)
+    if (message.tab.id != null) await ensureActive(message.tab)
+    const metadata = await siteMetadata(message.tab.url, message.metadata, message.metadata !== undefined)
+    const author = message.author ?? message.tab.title ?? ""
+    const {queued} = await save("note", {...meta(message.tab, board, metadata), text:message.text, author}, destination)
     return queued ? "Quote queued offline." : "Quote saved to " + board + "."
   }
   if (type === "harvest-save") return saveImages(message, board, destination)
@@ -418,13 +427,16 @@ async function run(message, picker) {
   }
 
   const tab = picker?.tab || message.invokedTab || await currentTab()
+  if (type === "guide" && message.tab && (tab.id !== message.tab.id || tab.url !== message.tab.url)) {
+    throw new Error("The page changed. Reopen Pour to inspect its styles.")
+  }
   const caption = picker?.caption ?? clipCaption(message.rationale, tab)
   const metadata = picker?.metadata ?? await siteMetadata(tab.url, message.metadata, message.metadata !== undefined)
   if (type === "pick") return openPicker(tab, board, destination.port, metadata, caption)
   await cancelPicker()
   if (type === "guide") {
-    const styleguide = await pageStyles(tab)
-    if (!styleguide) throw new Error("This page cannot be inspected.")
+    const styleguide = message.styleguide || (await inspectGuide(tab)).styleguide
+    if (!styleguide.colors.length) throw new Error("Select at least one color to save the style guide.")
     await api("styleguide", {...meta(tab, board, metadata), styleguide}, destination)
     return "Style guide saved to " + board + "."
   }
@@ -506,6 +518,7 @@ async function popupAction(message) {
     switch (message.type) {
       case "boards": return boards()
       case "page-preview": return {result:await pagePreview()}
+      case "inspect-guide": return {result:await inspectGuide(await currentTab())}
       case "harvest-scan": return {result:await harvestPage(message.kind)}
       case "site-metadata": return {result:await siteMetadata(message.url, message.metadata, message.metadata !== undefined)}
       case "edit-step":

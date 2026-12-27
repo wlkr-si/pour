@@ -1,5 +1,6 @@
 :root {
   --surface-page: #F7F6F3;
+  --surface-raised: #FDFCFA;
   --line-hairline: #E3E0D9;
   --line-strong: #C9C5BB;
   --text-primary: #161513;
@@ -25,7 +26,7 @@
 
 * { box-sizing: border-box }
 [hidden] { display: none !important }
-body { margin: 0; width: 350px; padding: 16px }
+body { margin: 0; width: 350px; padding: 16px; font: inherit }
 h1, h2, p, fieldset { margin: 0; padding: 0; border: 0 }
 header, button, .row { display: flex; align-items: center; gap: 8px }
 header, .row { justify-content: space-between }
@@ -34,12 +35,33 @@ h1, h2 { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacing: -
 h1 { letter-spacing: -0.04em }
 h1 img { display: inline-block; vertical-align: baseline; margin-inline-end: 6px }
 form, fieldset, section, #recording { display: grid; gap: 8px; min-width: 0 }
-fieldset, #settings { margin-top: 16px }
+#tools, #settings { margin-top: 16px }
 #settings:not([hidden]) + fieldset { display: none }
 section { padding-top: 16px }
-#page-preview { gap: 4px }
+#selected-quote {
+  padding: 8px 12px 12px;
+  background: var(--surface-raised);
+  border: 1px solid var(--line-hairline);
+  border-radius: 10px;
+}
+#selected-quote label { gap: 12px }
+#quote-text { min-height: 64px; max-height: 156px; resize: vertical; field-sizing: content; line-height: 20px }
+#quote-author { flex: 1; margin: 0; min-height: 28px; color: var(--text-primary); font: 400 14px/20px var(--sans) }
+#quote-limit, #quote-error { font-size: 12px; line-height: 16px; color: var(--text-secondary) }
+#quote-error { color: var(--danger) }
+#dismiss-quote, #toggle-guide, #clear-filter {
+  flex: none;
+  width: auto;
+  min-height: 28px;
+  padding: 4px 8px;
+  margin-right: -8px;
+  font: 500 12px/16px var(--sans);
+  color: var(--text-secondary);
+}
+#page-preview { padding: 0; gap: 4px }
+#selected-quote:not([hidden]) + #page-preview { margin-top: 4px }
 #page-swatches { display: flex }
-#page-swatches:empty, #page-preview .row:has(#page-font:empty):has(#palette-feedback:empty) { display: none }
+#page-swatches:empty, #quote-error:empty { display: none }
 #page-swatches button {
   flex: 1;
   min-height: 36px;
@@ -52,11 +74,64 @@ section { padding-top: 16px }
 #page-font { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 #palette-feedback { flex: none }
 #palette-feedback code { font: 400 12px/16px "Geist Mono", ui-monospace, monospace }
+#toggle-guide { color: var(--text-primary); margin-left: auto }
+#toggle-guide::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid;
+  border-bottom: 1.5px solid;
+  transform: translateY(-2px) rotate(45deg);
+}
+#toggle-guide[aria-expanded="true"]::after { transform: translateY(2px) rotate(225deg) }
+#guide-preview { display: grid; gap: 8px; padding-block: 8px 12px; border-bottom: 1px solid var(--line-hairline) }
+#guide-status, #guide-tokens { font-size: 12px; line-height: 16px; color: var(--text-secondary) }
+#guide-colors { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-height: 132px; overflow: auto }
+#guide-colors label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding-inline: 4px;
+  color: var(--text-primary);
+  font: 400 12px/16px "Geist Mono", ui-monospace, monospace;
+  cursor: pointer;
+}
+#guide-colors label:hover { background: var(--control-hover) }
+#guide-colors label:has(input:not(:checked)) { color: var(--text-secondary); text-decoration: line-through }
+#guide-colors input {
+  appearance: none;
+  display: grid;
+  place-content: center;
+  margin: 0;
+  padding: 0;
+  width: 22px;
+  min-height: 22px;
+  background: var(--swatch);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  cursor: pointer;
+}
+#guide-colors input:checked::after {
+  content: "";
+  width: 4px;
+  height: 9px;
+  border: solid var(--check);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+#guide-colors input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px }
+#guide-tokens { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 4px 8px; margin: 0 0 4px }
+#guide-tokens dd { color: var(--text-primary); margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#board-search { width: 55% }
+#board-filter { min-height: 28px; font: 400 12px/16px var(--sans); border-color: var(--line-strong) }
+#board-filter:focus { border-color: var(--focus) }
+#board-filter::-webkit-search-cancel-button { display: none }
 label, #summary, #count, #queue-count, #message, input::placeholder { color: var(--text-secondary); overflow-wrap: anywhere }
 label, #count, #queue-count { font-size: 12px; line-height: 16px }
 label input { margin-top: 4px }
 
-input, select, button {
+input, textarea, select, button {
   width: 100%;
   min-width: 0;
   min-height: 36px;
@@ -66,13 +141,13 @@ input, select, button {
   background: transparent;
 }
 
-input {
+input, textarea {
   padding: 0 0 1px;
   border-bottom: 1px solid var(--text-secondary);
   border-radius: 0;
 }
 
-input:focus { border-bottom: 2px solid var(--focus); padding-bottom: 0; outline: 0 }
+input:focus, textarea:focus { border-bottom: 2px solid var(--focus); padding-bottom: 0; outline: 0 }
 input:user-invalid, input[aria-invalid="true"] { border-bottom: 2px solid var(--danger); padding-bottom: 0 }
 select, button { padding-inline: 14px; border-radius: 6px; cursor: pointer; font-weight: 500 }
 select { border: 1px solid var(--line-strong) }
@@ -80,7 +155,7 @@ button { justify-content: center }
 button:not(:disabled), select:not(:disabled) { transition: color 120ms cubic-bezier(0.2, 0, 0, 1), background-color 120ms cubic-bezier(0.2, 0, 0, 1) }
 button:not(:disabled):hover, select:not(:disabled):hover { background: var(--control-hover) }
 button:not(:disabled):active, select:not(:disabled):active { background: var(--control-pressed) }
-:is(input, select, button):disabled { color: var(--text-tertiary); cursor: default }
+:is(input, textarea, select, button):disabled { color: var(--text-tertiary); cursor: default }
 button.primary:not(:disabled) { background: var(--action-rest); color: var(--action-text) }
 button.primary:not(:disabled):hover { background: var(--action-hover) }
 button.primary:not(:disabled):active { background: var(--action-pressed) }
@@ -144,6 +219,7 @@ kbd { font: 400 12px/16px "Geist Mono", ui-monospace, monospace }
 
 @media (pointer: coarse) {
   input, select, button, .flow-step .row button, #page-swatches button { min-height: 44px }
+  #guide-colors label, #board-filter, #clear-filter, #toggle-guide, #dismiss-quote, #quote-author { min-height: 44px }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -153,6 +229,7 @@ kbd { font: 400 12px/16px "Geist Mono", ui-monospace, monospace }
 @media (prefers-color-scheme: dark) {
   :root {
     --surface-page: #0B0B0C;
+    --surface-raised: #141415;
     --line-hairline: #232325;
     --line-strong: #3D3D40;
     --text-primary: #EDECE8;

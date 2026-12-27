@@ -3,6 +3,8 @@ const store = chrome.storage.local
 let usable = false
 let working = false
 let sourceTab, harvestedTab, savingImages = false
+let boards = [], selectedBoard, siteKey
+let guidePreview, inspecting = false
 let harvestKind = "images"
 const stepFields = [
   ["screen_name", "Screen name", 120],
@@ -24,12 +26,15 @@ async function send(type, fields) {
   if (reply.error) throw Object.assign(new Error(reply.error), {code:reply.code})
   return reply.result
 }
+function firstFamily(stack) {
+  const family = stack?.match(/^"([^"]*)"|^'([^']*)'|^([^,]+)/)
+  return (family?.[1] ?? family?.[2] ?? family?.[3] ?? "").trim()
+}
 async function loadPreview() {
   const preview = await send("page-preview")
   if (!preview) return
   const {colors, fonts} = preview
-  const family = fonts[0]?.match(/^"([^"]*)"|^'([^']*)'|^([^,]+)/)
-  const font = (family?.[1] ?? family?.[2] ?? family?.[3] ?? "").trim()
+  const font = firstFamily(fonts[0])
   $("page-font").textContent = font
   $("page-font").title = font
   const feedback = $("palette-feedback")
@@ -57,6 +62,127 @@ async function loadPreview() {
   })
   $("page-swatches").replaceChildren(...swatches)
   $("page-preview").hidden = !font && !swatches.length
+}
+function selectedColors() {
+  return Array.from($("guide-colors").querySelectorAll(":checked"), input => input.value)
+}
+function updateGuide() {
+  const count = selectedColors().length
+  if (guidePreview) $("guide-status").textContent = count + " of " + guidePreview.styleguide.colors.length + " colors"
+  $("guide").disabled = !$("board").value || inspecting || Boolean(guidePreview && !count)
+}
+function renderGuide({styleguide, roles}) {
+  for (const hex of styleguide.colors) {
+    const label = document.createElement("label")
+    const input = document.createElement("input")
+    input.id = "include-" + hex.slice(1)
+    input.type = "checkbox"
+    input.checked = true
+    input.value = hex
+    input.setAttribute("aria-label", "Include " + hex)
+    input.style.setProperty("--swatch", hex)
+    const [r, g, b] = hex.slice(1).match(/../g).map(value => parseInt(value, 16))
+    input.style.setProperty("--check", (r * 299 + g * 587 + b * 114) > 150000 ? "#0b0b0c" : "#f7f6f3")
+    label.append(input, hex.slice(1))
+    $("guide-colors").append(label)
+  }
+  function token(name, value) {
+    const term = document.createElement("dt")
+    const detail = document.createElement("dd")
+    term.textContent = name
+    detail.textContent = value || "—"
+    detail.title = value
+    $("guide-tokens").append(term, detail)
+  }
+  token("Display", firstFamily(roles.display))
+  token("Body", firstFamily(roles.body))
+  token("Mono", firstFamily(roles.mono))
+  for (const [label, key] of [["Type scale", "type_scale"], ["Spacing", "spacing"], ["Radius", "radii"]]) {
+    const sizes = [...styleguide[key]].sort((a, b) => parseFloat(a) - parseFloat(b))
+    token(label, sizes.join("  ·  "))
+  }
+}
+async function toggleGuide() {
+  const panel = $("guide-preview")
+  const open = panel.hidden
+  panel.hidden = !open
+  $("toggle-guide").setAttribute("aria-expanded", open)
+  if (open) panel.append($("guide"))
+  else $("harvest").before($("guide"))
+  primaryCapture()
+  if (!open || guidePreview || inspecting) return
+  inspecting = true
+  updateGuide()
+  $("guide-status").textContent = "Inspecting page…"
+  try {
+    guidePreview = await send("inspect-guide")
+    renderGuide(guidePreview)
+  } catch (error) {
+    $("guide-status").textContent = error.message
+  } finally {
+    inspecting = false
+    updateGuide()
+  }
+}
+$("toggle-guide").onclick = toggleGuide
+$("guide-colors").onchange = updateGuide
+$("guide").onclick = async () => {
+  const fields = guidePreview ? {
+    tab:guidePreview.tab, styleguide:{...guidePreview.styleguide, colors:selectedColors()}
+  } : {}
+  if (await capture("guide", fields) && !$("guide-preview").hidden) {
+    toggleGuide()
+    $("toggle-guide").focus()
+  }
+}
+function readQuote() {
+  const selection = window.getSelection()?.toString().trim()
+  if (!selection) return
+  const author = document.querySelector('meta[name="author" i]')?.content.trim() || document.title.trim()
+  function limit(value, bytes) {
+    const {read} = new TextEncoder().encodeInto(value.slice(0, bytes + 1), new Uint8Array(bytes))
+    return value.slice(0, read)
+  }
+  const text = limit(selection, 16384)
+  return {text, author:limit(author, 512), shortened:text.length < selection.length}
+}
+function updateQuote() {
+  const text = $("quote-text").value.trim()
+  const author = $("quote-author").value.trim()
+  const encoder = new TextEncoder()
+  let error = ""
+  if (encoder.encode(text).length > 16384) error = "Keep the quote within 16,384 bytes."
+  else if (encoder.encode(author).length > 512) error = "Keep attribution within 512 bytes."
+  $("quote-error").textContent = error
+  $("save-quote").disabled = !$("board").value || !text || Boolean(error)
+}
+async function loadQuote(tab) {
+  const [{result}] = await chrome.scripting.executeScript({target:{tabId:tab.id}, func:readQuote})
+  if (!result) return
+  $("quote-text").value = result.text
+  $("quote-author").value = result.author
+  $("selected-quote").hidden = false
+  $("quote-limit").hidden = !result.shortened
+  updateQuote()
+  primaryCapture()
+}
+function dismissQuote() {
+  $("selected-quote").hidden = true
+  $("quote-text").value = $("quote-author").value = ""
+  primaryCapture()
+  $("screen").focus()
+}
+$("dismiss-quote").onclick = dismissQuote
+$("quote-text").oninput = () => {
+  $("quote-limit").hidden = true
+  updateQuote()
+}
+$("quote-author").oninput = updateQuote
+$("save-quote").onclick = async () => {
+  const {id, windowId, url} = sourceTab
+  if (await capture("quote", {tab:{id, windowId, url}, text:$("quote-text").value.trim(), author:$("quote-author").value.trim()})) {
+    dismissQuote()
+  }
 }
 function metadata() {
   if (!sourceTab) return undefined
@@ -86,10 +212,11 @@ function rationale() {
 async function loadMetadata() {
   const [tab] = await chrome.tabs.query({active:true, lastFocusedWindow:true})
   if (!/^https?:\/\//i.test(tab?.url || "")) return
+  sourceTab = tab
+  loadQuote(tab).catch(() => {})
   const {tags, section} = await send("site-metadata", {url:tab.url})
   $("tags").value = tags.join(", ")
   $("section").value = section
-  sourceTab = tab
   $("clip-metadata").hidden = false
 }
 for (const id of ["tags", "section"]) {
@@ -99,11 +226,13 @@ for (const id of ["tags", "section"]) {
 }
 $("rationale").oninput = validRationale
 function primaryCapture() {
-  const selected = !$("save-selected").disabled
-  const recording = !$("recording").hidden
-  $("save-selected").classList.toggle("primary", selected)
-  $("screen").classList.toggle("primary", !selected && !recording)
-  $("step").classList.toggle("primary", !selected && recording)
+  const primary = !$("guide-preview").hidden ? "guide"
+    : !$("selected-quote").hidden ? "save-quote"
+    : !$("save-selected").disabled ? "save-selected"
+    : !$("recording").hidden ? "step" : "screen"
+  for (const id of ["guide", "save-quote", "save-selected", "step", "screen"]) {
+    $(id).classList.toggle("primary", id === primary)
+  }
 }
 function stepRow(slug, key, index) {
   const row = document.createElement("li")
@@ -153,11 +282,16 @@ function stepRow(slug, key, index) {
 async function recording() {
   const {flow} = await store.get("flow")
   const recorder = $("flow-recorder")
-  if (flow && recorder.nextElementSibling !== $("screen")) $("tools").insertBefore(recorder, $("screen"))
-  if (!flow && recorder.nextElementSibling) $("tools").append(recorder)
+  if (flow && recorder.nextElementSibling !== $("screen")) $("screen").before(recorder)
+  if (!flow && recorder.nextElementSibling) $("actions").append(recorder)
   $("new-flow").hidden = Boolean(flow)
   $("recording").hidden = !flow
-  $("board").disabled = Boolean(flow)
+  $("board-search").hidden = Boolean(flow) || boards.length < 6
+  if (flow) {
+    selectedBoard = flow.board
+    clearFilter()
+  }
+  $("board").disabled = Boolean(flow) || !$("board").value
   const n = flow?.steps.length || 0
   $("count").textContent = flow ? n + (n === 1 ? " step" : " steps") : ""
   $("summary").textContent = flow ? flow.title + " · " + flow.app_name : ""
@@ -185,22 +319,72 @@ async function queueState() {
   $("retry-queue").disabled = $("clear-queue").disabled = working
 }
 
+function filterBoards() {
+  const query = $("board-filter").value.trim().toLowerCase()
+  const matches = boards.filter(b => b.slug.toLowerCase().includes(query) || b.title?.toLowerCase().includes(query))
+  const picker = $("board")
+  const current = query ? picker.value : selectedBoard
+  picker.replaceChildren(...matches.map(b => new Option(b.title || b.slug, b.slug)))
+  if (matches.some(b => b.slug === current)) picker.value = current
+  if (!matches.length) picker.add(new Option("No matching boards", ""))
+  picker.disabled = $("actions").disabled = !matches.length
+  $("clear-filter").hidden = !$("board-filter").value
+  updateQuote()
+  updateGuide()
+}
+function clearFilter() {
+  $("board-filter").value = ""
+  filterBoards()
+}
+async function rememberBoard() {
+  const board = $("board").value
+  if (!board) throw new Error("Choose a matching board.")
+  selectedBoard = board
+  const changes = {board}
+  if (siteKey && !$("board").disabled) {
+    const {siteBoards = []} = await store.get("siteBoards")
+    changes.siteBoards = [{siteKey, board}, ...siteBoards.filter(site => site.siteKey !== siteKey)].slice(0, 50)
+  }
+  await store.set(changes)
+}
+$("board-filter").oninput = filterBoards
+$("clear-filter").onclick = () => {
+  clearFilter()
+  $("board-filter").focus()
+}
+$("board-filter").onkeydown = event => {
+  if (event.key !== "Enter" || !$("board").value) return
+  event.preventDefault()
+  $("board").onchange()
+  $("board").focus()
+}
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || event.isComposing || working || !$("settings").hidden) return
+  if ($("board-filter").value) $("clear-filter").click()
+  else if (!$("guide-preview").hidden) {
+    toggleGuide()
+    $("toggle-guide").focus()
+  } else if (!$("selected-quote").hidden) dismissQuote()
+  else return
+  event.preventDefault()
+})
 async function load() {
   usable = false
   $("tools").disabled = true
   $("connect").disabled = true
   $("connection").textContent = "Connecting…"
   $("connection").classList.remove("online")
-  const {port = 4190, token, board, flow, lastMessage} = await store.get(["port", "token", "board", "flow", "lastMessage"])
+  const {port = 4190, token, board, flow, lastMessage, siteBoards = []} = await store.get(["port", "token", "board", "flow", "lastMessage", "siteBoards"])
+  siteKey = sourceTab && port + "/" + new URL(sourceTab.url).hostname
+  const remembered = siteBoards.find(site => site.siteKey === siteKey)?.board
   $("port").value = port
   $("token").placeholder = token ? "Saved on this device" : "Paste your token"
   $("token").required = !token
   await queueState()
   try {
-    const boards = await send("boards")
+    boards = await send("boards")
     $("connection").textContent = "Connected"
     $("connection").classList.add("online")
-    $("board").replaceChildren(...boards.map(b => new Option(b.title || b.slug, b.slug)))
     if (!boards.length) throw new Error("Create a board in Pour, then reconnect.")
     let recordingFlow = flow
     if (recordingFlow && !boards.some(b => b.slug === recordingFlow.board)) {
@@ -208,9 +392,9 @@ async function load() {
       await send("discard")
       recordingFlow = null
     }
-    const selected = boards.find(b => b.slug === (recordingFlow?.board || board)) || boards[0]
-    $("board").value = selected.slug
-    await store.set({board:selected.slug})
+    selectedBoard = [recordingFlow?.board, remembered, board].find(slug => boards.some(b => b.slug === slug)) || boards[0].slug
+    clearFilter()
+    await store.set({board:selectedBoard})
     usable = true
     await recording()
     configure(false)
@@ -221,7 +405,10 @@ async function load() {
     }
     usable = error.code === "offline" && Boolean(token && board)
     if (usable) {
-      $("board").replaceChildren(new Option(flow?.board || board))
+      selectedBoard = flow?.board || remembered || board
+      boards = [{slug:selectedBoard}]
+      clearFilter()
+      await store.set({board:selectedBoard})
       await recording()
     }
     status(usable && lastMessage ? lastMessage : error.message)
@@ -247,9 +434,12 @@ $("settings").onsubmit = async event => {
 }
 $("connection").onclick = () => configure($("settings").hidden)
 $("board").onchange = async () => {
-  $("tools").disabled = true
-  await store.set({board:$("board").value})
-  $("tools").disabled = false
+  try {
+    await rememberBoard()
+    clearFilter()
+  } catch (error) {
+    status(error.message)
+  }
 }
 function imageChoice(image, index) {
   const label = document.createElement("label")
@@ -330,9 +520,11 @@ $("save-selected").onclick = async () => {
   $("tools").disabled = $("connection").disabled = true
   harvestStatus("Saving " + selected.length + "…")
   try {
+    await rememberBoard()
     const {saved, queued, message} = await send("harvest-save", {
       tab:harvestedTab, images:selected.map(({image}) => image), metadata:metadata(), rationale:rationale()
     })
+    if (saved.length || queued.length) clearFilter()
     const completed = new Set([...saved, ...queued].map(index => selected[index]))
     for (const {label} of completed) label.remove()
     imageChoices = imageChoices.filter(choice => !completed.has(choice))
@@ -353,7 +545,7 @@ $("save-selected").onclick = async () => {
 async function capture(type, fields = {}) {
   if (working) return
   const clips = ["screen", "step", "pick", "full-page"].includes(type)
-  if (clips || type === "guide") {
+  if (clips || type === "guide" || type === "quote") {
     if (!validMetadata()) return
     fields.metadata = metadata()
   }
@@ -366,7 +558,9 @@ async function capture(type, fields = {}) {
   $("tools").disabled = $("connection").disabled = true
   status("Working…")
   try {
+    if (clips || ["guide", "quote", "start"].includes(type)) await rememberBoard()
     const message = await send(type, fields)
+    if ($("board-filter").value && $("board").value === selectedBoard) clearFilter()
     if (clips) $("rationale").value = ""
     if (type === "pick") window.close()
     if (type === "step" || type === "discard" || type === "finish") {
@@ -394,7 +588,7 @@ $("step").onclick = () => capture("step", {screen:$("screen-name").value.trim(),
 $("discard").onclick = () => {
   if (confirm("Stop recording? The saved screens will stay on your board.")) capture("discard")
 }
-for (const type of ["screen", "guide", "finish", "pick", "full-page", "retry-queue"]) $(type).onclick = () => capture(type)
+for (const type of ["screen", "finish", "pick", "full-page", "retry-queue"]) $(type).onclick = () => capture(type)
 $("clear-queue").onclick = () => {
   if (confirm("Clear all pending offline clips?")) capture("clear-queue")
 }
@@ -406,6 +600,5 @@ chrome.storage.onChanged.addListener((changes, area) => {
 chrome.commands.getAll().then(commands => {
   $("hotkey").textContent = commands.find(c => c.name === "record-flow-step")?.shortcut || ""
 })
-load()
-loadMetadata().catch(error => status(error.message))
+loadMetadata().catch(error => status(error.message)).then(load)
 loadPreview().catch(() => {})

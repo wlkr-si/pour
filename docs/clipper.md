@@ -8,6 +8,8 @@
 
 Keep the token private. Pour Clipper stores it on this device and sends it only to the local Pour server.
 
+With six or more boards, type part of a title or slug in **Filter boards**. The picker keeps the current board if it matches or selects the first match. Press Enter to choose it, or save directly. **Clear** or Escape restores the list. Pour remembers your board for each site. An active flow keeps its original board.
+
 ## Save from a page
 
 | Action | Where to use it | Shortcut |
@@ -22,9 +24,9 @@ The popup shows up to six colors from the visible page and its primary font. Sel
 
 - **Pick element / region.** Hover to see the size of an element. Click to save its visible bounds, or drag to draw a region. Press Escape to cancel.
 - **Capture full page.** Save the page from the top as one PNG. Pour covers up to eight viewports and fewer on very large displays to stay under 40 million pixels. It hides fixed and sticky headers from later slices, then returns you to your starting scroll position.
-- **Save a quote.** Highlight text, right-click it, and choose **Save selection as Pour quote**.
+- **Selected quote.** Highlight text before opening Pour. Edit the quote and the suggested attribution (page author or title), or clear the attribution. **Save quote** includes the page URL, tags and section. Choose **Dismiss** or press Escape to skip the quote. You can also right-click highlighted text and choose **Save selection as Pour quote**.
 - **Save an image or SVG.** Right-click an image and choose **Save image to Pour**, or open **Harvest page** in the popup. **Images** lists visible images at least 200 × 200 pixels. **SVGs** lists visible inline vectors at least 16 × 16 pixels, with scripts, event handlers, external links and unsafe styles removed. Each view lists up to 30 distinct assets. Check the ones you want and choose **Save selected**.
-- **Extract style guide.** Save a page’s visible colors, fonts, type sizes, radii, shadows and spacing.
+- **Style guide.** Expand the preview beside the page font to inspect display, body and monospace fonts, type sizes, spacing and corner radii. Uncheck colors to exclude them, keeping at least one. **Save style guide** uses your choices even after you collapse the preview. Save directly without opening it to include all detected colors.
 
 Use **Tags** (comma-separated) and **Section** to organize clips and quotes. Pour remembers both fields separately for the last 50 hostnames with saved values. Right-click saves use the values from the popup for that hostname. Clear the fields to remove the remembered values. Tag and section names cannot start with `--`.
 

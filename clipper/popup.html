@@ -11,20 +11,44 @@
     <h1><img alt="" src="icons/pour.svg" width="10" height="14">Pour</h1>
     <button id="connection" aria-controls="settings" aria-expanded="false">Connecting…</button>
   </header>
-  <section id="page-preview" aria-label="Page palette and typography" hidden>
-    <div id="page-swatches" role="group" aria-label="Page colors"></div>
-    <div class="row">
-      <p id="page-font" aria-label="Primary font"></p>
-      <p id="palette-feedback" role="status"></p>
-    </div>
-  </section>
+  <p id="message" role="status"></p>
   <form id="settings" hidden>
     <label>Local port<input type="number" id="port" min="1" max="65535" required value="4190"></label>
     <label>Token from $POUR_HOME/clipper.token<input id="token" type="password" autocomplete="off" placeholder="Paste your token"></label>
     <button class="primary" id="connect">Connect</button>
   </form>
   <fieldset id="tools" disabled>
-    <label for="board">Save to</label>
+    <section id="selected-quote" aria-labelledby="quote-heading" hidden>
+      <div class="row">
+        <h2 id="quote-heading">Selected quote</h2>
+        <button id="dismiss-quote">Dismiss</button>
+      </div>
+      <textarea id="quote-text" rows="3" aria-label="Quote text" maxlength="16384" aria-describedby="quote-error"></textarea>
+      <p id="quote-limit" hidden>Selection shortened to fit the 16,384-byte limit.</p>
+      <label class="row">By<input id="quote-author" aria-label="Attribution (optional)" placeholder="Attribution (optional)" maxlength="512" aria-describedby="quote-error"></label>
+      <p id="quote-error" role="status"></p>
+      <button id="save-quote">Save quote</button>
+    </section>
+    <section id="page-preview" aria-label="Page palette and typography" hidden>
+      <div id="page-swatches" role="group" aria-label="Page colors"></div>
+      <div class="row">
+        <p id="page-font" aria-label="Primary font"></p>
+        <p id="palette-feedback" role="status"></p>
+        <button id="toggle-guide" aria-controls="guide-preview" aria-expanded="false">Style guide</button>
+      </div>
+      <div id="guide-preview" hidden>
+        <p id="guide-status" role="status"></p>
+        <div id="guide-colors" role="group" aria-label="Include colors"></div>
+        <dl id="guide-tokens"></dl>
+      </div>
+    </section>
+    <div class="row">
+      <label for="board">Save to</label>
+      <div class="row" id="board-search" hidden>
+        <input id="board-filter" type="search" aria-label="Filter boards" aria-controls="board" placeholder="Filter boards" autocomplete="off">
+        <button id="clear-filter" hidden>Clear</button>
+      </div>
+    </div>
     <select id="board" aria-label="Board"></select>
     <div id="clip-metadata" class="field-grid" hidden>
       <label>Tags<input id="tags" placeholder="Comma-separated" maxlength="240" autocomplete="off" aria-describedby="metadata-error"></label>
@@ -33,43 +57,44 @@
     </div>
     <p id="metadata-error" role="status"></p>
     <p id="rationale-error" role="status"></p>
-    <button id="screen" class="primary">Clip visible screenshot</button>
-    <div class="row capture-options">
-      <button id="pick">Pick element / region</button>
-      <button id="full-page">Capture full page</button>
-    </div>
-    <button id="guide">Extract style guide</button>
-    <button id="harvest" aria-controls="harvest-results" aria-expanded="false">Harvest page</button>
-    <div id="harvest-results" hidden>
-      <div id="harvest-modes" class="row" role="group" aria-label="Asset type">
-        <button id="harvest-mode-images" aria-pressed="true">Images</button>
-        <button id="harvest-mode-svg" aria-pressed="false">SVGs</button>
+    <fieldset id="actions">
+      <button id="screen" class="primary">Clip visible screenshot</button>
+      <div class="row capture-options">
+        <button id="pick">Pick element / region</button>
+        <button id="full-page">Capture full page</button>
       </div>
-      <div id="harvest-images" role="group" aria-label="Page images"></div>
-      <button id="save-selected" disabled hidden>Save selected</button>
-      <p id="harvest-status" role="status"></p>
-    </div>
-    <section id="flow-recorder">
-      <div class="row"><h2>Flow recorder</h2><span id="count"></span></div>
-      <form id="new-flow">
-        <input id="title" placeholder="Flow name" aria-label="Flow name" required maxlength="120">
-        <input id="app" placeholder="App" aria-label="App" required maxlength="100">
-        <button id="start">Start flow</button>
-      </form>
-      <div id="recording" hidden>
-        <p id="summary"></p>
-        <input id="screen-name" placeholder="Screen name (optional)" aria-label="Screen name" maxlength="120">
-        <input id="caption" placeholder="Caption (optional)" aria-label="Caption" maxlength="300">
-        <button id="step" class="primary">Capture step <kbd id="hotkey"></kbd></button>
-        <ol id="flow-steps" aria-label="Captured steps" hidden></ol>
-        <div class="row"><button id="finish">Finish flow</button><button id="discard">Cancel</button></div>
+      <button id="guide">Save style guide</button>
+      <button id="harvest" aria-controls="harvest-results" aria-expanded="false">Harvest page</button>
+      <div id="harvest-results" hidden>
+        <div id="harvest-modes" class="row" role="group" aria-label="Asset type">
+          <button id="harvest-mode-images" aria-pressed="true">Images</button>
+          <button id="harvest-mode-svg" aria-pressed="false">SVGs</button>
+        </div>
+        <div id="harvest-images" role="group" aria-label="Page images"></div>
+        <button id="save-selected" disabled hidden>Save selected</button>
+        <p id="harvest-status" role="status"></p>
       </div>
-    </section>
+      <section id="flow-recorder">
+        <div class="row"><h2>Flow recorder</h2><span id="count"></span></div>
+        <form id="new-flow">
+          <input id="title" placeholder="Flow name" aria-label="Flow name" required maxlength="120">
+          <input id="app" placeholder="App" aria-label="App" required maxlength="100">
+          <button id="start">Start flow</button>
+        </form>
+        <div id="recording" hidden>
+          <p id="summary"></p>
+          <input id="screen-name" placeholder="Screen name (optional)" aria-label="Screen name" maxlength="120">
+          <input id="caption" placeholder="Caption (optional)" aria-label="Caption" maxlength="300">
+          <button id="step" class="primary">Capture step <kbd id="hotkey"></kbd></button>
+          <ol id="flow-steps" aria-label="Captured steps" hidden></ol>
+          <div class="row"><button id="finish">Finish flow</button><button id="discard">Cancel</button></div>
+        </div>
+      </section>
+    </fieldset>
   </fieldset>
   <section id="offline-queue" hidden aria-labelledby="queue-heading">
     <div class="row"><h2 id="queue-heading">Offline queue</h2><span id="queue-count"></span></div>
     <div class="row"><button id="retry-queue">Retry queued</button><button id="clear-queue">Clear queue</button></div>
   </section>
-  <p id="message" role="status"></p>
 </body>
 </html>

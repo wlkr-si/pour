@@ -1,6 +1,8 @@
 function extractStyles(preview) {
   const groups = preview ? ["colors", "fonts"] : ["colors", "fonts", "type_scale", "radii", "shadows", "spacing"]
   const values = Object.fromEntries(groups.map(name => [name, new Map()]))
+  const roles = {display:"", body:"", mono:""}
+  let largestHeading = 0
   function count(group, value) {
     if (!value || value === "none" || value === "normal" || value === "0px") return
     const map = values[group]
@@ -24,6 +26,12 @@ function extractStyles(preview) {
     color(style.color)
     color(style.backgroundColor)
     if (preview) continue
+    if (element.matches("h1,h2,h3,h4,h5,h6,[role=heading]") && parseFloat(style.fontSize) > largestHeading) {
+      roles.display = style.fontFamily
+      largestHeading = parseFloat(style.fontSize)
+    }
+    if (!roles.body && element.matches("p,li,article")) roles.body = style.fontFamily
+    if (!roles.mono && (element.matches("code,pre,kbd,samp") || /monospace|\bmono\b/i.test(style.fontFamily))) roles.mono = style.fontFamily
     count("type_scale", style.fontSize)
     count("radii", style.borderRadius)
     count("shadows", style.boxShadow)
@@ -31,7 +39,10 @@ function extractStyles(preview) {
       if (parseFloat(style[key]) > 0) count("spacing", style[key])
     }
   }
-  return Object.fromEntries(Object.entries(values).map(([name, counts]) => [
+  const styles = Object.fromEntries(Object.entries(values).map(([name, counts]) => [
     name, [...counts].sort((a,b) => b[1] - a[1]).slice(0, preview ? (name === "colors" ? 6 : 1) : 32).map(([value]) => value)
   ]))
+  if (preview) return styles
+  roles.body ||= styles.fonts[0] || ""
+  return {styleguide:styles, roles}
 }
