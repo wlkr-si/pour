@@ -86,7 +86,7 @@ pub fn parse(argv: Vec<str>) -> Args fails { Problem } {
             "--public" => a.opts.insert("--public","true"),
             "--cache" => a.opts.insert("--cache","true"),
             "--with-sheets" => a.opts.insert("--with-sheets","true"),
-            "--include-following" | "--apply-sections" | "--mirror" | "--status" | "--palette" | "--strip-exif" | "--smart" | "--fix" | "--mobile" | "--all" | "--once" | "--styleguide" | "--headless" | "--tree" | "--replace" | "--publish" => a.opts.insert(v.clone(),"true"),
+            "--single-file" | "--include-following" | "--apply-sections" | "--mirror" | "--status" | "--palette" | "--strip-exif" | "--smart" | "--fix" | "--mobile" | "--all" | "--once" | "--styleguide" | "--headless" | "--tree" | "--replace" | "--publish" => a.opts.insert(v.clone(),"true"),
             "--help" | "-h" => a.words = ["help"],
             "--version" | "-V" => a.words = ["version"],
             _ => {

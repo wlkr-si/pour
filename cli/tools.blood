@@ -9,6 +9,9 @@ priv struct Tool {
 
 priv fn tools() -> Vec<Tool> {
     [
+        Tool { name:"audit_board",description:"Check board contrast, similar swatches, save metadata and flow integrity. Returns a score, counts, palette checks and findings.",required:["board"],optional:["dry_run"] },
+        Tool { name:"export_single_file_board",description:"Export a private offline HTML board with embedded previews, notes and flows up to 32 MB. Preview before replacing a file.",required:["board","out"],optional:["theme","replace","dry_run"] },
+        Tool { name:"inspect_font",description:"Read names, license, style flags, glyph count and table tags from a local TrueType or OpenType font up to 16 MB. No library required.",required:["path"] },
         Tool { name:"list_trash",description:"Inspect deleted boards and items, restore eligibility and conflicts. Optionally filter both lists by board slug.",optional:["board"] },
         Tool { name:"library_history",description:"Read recent local changes, newest first. Filter by board slug or action. Limit 1–500, default 50.",optional:["board","action","limit"] },
         Tool { name:"list_boards",description:"List counts and smart filters, or supply board for the resolved contents.",optional:["board"] },
@@ -123,6 +126,12 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
             [if tool.name == "cluster_board" { "cluster" } else { "related" },slug]
         },
         "library_stats" => ["stats"],
+        "audit_board" => ["audit",a.opts.remove("--board") ?? ""],
+        "inspect_font" => ["font",a.opts.remove("--path") ?? ""],
+        "export_single_file_board" => {
+            a.opts.insert("--single-file","true")
+            ["export",a.opts.remove("--board") ?? ""]
+        },
         "list_trash" => ["trash","list"],
         "library_history" => ["history"],
         "list_boards" => if a.get("board").is_empty() { ["board","list"] } else { ["board","show",a.get("board")] },

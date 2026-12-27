@@ -253,7 +253,7 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
     if cmd == "snapshot" { return snapshot_command(root,a)? }
     if cmd == "profile" { return profile_command(root,a)? }
     if cmd == "board" && a.word(1) == "edit" { return edit_board(root,a)? }
-    if cmd == "export" { return export_markdown(root,a)? }
+    if cmd == "export" && a.opts.contains("--markdown") { return export_markdown(root,a)? }
     if std.sys.Fs.exists("$root/.dirty")? {
         if a.dry || read_only(a) {
             if read("$root/.dirty")?.starts_with("{") { fail refused("Interrupted move. Run pour reindex to finish it.") }
@@ -269,6 +269,11 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
         "import" => import_board(root,a)?,
         "pack" => pack(root,a)?,
         "stats" => stats_command(root,a)?,
+        "audit" => {
+            if a.words.len() != 2 || !a.opts.is_empty() || !a.steps.is_empty() || a.yes { fail usage("Use audit BOARD [--dry-run]") }
+            std.json.encode(pour.audit(view_board(root,a.word(1))?))
+        },
+        "export" => export_html(root,a)?,
         "portfolio" => portfolio(root,a)?,
         "cluster" => cluster_command(root,a)?,
         "related" => related_command(root,a)?,
@@ -301,7 +306,7 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
 priv fn read_only(a: Args) -> bool {
     let cmd = a.word(0)
     if cmd == "trash" { return a.word(1) == "list" }
-    if cmd == "portfolio" { return true }
+    if cmd == "portfolio" || cmd == "audit" { return true }
     if cmd == "styleguide" { return a.word(1) == "sheet" }
     if cmd == "cluster" { return !a.opts.contains("--apply-sections") }
     if cmd == "starter-pack" || cmd == "export" || cmd == "backup" || cmd == "harmony" || cmd == "related" || cmd == "stats" { return true }
@@ -312,6 +317,14 @@ priv fn read_only(a: Args) -> bool {
 }
 
 pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    if a.word(0) == "font" {
+        let path = a.word(1)
+        if a.words.len() != 2 || path.is_empty() || !a.opts.is_empty() || !a.steps.is_empty() || a.yes { fail usage("Use font FILE.ttf|FILE.otf") }
+        if !std.sys.Fs.exists(path)? { fail missing("No font at $path") }
+        let bytes = std.sys.Fs.read_regular_bounded(path,16_000_000) ?? { fail refused("Choose a regular font file up to 16 MB.") }
+        let font = pour.inspect_font(bytes.view_of()) ?? { fail refused("Invalid or truncated TrueType or OpenType font.") }
+        return std.json.encode(font)
+    }
     if root.is_empty() || root == "/" { fail refused("Choose a private library directory") }
     let cmd = a.word(0)
     if cmd == "backup" && a.word(1) != "create" { return backup_read(a)? }
@@ -330,12 +343,17 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
         return claim_command(root,a)?
     }
     if cmd == "discover" { return discover_command(root,a)? }
-    if cmd == "export" && !a.opts.contains("--markdown") {
+    if cmd == "export" {
+        let modes = ["--tokens","--static","--markdown","--single-file"]
+        let selected = [key.clone() for key in modes if a.opts.contains(key)]
+        if selected.len() != 1 { fail usage("Choose one of --tokens, --static, --markdown or --single-file") }
+    }
+    if cmd == "export" && !a.opts.contains("--markdown") && !a.opts.contains("--single-file") {
         if a.opts.contains("--tokens") { return token_export(root,a)? }
         return export_site(root,a)?
     }
     if cmd == "version" { return "{\"version\":\"${pour.VERSION}\"}" }
-    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status history trash list profile snapshot create|list|diff|restore board create|edit|list|show|cover|publish|delete|restore|purge save [--from-list FILE] annotate import backup create|verify|restore bundle create|import merge watch clip-url crawl diff note styleguide FILE|sheet flow create|add-step|edit-step|move-step|show|sheet tag add|remove|list|rename section list|rename move copy dedupe doctor gc item delete|restore|purge search similar reindex serve export --static|--tokens|--markdown sheet portfolio palette harmony cluster related stats follow following starter-pack create|follow sync verify-node repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
+    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status history trash list profile snapshot create|list|diff|restore board create|edit|list|show|cover|publish|delete|restore|purge save [--from-list FILE] annotate import backup create|verify|restore bundle create|import merge watch clip-url crawl diff note styleguide FILE|sheet flow create|add-step|edit-step|move-step|show|sheet tag add|remove|list|rename section list|rename move copy dedupe doctor gc item delete|restore|purge search similar reindex serve export --static|--tokens|--markdown|--single-file audit font sheet portfolio palette harmony cluster related stats follow following starter-pack create|follow sync verify-node repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
     if cmd == "status" || (a.dry && cmd == "init") { return dispatch(root, a)? }
     if cmd == "init" && !std.sys.Fs.exists(root)? {
         std.sys.Fs.make_dir_all(std.path.parent(root) ?? ".")?
@@ -350,7 +368,7 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
         return std.sys.Fs.with_lock("$root/run/follow.lock",.ExclusiveNonBlocking,|| -> str { sync_peers(root,a)? })?
     }
     let mode: std.os.FlockMode = if a.dry || read_only(a) { .SharedNonBlocking } else { .ExclusiveNonBlocking }
-    if cmd == "trash" && read_only(a) {
+    if (cmd == "trash" && read_only(a)) || cmd == "audit" || cmd == "export" && a.opts.contains("--single-file") {
         if !present("$root/.lock",false)? { return dispatch(root,a)? }
         let fd = std.sys.Fs.open("$root/.lock",.ReadNonBlockNoFollow)?
         defer std.sys.Fs.close_quiet(move fd)

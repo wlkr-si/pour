@@ -50,26 +50,30 @@ priv fn md_flows(mut text: str, b: pour.Board) fails { Problem } {
     }
 }
 
-priv struct MdSection { name: str, indices: Vec<u64> = [] }
+priv struct ExportSection { name: str, indices: Vec<u64> = [] }
 
-priv fn md_board(b: pour.Board) -> str needs { std.sys.Random } fails { Problem, std.sys.IoError } {
-    let palette = [c.hex.clone() for c in pour.unified_palette(b.items,5)]
-    let text = "---\ntitle: ${std.json.encode(b.title)}\nslug: ${std.json.encode(b.slug)}\nvisibility: ${std.json.encode(b.visibility)}\ntags: ${std.json.encode(b.tags)}\npalette: ${std.json.encode(palette)}\n---\n\n# ${md_text(b.title)}\n\n"
-    if !b.description.trim().is_empty() { text.push("${md_text(b.description)}\n\n") }
-    let sections: Vec<MdSection> = [MdSection { name:"" }]
+priv fn export_sections(b: pour.Board) -> Vec<ExportSection> needs { std.sys.Random } fails { std.sys.IoError } {
+    let sections: Vec<ExportSection> = [ExportSection { name:"" }]
     let ids = std.SecureMap.new<str,u64>()?
     ids.insert("",0)
     for i in 0..b.items.len() {
         let name = b.items[i].section.clone()
         let id = ids.get_cloned(name) ?? {
             let n = sections.len()
-            sections.push(MdSection { name:name.clone() })
+            sections.push(ExportSection { name:name.clone() })
             ids.insert(name,n)
             n
         }
         sections[id].indices.push(i)
     }
-    for section in sections {
+    sections
+}
+
+priv fn md_board(b: pour.Board) -> str needs { std.sys.Random } fails { Problem, std.sys.IoError } {
+    let palette = [c.hex.clone() for c in pour.unified_palette(b.items,5)]
+    let text = "---\ntitle: ${std.json.encode(b.title)}\nslug: ${std.json.encode(b.slug)}\nvisibility: ${std.json.encode(b.visibility)}\ntags: ${std.json.encode(b.tags)}\npalette: ${std.json.encode(palette)}\n---\n\n# ${md_text(b.title)}\n\n"
+    if !b.description.trim().is_empty() { text.push("${md_text(b.description)}\n\n") }
+    for section in export_sections(b)? {
         if !section.name.is_empty() { text.push("## ${md_text(section.name)}\n\n") }
         for i in section.indices { md_item(mut text,b.items[i])? }
     }

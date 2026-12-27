@@ -1,0 +1,222 @@
+namespace pour.engine
+
+priv const HTML_LIMIT: u64 = 32_000_000
+
+priv const BOARD_CSS: str = """
+*{box-sizing:border-box}
+:root{color-scheme:light;--bg:#F5F4F1;--fg:#181817;--muted:#625F58;--panel:#FDFCFA;--line:#DAD7CF;--gap:clamp(16px,1.8vw,32px)}
+:root.dark{color-scheme:dark;--bg:#181817;--fg:#F5F4F1;--muted:#B8B6AF;--panel:#232321;--line:#3D3D40}
+body{margin:0 auto;padding:0 clamp(20px,4.4vw,88px);max-width:1920px;background:var(--bg);color:var(--fg);font:400 15px/1.5 Geist,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow-wrap:anywhere}
+header,.brand,nav{display:flex;align-items:center;gap:10px}
+header{justify-content:space-between;padding:26px 0;border-bottom:1px solid var(--line)}
+.brand{font-size:22px;letter-spacing:-.04em;font-weight:550;gap:5px}
+main{min-height:85vh}
+h1,h2,h3,p,figure,blockquote,ol{margin:0}
+h1,h2,h3{font-weight:500;line-height:1.1;letter-spacing:-.035em}
+h1{font-size:clamp(38px,5vw,84px);letter-spacing:-.035em;word-spacing:.035em}
+h2{font-size:28px;margin:52px 0 20px}
+h3{font-size:16px;line-height:1.4;letter-spacing:-.015em}
+.intro{margin:clamp(32px,4vw,64px) 0 32px}
+.intro p{font-size:clamp(16px,1.4vw,21px);letter-spacing:-.01em;max-width:60ch;margin-top:12px}
+.meta,p,figcaption,footer,small{color:var(--muted)}
+.meta,figcaption{font-size:14px}
+.tags{margin-top:18px;display:flex;gap:6px 18px;flex-wrap:wrap}
+.palette{display:flex;margin-bottom:40px}
+.palette span{flex:1;min-width:0;display:flex;align-items:end;padding:14px;height:clamp(60px,6vw,96px);font:13px "Geist Mono",ui-monospace,monospace}
+.palette b{font-weight:500}
+.palette .plate{color:var(--fg);background:var(--bg);padding:3px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:36px var(--gap);align-items:start}
+figure{min-width:0}
+figure>button,figure>.card{margin-bottom:12px}
+button{display:block;border:0;background:none;color:inherit;font:inherit;padding:0;cursor:pointer}
+button:focus-visible,ol:focus-visible{outline:3px solid var(--fg);outline-offset:4px}
+.picture{width:100%;cursor:zoom-in}
+img{display:block;width:100%;height:auto}
+.card{padding:clamp(20px,2.2vw,40px);background:var(--panel);min-height:180px;display:grid;align-content:center;gap:12px}
+blockquote{font-size:clamp(22px,2vw,36px);line-height:1.24;letter-spacing:-.035em;white-space:pre-wrap}
+figcaption{margin-top:5px;white-space:pre-wrap}
+.swatches{display:flex;flex-wrap:wrap}
+.swatches i{height:32px;min-width:18px;flex:1}
+ol{display:flex;gap:var(--gap);list-style:none;overflow-x:auto;padding:6px 6px 20px;margin:0 -6px}
+li{flex:none;max-width:min(80vw,420px)}
+li img{height:min(54vh,400px);width:auto;max-width:100%;object-fit:contain;object-position:left center}
+li .picture{margin-bottom:14px}
+li p{max-width:28ch;margin-top:6px}
+footer{text-align:center;margin:96px 0 32px;font-size:12px}
+footer strong{color:var(--fg);display:block;font-size:15px;font-weight:500;letter-spacing:-.04em}
+dialog{color:var(--fg);background:var(--bg);border:1px solid var(--line);padding:14px;width:fit-content;border-radius:10px;max-width:94vw;max-height:94dvh}
+dialog::backdrop{background:#000a}
+dialog img{width:auto;max-width:100%;max-height:72dvh;margin:auto}
+nav{margin-top:12px;justify-content:center;flex-wrap:wrap}
+nav button{padding:10px 14px;min-width:44px;min-height:44px;border-radius:6px}
+nav button:hover{background:var(--panel)}
+nav span{flex:1;min-width:4em;max-width:60ch}
+@media(max-width:720px){.palette span{padding:6px;font-size:11px;justify-content:center}.grid{gap:24px 14px;grid-template-columns:repeat(2,minmax(0,1fr))}.card{padding:16px}.meta{font-size:12px}}
+@media(max-width:480px){.grid{grid-template-columns:1fr}.palette span{padding:7px 0;font-size:11px}.palette .plate{padding:1px}.tags{gap:6px 12px}}
+"""
+
+priv const LIGHTBOX: str = """
+const dialog = document.querySelector('dialog')
+const photo = dialog.querySelector('img')
+const label = dialog.querySelector('span')
+const pictures = [...document.querySelectorAll('figure .picture')]
+let index = 0, opener
+function show(i) {
+  index = (i + pictures.length) % pictures.length
+  const image = pictures[index].querySelector('img')
+  photo.src = image.src
+  photo.alt = image.alt
+  label.textContent = image.alt
+}
+function bind(button, i) {
+  button.onclick = () => {
+    opener = button
+    show(i)
+    dialog.showModal()
+  }
+}
+pictures.forEach(bind)
+for (const button of document.querySelectorAll('li .picture')) {
+  const picture = document.getElementById(button.dataset.image)
+  if (!picture) { button.remove(); continue }
+  button.append(picture.querySelector('img').cloneNode())
+  bind(button, pictures.indexOf(picture))
+}
+dialog.querySelector('[aria-label="Previous"]').onclick = () => show(index - 1)
+dialog.querySelector('[aria-label="Next"]').onclick = () => show(index + 1)
+dialog.querySelector('[aria-label="Close"]').onclick = () => dialog.close()
+dialog.onkeydown = event => {
+  if (event.key === 'ArrowLeft') show(index - 1)
+  if (event.key === 'ArrowRight') show(index + 1)
+}
+dialog.onclose = () => opener.focus()
+"""
+
+priv fn html_size(size: u64) fails { Problem } {
+    if size > HTML_LIMIT { fail refused("Offline HTML exceeds 32 MB. Choose a smaller board.") }
+}
+
+priv fn html_start(b: pour.Board, theme: str) -> str {
+    let title = escape(b.title)
+    let digest = std.enc.base64_str(std.crypto.sha256(LIGHTBOX),.Standard)
+    let html = "<!doctype html><html lang=\"en\" class=\"$theme\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'sha256-$digest'; base-uri 'none'; form-action 'none'\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>$title · Pour</title><style>$BOARD_CSS</style></head><body>"
+    let saves = if b.items.len() == 1 { "1 save" } else { "${b.items.len()} saves" }
+    html.push("<header><div class=\"brand\"><svg width=\"22\" height=\"22\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M7 1h6v8H6V2h1z\"/><path fill=\"#98904A\" d=\"M7 1v14H3V5a4 4 0 0 1 4-4z\"/></svg>Pour</div><div class=\"meta\">$saves")
+    if b.flows.len() == 1 { html.push(" · 1 flow") }
+    else if !b.flows.is_empty() { html.push(" · ${b.flows.len()} flows") }
+    html.push("</div></header><main><div class=\"intro\"><h1>$title</h1>")
+    if !b.description.is_empty() { html.push("<p>${escape(b.description)}</p>") }
+    if !b.tags.is_empty() {
+        html.push("<div class=\"tags meta\">")
+        for tag in b.tags { html.push("<span>#${escape(tag)}</span>") }
+        html.push("</div>")
+    }
+    html.push("</div>")
+    let colors = pour.unified_palette(b.items,5)
+    if !colors.is_empty() {
+        html.push("<div class=\"palette\">")
+        for c in colors {
+            if c.weight <= 0.0 { continue }
+            let .Some(check) = pour.palette_check(c) else { continue }
+            let plate = if check.passes { "" } else { " class=\"plate\"" }
+            html.push("<span style=\"background:${check.hex};color:${check.ink}\"><b$plate>${check.hex}</b></span>")
+        }
+        html.push("</div>")
+    }
+    html
+}
+
+priv fn html_preview(root: str, it: pour.Item, index: u64, mut html: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    check_hash(it.hash)?
+    let base = "$root/thumbs/${it.hash}"
+    let path = if present("$base.png",false)? { "$base.png" } else { "${base}_400.png" }
+    if !present(path,false)? { html.push("<div class=\"card\">Preview unavailable</div>"); return }
+    let size = std.sys.Fs.lstat(path)?.len
+    html_size(size)?
+    html_size(html.len()+std.enc.base64_encoded_len(size,.Standard))?
+    let bytes = disk_bytes(path,size)?
+    if !valid_thumb(bytes,it) { fail refused("Damaged thumbnail for ${it.id}. Run pour doctor.") }
+    let title = if it.title.trim().is_empty() { "Image ${index+1}" } else { escape(it.title) }
+    html.push("<button class=\"picture\" id=\"image-$index\" aria-label=\"Enlarge $title\"><img alt=\"$title\" src=\"data:image/png;base64,")
+    html.push(std.enc.base64_str(bytes,.Standard))
+    html.push("\"></button>")
+}
+
+priv fn html_item(root: str, it: pour.Item, index: u64, mut html: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    html.push("<figure>")
+    if it.kind == "note" || it.kind == "quote" {
+        html.push("<div class=\"card\"><blockquote>${escape(it.note)}</blockquote>")
+        if !it.author.trim().is_empty() { html.push("<p>— ${escape(it.author)}</p>") }
+        html.push("</div>")
+    } else if it.styleguide is .Some(style) {
+        html.push("<div class=\"card\"><h3>${escape(it.title)}</h3><div class=\"swatches\">")
+        for raw in style.colors {
+            let .Some(c) = pour.color(raw) else { continue }
+            html.push("<i style=\"background:${c.hex}\" title=\"${c.hex}\"></i>")
+            html_size(html.len())?
+        }
+        html.push("</div><p>${escape(std.text.join(style.fonts,", "))}</p></div>")
+    } else {
+        if it.kind == "save" { html_preview(root,it,index,mut html)? }
+        html.push("<h3>${escape(it.title)}</h3>")
+    }
+    if !it.caption.is_empty() { html.push("<figcaption>${escape(it.caption)}</figcaption>") }
+    html.push("</figure>")
+    html_size(html.len())?
+}
+
+priv fn html_flows(b: pour.Board, mut html: str) fails { Problem } {
+    if b.flows.is_empty() { return }
+    let images: Map<str,u64> = Map.new()
+    for i in 0..b.items.len() { images.insert(b.items[i].id.clone(),i) }
+    for f in b.flows {
+        html.push("<section><h2>${escape(f.title)}</h2><ol tabindex=\"0\" aria-label=\"${escape(f.title)}\">")
+        for i in 0..f.steps.len() {
+            let step = f.steps[i]
+            html.push("<li>")
+            let name = step.screen_name.trim()
+            if images.lookup(step.item_id) is .Some(index) {
+                if name.is_empty() { name = b.items[index].title.clone() }
+                if b.items[index].kind == "save" { html.push("<button class=\"picture\" data-image=\"image-$index\" aria-label=\"Enlarge ${escape(name)}\"></button>") }
+            } else { html.push("<p>Screen unavailable</p>") }
+            html.push("<h3>${i+1}. ${escape(name)}</h3>")
+            if !step.caption.is_empty() { html.push("<p>${escape(step.caption)}</p>") }
+            if !step.interaction.is_empty() { html.push("<p>${escape(step.interaction)}</p>") }
+            html.push("</li>")
+            html_size(html.len())?
+        }
+        html.push("</ol></section>")
+        html_size(html.len())?
+    }
+}
+
+priv fn html_board(root: str, b: pour.Board, theme: str) -> str needs { std.sys.Fs, std.sys.Random } fails { Problem, std.sys.IoError } {
+    let html = html_start(b,theme)
+    html_size(html.len())?
+    if b.items.any({ it => it.kind == "save" }) { require_dir("$root/thumbs")? }
+    for section in export_sections(b)? {
+        if section.indices.is_empty() { continue }
+        if !section.name.is_empty() { html.push("<h2>${escape(section.name)}</h2>") }
+        html.push("<div class=\"grid\">")
+        for i in section.indices { html_item(root,b.items[i],i,mut html)? }
+        html.push("</div>")
+    }
+    html_flows(b,mut html)?
+    html.push("</main><footer><strong>Pour</strong>©2026 WLKR.SI · GitHub · X</footer><dialog aria-label=\"Image viewer\"><img alt=\"\"><nav><span aria-live=\"polite\"></span><button aria-label=\"Previous\">←</button><button aria-label=\"Next\">→</button><button aria-label=\"Close\" autofocus>Close</button></nav></dialog><script>$LIGHTBOX</script></body></html>")
+    html_size(html.len())?
+    html
+}
+
+priv fn export_html(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let path = a.get("out")
+    let theme = a.opt("theme","light")
+    if a.words.len() != 2 || a.yes || !a.steps.is_empty() || !std.text.ascii_lower_str(path).ends_with(".html") || path.contains("\0") || (theme != "dark" && theme != "light") || a.opts.keys_view().any({ k => k != "--single-file" && k != "--out" && k != "--theme" && k != "--replace" }) {
+        fail usage("Use export --single-file BOARD --out FILE.html [--theme light|dark] [--replace]")
+    }
+    let replace = a.opts.contains("--replace")
+    if present(path,false)? && !replace { fail refused("Use --replace to overwrite an HTML file.") }
+    let b = view_board(root,a.word(1))?
+    let html = html_board(root,b,theme)?
+    if !a.dry { backup_write(path,html,replace)? }
+    "{\"changed\":true,\"dry_run\":${a.dry},\"board\":${std.json.encode(b.slug)},\"file\":${std.json.encode(path)},\"theme\":\"$theme\",\"items\":${b.items.len()},\"flows\":${b.flows.len()},\"bytes\":${html.len()}}"
+}

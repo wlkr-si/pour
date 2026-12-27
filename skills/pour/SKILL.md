@@ -5,6 +5,9 @@ description: Inspect and curate a local Pour visual library, find related images
 
 Run `pour status --json` to identify the library and `pour describe --json` for the command and MCP contracts. Set `POUR_HOME` to select a library. Initialize a new one with `pour init` only when requested.
 
+- Check a local board or smart view with `pour audit BOARD --json` or MCP `audit_board`. Review `palette_checks` and `findings` for contrast, similar swatches, missing metadata and broken flows. The score starts at 100 and loses 15 per error, 5 per warning and 1 per info, down to zero. `--dry-run` returns the same report.
+- Preview `pour export --single-file BOARD --out board.html --theme light --dry-run` or MCP `export_single_file_board`. Choose light or dark. Check the item and byte counts before writing or using `--replace`. The offline file includes private previews, notes and flow captions and is limited to 32 MB.
+- Inspect a local TrueType or OpenType font up to 16 MB with `pour font FILE.ttf --json` or MCP `inspect_font` with `path`. No initialization is needed. Read names, license text, weight, width, style flags, glyph count and table tags.
 - Inspect deleted boards and items with `pour trash list --json` or MCP `list_trash`. Filter both lists with `--board SLUG`. Check `restorable` and `conflict` before `pour board restore SLUG --dry-run` or `pour item restore ID --board SLUG --dry-run`. Restore the board first if missing.
 - Read recent local changes with `pour history --board BOARD --action save --limit 10 --json` or MCP `library_history`. Filters are optional. Newest first, 50 events by default and up to 500. Dry runs and unchanged commands add no events.
 - Browse with `pour board list --json` and `pour board show BOARD --json`. Reuse returned slugs and item IDs.

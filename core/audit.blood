@@ -1,0 +1,131 @@
+namespace pour
+
+@derive(std.Json)
+pub struct PaletteCheck {
+    pub hex: str
+    pub contrast_paper: f64
+    pub contrast_obsidian: f64
+    pub ink: str
+    pub contrast_ink: f64
+    pub passes: bool
+    pub paper_aa: bool
+    pub paper_aaa: bool
+    pub obsidian_aa: bool
+    pub obsidian_aaa: bool
+}
+
+pub fn palette_check(sample: Swatch) -> Option<PaletteCheck> {
+    if sample.hex.len() != 7 || !sample.hex.starts_with("#") { return .None }
+    let rgb = std.enc.hex_decode_vec(sample.hex[1..7]) ?? { return .None }
+    if rgb.len() != 3 { return .None }
+    let y = luminance(rgb[0],rgb[1],rgb[2])
+    let paper = contrast(y,luminance(245,244,241))
+    let obsidian = contrast(y,luminance(24,24,23))
+    let best = std.num.max(paper,obsidian)
+    .Some(PaletteCheck {
+        hex:sample.hex.clone(),contrast_paper:paper,contrast_obsidian:obsidian,
+        ink:if paper > obsidian { "#F5F4F1" } else { "#181817" },contrast_ink:best,passes:best >= 4.5,
+        paper_aa:paper >= 4.5,paper_aaa:paper >= 7.0,obsidian_aa:obsidian >= 4.5,obsidian_aaa:obsidian >= 7.0
+    })
+}
+
+@derive(std.Json)
+pub struct Finding { pub code: str, pub severity: str, pub target: str, pub message: str }
+
+@derive(std.Json,Copy)
+pub struct AuditCounts { pub error: u64 = 0, pub warn: u64 = 0, pub info: u64 = 0 }
+
+@derive(std.Json)
+pub struct Audit {
+    pub board: str
+    pub changed: bool = false
+    pub score: u64 = 100
+    pub counts: AuditCounts = AuditCounts {}
+    pub palette_checks: Vec<PaletteCheck> = []
+    pub findings: Vec<Finding> = []
+}
+
+@derive(Copy)
+priv enum Severity { Error, Warn, Info }
+
+priv fn finding(mut report: Audit, code: str, severity: Severity, target: str, message: str) {
+    let label = match severity {
+        .Error => { report.counts.error += 1; "error" },
+        .Warn => { report.counts.warn += 1; "warn" },
+        .Info => { report.counts.info += 1; "info" },
+    }
+    report.findings.push(Finding { code:code.clone(),severity:label,target:target.clone(),message:message.clone() })
+}
+
+priv fn audit_colors(mut report: Audit, items: Vec<Item>) {
+    let photos = items.any({ it => it.kind == "save" && !it.palette.is_empty() })
+    let colors: Vec<Swatch> = []
+    let seen: Map<str,u64> = Map.new()
+    for i in 0..items.len() {
+        if photos && items[i].kind == "note" { continue }
+        for sw in items[i].palette {
+            if sw.weight <= 0.0 { continue }
+            let .Some(c) = color(sw.hex) else { continue }
+            if seen.lookup(c.hex) is .Some(last) {
+                if last == i { finding(mut report,"near-duplicate",.Warn,c.hex,"Repeated swatch in ${items[i].id}.") }
+            } else { colors.push(c.clone()) }
+            seen.insert(c.hex.clone(),i)
+        }
+    }
+    colors.sort_by { x,y => if x.l < y.l { .Less } else if x.l > y.l { .Greater } else { x.hex.cmp(y.hex) } }
+    for i in 0..colors.len() {
+        let .Some(check) = palette_check(colors[i]) else { continue }
+        if !check.passes {
+            finding(mut report,"low-contrast",.Warn,check.hex,"Neither Paper nor Obsidian reaches 4.5:1 contrast.")
+        }
+        report.palette_checks.push(check)
+        for j in (i+1)..colors.len() {
+            if colors[j].l-colors[i].l >= 0.04 { break }
+            if distance(colors[i],colors[j]) < 0.04 {
+                finding(mut report,"near-duplicate",.Info,colors[i].hex,"Within 0.04 OkLab distance of ${colors[j].hex}.")
+            }
+        }
+    }
+}
+
+priv fn audit_item(mut report: Audit, it: Item) {
+    let title = std.text.ascii_lower_str(it.title.trim())
+    if ["","untitled","untitled save","image","screenshot","new save","no title","unknown","save"].any({ v => v == title }) {
+        finding(mut report,"generic-title",.Warn,it.id,"Give this save a descriptive title.")
+    }
+    if (it.kind == "web" || it.kind == "image" || (it.kind == "save" && (it.mime.starts_with("image/") || it.mime == "text/html"))) && it.source_url.trim().is_empty() {
+        finding(mut report,"missing-source",.Warn,it.id,"Add the original source URL.")
+    }
+    if it.caption.trim().is_empty() {
+        finding(mut report,"missing-caption",.Info,it.id,"Describe why you saved this reference.")
+    }
+    if it.kind == "styleguide" {
+        let guide = it.styleguide ?? StyleGuide {}
+        if !guide.fonts.any({ s => !s.trim().is_empty() }) { finding(mut report,"missing-fonts",.Warn,it.id,"The style guide has no fonts.") }
+        if !guide.colors.any({ s => !s.trim().is_empty() }) { finding(mut report,"missing-colors",.Warn,it.id,"The style guide has no colors.") }
+    }
+}
+
+pub fn audit(b: Board) -> Audit {
+    let report = Audit { board:b.slug.clone() }
+    audit_colors(mut report,b.items)
+    let ids: Map<str,bool> = Map.new()
+    for it in b.items {
+        ids.insert(it.id.clone(),true)
+        audit_item(mut report,it)
+    }
+    for flow in b.flows {
+        if flow.steps.is_empty() { finding(mut report,"empty-flow",.Warn,flow.slug,"Add at least one screen to this flow.") }
+        for i in 0..flow.steps.len() {
+            let step = flow.steps[i]
+            let target = "${flow.slug}/${i+1}"
+            if step.screen_name.trim().is_empty() { finding(mut report,"missing-screen-name",.Warn,target,"Name this screen.") }
+            if !ids.contains(step.item_id) {
+                finding(mut report,"missing-flow-item",.Error,target,"Item ${step.item_id} is absent from this board.")
+            }
+        }
+    }
+    let penalty = report.counts.error*15+report.counts.warn*5+report.counts.info
+    report.score = 100-std.num.min(100u64,penalty)
+    report
+}
