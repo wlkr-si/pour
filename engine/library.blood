@@ -182,7 +182,7 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
     if cmd == "discover" { return discover_command(root,a)? }
     if cmd == "export" { return export_site(root,a)? }
     if cmd == "version" { return "{\"version\":\"${pour.VERSION}\"}" }
-    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status board create|list|show|publish|delete|restore|purge save styleguide flow create|add-step|show item delete|restore|purge search similar reindex serve export follow following sync repour registry claim verify discover daemon start stop pin shot window\",\"flags\":\"--json --dry-run --yes\"}" }
+    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status board create|list|show|publish|delete|restore|purge save styleguide flow create|add-step|show item delete|restore|purge search similar reindex serve export follow following sync repour registry claim verify discover daemon start stop pin shot window describe skill mcp\",\"flags\":\"--json --dry-run --yes\"}" }
     if a.dry || cmd == "status" || cmd == "search" || cmd == "similar" || (cmd == "board" && (a.word(1) == "list" || a.word(1) == "show")) || (cmd == "flow" && a.word(1) == "show") { return dispatch(root, a)? }
     if cmd == "init" && !std.sys.Fs.exists(root)? {
         std.sys.Fs.make_dir_all(std.path.parent(root) ?? ".")?

@@ -7,6 +7,7 @@ blood check
 blood lint core engine cli
 mkdir -p build
 blood build pour.cli.main --opt 3 -o build/pour
+build/pour skill | cmp - skills/pour/SKILL.md
 if [ "${1:-}" != "--core" ] && [ -f app/Cargo.toml ]; then
   (cd app && cargo fmt --check && cargo clippy -j "${POUR_JOBS:-4}" -- -D warnings)
 fi

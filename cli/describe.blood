@@ -1,0 +1,76 @@
+namespace pour.cli
+
+@derive(std.Json)
+priv struct Command {
+    name: str
+    request: str
+    flags: Vec<str>
+    mutates: bool
+}
+
+priv fn command(name: str, args: str, options: str, mutates: bool) -> Command {
+    let flags: Vec<str> = ["--json"]
+    if mutates { flags.push("--dry-run") }
+    for option in options.replace("[","").replace("]","").split(" ") { if option.starts_with("-") { flags.push(option.clone()) } }
+    Command { name:name.clone(),request:"pour $name $args $options".trim().replace("  "," "),flags,mutates }
+}
+
+priv fn describe() -> str {
+    let list: Vec<Command> = [
+        command("init","","[--handle NAME] [--display-name TEXT] [--bio TEXT] [--node-url URL] [--claim-token VALUE]",true),
+        command("status","","",false),
+        command("board list","","",false),
+        command("board create","SLUG","[--title TEXT] [--description TEXT] [--visibility private|unlisted|public] [--tags CSV]",true),
+        command("board show","SLUG","",false),
+        command("board publish","SLUG","[--visibility private|unlisted|public]",true),
+        command("board delete","SLUG","",true),
+        command("board restore","SLUG","",true),
+        command("board purge","SLUG","--yes",true),
+        command("save","FILE_OR_URL","--board SLUG [--title TEXT] [--tags CSV] [--source-url URL] [--kind styleguide]",true),
+        command("styleguide","FILE_OR_URL","--board SLUG [--title TEXT] [--tags CSV] [--source-url URL]",true),
+        command("flow create","BOARD SLUG","[--app NAME] [--app-name NAME] [--title TEXT] [--tags CSV]",true),
+        command("flow add-step","BOARD SLUG [ITEM_ID]","[--item ID] [--screen-name TEXT] [--name TEXT] [--caption TEXT] [--interaction TEXT]",true),
+        command("flow show","BOARD SLUG","",false),
+        command("search","[QUERY]","[--board SLUG] [--color #rrggbb] [--tag TAG] [--kind save|flow|styleguide]",false),
+        command("similar","ITEM_ID","[--board SLUG] [--tag TAG]",false),
+        command("reindex","","",true),
+        command("serve","","[--port NUMBER] [--public]",true),
+        command("export","","--static DIRECTORY",true),
+        command("follow","HANDLE_OR_URL","",true),
+        command("following","","",false),
+        command("sync","","",true),
+        command("repour","BOARD_OR_ITEM_REF","--into BOARD",true),
+        command("registry serve","","[--port NUMBER] [--public]",true),
+        command("claim","HANDLE","[--node-url URL] [--registry URL]",true),
+        command("verify","HANDLE","[--node-url URL] [--registry URL]",true),
+        command("discover","[QUERY]","[--registry URL] [--color #rrggbb] [--tag TAG] [--kind save|flow|styleguide] [--sort recent|trending] [--cache]",true),
+        command("daemon","","",true),
+        command("start","","",true),
+        command("stop","","",true),
+        command("pin","BOARD ITEM_ID","--x NUMBER --y NUMBER",true),
+        command("shot","OUTPUT.png","[--page PAGE] [--theme dark|light] [--size WIDTHxHEIGHT] [--step ACTION]... [--tree] [--replace]",true),
+        command("window show","[PAGE]","[--page PAGE] [--theme dark|light] [--size WIDTHxHEIGHT]",true),
+        command("window close","","",true),
+        command("window shot","OUTPUT.png","[--replace]",true),
+        command("window tree","","",false),
+        command("window press","CONTROL_KEY","",true),
+        command("window type","TEXT","",true),
+        command("window key","CHORD","",true),
+        command("window scroll","PIXELS","",true),
+        command("window wait","TEXT","",false),
+        command("help","","[--help] [-h]",false),
+        command("version","","[--version] [-V]",false),
+        command("describe","","",false),
+        command("skill","","",false),
+        command("mcp","","",false),
+    ]
+    for op in ["delete","restore","purge"] {
+        let flags = if op == "purge" { "--board SLUG --yes" } else { "--board SLUG" }
+        list.push(command(op,"ITEM_ID",flags,true))
+        list.push(command("item $op","ITEM_ID",flags,true))
+    }
+    let errors = """
+{"failed":1,"usage":2,"not-found":3,"refused":4,"busy":4,"not-running":5}
+"""
+    "{\"name\":\"pour\",\"version\":\"${pour.VERSION}\",\"commands\":${std.json.encode(list)},\"pages\":[\"wall\",\"pinboard\",\"flows\",\"discover\"],\"request\":{\"args\":[\"board\",\"show\",\"SLUG\"]},\"error\":{\"code\":\"string\",\"message\":\"string\",\"changed\":false},\"error_codes\":${errors.trim()},\"exit_codes\":{\"0\":\"ok\",\"1\":\"failed\",\"2\":\"usage\",\"3\":\"not-found\",\"4\":\"refused or busy\",\"5\":\"not-running\"},\"mcp\":${tool_list()}}"
+}

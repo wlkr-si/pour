@@ -138,3 +138,9 @@ Use `pour daemon` to run in the foreground. `window show` starts the daemon if n
 Start `pour serve` on loopback and load the unpacked `clipper` directory in a Chromium browser. Enter the contents of `$POUR_HOME/clipper.token` in its popup, choose the same port and pick a board. Keep this token private. The clipper can save an image from the context menu, capture the visible tab, record an ordered flow or collect computed styles. Each step saves an image immediately. Finishing the recording adds the flow.
 
 The loopback server accepts an authenticated `GET /api/boards` and JSON posts to `/api/clip`, `/api/styleguide` and `/api/flow`. It also accepts `/api/clip/image`, `/api/clip/styleguide` and `/api/clip/flow-step`. Use a bearer token and an extension or loopback origin. These endpoints are disabled with `--public`. Keep them out of any reverse proxy.
+
+## Agent integration
+
+Run `pour describe --json` for command syntax, flags, exit codes and tool schemas. `pour skill` prints the bundled [agent guide](skills/pour/SKILL.md). To use MCP, configure a stdio server with the absolute path to the Pour executable, the argument `mcp` and the same `POUR_HOME` as your CLI. No HTTP listener is needed. Connect only a trusted client with permission to read local paths and save references.
+
+`list_boards` and `status` report the local collection. `search_visual` accepts a query or a similar item ID. `search_by_color` accepts hex colors. Both searches return the first 20 matches and a total count. `get_flow` returns screen steps. `save_item`, `follow_node` and `repour` accept `dry_run`. Use `tools/list` for exact arguments.

@@ -1,0 +1,115 @@
+namespace pour.cli
+
+priv struct Tool {
+    name: str
+    description: str
+    required: Vec<str> = []
+    optional: Vec<str> = []
+}
+
+priv fn tools() -> Vec<Tool> {
+    [
+        Tool { name:"list_boards",description:"List local boards, visibility and item and flow counts." },
+        Tool { name:"search_visual",description:"Find local references by text or a similar item_id. Filter by board, tag or kind (save, flow, styleguide).",optional:["query","item_id","board","tag","kind"] },
+        Tool { name:"search_by_color",description:"Find local references closest to a six-digit hex color in OkLab.",required:["color"],optional:["board","tag","kind"] },
+        Tool { name:"get_flow",description:"Read a board's ordered screen IDs, names, captions and interactions.",required:["board","slug"] },
+        Tool { name:"save_item",description:"Save a trusted file path or HTTP(S) URL into a board. Use comma-separated tags and optional kind styleguide.",required:["source","board"],optional:["title","source_url","tags","kind","dry_run"] },
+        Tool { name:"follow_node",description:"Cache public board manifests and thumbnails from a node URL or @handle.",required:["node"],optional:["dry_run"] },
+        Tool { name:"repour",description:"Copy a public @handle/board[/item] or board URL into a local board with attribution.",required:["ref","into"],optional:["dry_run"] },
+        Tool { name:"status",description:"Inspect this library, item counts, daemon and window state." },
+    ]
+}
+
+priv fn tool_list() -> str {
+    let entries: Vec<str> = []
+    for tool in tools() {
+        let fields = tool.required.clone()
+        fields.append_move(tool.optional.clone())
+        let props: Vec<str> = []
+        for key in fields {
+            let kind = if key == "dry_run" { "boolean" } else { "string" }
+            props.push("\"$key\":{\"type\":\"$kind\"}")
+        }
+        let schema = "{\"type\":\"object\",\"properties\":{${std.text.join(props,",")}},\"required\":${std.json.encode(tool.required)},\"additionalProperties\":false}"
+        entries.push("{\"name\":\"${tool.name}\",\"description\":${std.json.encode(tool.description)},\"inputSchema\":$schema}")
+    }
+    "{\"tools\":[${std.text.join(entries,",")}]}"
+}
+
+priv fn string_field(value: std.json.Value, key: str) -> str {
+    if value.get_view(key) is .Some(v) { return v.as_str() ?? "" }
+    ""
+}
+
+priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails { pour.engine.Problem } {
+    let .Object { keys,values } = params else { fail pour.engine.usage("Expected an object") }
+    let a = pour.engine.Args { json:true }
+    for k in tool.required {
+        if string_field(params,k).trim().is_empty() { fail pour.engine.usage("Missing $k") }
+    }
+    for i in 0..keys.len() {
+        let key = keys[i].clone()
+        if !tool.required.contains(key) && !tool.optional.contains(key) { fail pour.engine.usage("Unknown argument $key") }
+        if key == "dry_run" { a.dry = values[i].as_bool() ?? { fail pour.engine.usage("dry_run must be boolean") } }
+        else {
+            let value = values[i].as_str() ?? { fail pour.engine.usage("$key must be a string") }
+            if value.contains("\0") { fail pour.engine.usage("Unexpected NUL character") }
+            a.opts.insert("--${key.replace("_","-")}",value)
+        }
+    }
+    a.words = match tool.name {
+        "list_boards" => ["board","list"],
+        "search_visual" => {
+            if !a.get("item-id").is_empty() {
+                if !a.get("query").is_empty() || (!a.get("kind").is_empty() && a.get("kind") != "save") { fail pour.engine.usage("Use item_id for similar saves or query for text search") }
+                ["similar",a.get("item-id")]
+            } else { ["search",a.get("query")] }
+        },
+        "search_by_color" => ["search"],
+        "get_flow" => ["flow","show",a.get("board"),a.get("slug")],
+        "save_item" => {
+            if !["","save","styleguide"].any({ k => k == a.get("kind") }) { fail pour.engine.usage("Save kind must be save or styleguide") }
+            ["save",a.get("source")]
+        },
+        "follow_node" => ["follow",a.get("node")],
+        "repour" => ["repour",a.get("ref")],
+        "status" => ["status"],
+        _ => { fail pour.engine.usage("Unknown tool") },
+    }
+    a
+}
+
+@derive(std.Json)
+priv struct BoardList { boards: Vec<pour.Board> }
+
+@derive(std.Json)
+priv struct Overview { slug:str, title:str, visibility:str, items:u64, flows:u64 }
+
+priv fn summary(b: pour.Board) -> Overview {
+    Overview { slug:b.slug.clone(),title:b.title.clone(),visibility:b.visibility.clone(),items:b.items.len(),flows:b.flows.len() }
+}
+
+@derive(std.Json)
+priv struct Copy { board: pour.Board, changed: bool, dry_run: bool }
+
+@derive(std.Json)
+priv struct Matches { results: Vec<pour.engine.Hit> }
+
+priv fn compact(tool: str, result: str) -> str fails { pour.engine.Problem } {
+    if tool == "list_boards" {
+        let data = std.json.decode<BoardList>(result) ?? { fail pour.engine.failed("Invalid board list") }
+        let boards = [summary(b) for b in data.boards]
+        return "{\"boards\":${std.json.encode(boards)}}"
+    }
+    if tool == "repour" {
+        let data = std.json.decode<Copy>(result) ?? { fail pour.engine.failed("Invalid copy result") }
+        return "{\"changed\":${data.changed},\"dry_run\":${data.dry_run},\"board\":${std.json.encode(summary(data.board))}}"
+    }
+    if tool.starts_with("search_") {
+        let data = std.json.decode<Matches>(result) ?? { fail pour.engine.failed("Invalid search results") }
+        let n = data.results.len()
+        let hits = data.results.slice(0,std.num.min(n,20u64))
+        return "{\"total\":$n,\"results\":${std.json.encode(hits)}}"
+    }
+    result.clone()
+}
