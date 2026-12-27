@@ -91,13 +91,22 @@ priv fn rows(root: str, kind: str) -> Vec<Hit> needs { std.sys.Fs } fails { Prob
 pub fn search(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     let similar = a.word(0) == "similar"
     let kind = if similar { "save" } else { a.get("kind") }
-    if !["","save","flow","styleguide"].any({ k => k == kind }) { fail usage("Use save, flow or styleguide") }
+    if !["","save","note","flow","styleguide"].any({ k => k == kind }) { fail usage("Use save, note, flow or styleguide") }
     let list = rows(root, kind)?
     let q = std.text.ascii_lower_str(a.word(1))
     let tag = a.get("tag")
     let hex = a.get("color")
-    let color = pour.color(hex)
-    if !hex.is_empty() && color.is_none() { fail usage("Use #rrggbb") }
+    let targets: Vec<pour.Swatch> = []
+    if !hex.is_empty() {
+        for value in hex.split(",") {
+            let .Some(c) = pour.color(value.trim()) else { fail usage("Use comma-separated #rrggbb colors") }
+            targets.push(c)
+        }
+    }
+    let mood = a.get("mood")
+    let order = a.get("sort")
+    if !["","warm","cool","dark","light","vivid","muted"].any({ k => k == mood }) { fail usage("Choose warm, cool, dark, light, vivid or muted") }
+    if !["","recent","lightness","hue"].any({ k => k == order }) { fail usage("Sort by recent, lightness or hue") }
     let target = pour.Item { id: "", kind: "", title: "", hash: "", mime: "" }
     if similar {
         for h in list { if h.item.id == q { target = h.item.clone() } }
@@ -109,6 +118,8 @@ pub fn search(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, s
         if !kind.is_empty() && it.kind != kind { continue }
         if !tag.is_empty() && !it.tags.contains(tag) { continue }
         if !a.get("board").is_empty() && a.get("board") != h.board { continue }
+        if !a.get("section").is_empty() && a.get("section") != it.section { continue }
+        if !mood.is_empty() && !pour.matches_mood(it.palette,mood) { continue }
         let hit = h.clone()
         if similar {
             if it.id == target.id { continue }
@@ -116,14 +127,19 @@ pub fn search(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, s
             hit.distance = hit.hamming.to_f64()
             if !target.palette.is_empty() { hit.distance += 12.0 * pour.closest(it.palette, target.palette[0]) }
         } else {
-            if !std.text.ascii_lower_str("${it.title} ${it.source_url} ${std.text.join(it.tags, " ")} ${h.board} ${it.id}").contains(q) { continue }
-            if color is .Some(c) {
-                hit.distance = pour.closest(it.palette, c)
-                if hit.distance > 0.14 { continue }
+            if !std.text.ascii_lower_str("${it.title} ${it.note} ${it.author} ${it.section} ${it.source_url} ${std.text.join(it.tags, " ")} ${h.board} ${it.id}").contains(q) { continue }
+            if !targets.is_empty() {
+                if targets.any({ c => pour.closest(it.palette,c) > 0.14 }) { continue }
+                for c in targets { hit.distance += pour.closest(it.palette,c) }
+                hit.distance /= targets.len().to_f64()
             }
         }
         out.push(hit)
     }
-    out.sort_by { x, y => if x.distance < y.distance { .Less } else if x.distance > y.distance { .Greater } else { .Equal } }
+    out.sort_by { x,y =>
+        let left = pour.order_value(x.item,order,x.distance)
+        let right = pour.order_value(y.item,order,y.distance)
+        if left < right { .Less } else if left > right { .Greater } else { .Equal }
+    }
     reply(false, false, "results", std.json.encode(out))
 }

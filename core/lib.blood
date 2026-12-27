@@ -22,6 +22,12 @@ pub struct Item {
     pub mime: str
     pub width: u64 = 0
     pub height: u64 = 0
+    @std.Json(omit_empty: true)
+    pub note: str = ""
+    @std.Json(omit_empty: true)
+    pub author: str = ""
+    @std.Json(omit_empty: true)
+    pub section: str = ""
     pub source_url: str = ""
     pub tags: Vec<str> = []
     pub palette: Vec<Swatch> = []
@@ -57,6 +63,8 @@ pub struct Board {
     pub title: str
     pub description: str = ""
     pub visibility: str = "private"
+    @std.Json(omit_empty: true)
+    pub cover_item_id: str = ""
     pub items: Vec<Item> = []
     pub flows: Vec<Flow> = []
     pub tags: Vec<str> = []

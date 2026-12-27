@@ -48,10 +48,13 @@ priv fn index_board(m: pour.NodeManifest, b: pour.Board, mut credits: Vec<str>) 
         for tag in f.tags { if !l.tags.contains(tag) { l.tags.push(tag.clone()) } }
     }
     for item in b.items {
+        if item.id == b.cover_item_id && item.kind != "styleguide" { l.thumbnails.push("${m.node_url}/thumbs/${item.hash}") }
+    }
+    for item in b.items {
         check_hash(item.hash)?
         if item.source is .Some(src) && src.handle != m.handle { credits.push("${base_url(src.node_url)?}/${valid(src.board_slug)?}") }
         if !l.kinds.contains(item.kind) { l.kinds.push(item.kind.clone()) }
-        if item.kind == "save" && l.thumbnails.len() < 6 { l.thumbnails.push("${m.node_url}/thumbs/${item.hash}") }
+        if item.id != b.cover_item_id && (item.kind == "save" || item.kind == "note") && l.thumbnails.len() < 6 { l.thumbnails.push("${m.node_url}/thumbs/${item.hash}") }
         for tag in item.tags { if !l.tags.contains(tag) && l.tags.len() < 256 { l.tags.push(tag.clone()) } }
         for sw in item.palette {
             if l.palette.len() >= 256 { break }
@@ -173,7 +176,15 @@ pub fn registry_request(root: str, path: str, req: http.Request) -> http.Respons
     }
     if !(req.method() is .Get) { fail missing("Unknown endpoint") }
     for name in ["mark.svg","styles/pour.css","pour.js","claim.js","discover.js"] { if path == "/$name" { return asset(name)? } }
-    if path == "/" || path.starts_with("/u/") || path.starts_with("/@") { return asset("claim.html")? }
+    if path.starts_with("/u/") || path.starts_with("/@") {
+        let name = if path.starts_with("/@") { path[2..path.len()].clone() } else { path[3..path.len()].clone() }
+        let profile: Option<Account> = try account(dir,name.split("/")[0])
+        if profile is .Some(acc) && acc.profile.verified {
+            return http.Response.text(200,social(web("claim.html")?,Share { origin:acc.profile.node_url.clone(),title:"@${acc.profile.handle}" })).with_content_type("text/html; charset=utf-8")
+        }
+        return asset("claim.html")?
+    }
+    if path == "/" { return asset("claim.html")? }
     if path == "/discover" { return asset("discover.html")? }
     if path == "/api/config" { return http.Response.text(200,"{\"clerk_publishable_key\":${std.json.encode(clerk_key()?)}}").with_content_type("application/json") }
     if path == "/api/discover" { return discover(dir,req)? }

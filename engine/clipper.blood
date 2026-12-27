@@ -4,6 +4,7 @@ namespace pour.engine
 priv struct Clip {
     board: str
     title: str = "Untitled"
+    section: str = ""
     source_url: str = ""
     url: str = ""
     data_url: str = ""
@@ -73,6 +74,7 @@ priv fn clip(root: str, path: str, c: Clip, data: [u8]) -> str needs { World } f
     let b = board(root,c.board)?
     if path == "/api/flow" || path == "/api/clip/flow-step" { return clip_flow(root,mut b,c)? }
     let a = Args { dry:c.dry_run }
+    a.opts.insert("--section",c.section.clone())
     a.opts.insert("--title",c.title.clone())
     a.opts.insert("--tags",std.text.join(c.tags,","))
     a.opts.insert("--source-url",if c.source_url.is_empty() { c.url.clone() } else { c.source_url.clone() })

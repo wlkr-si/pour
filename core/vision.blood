@@ -116,3 +116,30 @@ pub fn dhash(rgba: [u8]) -> u64 {
     }
     bits
 }
+
+priv fn hue(c: Swatch) -> f64 {
+    let angle = c.b.atan2(c.a)
+    if angle < 0.0 { angle + 6.283185307179586 } else { angle }
+}
+
+pub fn matches_mood(colors: Vec<Swatch>, mood: str) -> bool {
+    let .Some(c) = colors.get_view(0) else { return false }
+    let chroma = (c.a*c.a + c.b*c.b).sqrt()
+    let warm = hue(c) < 1.92 || hue(c) >= 5.76
+    match mood {
+        "warm" => chroma >= 0.025 && warm,
+        "cool" => chroma >= 0.025 && !warm,
+        "dark" => c.l < 0.45,
+        "light" => c.l >= 0.75,
+        "vivid" => chroma >= 0.12,
+        "muted" => chroma < 0.08,
+        _ => false,
+    }
+}
+
+pub fn order_value(item: Item, order: str, distance: f64) -> f64 {
+    if order == "recent" { return -item.created_at.to_f64() }
+    if order.is_empty() { return distance }
+    let .Some(c) = item.palette.get_view(0) else { return 10.0 }
+    if order == "hue" { hue(c) } else { c.l }
+}

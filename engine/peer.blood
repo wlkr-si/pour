@@ -164,6 +164,9 @@ pub fn repour(root: str, a: Args) -> str needs { World } fails { Problem, std.sy
         opts.opts.insert("--title",item.title.clone())
         opts.opts.insert("--source-url",item.source_url.clone())
         opts.opts.insert("--tags",std.text.join(item.tags,","))
+        opts.opts.insert("--note",item.note.clone())
+        opts.opts.insert("--author",item.author.clone())
+        opts.opts.insert("--section",item.section.clone())
         opts.opts.insert("--kind",item.kind.clone())
         let _ = ingest(root,mut b,opts,data,.Some(source))?
         changed = true

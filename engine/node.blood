@@ -40,9 +40,11 @@ priv fn tile(it: pour.Item, title: str) -> str fails { Problem } {
 
 priv fn page(m: pour.NodeManifest, list: Vec<pour.Board>, slug: str) -> str needs { World } fails { Problem, std.sys.IoError } {
     let target = if m.handle.is_empty() { m.node_url.clone() } else { "@${m.handle}" }
+    let title = if m.handle.is_empty() { m.display_name.clone() } else { "@${m.handle}" }
     let html = "<div id=\"fallback\"><h1>${escape(m.display_name)}</h1><code>pour follow ${escape(target)}</code>"
     for b in list {
         if !slug.is_empty() && slug != b.slug { continue }
+        if !slug.is_empty() { title = b.title.clone() }
         html.push("<h2><a href=\"/b/${b.slug}/\">${escape(b.title)}</a></h2><p>${escape(b.description)}</p><code>pour repour ${escape(target)}${if m.handle.is_empty() { "/b" } else { "" }}/${b.slug} --into inbox</code>")
         for f in b.flows {
             html.push("<section class=\"flow\"><h2>${escape(f.title)}</h2><div class=\"strip\">")
@@ -58,7 +60,7 @@ priv fn page(m: pour.NodeManifest, list: Vec<pour.Board>, slug: str) -> str need
         html.push("</div>")
     }
     html.push("</div>")
-    web("node.html")?.replace("<div id=\"fallback\"></div>",html).replace("Loading library…","")
+    social(web("node.html")?,Share { origin:m.node_url.clone(),slug:slug.clone(),title }).replace("<div id=\"fallback\"></div>",html).replace("Loading library…","")
 }
 
 pub fn export_site(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
@@ -73,12 +75,14 @@ pub fn export_site(root: str, a: Args) -> str needs { World } fails { Problem, s
         put("$dir/.nojekyll","")?
         put("$dir/_headers","/blobs/*\n  Content-Security-Policy: sandbox; default-src 'none'\n  X-Content-Type-Options: nosniff\n/thumbs/*\n  Content-Type: image/png\n")?
         put("$dir/.well-known/pour.json",std.json.encode(m))?
+        put_bytes("$dir/og.png",card_png(root,m,list,true)?)?
         put("$dir/index.html",page(m,list,"")?)?
         for b in list {
             let target = "$dir/boards/${b.slug}"
             std.sys.Fs.make_dir_all(target)?
             std.sys.Fs.make_dir_all("$dir/b/${b.slug}")?
             put("$target/board.json",std.json.encode(b))?
+            put_bytes("$dir/b/${b.slug}/og.png",card_png(root,m,[b.clone()],false)?)?
             put("$dir/b/${b.slug}/index.html",page(m,list,b.slug)?)?
             let design = "$root/boards/${b.slug}/design.md"
             if std.sys.Fs.exists(design)? { put("$target/design.md",read(design)?)? }
@@ -100,10 +104,12 @@ priv fn serve_node(root: str, path: str) -> http.Response needs { World } fails 
     for name in ASSETS { if path == "/$name" { return asset(name)? } }
     let list = public_boards(root)?
     let m = manifest(root,list)?
+    if path == "/og.png" { return http.Response.bytes(200,card_png(root,m,list,true)?).with_content_type("image/png") }
     if path == "/.well-known/pour.json" { return http.Response.json(200,m) }
     if path == "/" || path == "/index.html" { return http.Response.text(200,page(m,list,"")?).with_content_type("text/html; charset=utf-8") }
     for b in list {
         let slug = b.slug.clone()
+        if path == "/b/$slug/og.png" { return http.Response.bytes(200,card_png(root,m,[b.clone()],false)?).with_content_type("image/png") }
         if path == "/b/$slug" || path == "/b/$slug/" || path == "/b/$slug/index.html" { return http.Response.text(200,page(m,list,slug)?).with_content_type("text/html; charset=utf-8") }
         if path == "/boards/$slug/board.json" { return http.Response.json(200,b) }
         if path == "/boards/$slug/design.md" { return http.Response.text(200,read("$root/boards/$slug/design.md")?).with_content_type("text/markdown; charset=utf-8") }

@@ -36,11 +36,17 @@ pub fn board_command(root: str, a: Args) -> str needs { World } fails { Problem,
         }
         return reply(changed, a.dry, "slug", std.json.encode(slug))
     }
-    if op != "show" && op != "create" && op != "publish" { fail usage("Unknown board command") }
+    if op != "show" && op != "create" && op != "publish" && op != "cover" { fail usage("Unknown board command") }
     let b = board(root, slug)?
     let before = b.visibility.clone()
+    let cover = b.cover_item_id.clone()
+    if op == "cover" {
+        let id = a.word(3)
+        if !b.items.any({ it => it.id == id && it.kind != "styleguide" }) { fail missing("Choose a picture or note on this board") }
+        b.cover_item_id = id
+    }
     if op == "publish" { b.visibility = visibility(a.opt("visibility","public"))? }
-    let changed = before != b.visibility
+    let changed = before != b.visibility || cover != b.cover_item_id
     if changed && !a.dry { persist(root, b)? }
     reply(changed, a.dry, "board", std.json.encode(b))
 }
@@ -72,7 +78,7 @@ pub fn flow_command(root: str, a: Args) -> str needs { World } fails { Problem, 
 }
 
 @derive(std.Json)
-priv struct Removed { item: pour.Item, position: u64, flows: Vec<pour.Flow>, after: Vec<pour.Flow> }
+priv struct Removed { was_cover: bool = false, item: pour.Item, position: u64, flows: Vec<pour.Flow>, after: Vec<pour.Flow> }
 
 pub fn item_command(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
     let nested = a.word(0) == "item"
@@ -91,7 +97,8 @@ pub fn item_command(root: str, a: Args) -> str needs { World } fails { Problem, 
         for i in 0..b.items.len() { if b.items[i].id == id { pos = i } }
         let old = b.flows.clone()
         for i in 0..old.len() { b.flows[i].steps = [s.clone() for s in old[i].steps if s.item_id != id] }
-        let removed = Removed { item: b.items[pos].clone(), position: pos, flows: old, after: b.flows.clone() }
+        let removed = Removed { was_cover: b.cover_item_id == id, item: b.items[pos].clone(), position: pos, flows: old, after: b.flows.clone() }
+        if removed.was_cover { b.cover_item_id = "" }
         b.items = [it.clone() for it in b.items if it.id != id]
         if !a.dry {
             std.sys.Fs.make_dir_all("$root/trash/items/$slug")?
@@ -117,6 +124,7 @@ pub fn item_command(root: str, a: Args) -> str needs { World } fails { Problem, 
         let items = b.items.slice(0,pos)
         items.push(removed.item.clone())
         items.append_move(b.items.slice(pos,b.items.len()))
+        if removed.was_cover && b.cover_item_id.is_empty() { b.cover_item_id = id.clone() }
         b.items = items
         if !a.dry {
             persist(root, b)?
@@ -163,7 +171,7 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
         "recipe" => recipe(root,a)?,
         "pin" => pin(root,a)?,
         "board" => board_command(root, a)?,
-        "save" | "styleguide" => save(root, a)?,
+        "save" | "note" | "styleguide" => save(root, a)?,
         "flow" => flow_command(root, a)?,
         "item" | "delete" | "restore" | "purge" => item_command(root, a)?,
         "search" | "similar" => search(root, a)?,
@@ -184,7 +192,7 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
     if cmd == "discover" { return discover_command(root,a)? }
     if cmd == "export" { return export_site(root,a)? }
     if cmd == "version" { return "{\"version\":\"${pour.VERSION}\"}" }
-    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status board create|list|show|publish|delete|restore|purge save styleguide flow create|add-step|show item delete|restore|purge search similar reindex serve export follow following sync repour registry claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
+    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status board create|list|show|cover|publish|delete|restore|purge save note styleguide flow create|add-step|show item delete|restore|purge search similar reindex serve export follow following sync repour registry claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
     if a.dry || cmd == "status" || cmd == "search" || cmd == "similar" || (cmd == "board" && (a.word(1) == "list" || a.word(1) == "show")) || (cmd == "flow" && a.word(1) == "show") { return dispatch(root, a)? }
     if cmd == "init" && !std.sys.Fs.exists(root)? {
         std.sys.Fs.make_dir_all(std.path.parent(root) ?? ".")?

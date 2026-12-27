@@ -10,6 +10,7 @@ Run `pour status --json` to identify the library and `pour describe --json` for 
 
 - Browse with `pour board list --json` and `pour board show BOARD --json`. Reuse returned slugs and item IDs.
 - Find references with `pour search "checkout" --tag onboarding --kind flow --json`, `pour search --color '#dc1f3a' --json` or `pour similar ID --json`. Lower distances are closer.
+- Group saves with `--section NAME`. Use `pour note "Text" --author Name --board BOARD` for quotes and `pour board cover BOARD ID` to feature a save. Search with `--mood warm`, `--sort hue` or `--color '#dc1f3a,#f7f5f2'`.
 - Inspect steps with `pour flow show BOARD FLOW --json`. Read screen names, captions and interactions in order.
 - Save a trusted local file or URL with `pour save SOURCE --board BOARD --tags print,editorial --json`. For design tokens use `pour styleguide FILE --board BOARD --json`.
 - Discover with `pour discover --tag typography --json`. Use `pour follow @handle`, `pour sync` and `pour repour @handle/board/ID --into BOARD` for attributed copies.

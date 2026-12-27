@@ -29,9 +29,16 @@ pour flow show studio signup
 pour styleguide tokens.json --board studio
 pour search --kind flow
 pour search poster --tag print
+pour note "Look twice." --author Studio --board studio --section Ideas
+pour board cover studio "$ID"
+pour search --kind note --section Ideas
+pour search --mood warm --sort hue
+pour search --color '#dc1f3a,#f7f5f2' --sort recent
 pour board list
 pour board show studio
 ```
+
+Use `--section` on saves and notes. A note keeps the full text and author alongside its typeset SVG preview. Long previews are shortened. The cover leads the board's share image and discovery thumbnails. Color search requires a swatch within 0.14 OkLab units of each requested color and ranks by mean distance. The lead swatch determines mood (warm, cool, dark, light, vivid or muted) and hue or lightness order. Recent puts the newest saves first.
 
 A style guide is a JSON object with string arrays. Colors use six-digit hex.
 
@@ -79,6 +86,8 @@ pour repour @gallery/studio --into inbox
 ```
 
 Export to an empty directory and serve it at a domain root. Preserve `.well-known`. Serve extensionless thumbnails as PNG and configure safe content types and sandbox headers for original blobs. Dynamic serving reads the repository's `web` directory next to `build`. Set `POUR_WEB` to its absolute path if moving the executable.
+
+Both serving and static export include 1200 × 630 social previews at `/og.png` and `/b/studio/og.png`. Set the public origin with `pour init --node-url` for absolute share links. The renderer uses Geist 500 outlines from the bundled font under the [SIL Open Font License](brand/fonts/OFL.txt).
 
 Follow keeps board manifests and thumbnails offline. Repour downloads the original, checks SHA-256 and saves attribution. Append an item ID to `@gallery/studio` to copy one save. A direct board URL also works. Set `POUR_REGISTRY` to resolve handles outside the local cache. Claiming a handle and setting a local display name are separate actions.
 

@@ -1,0 +1,172 @@
+namespace pour.engine
+
+@derive(std.Json)
+priv struct Glyph { code: u32, advance: u64, path: str }
+
+@derive(std.Json)
+priv struct Lettering { glyphs: Vec<Glyph> }
+
+priv fn lettering() -> Map<u32,Glyph> fails { Problem } {
+    let font = std.json.decode<Lettering>(GEIST) ?? { fail failed("Cannot read Geist outlines") }
+    let shapes: Map<u32,Glyph> = Map.new()
+    for g in font.glyphs { shapes.insert(g.code,g.clone()) }
+    shapes
+}
+
+priv fn glyph(font: Map<u32,Glyph>, code: u32) -> Glyph {
+    font.lookup(code) ?? font.lookup(63) ?? Glyph { code:32,advance:300,path:"" }
+}
+
+priv fn measure(font: Map<u32,Glyph>, text: str, size: u64) -> u64 {
+    let units: u64 = 0
+    for code: u32 in text.chars() { units += glyph(font,code).advance }
+    (units - std.num.min(units,text.char_count()*34))*size/1000
+}
+
+priv fn label(font: Map<u32,Glyph>, text: str, x: u64, y: u64, size: u64, width: u64, ink: str) -> str {
+    let scale = size.to_f64()/1000.0
+    let result = "<g fill=\"$ink\" transform=\"translate($x $y) scale($scale -$scale)\">"
+    let pen: u64 = 0
+    let clipped = measure(font,text,size) > width
+    for code: u32 in text.chars() {
+        let g = glyph(font,code)
+        if clipped && (pen+g.advance+1000)*size > width*1000 {
+            result.push("<path transform=\"translate($pen 0)\" d=\"${glyph(font,8230).path}\"/>")
+            break
+        }
+        if !g.path.is_empty() { result.push("<path transform=\"translate($pen 0)\" d=\"${g.path}\"/>") }
+        pen += std.num.max(g.advance,34u64)-34
+    }
+    result.push("</g>")
+    result
+}
+
+priv fn note_art(text: str, author: str) -> str fails { Problem } {
+    if text.trim().is_empty() || text.len() > 16384 || author.len() > 512 { fail usage("Use 1–16384 bytes of text and at most 512 bytes for the author") }
+    let font = lettering()?
+    let art = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"960\" height=\"760\"><title>${escape(text)} ${escape(author)}</title><rect width=\"960\" height=\"760\" fill=\"#EEEAE1\"/>"
+    let size: u64 = if text.char_count() > 110 { 46 } else if text.char_count() > 48 { 64 } else { 84 }
+    let line: str = ""
+    let y = 64+size
+    for word in text.replace("\n"," ").split(" ") {
+        if word.is_empty() { continue }
+        let next = if line.is_empty() { word.clone() } else { "$line $word" }
+        if !line.is_empty() && measure(font,next,size) > 832 {
+            if y+size*6/5 > 590 { line.push("…"); break }
+            art.push(label(font,line,64,y,size,832,"#161513"))
+            y += size*6/5
+            line = word.clone()
+        } else { line = next }
+    }
+    art.push(label(font,line,64,y,size,832,"#161513"))
+    art.push(label(font,author,64,688,32,832,"#625F58"))
+    art.push("</svg>")
+    art
+}
+
+@derive(Copy)
+priv struct Frame { x: u64, y: u64, w: u64, h: u64 }
+
+priv fn frames(n: u64) -> Vec<Frame> {
+    if n == 0 { return [] }
+    if n == 1 { return [Frame { x:48,y:48,w:1104,h:404 }] }
+    if n == 2 { return [Frame { x:48,y:48,w:646,h:404 },Frame { x:710,y:48,w:442,h:404 }] }
+    let boxes = [Frame { x:48,y:48,w:436,h:404 },Frame { x:500,y:48,w:298,h:404 }]
+    if n == 3 { boxes.push(Frame { x:814,y:48,w:338,h:404 }) }
+    else {
+        boxes.push(Frame { x:814,y:48,w:338,h:194 })
+        boxes.push(Frame { x:814,y:258,w:338,h:194 })
+    }
+    boxes
+}
+
+priv fn place(mut card: image.Image, pic: image.Image, frame: Frame) fails { Problem } {
+    let w = pic.w.to_u64()
+    let h = pic.h.to_u64()
+    if w == 0 || h == 0 { return }
+    let cw = std.num.max(1u64,std.num.min(w,h*frame.w/frame.h))
+    let ch = std.num.max(1u64,std.num.min(h,w*frame.h/frame.w))
+    let crop = image.Image { w:cw.to_u32(),h:ch.to_u32(),pixels:[] }
+    for y in 0..ch {
+        let i = ((y+(h-ch)/2)*w+(w-cw)/2)*4
+        crop.pixels.append_move(pic.pixels.slice(i,i+cw*4))
+    }
+    let fit = image.resample(crop,frame.w.to_u32(),frame.h.to_u32(),.Lanczos) ?? { fail failed("Cannot fit image") }
+    for y in 0..frame.h {
+        for x in 0..frame.w {
+            let dest = ((y+frame.y)*1200+x+frame.x)*4
+            let src = (y*frame.w+x)*4
+            let a = fit.pixels[src+3].to_u64()
+            for c in 0..3u64 {
+                card.pixels[dest+c] = ((a*fit.pixels[src+c].to_u64()+(255-a)*card.pixels[dest+c].to_u64()+127)/255).to_u8()
+            }
+        }
+    }
+}
+
+priv fn picks(list: Vec<pour.Board>) -> Vec<pour.Item> {
+    let selected: Vec<pour.Item> = []
+    for b in list {
+        for item in b.items {
+            if item.kind == "styleguide" || (!b.cover_item_id.is_empty() && item.id != b.cover_item_id) { continue }
+            if !selected.any({ it => it.hash == item.hash }) { selected.push(item.clone()) }
+            if selected.len() == 4 { return selected }
+            break
+        }
+    }
+    for b in list {
+        for item in b.items {
+            if item.kind == "styleguide" || selected.any({ it => it.hash == item.hash }) { continue }
+            selected.push(item.clone())
+            if selected.len() == 4 { return selected }
+        }
+    }
+    selected
+}
+
+priv fn card_png(root: str, m: pour.NodeManifest, list: Vec<pour.Board>, profile: bool) -> Vec<u8> needs { World } fails { Problem, std.sys.IoError } {
+    let items = picks(list)
+    let font = lettering()?
+    let address = if m.handle.is_empty() { "Pour" } else { "pour.sh/@${m.handle}" }
+    let title = if profile { address.clone() } else { list[0].title.clone() }
+    let meta = if profile { m.display_name.clone() } else { address.clone() }
+    let art = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1200\" height=\"630\"><rect width=\"1200\" height=\"630\" fill=\"#F7F5F2\"/>"
+    let y: u64 = if items.is_empty() { 336 } else { 554 }
+    art.push("<g transform=\"translate(48 ${y-51})\"><path fill=\"#0B0B0C\" d=\"M16 0h24v32H15V1h1z\"/><path fill=\"#98904A\" d=\"M16 0v56H0V16A16 16 0 0 1 16 0z\"/></g>")
+    let meta_width = std.num.min(385u64,measure(font,meta,30))
+    let space = 1000-meta_width
+    let size: u64 = if measure(font,title,64) <= space { 64 } else if measure(font,title,48) <= space { 48 } else { 36 }
+    art.push(label(font,title,116,y,size,space,"#161513"))
+    art.push(label(font,meta,1152-meta_width,y-3,30,meta_width,"#625F58"))
+    let band: Vec<str> = []
+    for item in items {
+        for c in item.palette {
+            if c.weight > 0.0 && pour.color(c.hex).is_some() && !band.contains(c.hex) { band.push(c.hex.clone()); break }
+        }
+    }
+    if band.is_empty() { band = ["#98904A","#161513"] }
+    for i in 0..band.len() {
+        let x = i*1200/band.len()
+        art.push("<rect x=\"$x\" y=\"606\" width=\"${(i+1)*1200/band.len()-x}\" height=\"24\" fill=\"${band[i]}\"/>")
+    }
+    art.push("</svg>")
+    let card = rendered(art)?
+    let boxes = frames(items.len())
+    for i in 0..items.len() {
+        let hash = items[i].hash.clone()
+        check_hash(hash)?
+        let bytes = std.sys.Fs.read("$root/thumbs/${hash}_960.png") ?? std.sys.Fs.read("$root/thumbs/${hash}_400.png")?
+        let pic = image.decode(bytes,image.Caps { max_pixels:16_000_000 }) ?? { fail failed("Invalid thumbnail") }
+        place(mut card,pic,boxes[i])?
+    }
+    image.png_encode(card) ?? { fail failed("Cannot encode social card") }
+}
+
+priv struct Share { origin: str, slug: str = "", title: str }
+
+priv fn social(html: str, share: Share) -> str {
+    let slug = share.slug.clone()
+    let path = if slug.is_empty() { "/og.png" } else { "/b/$slug/og.png" }
+    let base = base_url(share.origin) ?? ""
+    html.replace("</head>","  <meta property=\"og:image\" content=\"${escape(base)}$path\">\n  <meta property=\"og:title\" content=\"${escape(share.title)}\">\n  <meta name=\"twitter:card\" content=\"summary_large_image\">\n</head>")
+}
