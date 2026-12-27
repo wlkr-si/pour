@@ -1,0 +1,28 @@
+services:
+  pour:
+    image: pour:${POUR_REVISION:?set POUR_REVISION in .env}
+    restart: unless-stopped
+    ports:
+      - "${BIND_IP:?set BIND_IP in .env}:8791:8791"
+    volumes:
+      - ./data:/data
+    environment:
+      PORT: "8791"
+      POUR_TRUST_PROXY: "1"
+      POUR_PUBLIC_ORIGIN: ${POUR_PUBLIC_ORIGIN:-https://pour.sh}
+      POUR_ATELIER_ORIGIN: ${POUR_ATELIER_ORIGIN:-https://atelier.pour.sh}
+      POUR_MONO_ORIGIN: ${POUR_MONO_ORIGIN:-https://mono.pour.sh}
+      POUR_ATELIER_HOST: ${POUR_ATELIER_HOST:-atelier.pour.sh}
+      POUR_MONO_HOST: ${POUR_MONO_HOST:-mono.pour.sh}
+      CLERK_PUBLISHABLE_KEY: ${CLERK_PUBLISHABLE_KEY:-}
+      CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:-}
+      CLERK_JWKS_URL: ${CLERK_JWKS_URL:-}
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 4
+    mem_limit: 2g
+    pids_limit: 256
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8791/healthz"]
+      timeout: 5s
+      start_period: 60s

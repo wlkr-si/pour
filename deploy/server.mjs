@@ -1,0 +1,200 @@
+import { spawn } from "node:child_process"
+import { readFile } from "node:fs/promises"
+import { createServer, request } from "node:http"
+import { isIP } from "node:net"
+import { extname, join } from "node:path"
+import { seed } from "./seed.mjs"
+
+const env = process.env
+const data = env.POUR_DATA_DIR
+const app = env.POUR_APP_DIR
+const loopback = "127.0.0.1"
+const nodes = ["atelier", "mono"].map((handle, index) => {
+  const key = "POUR_" + handle.toUpperCase()
+  const url = new URL(env[key + "_ORIGIN"])
+  const prefix = "/nodes/" + handle
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash ||
+      !["/", prefix].includes(url.pathname)) throw Error("Invalid " + key + "_ORIGIN")
+  const host = env[key + "_HOST"] || (url.pathname === "/" ? url.hostname : "")
+  return { handle, home:join(data, "nodes", handle), port:4192 + index, url, prefix, host:host.toLowerCase() }
+})
+
+const types = {
+  ".html":"text/html; charset=utf-8", ".js":"text/javascript; charset=utf-8", ".css":"text/css; charset=utf-8",
+  ".svg":"image/svg+xml", ".jpg":"image/jpeg", ".webp":"image/webp", ".ttf":"font/ttf",
+  ".sh":"text/plain; charset=utf-8", ".txt":"text/plain; charset=utf-8"
+}
+const web = /^\/(?:mark\.svg|styles\/pour\.css|pour\.js|(?:node|claim|discover)\.(?:html|js))$/
+const site = /^\/(?:index\.html|docs\/[\w-]+\.html|favicon\.svg|pour-mark-(?:dark|light)\.svg|bedroom\.jpg|(?:fonts|styles|scripts|portfolio)\/[\w-]+\.[\w]+)$/
+const registry = /^\/(?:claim\/?|discover|(?:@|u\/)[\w-]+\/?|api\/(?:config|discover|handles\/[\w-]+))$/
+const publicNode = /^\/(?:index\.html|\.well-known\/pour\.json|profile\.json|feed\.xml|oembed\.json|(?:og|taste)\.png|b\/[\w-]+(?:\/(?:index\.html|(?:og|taste|sheet)\.png)?)?|boards\/[\w-]+\/(?:board\.json|design\.md)|(?:blobs|thumbs)\/[a-f0-9]{64})?$/
+
+function send(res, status, body = "", type = "text/plain; charset=utf-8") {
+  res.writeHead(status, { "Content-Type":type, "Content-Length":Buffer.byteLength(body) })
+  res.end(body)
+}
+
+async function asset(res, file, prefix = "") {
+  let body = await readFile(join(app, file))
+  if (file === "web/claim.js" && nodes.some(node => node.url.pathname !== "/")) {
+    body = body.toString().replaceAll("node.origin", 'node.href.replace(/\\/$/, "")')
+  }
+  if (file === "web/node.js" && prefix) {
+    body = body.toString()
+      .replace("location.pathname.match", "location.pathname.slice(" + prefix.length + ").match")
+      .replace(/"\/(?=(?:b\/|boards\/|thumbs\/|blobs\/|\.well-known\/|profile\.json|taste\.png|feed\.xml|oembed\.json))/g, '"' + prefix + "/")
+      .replaceAll('boardLink(board) : "/"', 'boardLink(board) : "' + prefix + '/"')
+      .replace('slice(0, -1) : origin', 'slice(0, -1) : origin + "' + prefix + '"')
+  }
+  send(res, 200, body, types[extname(file)])
+}
+
+function proxy(req, res, port, path, transform) {
+  const headers = {}
+  if (port === 4191) {
+    const forwarded = req.headers["x-forwarded-for"]?.split(",").at(-1).trim()
+    headers["x-forwarded-for"] = env.POUR_TRUST_PROXY === "1" && isIP(forwarded) ? forwarded : req.socket.remoteAddress
+    for (const key of ["authorization", "content-type", "content-length"]) {
+      if (req.headers[key]) headers[key] = req.headers[key]
+    }
+  }
+  const upstream = request({
+    host:loopback, port, path, method:req.method === "HEAD" ? "GET" : req.method, headers, timeout:30000
+  }, response => {
+    const { statusCode, headers } = response
+    for (const key of ["content-type", "cache-control", "content-security-policy", "access-control-allow-origin", "retry-after"]) {
+      if (headers[key]) res.setHeader(key, headers[key])
+    }
+    response.on("error", fail)
+    if (transform && statusCode === 200) {
+      let body = ""
+      response.setEncoding("utf8")
+      response.on("data", chunk => { body += chunk })
+      response.on("end", () => send(res, 200, transform(body), headers["content-type"]))
+    } else {
+      if (headers["content-length"]) res.setHeader("Content-Length", headers["content-length"])
+      res.writeHead(statusCode)
+      response.pipe(res)
+    }
+  })
+  function fail() {
+    if (res.headersSent) res.destroy()
+    else send(res, 502, "Upstream unavailable")
+  }
+  upstream.on("timeout", () => upstream.destroy())
+  upstream.on("error", fail)
+  res.on("close", () => upstream.destroy())
+  if (req.method === "POST") req.pipe(upstream)
+  else upstream.end()
+}
+
+function serveNode(req, res, node, path, query, prefix) {
+  if (web.test(path)) return asset(res, "web" + path, prefix)
+  if (!publicNode.test(path)) return send(res, 404)
+  const { port, url } = node
+  if (!prefix) return proxy(req, res, port, path + query)
+  const base = url.origin + prefix
+  if (path === "/oembed.json") {
+    const params = new URLSearchParams(query)
+    const link = params.get("url")
+    if (!link?.startsWith(base + "/b/")) return send(res, 400)
+    params.set("url", url.origin + link.slice(base.length))
+    query = "?" + params
+  }
+  const document = path === "/" || path === "/index.html" || /^\/b\/[\w-]+(?:\/(?:index\.html)?)?$/.test(path)
+  const metadata = ["/profile.json", "/.well-known/pour.json", "/feed.xml", "/oembed.json"].includes(path)
+  proxy(req, res, port, path + query, document || metadata ? body => body
+    .replaceAll(url.origin, base)
+    .replaceAll(encodeURIComponent(url.origin), encodeURIComponent(base))
+    .replace(/(href|src)="\//g, '$1="' + prefix + "/") : null)
+}
+
+async function route(req, res) {
+  res.setHeader("X-Content-Type-Options", "nosniff")
+  const path = req.url.split("?", 1)[0]
+  const query = req.url.slice(path.length)
+  const host = req.headers.host?.split(":")[0].toLowerCase()
+  const read = req.method === "GET" || req.method === "HEAD"
+  for (const node of nodes) {
+    if (node.host && host === node.host) return read ? serveNode(req, res, node, path, query, "") : send(res, 404)
+  }
+  if (req.method === "POST" && /^\/api\/handles\/(claim|verify|refresh)$/.test(path)) {
+    if (!env.CLERK_PUBLISHABLE_KEY) return send(res, 503, '{"code":"unavailable","message":"Sign-in is not configured."}', "application/json")
+    return proxy(req, res, 4191, path + query)
+  }
+  if (!read) return send(res, 404)
+  if (path === "/healthz") return send(res, 200, '{"ok":true}', "application/json")
+  if (path === "/install") return asset(res, "deploy/install.sh")
+  if (path === "/") return asset(res, "site/index.html")
+  if (path === "/docs" || path === "/docs/") return asset(res, "site/docs/index.html")
+  if (web.test(path)) return asset(res, "web" + path)
+  if (site.test(path)) return asset(res, "site" + path)
+  if (registry.test(path)) {
+    const demo = nodes.find(node => node.url.pathname !== "/" && ["/@" + node.handle, "/u/" + node.handle].includes(path.replace(/\/$/, "")))
+    return proxy(req, res, 4191, path + query, demo && (body => body.replace('content="/og.png"', 'content="' + demo.prefix + '/og.png"')))
+  }
+  for (const node of nodes) {
+    if (path !== node.prefix && !path.startsWith(node.prefix + "/")) continue
+    const relative = path.slice(node.prefix.length) || "/"
+    if (node.url.pathname === "/") {
+      if (!publicNode.test(relative) && !web.test(relative)) return send(res, 404)
+      res.writeHead(308, { Location:node.url.origin + relative + query })
+      return res.end()
+    }
+    return serveNode(req, res, node, relative, query, node.prefix)
+  }
+  send(res, 404)
+}
+
+const server = createServer((req, res) => {
+  route(req, res).catch(error => send(res, error.code === "ENOENT" ? 404 : 500))
+})
+const children = new Set()
+let stopping = false
+function stop(code) {
+  if (stopping) return
+  stopping = true
+  process.exitCode = code
+  server.close()
+  server.closeAllConnections()
+  for (const child of children) child.kill()
+}
+function start(home, port, args) {
+  const child = spawn(env.POUR_BIN, [...args, "--port", String(port), "--json"], {
+    env:{ ...env, POUR_HOME:home, POUR_TRUST_PROXY:"1" }, stdio:["ignore", "pipe", "inherit"]
+  })
+  children.add(child)
+  return new Promise((resolve, reject) => {
+    child.once("error", reject)
+    child.once("exit", () => {
+      children.delete(child)
+      if (!stopping) {
+        console.error("Pour stopped on port", port)
+        stop(1)
+      }
+      resolve()
+    })
+    child.stdout.once("data", data => {
+      if (data.toString().includes('"port":' + port)) resolve()
+      else reject(Error("Pour could not start on port " + port))
+    })
+  })
+}
+
+seed(data, nodes)
+process.on("SIGINT", () => stop(0))
+process.on("SIGTERM", () => stop(0))
+server.on("error", error => {
+  console.error(error.message)
+  stop(1)
+})
+try {
+  await Promise.all([
+    start(join(data, "registry"), 4191, ["registry", "serve"]),
+    ...nodes.map(node => start(node.home, node.port, ["serve"]))
+  ])
+  if (!stopping) server.listen(Number(env.PORT || 8791), env.POUR_BIND || "0.0.0.0")
+} catch (error) {
+  console.error(error.message)
+  stop(1)
+}
