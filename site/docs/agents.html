@@ -54,6 +54,22 @@ pour search Inter --kind styleguide --json</code></pre>
       <p>Give <code>export_sheet</code> a board slug and an output path. Preview the export with <code>dry_run</code>, then render the poster and check the PNG. Use a different filename for each version.</p>
       <pre id="poster-preview"><code>pour sheet studio --out studio-dark.png --theme dark --cols 3 --palette --dry-run --json
 pour sheet studio --out studio-dark.png --theme dark --cols 3 --palette --json</code></pre>
+      <h3 id="storyboard">Check a flow in one image</h3>
+      <p>Read the step order with <code>get_flow</code>. In v0.6, use <code>export_flow_sheet</code> with the board, flow and output path to render a numbered storyboard. Compare its captions with the recorded steps.</p>
+      <pre id="flow-poster"><code>pour flow sheet studio first-visit --out flow.png --theme dark --json</code></pre>
+      <h2 id="snapshots">Review a board edit</h2>
+      <p>Give the current version a name before changing a regular board. Keep the snapshot name with the edit so you can compare the result later.</p>
+      <pre id="save-version"><code>pour snapshot create studio before-edit --note "Original sequence" --json
+pour snapshot list studio --json</code></pre>
+      <p>After editing, check which saves and colors changed. Preview the restore and check for missing or damaged originals.</p>
+      <pre id="compare-version"><code>pour snapshot diff studio before-edit --json
+pour snapshot restore studio before-edit --dry-run --json</code></pre>
+      <p>To apply the restore, repeat it without <code>--dry-run</code>. If the board changed, keep the returned <code>backup</code> name so you can recover the previous version.</p>
+      <h3 id="profile">Check a creator’s public page</h3>
+      <p>Read the local profile, then preview the new pin order. Apply it by removing <code>--dry-run</code>. Check the public <code>/profile.json</code> after publishing and <a href="/docs/protocol.html#refresh">refresh the registry</a> if the creator has a verified handle.</p>
+      <pre id="profile-preview"><code>pour profile --json
+pour profile --pin-boards studio,sketches --dry-run --json</code></pre>
+      <p>If the manifest has <code>sheets</code> set to <code>true</code>, read <code>/b/&lt;slug&gt;/sheet.png</code> for a board preview. For an interactive view, use the live node’s <a href="/docs/protocol.html#oembed"><code>/oembed.json</code> endpoint</a>.</p>
       <h2 id="curate">Tag and move saves</h2>
       <p>Read the IDs from <code>pour board show studio --json</code>. Set <code>IDS</code> to one ID or several separated by commas. Preview the change, then repeat the command without <code>--dry-run</code> to apply it.</p>
       <pre id="tag-saves"><code>pour tag add studio "$IDS" --tags print,poster --dry-run --json
@@ -67,7 +83,7 @@ pour tag remove studio "$IDS" --tags draft --dry-run --json</code></pre>
       <p><code>pour doctor</code> checks board records, file hashes, previews and the SQLite index. Use <code>--fix</code> to regenerate previews and repair the index. Recover missing or corrupt originals from a backup.</p>
       <pre id="inspect-storage"><code>pour doctor --json
 pour doctor --fix --dry-run --json</code></pre>
-      <p><code>pour gc</code> reports unreferenced files and <code>reclaimable_bytes</code>. It keeps media referenced by live or trashed boards and items. Review the report before using <code>--yes</code> to permanently delete orphaned files.</p>
+      <p><code>pour gc</code> reports unreferenced files and <code>reclaimable_bytes</code>. It keeps media referenced by snapshots and by live or trashed boards and items. Review the report before using <code>--yes</code> to permanently delete orphaned files.</p>
       <pre id="preview-cleanup"><code>pour gc --dry-run --json</code></pre>
       <h2 id="diff">Compare two boards</h2>
       <p>Use two local slugs or a cached <a href="/docs/protocol.html#follow">followed board</a>. Run <code>pour sync</code> first if you need the latest public version. The comparison itself works offline.</p>

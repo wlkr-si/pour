@@ -8,7 +8,7 @@ const paletteFor = item => [...(item.palette || []), ...Object.values(item.style
   .filter(value => typeof (value?.hex ?? value) === "string")
 const boardColors = board => board.items.flatMap(paletteFor)
 const boardRef = (board, item) => (handle || location.origin + "/b") + "/" + board.slug + (item ? "/" + item.id : "")
-let handle, boards = [], nodeBoards = [], activeColor = "", activeSection = ""
+let handle, manifest, showWall, boards = [], nodeBoards = [], activeColor = "", activeSection = ""
 function command(reference, into = "") {
   const local = !handle && reference.startsWith(location.origin + "/b/") && /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)?$/.test(reference.slice(location.origin.length + 3))
   if (!local && !/^@[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+){0,2}$/.test(reference)) return notice("Invalid Pour reference")
@@ -404,14 +404,11 @@ function showFlow(board, flow, items) {
 function boardCard({board, cover}) {
   const card = link(boardLink(board), "", "tile board")
   card.dataset.key = "board-" + board.slug
-  const count = board.items.length
-  const flows = board.flows?.length || 0
   card.append(cover ? media(cover) : el("span", "unavailable", "Empty board"),
     el("h2", "", board.title),
-    el("span", "muted", count + (count === 1 ? " save" : " saves") + " · " + flows + (flows === 1 ? " flow" : " flows")))
+    boardCredit(board.featured, board.items.length, board.flows?.length || 0))
   return card
 }
-const showWall = spatialWall($("wall"), slug ? item => tile(boards[0], item) : boardCard, slug ? 0 : 56, embedded)
 let flows = []
 function renderFlows() {
   $("flows").replaceChildren()
@@ -453,6 +450,7 @@ function overview(board) {
   return [{board, cover, width:cover?.width, height:cover?.height}]
 }
 function render() {
+  if (!showWall) return
   const allColors = selection(boards.flatMap(boardColors))
   if (activeColor && !allColors.includes(activeColor)) allColors.unshift(activeColor)
   const selected = boards[0]
@@ -593,14 +591,24 @@ function feedExports(board) {
   const origin = location.origin
   const word = value => /^[\w.:/-]+$/.test(value) ? value : "'" + value.replaceAll("'", "'\"'\"'") + "'"
   const reference = board ? origin + boardLink(board).slice(0, -1) : origin
-  const fields = [
-    ["link", board ? "Board URL" : "Profile URL", reference],
+  const fields = [["link", board ? "Board URL" : "Profile URL", reference]]
+  if (board) {
+    if (manifest.oembed === true && http(origin)) {
+      const endpoint = new URL("/oembed.json", http(manifest.node_url) || origin)
+      endpoint.searchParams.set("url", endpoint.origin + boardLink(board))
+      fields.push(["oembed", "oEmbed URL", endpoint.href])
+    }
+    fields.push(["sheet-command", "Moodboard PNG", "pour sheet " + word(board.slug) + " --out poster.png"])
+    for (const flow of board.flows || []) {
+      if (!/^[a-z0-9_-]+$/.test(flow.slug) || !flow.steps?.length) continue
+      fields.push(["flow-sheet-" + flow.slug, "Storyboard · " + (flow.title || flow.slug),
+        "pour flow sheet " + word(board.slug) + " " + word(flow.slug) + " --out flow.png"])
+    }
+    fields.push(["repour-command", "Repour command", "pour repour " + word(reference) + " --into inbox"])
+  }
+  fields.push(
     ["feed-url", "Atom feed URL", new URL("/feed.xml", origin).href],
     ["follow-command", "Follow command", "pour follow " + word(origin)]
-  ]
-  if (board) fields.push(
-    ["repour-command", "Repour command", "pour repour " + word(reference) + " --into inbox"],
-    ["sheet-command", "Contact sheet", "pour sheet " + word(board.slug) + " --out poster.png"]
   )
   $("export-feed").replaceChildren(...fields.map(([key, name, value]) => {
     const label = el("label", "meta", name)
@@ -615,12 +623,24 @@ function feedExports(board) {
     row.append(label, field, button)
     return row
   }))
+  if (board && manifest.sheets === true) {
+    const sheet = link(boardLink(board) + "sheet.png", "Open moodboard PNG", "sheet-link")
+    sheet.dataset.key = "open-sheet"
+    sheet.target = "_blank"
+    sheet.rel = "noopener noreferrer"
+    $("export-feed").prepend(sheet)
+  }
 }
 const exportCard = $("export-card")
 exportCard.onload = () => exportCard.hidden = false
 exportCard.onerror = () => exportCard.hidden = true
 const exportBoard = $("export-board")
 exportBoard.onchange = () => openExporter(boards.find(board => board.slug === exportBoard.value))
+function exportOption(label, value) {
+  const option = el("option", "", label)
+  option.value = value
+  return option
+}
 async function openExporter(board) {
   const tokens = board && exportTokens(board)
   const outputs = board ? {
@@ -635,21 +655,21 @@ async function openExporter(board) {
   exportCard.src = (board ? boardLink(board) : "/") + "og.png"
   $("export-scope").hidden = !!slug || !boards.length
   if (!slug && !exportBoard.length) {
-    exportBoard.add(new Option("Profile", ""))
-    for (const entry of boards) exportBoard.add(new Option(entry.title || entry.slug, entry.slug))
+    exportBoard.add(exportOption("Profile", ""))
+    for (const entry of boards) exportBoard.add(exportOption(entry.title || entry.slug, entry.slug))
   }
   exportBoard.value = board?.slug || ""
   for (const option of exportFormat.options) option.hidden = !board && !["feed", "embed"].includes(option.value)
   exportFormat.value = board ? "design" : "feed"
-  embedFlow.replaceChildren(new Option(board ? "Board" : "Profile", ""))
+  embedFlow.replaceChildren(exportOption(board ? "Board" : "Profile", ""))
   for (const flow of board?.flows || []) {
-    if (flow.steps.length) embedFlow.add(new Option("Flow · " + (flow.title || flow.slug), flow.slug))
+    if (flow.steps?.length) embedFlow.add(exportOption("Flow · " + (flow.title || flow.slug), flow.slug))
   }
   feedExports(board)
   showExport()
   if (!exporter.open) exporter.showModal()
   exporter.scrollTop = 0
-  if (!board) return
+  if (!board || !Array.isArray(manifest.design_boards) || !manifest.design_boards.includes(board.slug)) return
   try {
     const response = await fetch(pathFor(board) + "/design.md", {signal:AbortSignal.timeout(5000)})
     if (!response.ok || response.headers.get("Content-Type")?.includes("text/html")) return
@@ -683,10 +703,13 @@ function showEmbed(board) {
   $("state").textContent = items.length ? "" : slug ? "This board has no saves yet." : "No public boards yet."
 }
 async function loadNode() {
-  const node = await request("/.well-known/pour.json")
-  const name = (node.handle || "").replace(/^@/, "")
+  manifest = await request("/.well-known/pour.json").catch(error => {
+    if (error.status !== 404) throw error
+    return request("/profile.json")
+  })
+  const name = typeof manifest.handle === "string" ? manifest.handle.replace(/^@/, "") : ""
   handle = name ? "@" + name : ""
-  nodeBoards = (node.boards || []).map(board => board.slug || board).filter(name => /^[a-z0-9_-]+$/.test(name))
+  nodeBoards = (manifest.boards || []).map(board => board.slug || board).filter(name => /^[a-z0-9_-]+$/.test(name))
   const slugs = slug ? [slug] : nodeBoards
   const results = await Promise.allSettled(slugs.map(async key => {
     if (!/^[a-z0-9_-]+$/.test(key)) throw new Error("Invalid board address")
@@ -694,14 +717,23 @@ async function loadNode() {
   }))
   boards = results.filter(r => r.status === "fulfilled").map(r => r.value)
   if (results.length && !boards.length) throw results[0].reason
+  if (!slug) boards = profileBoards(boards, manifest.pinned_boards)
+  showWall = spatialWall($("wall"), slug ? item => tile(boards[0], item) : boardCard, slug ? 0 : 56,
+    {canvasOnly:embedded, startInGrid:!slug && boards.some(board => board.featured)})
   const board = boards[0]
-  const title = slug ? board.title : node.display_name || handle || location.host
+  const title = slug ? board.title : manifest.display_name || handle || location.host
   document.title = title + " · Pour"
   $("fallback")?.remove()
   if (embedded) return showEmbed(board)
   $("owner").textContent = handle || location.host
-  const text = el("div")
-  text.append(el("h1", "", title), el("p", "muted", slug ? board.description : node.bio))
+  const text = el("div", slug ? "" : "identity")
+  const heading = el("h1", "", title)
+  if (!slug && handle && title !== handle) heading.append(el("span", "muted", handle))
+  text.append(heading, el("p", "muted", slug ? board.description : manifest.bio))
+  if (!slug) {
+    const website = profileWebsite(manifest.website)
+    if (website) text.append(website)
+  }
   if (results.length !== boards.length) text.append(el("p", "muted", "Some boards couldn’t be loaded."))
   const controls = el("div", "actions")
   controls.append(action("Follow in Pour", () => handle ? command(handle) : copy("pour follow " + location.origin, "Pour command copied"), "primary", "follow"))

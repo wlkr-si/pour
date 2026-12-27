@@ -30,21 +30,30 @@
       <h1>Open Node Protocol</h1>
       <p>A node is a website that serves public boards and their files. You can follow it directly by URL. A registry gives that URL a shorter name.</p>
       <h2>What a node serves</h2>
-      <p>Both <code>pour serve</code> and <code>pour export --static</code> expose the same read-only paths at the domain root. Clients use HTTP GET.</p>
+      <p>Read the public files at the domain root with HTTP GET. A live node can also answer <a href="#oembed">oEmbed requests</a>.</p>
       <dl>
         <dt><code>/.well-known/pour.json</code></dt>
         <dd>Start here. The manifest identifies protocol version 1, the handle, node URL, public boards and last update. It also carries the public ownership challenge.</dd>
+        <dt><code>/profile.json</code></dt>
+        <dd>The public manifest without the ownership challenge. In v0.6 both files can include <code>bio</code>, <code>website</code> and an ordered list of public board slugs in <code>pinned_boards</code>.</dd>
         <dt><code>/boards/&lt;slug&gt;/board.json</code></dt>
-        <dd>Each board lists images, notes, flows, tags, palette swatches, file hashes and attribution. A board can also include a cover item and a <code>design.md</code> file beside its manifest.</dd>
+        <dd>Each board lists images, notes, flows, tags, palette swatches, file hashes and attribution. If the node lists the slug in <code>design_boards</code>, a <code>design.md</code> file sits beside the board manifest.</dd>
         <dt><code>/blobs/&lt;sha256&gt;</code></dt>
         <dd>The published file. Its address is the SHA-256 digest of its bytes. Previews live at <code>/thumbs/&lt;sha256&gt;</code>.</dd>
         <dt><code>/b/&lt;slug&gt;/</code></dt>
         <dd>The board in a browser. The domain root lists published boards.</dd>
         <dt><code>/og.png</code> and <code>/b/&lt;slug&gt;/og.png</code></dt>
         <dd>1200 × 630 PNG social preview cards for the node and for a public board. The pages reference their cards in Open Graph metadata.</dd>
+        <dt><code>/b/&lt;slug&gt;/sheet.png</code></dt>
+        <dd>A full moodboard poster. The manifest sets <code>sheets</code> to <code>true</code> on live nodes and static exports made with <code>--with-sheets</code>.</dd>
         <dt><code>/feed.xml</code></dt>
         <dd>An Atom feed of public boards and up to 50 of their latest saves. Subscribe to the node’s feed URL from any Atom reader.</dd>
       </dl>
+      <h2 id="profile">Choose what visitors see first</h2>
+      <p>Use <code>pour profile</code> to set a bio, an HTTP or HTTPS website and a pin order. Pinned boards appear first with a <strong>Featured</strong> caption. A pin never publishes a private board.</p>
+      <pre id="public-profile"><code>pour profile --bio "Studies in paper and ink." --website https://art.example --pin-boards studio,sketches</code></pre>
+      <p>After a <a href="#refresh">registry refresh</a>, <code>/api/handles/&lt;handle&gt;</code> carries the public profile. Discover searches creator handles and bios alongside board titles and tags. Choose a mood to filter by the first OkLab swatch. Press <kbd>Escape</kbd> to clear the filters and center the canvas.</p>
+      <p><a href="/docs/#snapshots">Board snapshots</a> stay in the local library. Restoring a public board changes what a live node serves. Export and upload a static site again to update it.</p>
       <h2 id="exif">Camera details and location privacy</h2>
       <p>Pour v0.5 reads JPEG and PNG EXIF locally in Blood. The optional <code>exif</code> object on a save can include <code>make</code>, <code>model</code>, <code>lens</code>, <code>focal_mm</code>, <code>aperture</code>, <code>iso</code> and <code>taken_at</code>. Clients should skip missing fields. The reader ignores GPS coordinates.</p>
       <p><strong>Original files can still contain GPS data.</strong> The live node serves originals, as does a default static export. To remove camera details from exported manifests and strip EXIF and GPS metadata from JPEG copies, use a new directory.</p>
@@ -52,13 +61,18 @@
       <p>Pour keeps local originals intact and updates hashes and references for changed JPEGs without re-encoding pixels. Other files, including PNGs, keep their embedded metadata. Check them separately before publishing. The flag applies only to the static export.</p>
       <h2 id="sharing">Preview a link or share a poster</h2>
       <p>Choose <strong>Export</strong> on the node or board to see its social card when one is available. Choose <strong>Links and commands</strong> to copy a URL or subscribe to the feed. On a board, copy the contact sheet command and run it in a library with that board.</p>
-      <pre id="share-poster"><code>pour sheet studio --out poster.png</code></pre>
-      <p>The <a href="/docs/#sheet">poster</a> is a separate PNG. It leaves the public preview and board unchanged.</p>
+      <pre id="share-poster"><code>pour sheet studio --out poster.png
+pour flow sheet studio first-visit --out flow.png</code></pre>
+      <p>The first command renders the whole board. The second turns one flow into a numbered <a href="/docs/#storyboard">storyboard</a>. Both write local PNGs and leave the public preview unchanged.</p>
       <h2 id="embed">Embed a board or flow</h2>
       <p>Open the board on its public host. Choose <strong>Export</strong> → <strong>Embed HTML</strong>. If the board has flows, choose the whole board or a single flow under <strong>View</strong>. Copy the iframe into your page.</p>
       <pre id="embed-board"><code>&lt;iframe src="https://art.example/b/studio/?embed=1" width="100%" height="640" style="border:1px solid #d9d6cf;border-radius:10px" loading="lazy"&gt;&lt;/iframe&gt;</code></pre>
       <p>Replace the example address with your board URL. <code>?embed=1</code> fills the frame with the interactive wall. Use <code>?flow=first-visit&amp;embed=1</code> for a horizontal strip of screens. The Pour link opens the full board in a new tab.</p>
       <p>Both views read the same public manifest. Choosing one flow still makes the full public board and its originals available to visitors.</p>
+      <h3 id="oembed">Ask a live node for oEmbed</h3>
+      <p>When the manifest sets <code>oembed</code> to <code>true</code>, pass the full public board URL to <code>/oembed.json</code> on the same node. For a flow, include <code>?flow=first-visit</code> in the board URL before encoding it.</p>
+      <pre id="oembed-request"><code>curl -G https://art.example/oembed.json --data-urlencode 'url=https://art.example/b/studio/?flow=first-visit'</code></pre>
+      <p>The oEmbed 1.0 response has type <code>rich</code>. It includes iframe markup in <code>html</code> and the social card in <code>thumbnail_url</code>. Static sites can share the iframe directly.</p>
       <h2 id="bundle">Send a board offline</h2>
       <p><code>pour bundle</code> puts one board, its flows, originals, previews, notes and optional design brief in a <code>.pourpack</code> archive. Check the notes and source URLs before sending it.</p>
       <pre id="create-bundle"><code>pour bundle create studio --out studio.pourpack</code></pre>

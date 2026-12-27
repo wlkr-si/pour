@@ -14,19 +14,19 @@
   <a class="logo" href="/">Pour</a>
   <nav><a href="/">Claim pour.sh/@handle</a><button id="jump" type="button" data-key="quick-jump" aria-haspopup="dialog" aria-keyshortcuts="Meta+k Control+k /" title="Quick jump (⌘K, Ctrl+K or /)">Jump</button><button id="theme" type="button" hidden></button></nav>
 </header>
-<main class="gallery">
-  <section class="intro">
+<main class="gallery discover">
+  <section class="intro" aria-label="Discover boards">
     <h1>Discover</h1>
-    <div class="actions">
-      <input id="search" data-key="search" type="search" placeholder="Search boards" aria-label="Search boards">
-      <select id="sort" data-key="sort" aria-label="Sort by"><option value="trending">Trending</option><option value="recent">Recent</option></select>
-    </div>
+    <div id="moods" role="group" aria-label="Filter by mood"></div>
+    <input id="search" data-key="search" type="search" placeholder="Search creators, boards and tags" aria-label="Search handles, bios, boards and tags" aria-controls="wall" autocomplete="off">
+    <select id="sort" data-key="sort" aria-label="Sort by"><option value="trending">Trending</option><option value="recent">Recent</option></select>
   </section>
   <section id="filters" aria-label="Filter boards">
     <div class="row">
       <div class="actions">
         <select id="kind" data-key="kind" aria-label="Content kind"><option value="">All kinds</option><option value="save">Saves</option><option value="note">Notes</option><option value="flow">Flows</option><option value="styleguide">Style guides</option></select>
-        <div class="actions" id="tags"></div>
+        <select id="tag" data-key="tag" aria-label="Pattern"><option value="">All patterns</option></select>
+        <div class="actions" id="tags" role="group" aria-label="Filter by pattern"></div>
       </div>
       <div id="hues"></div>
     </div>

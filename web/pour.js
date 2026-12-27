@@ -24,6 +24,30 @@ function http(value) {
   } catch {}
   return ""
 }
+function profileWebsite(raw) {
+  if (typeof raw !== "string" || !/^https?:\/\//i.test(raw) || /[\s\\]/.test(raw)) return
+  const address = http(raw)
+  if (!address) return
+  const website = link(address, new URL(address).hostname, "website")
+  website.dataset.key = "profile-website"
+  website.target = "_blank"
+  website.rel = "noopener noreferrer"
+  return website
+}
+function profileBoards(boards, pins) {
+  const order = new Map()
+  if (Array.isArray(pins)) {
+    for (const slug of pins) if (typeof slug === "string" && !order.has(slug)) order.set(slug, order.size)
+  }
+  const rank = board => order.get(board.slug) ?? order.size
+  return boards.map(board => ({...board, featured:order.has(board.slug)})).sort((a, b) => rank(a) - rank(b))
+}
+function boardCredit(featured, saves, flows) {
+  const count = (n, label) => n + " " + label + (n === 1 ? "" : "s")
+  const caption = el("span", "muted", count(saves, "save") + " · " + count(flows, "flow"))
+  if (featured) caption.prepend(el("span", "featured", "Featured"), " · ")
+  return caption
+}
 function pic(url, description, backup) {
   const image = el("img")
   image.alt = description
@@ -232,7 +256,7 @@ function masonry(items, cx, cy, size, labelHeight, compact) {
   return cards
 }
 
-function spatialWall(stage, makeCard, labelHeight = 0, canvasOnly = false) {
+function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, startInGrid = false} = {}) {
   const field = stage.parentElement
   const plane = el("div", "plane")
   const motion = matchMedia("(prefers-reduced-motion: reduce)")
@@ -241,7 +265,7 @@ function spatialWall(stage, makeCard, labelHeight = 0, canvasOnly = false) {
   const chunks = new Map()
   const origin = {x:0, y:0, zoom:1}
   const camera = {...origin}
-  let items = [], grid = !canvasOnly && motion.matches, compact, size, width, height
+  let items = [], grid = !canvasOnly && (motion.matches || startInGrid), compact, size, width, height
   let frame = 0, travel, glide
   const hud = el("div", "hud")
   hud.setAttribute("role", "group")
