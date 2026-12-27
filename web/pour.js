@@ -470,12 +470,12 @@ function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, star
     if (grid || field.hidden) return
     if (!layout || width !== stage.clientWidth) {
       stop()
+      if (width !== stage.clientWidth) Object.assign(camera, origin)
       width = stage.clientWidth
       const margin = parseFloat(getComputedStyle(stage).getPropertyValue("--margin")) || 0
       layout = masonry(items, width, margin, labelHeight)
       plane.replaceChildren()
       mounted.clear()
-      Object.assign(camera, origin)
       atlas = null
     }
     if (height !== stage.clientHeight) atlas = null
@@ -522,7 +522,6 @@ function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, star
     toggle.textContent = grid ? "Canvas" : "Grid"
     for (const control of [minus, level, plus, center]) control.hidden = grid
     plane.replaceChildren()
-    layout = null
     map.hidden = grid
     mounted.clear()
     stage.replaceChildren()
@@ -662,6 +661,15 @@ function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, star
   document.addEventListener("keydown", event => {
     if (grid || field.hidden || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented ||
         event.target.closest("input,select,textarea,dialog,.strip,[contenteditable]")) return
+    if (event.target !== document.body && event.target !== toggle &&
+        !stage.contains(event.target) && !hud.contains(event.target)) return
+    const bounds = stage.getBoundingClientRect()
+    const header = document.querySelector("header")?.getBoundingClientRect().bottom || 0
+    if (bounds.bottom <= header || bounds.top >= innerHeight) return
+    if (!canvasOnly) {
+      const controls = hud.getBoundingClientRect()
+      if (controls.top < header || controls.bottom > innerHeight) return
+    }
     const pan = {ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1]}[event.key]
     if (pan) {
       const view = travel?.to || camera
@@ -676,10 +684,18 @@ function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, star
 
   return next => {
     const refresh = items.length && next.length
+    const sameOrder = refresh && items.length === next.length && next.every((item, index) => {
+      const previous = items[index]
+      if (item.board) return item.board.slug === previous.board.slug && item.cover?.id === previous.cover?.id
+      if (item.slug) return item.slug === previous.slug && item.handle === previous.handle
+      return item.id === previous.id
+    })
+    if (sameOrder && next.every((item, index) => item === items[index])) return
     items = next
-    Object.assign(camera, origin)
+    layout = null
+    if (!sameOrder) Object.assign(camera, origin)
     setGrid(grid)
-    if (refresh && !motion.matches) stage.animate({opacity:[.4, 1]}, {duration:160, easing:"ease-out"})
+    if (refresh && !sameOrder && !motion.matches) stage.animate({opacity:[.4, 1]}, {duration:160, easing:"ease-out"})
   }
 }
 

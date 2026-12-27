@@ -24,6 +24,7 @@ priv fn credit_base(source: pour.Source) -> str fails { Problem } {
 }
 
 priv const MIRROR_FILE_LIMIT: u64 = 32_000_000
+priv const PREVIEW_TIMEOUT: u64 = 30
 
 priv fn node_endpoint(origin: str, local: bool) -> http.Url fails { Problem } {
     let target = http.parse_url(origin) ?? { fail refused("Invalid node origin") }
@@ -36,7 +37,7 @@ priv fn node_endpoint(origin: str, local: bool) -> http.Url fails { Problem } {
 }
 
 priv fn node_bytes(url: str, path: str, local: bool, limit: u64) -> Vec<u8> needs { World } fails { Problem } {
-    let timeout: u64 = if path.starts_with("/thumbs/") { 15 } else if limit <= 8_000_000 { 8 } else { 25 }
+    let timeout: u64 = if path.starts_with("/blobs/") { 90 } else if path.starts_with("/thumbs/") { PREVIEW_TIMEOUT } else { 8 }
     download(url,path,local,limit,timeout)?
 }
 
@@ -45,6 +46,7 @@ priv fn download(url: str, path: str, local: bool, limit: u64, timeout: u64) -> 
     let origin = peer_origin(url)?
     let target = node_endpoint(origin,local)?
     let args: Vec<str> = ["-q","--noproxy","*","--globoff","--silent","--fail","--proto","=http,https","--connect-timeout","5","--max-time","$timeout","--max-filesize","$limit","--write-out","%{http_code}"]
+    if path.starts_with("/blobs/") || path.starts_with("/thumbs/") { args.append_move(["--speed-time","10","--speed-limit","1024"]) }
     if local && loopback(origin) {
         args.append_move(["--resolve","${target.host}:${target.port}:127.0.0.1"])
     } else {
@@ -187,7 +189,7 @@ priv struct Preview {
 priv fn preview_batch(batch: [Preview], local: bool, limit: u64, until: u64) -> Vec<Result<Vec<u8>,Problem>> needs { World } {
     std.tasks.par_map_dynamic(batch,1) { p =>
         let clock = std.sys.Clock.now()
-        let timeout = if until == 0 { 15u64 } else if clock < until { (until-clock)/1_000_000_000 } else { 0u64 }
+        let timeout = if until == 0 { PREVIEW_TIMEOUT } else if clock < until { (until-clock)/1_000_000_000 } else { 0u64 }
         if timeout == 0 { .Err(Problem { code:"timeout",message:"Preview time limit reached" }) }
         else { try download(p.url,"/thumbs/${p.hash}",local,limit,timeout) }
     }
