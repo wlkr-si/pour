@@ -55,9 +55,12 @@ async function loadClerk(key) {
     const host = atob(key.replace(/^pk_(test|live)_/, "")).replace(/\$$/, "")
     if (!/^[a-z0-9.-]+$/i.test(host)) throw new Error("Invalid Clerk configuration.")
     const base = "https://" + host + "/npm/@clerk/"
-    await loadScript(base + "clerk-js@5/dist/clerk.browser.js", key)
+    await Promise.all([
+      loadScript(base + "ui@1/dist/ui.browser.js"),
+      loadScript(base + "clerk-js@6/dist/clerk.browser.js", key)
+    ])
   }
-  await window.Clerk.load()
+  await window.Clerk.load(window.__internal_ClerkUICtor ? { ui: { ClerkUI: window.__internal_ClerkUICtor } } : undefined)
   return window.Clerk
 }
 async function session() {
