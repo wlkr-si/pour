@@ -186,13 +186,15 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
 pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
     if root.is_empty() || root == "/" { fail refused("Choose a private library directory") }
     let cmd = a.word(0)
+    if cmd == "clip-url" { return clip_url(root,a)? }
+    if cmd == "watch" { return watch_dir(root,a)? }
     if cmd == "window" || cmd == "shot" { return window_command(root,a)? }
     if cmd == "daemon" || cmd == "start" || cmd == "stop" { return daemon(root,a)? }
     if cmd == "serve" || (cmd == "registry" && a.word(1) == "serve") { return serve(root,a)? }
     if cmd == "discover" { return discover_command(root,a)? }
     if cmd == "export" { return export_site(root,a)? }
     if cmd == "version" { return "{\"version\":\"${pour.VERSION}\"}" }
-    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status board create|list|show|cover|publish|delete|restore|purge save note styleguide flow create|add-step|show item delete|restore|purge search similar reindex serve export follow following sync repour registry claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
+    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status board create|list|show|cover|publish|delete|restore|purge save watch clip-url note styleguide flow create|add-step|show item delete|restore|purge search similar reindex serve export follow following sync repour registry claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
     if a.dry || cmd == "status" || cmd == "search" || cmd == "similar" || (cmd == "board" && (a.word(1) == "list" || a.word(1) == "show")) || (cmd == "flow" && a.word(1) == "show") { return dispatch(root, a)? }
     if cmd == "init" && !std.sys.Fs.exists(root)? {
         std.sys.Fs.make_dir_all(std.path.parent(root) ?? ".")?

@@ -21,7 +21,7 @@ pub fn main() -> u8 {
                 return report(pour.engine.failed("I/O error at $path"))
             }
         }
-        let text = if argv.contains("--json") { result.clone() } else { std.json.format_pretty(result) ?? result.clone() }
+        let text = if argv.contains("--json") || argv.get_cloned(0) == .Some("watch") { result.clone() } else { std.json.format_pretty(result) ?? result.clone() }
         std.sys.Stdio.write_out("$text\n") ?? { return 1 }
         0
     }

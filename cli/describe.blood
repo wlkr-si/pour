@@ -28,6 +28,8 @@ priv fn describe() -> str {
         command("board restore","SLUG","",true),
         command("board purge","SLUG","--yes",true),
         command("save","FILE_OR_URL","--board SLUG [--title TEXT] [--tags CSV] [--source-url URL] [--kind styleguide] [--section NAME]",true),
+        command("watch","DIR","--board SLUG [--tags CSV] [--section NAME] [--once] [--timeout SEC]",true),
+        command("clip-url","URL","--board SLUG [--flow SLUG] [--styleguide] [--title TEXT] [--tags CSV] [--section NAME] [--headless]",true),
         command("note","TEXT","--board SLUG [--author TEXT] [--tags CSV] [--source-url URL] [--section NAME]",true),
         command("styleguide","FILE_OR_URL","--board SLUG [--title TEXT] [--tags CSV] [--source-url URL]",true),
         command("flow create","BOARD SLUG","[--app NAME] [--app-name NAME] [--title TEXT] [--tags CSV]",true),

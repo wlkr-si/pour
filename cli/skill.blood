@@ -13,6 +13,7 @@ Run `pour status --json` to identify the library and `pour describe --json` for 
 - Group saves with `--section NAME`. Use `pour note "Text" --author Name --board BOARD` for quotes and `pour board cover BOARD ID` to feature a save. Search with `--mood warm`, `--sort hue` or `--color '#dc1f3a,#f7f5f2'`.
 - Inspect steps with `pour flow show BOARD FLOW --json`. Read screen names, captions and interactions in order.
 - Save a trusted local file or URL with `pour save SOURCE --board BOARD --tags print,editorial --json`. For design tokens use `pour styleguide FILE --board BOARD --json`.
+- Watch only a chosen directory with `pour watch DIR --board BOARD --timeout 30` or use `--once` for existing files. Capture a public page with `pour clip-url URL --board BOARD --styleguide --flow FLOW` or MCP `clip_url`. Captures use an isolated browser and never sign in.
 - Discover with `pour discover --tag typography --json`. Use `pour follow @handle`, `pour sync` and `pour repour @handle/board/ID --into BOARD` for attributed copies.
 - Preview a design brief with `pour pack BOARD --dry-run --json`. Run `pour pack BOARD` to save it locally. Inspect custom scripts before running `pour recipe BOARD SCRIPT.js --json`.
 - Capture with `pour shot wall.png --page wall --theme dark --tree --json`. For live actions read `pour window tree --json` first and use the returned control keys.

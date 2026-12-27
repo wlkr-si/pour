@@ -1,0 +1,54 @@
+namespace pour.engine
+
+@derive(std.Json)
+priv struct CaptureInput { url: str, styleguide: bool }
+
+@derive(std.Json)
+priv struct Capture { title: str, data: str, styleguide: Option<pour.StyleGuide> = .None }
+
+priv fn store_capture(root: str, a: Args, shot: Capture, png: [u8]) -> str needs { World } fails { Problem, std.sys.IoError } {
+    if !a.dry && std.sys.Fs.exists("$root/.dirty")? { rebuild(root)? }
+    let b = board(root,a.get("board"))?
+    let slug = a.get("flow")
+    let opts = Args { words:["save",a.word(1)],dry:a.dry }
+    let title = a.opt("title",if shot.title.trim().is_empty() { a.word(1) } else { shot.title.clone() })
+    opts.opts.insert("--title",title.clone())
+    opts.opts.insert("--tags",a.get("tags"))
+    opts.opts.insert("--section",a.get("section"))
+    let saved = stage_item(root,mut b,opts,png,.None)?
+    let changed = saved.changed
+    let guide: str = "null"
+    if shot.styleguide is .Some(tokens) {
+        opts.opts.insert("--kind","styleguide")
+        opts.opts.insert("--title","$title · Style guide")
+        let style = stage_item(root,mut b,opts,std.json.encode(tokens),.None)?
+        changed = changed || style.changed
+        guide = std.json.encode(style.item)
+    }
+    if !slug.is_empty() {
+        let clipper = Clip { board:b.slug.clone(),title:slug.clone(),slug:slug.clone(),screen_name:title,item_id:saved.item.id.clone(),dry_run:true }
+        let result = clip_flow(root,mut b,clipper)?
+        let update = std.json.Value.parse(result) ?? { fail failed("Cannot read flow result") }
+        changed = changed || ((update.get("changed") ?? std.json.Value.Null).as_bool() ?? false)
+    }
+    if changed && !a.dry { persist(root,b)? }
+    "{\"changed\":$changed,\"dry_run\":${a.dry},\"item\":${std.json.encode(saved.item)},\"styleguide\":$guide,\"flow\":${std.json.encode(slug)}}"
+}
+
+priv fn clip_url(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let url = a.word(1)
+    if !http_url(url) || url.len() > 8192 || url.contains("\\") { fail usage("Use an HTTP or HTTPS page URL") }
+    let _ = board(root,a.get("board"))?
+    if a.opts.contains("--flow") { let _ = valid(a.get("flow"))? }
+    let program = std.sys.Fs.resolve(std.sys.Process.self_path()?)?
+    let base = std.path.parent(std.path.parent(program) ?? ".") ?? "."
+    let adapter = std.sys.Env.var("POUR_CAPTURE_ADAPTER") ?? "$base/engine/capture.mjs"
+    if !std.sys.Fs.exists(adapter)? { fail missing("Set POUR_CAPTURE_ADAPTER to engine/capture.mjs") }
+    let input = CaptureInput { url,styleguide:a.opts.contains("--styleguide") }
+    let raw = pipe("node",[adapter],std.json.encode(input)) ?? { fail refused("Page unavailable or blocked. Check Node 22+, POUR_CHROMIUM and the public URL.") }
+    let shot = std.json.decode<Capture>(raw) ?? { fail failed("Invalid browser capture") }
+    if input.styleguide && shot.styleguide.is_none() { fail failed("Could not extract styles") }
+    let png = std.enc.base64_decode_vec(shot.data,.Standard) ?? { fail failed("Invalid screenshot") }
+    if a.dry { return store_capture(root,a,shot,png)? }
+    std.sys.Fs.with_lock("$root/.lock",.ExclusiveNonBlocking,|| -> str { store_capture(root,a,shot,png)? })?
+}

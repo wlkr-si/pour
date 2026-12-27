@@ -100,9 +100,18 @@ priv fn analyze(root: str, bytes: [u8], mut it: pour.Item, dry: bool) needs { Wo
 }
 
 pub fn ingest(root: str, mut b: pour.Board, a: Args, bytes: [u8], source: Option<pour.Source>) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let saved = stage_item(root,mut b,a,bytes,source)?
+    if saved.changed && !a.dry { persist(root,b)? }
+    reply(saved.changed,a.dry,"item",std.json.encode(saved.item))
+}
+
+@derive(std.Json)
+priv struct Saved { item: pour.Item, changed: bool }
+
+priv fn stage_item(root: str, mut b: pour.Board, a: Args, bytes: [u8], source: Option<pour.Source>) -> Saved needs { World } fails { Problem, std.sys.IoError } {
     let hash = pour.digest(bytes)
     for it in b.items {
-        if it.hash == hash { return reply(false, a.dry, "item", std.json.encode(it)) }
+        if it.hash == hash { return Saved { item:it.clone(),changed:false } }
     }
     if std.sys.Fs.exists("$root/trash/items/${b.slug}/${pour.short(hash)}.json")? { fail refused("Restore or purge this item first") }
     let url = a.opt("source-url", if a.word(0) != "note" && http_url(a.word(1)) { a.word(1) } else { "" })
@@ -129,10 +138,9 @@ pub fn ingest(root: str, mut b: pour.Board, a: Args, bytes: [u8], source: Option
     if !a.dry {
         std.sys.Fs.make_dir_all("$root/blobs/${hash[0..2]}")?
         put_bytes(blob(root, it)?, bytes)?
-        b.items.push(it.clone())
-        persist(root, b)?
     }
-    reply(true, a.dry, "item", std.json.encode(it))
+    b.items.push(it.clone())
+    Saved { item:it,changed:true }
 }
 
 pub fn save(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {

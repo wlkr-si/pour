@@ -1,0 +1,79 @@
+namespace pour.engine
+
+priv fn snapshot(dir: str) -> Map<str,str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let entries: Map<str,str> = Map.new()
+    for d in std.sys.Fs.list(dir)? {
+        if !(d.kind is .File) || d.name.starts_with(".") { continue }
+        let name = std.text.ascii_lower_str(d.name)
+        if ![".png",".jpg",".jpeg",".webp",".gif",".svg",".mp4",".webm"].any({ ext => name.ends_with(ext) }) { continue }
+        let file = std.path.join(dir,d.name)
+        let meta = std.sys.Fs.lstat(file) ?? { continue }
+        if !(meta.kind is .File) { continue }
+        entries.insert(file,"${meta.inode}-${meta.len}-${meta.modified.ns}")
+    }
+    entries
+}
+
+priv fn ingest_drop(root: str, a: Args, file: str) -> str needs { World } fails { std.sys.IoError } {
+    let opts = Args { opts:a.opts.clone(),dry:a.dry }
+    opts.words = ["save",file.clone()]
+    let result = try {
+        let raw = run(root,opts)?
+        let record = std.json.Value.parse(raw) ?? { fail failed("Invalid save result") }
+        let changed = (record.get("changed") ?? std.json.Value.Null).as_bool() ?? false
+        let event = if changed { "saved" } else { "duplicate" }
+        std.sys.Stdio.write_out("{\"event\":\"$event\",\"file\":${std.json.encode(file)},\"result\":$raw}\n")?
+        event
+    } catch {
+        Problem { code,message,.. } => {
+            std.sys.Stdio.write_out("{\"event\":\"error\",\"file\":${std.json.encode(file)},\"problem\":${std.json.encode(Problem { code,message })}}\n")?
+            "error"
+        },
+        std.sys.IoError { kind,.. } => {
+            if kind is .WouldBlock { return "retry" }
+            std.sys.Stdio.write_out("{\"event\":\"error\",\"file\":${std.json.encode(file)},\"problem\":${std.json.encode(failed("Cannot read or save file"))}}\n")?
+            "error"
+        },
+    }
+    result
+}
+
+priv fn watch_dir(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let dir = a.word(1)
+    let once = a.opts.contains("--once")
+    let sec = std.num.parse_u64(a.opt("timeout","0")) ?? { fail usage("Timeout is in whole seconds") }
+    if sec > 31_536_000 || (sec == 0 && a.opts.contains("--timeout")) { fail usage("Use a timeout from 1 to 31536000 seconds") }
+    if dir.is_empty() { fail usage("Choose a drop directory") }
+    let st = std.sys.Fs.lstat(dir) ?? { fail missing("Cannot read drop directory") }
+    if !(st.kind is .Dir) { fail refused("Choose a directory, not a link") }
+    let _ = board(root,a.get("board"))?
+    let previous = snapshot(dir)?
+    let done: Map<str,str> = if once { Map.new() } else { previous.clone() }
+    let saved: u64 = 0
+    let duplicates: u64 = 0
+    let errors: u64 = 0
+    let start = std.sys.Clock.now()
+    std.sys.Stdio.write_out("{\"event\":\"ready\",\"directory\":${std.json.encode(dir)},\"board\":${std.json.encode(a.get("board"))}}\n")?
+    loop {
+        std.time.sleep(std.time.millis(200))
+        let active = std.sys.Fs.lstat(dir)?
+        if !(active.kind is .Dir) || active.dev != st.dev || active.inode != st.inode { fail refused("Drop directory was replaced") }
+        let current = snapshot(dir)?
+        let seen: Map<str,str> = Map.new()
+        for file in current.keys() {
+            let stamp = current.lookup(file) ?? ""
+            if done.lookup(file) == .Some(stamp.clone()) { seen.insert(file.clone(),stamp); continue }
+            if previous.lookup(file) != .Some(stamp.clone()) { continue }
+            let event = ingest_drop(root,a,file)?
+            if event == "saved" { saved += 1 }
+            else if event == "duplicate" { duplicates += 1 }
+            else if event == "retry" && !once { continue }
+            else { errors += 1 }
+            seen.insert(file.clone(),stamp)
+        }
+        done = seen
+        previous = current
+        if once || (sec > 0 && std.sys.Clock.now()-start >= sec*1_000_000_000) { break }
+    }
+    "{\"event\":\"done\",\"changed\":${saved>0},\"dry_run\":${a.dry},\"saved\":$saved,\"duplicates\":$duplicates,\"errors\":$errors}"
+}

@@ -48,6 +48,18 @@ A style guide is a JSON object with string arrays. Colors use six-digit hex.
 
 PNG, JPEG, GIF, WebP and SVG use Blood decoders. SVG support is limited to the shapes and styles understood by Blood. Animated files use the first frame. HTTP and HTTPS saves require curl. HTML saves keep the original page and use a generic card for the preview. MP4 and WebM previews require FFmpeg. TTF and OTF specimens require ImageMagick. Use trusted files and URLs.
 
+## Import a folder or page
+
+```sh
+pour watch ./drop --board studio --tags reference --timeout 60
+pour watch ./drop --board studio --once
+pour clip-url https://example.org --board studio --styleguide --flow homepage
+```
+
+Watch polls the chosen folder every 200 ms, skipping links, hidden files and subdirectories. Normal mode picks up new or changed files after their size and modification time settle. It runs until interrupted or the timeout in seconds expires. Use `--once` to import current files in one pass. Each line is a JSON event. Duplicate content keeps its original metadata.
+
+`clip-url` and MCP `clip_url` take a 1440 × 960 viewport screenshot in a fresh headless Chromium profile. Add `--styleguide` for computed colors, fonts, sizes, radii and spacing. `--flow` creates or appends a step. Dry runs still load the page. Install Node 22+ and Chromium, or set `POUR_CHROMIUM` to the browser executable. Keep `engine/capture.mjs` with the binary tree or set `POUR_CAPTURE_ADAPTER` to its path. Capture accepts public HTTP(S) pages on standard ports over IPv4, or an explicit localhost or 127.0.0.1 page for local development. Local pages load same-origin resources only. Requests are limited to 128 GETs and 32 MB total. Pages requiring login, interaction or slow scripts may be incomplete.
+
 ## Manage the collection
 
 ```sh
