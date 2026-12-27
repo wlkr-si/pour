@@ -51,6 +51,9 @@ The examples use the Atelier and Mono demo boards.
 | `design-brief.js` | Markdown creative brief with palette contrast, typography and style-guide specimens, UI flows, annotated references, and attributed quotes | `pour recipe mobile-onboarding-flow recipes/design-brief.js --out design-brief.md` |
 | `css-theme.js` | Light and dark CSS custom properties with a board accent, contrasting accent ink, and numbered palette swatches | `pour recipe mono-design-system recipes/css-theme.js --out board-theme.css` |
 | `taste-report.js` | Markdown report on item kinds, flows, sections, tags, source hostnames, orientations, and palette balance | `pour recipe editorial-objects recipes/taste-report.js --out taste-report.md` |
+| `accessibility-report.js` | Markdown report with WCAG text contrast, near-duplicate swatch pairs, and color vision deficiency collisions | `pour recipe editorial-objects recipes/accessibility-report.js --out accessibility.md` |
+| `svg-contrast-grid.js` | Standalone vector matrix of WCAG text contrast for the palette, Paper, and Obsidian | `pour recipe editorial-objects recipes/svg-contrast-grid.js --out contrast-grid.svg` |
+| `react-tokens.js` | Dependency-free TypeScript palette, light and dark themes, and typography tokens | `pour recipe mono-design-system recipes/react-tokens.js --out board-tokens.ts` |
 
 Use the legacy `value`/`type` format in Tokens Studio. The typography group contains independent family and size tokens, plus line-height and weight tokens when the captured scale supplies them. Flutter uses the first swatch as the seed and the first captured font family when available. On boards without swatches it uses the first six-digit guide color or Material blue. [Tokens Studio token formats](https://docs.tokens.studio/manage-settings/token-format)
 
@@ -59,6 +62,12 @@ The contrast audit rates the unrounded ratio against WCAG 2.1 text thresholds. `
 The SVG palette and CSS theme compare Paper `#F5F4F1` and Obsidian `#181817` as text inks. The SVG labels a swatch `Below AA` when both inks fall short of 4.5:1 and puts that label on a contrasting backing. The CSS theme uses the highest-chroma swatch that meets AA with either ink and falls back to Pour's olive if none qualifies. Numbered swatches are shared by both themes.
 
 The design brief includes rationale saved with `pour annotate BOARD ITEM_ID "Caption"`. The taste report counts named sections and shows unsectioned saves in their own row. It ranks tags and hostnames by item count and uses swatch weights for the light and dark split, with an OkLab lightness of 0.5 as the cutoff.
+
+The accessibility report rates each ranked swatch against Paper and Obsidian and labels ratios below 3:1 `Low`. It compares distinct colors from the underlying saves for near-duplicates with an OkLab distance below 0.04, showing up to 100 pairs. Full-severity Machado simulations flag ranked palette pairs that go from at least 0.08 OkLab distance to below 0.05 under protanopia, deuteranopia, or tritanopia.
+
+The contrast grid reserves two of its eight slots for Paper and Obsidian and fills the other slots with the highest-ranked distinct board colors. Read the foreground across the top and the background down the left. Cell labels show ratios to two decimal places, and the SVG cell titles preserve the unrounded values used for grading. `AA+` means AA for large text and `—` marks ratios below 3:1.
+
+Import `palette`, `theme`, and `typography` directly from the generated TypeScript module. `palette` contains ranked `swatches` and captured `guide` colors. `theme.light` and `theme.dark` share an accent with AA ink, using a qualifying board swatch, a guide color, or Pour olive in that order. `typography` carries captured font families and type-scale entries, including size, line height, weight, and family where available.
 
 ### Reimport a Markdown moodboard
 
