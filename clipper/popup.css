@@ -70,13 +70,39 @@ button.primary:not(:disabled) { background: var(--action-rest); color: var(--act
 button.primary:not(:disabled):hover { background: var(--action-hover) }
 button.primary:not(:disabled):active { background: var(--action-pressed) }
 button.primary:disabled { background: var(--control-hover) }
-#tools:has(#recording:not([hidden])) #screen { background: var(--surface-page); color: var(--text-primary) }
-#tools:has(#recording:not([hidden])) #screen:not(:disabled):hover { background: var(--control-hover) }
-#tools:has(#recording:not([hidden])) #screen:not(:disabled):active { background: var(--control-pressed) }
-#tools:has(#recording:not([hidden])) #screen:disabled { color: var(--text-tertiary) }
 #connection { width: auto; color: var(--text-secondary) }
 #connection.online { color: var(--success) }
 #discard { width: auto }
+#harvest-results { display: grid; gap: 8px }
+#harvest-images {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  max-height: 208px;
+  overflow: auto;
+  padding: 4px;
+  margin: -4px;
+}
+#harvest-images label { display: grid; gap: 4px; min-width: 0; cursor: pointer }
+#harvest-images label:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px }
+#harvest-images img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: contain;
+  background: var(--control-hover);
+}
+.image-choice { display: flex; align-items: center; gap: 4px; min-height: 24px }
+.image-choice input {
+  flex: none;
+  width: 16px;
+  min-height: 16px;
+  margin: 0;
+  accent-color: var(--action-rest);
+}
+.image-choice span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#harvest-status { color: var(--text-secondary); overflow-wrap: anywhere }
+#harvest-status:empty { display: none }
 #message:not(:empty) { margin-top: 12px }
 kbd { font: 400 12px/16px "Geist Mono", ui-monospace, monospace }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px }

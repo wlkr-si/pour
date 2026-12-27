@@ -21,6 +21,12 @@
     <select id="board" aria-label="Board"></select>
     <button id="screen" class="primary">Clip visible screenshot</button>
     <button id="guide">Extract style guide</button>
+    <button id="harvest" aria-controls="harvest-results" aria-expanded="false">Harvest page images</button>
+    <div id="harvest-results" hidden>
+      <div id="harvest-images" role="group" aria-label="Page images"></div>
+      <button id="save-selected" disabled>Save selected</button>
+    </div>
+    <p id="harvest-status" role="status"></p>
     <section>
       <div class="row"><h2>Flow recorder</h2><span id="count"></span></div>
       <form id="new-flow">

@@ -220,17 +220,159 @@ function render() {
   showWall(displayed)
   $("state").textContent = displayed.length ? "" : activeColor || mood.value || activeSection ? "No matches for these filters." : slug ? "This board has no saves yet." : "No public boards yet."
 }
-async function design(board) {
-  const response = await fetch(pathFor(board) + "/design.md").catch(() => null)
-  if (response?.ok && !response.headers.get("Content-Type")?.includes("text/html")) return copy(await response.text(), "DESIGN.md copied")
-  const lines = ["# " + board.title, board.description, "## Palette", selection(boardColors(board)).join(" "), "## References"]
-  for (const item of board.items) {
-    lines.push("- " + item.title + " " + (http(item.source_url) || new URL("/blobs/" + encodeURIComponent(item.hash), location.origin)))
-    if (item.styleguide) lines.push(JSON.stringify(item.styleguide))
+function exportTokens(board) {
+  const styles = board.items.flatMap(item => item.styleguide || [])
+  const values = key => [...new Set(styles.flatMap(style => style[key] || [])
+    .filter(value => typeof value === "string").map(value => value.trim()).filter(Boolean))].slice(0, 32)
+  const palette = colors([...selection(board.items.flatMap(item => item.palette || []), 8), ...values("colors")])
+  const length = /^\d*\.?\d+(?:px|rem|em|%)$|^0$/
+  const lengths = (key, multiple = false) => values(key).filter(value => {
+    const parts = value.split(/\s+/)
+    return parts.length <= (multiple ? 4 : 1) && parts.every(part => length.test(part))
+  })
+  return {
+    color:palette.map(hex => hex.toLowerCase()),
+    font:values("fonts").filter(value => !/[;{}()\/\\\r\n]/.test(value) && CSS.supports("font-family", value)),
+    text:lengths("type_scale"),
+    radius:lengths("radii", true),
+    spacing:lengths("spacing"),
+    shadow:values("shadows").filter(value => /^[\w\s.,#%()-]+$/.test(value) && !/url\s*\(/i.test(value) && CSS.supports("box-shadow", value))
   }
-  for (const flow of board.flows || []) lines.push("## " + flow.title, ...flow.steps.map(s => "- " + s.screen_name + " " + s.caption))
-  copy(lines.filter(Boolean).join("\n\n"), "Board brief copied")
 }
+function cssTokens(tokens, tailwind) {
+  const lines = Object.entries(tokens).flatMap(([group, values]) => values.map((value, index) => {
+    const name = tailwind ? group + "-pour" : "pour-" + group
+    return "  --" + name + "-" + (index + 1) + ": " + value + ";"
+  }))
+  return [(tailwind ? "@theme" : ":root") + " {", ...lines, "}", ""].join("\n")
+}
+function dtcgTokens(tokens) {
+  const output = {}
+  for (const [group, values] of Object.entries(tokens)) {
+    values.forEach((value, index) => {
+      const name = "pour-" + group + "-" + (index + 1)
+      if (group === "color") {
+        const components = value.slice(1).match(/../g).map(channel => parseInt(channel, 16) / 255)
+        output[name] = {$type:"color", $value:{colorSpace:"srgb", components, hex:value}}
+      } else if (group === "font") {
+        const families = value.match(/"[^"]*"|'[^']*'|[^,"']+/g).map(family => family.trim().replace(/^["']|["']$/g, "")).filter(Boolean)
+        if (families.length) output[name] = {$type:"fontFamily", $value:families}
+      } else {
+        const dimension = value.match(/^(\d*\.?\d+)(px|rem)$/)
+        if (dimension) output[name] = {$type:"dimension", $value:{value:Number(dimension[1]), unit:dimension[2]}}
+      }
+    })
+  }
+  return JSON.stringify(output, null, 2) + "\n"
+}
+function designBrief(board, tokens) {
+  const label = value => String(value || "").replace(/\s+/g, " ").trim().replace(/[\\`*_[\]<>]/g, "\\$&")
+  const name = board.title?.trim() || board.slug
+  const front = ["---", "version: alpha", "name: " + JSON.stringify(name)]
+  function group(key, values, prefix) {
+    if (values.length) front.push(key + ":", ...values.map((value, i) => "  " + prefix + "-" + (i + 1) + ": " + JSON.stringify(value)))
+  }
+  group("colors", tokens.color, "swatch")
+  if (tokens.font.length || tokens.text.length) {
+    front.push("typography:",
+      ...tokens.font.map((value, i) => "  family-" + (i + 1) + ":\n    fontFamily: " + JSON.stringify(value)),
+      ...tokens.text.map((value, i) => "  size-" + (i + 1) + ":\n    fontSize: " + JSON.stringify(value)))
+  }
+  group("rounded", tokens.radius, "sample")
+  group("spacing", tokens.spacing, "sample")
+  const brief = ["## Overview", label(board.description) || label(name)]
+  if (board.items.length) {
+    const references = board.items.map(item => {
+      const source = http(item.source_url) || (item.hash && new URL("/blobs/" + encodeURIComponent(item.hash), location.origin).href)
+      return "- " + label(item.title || item.id) + (source ? " <" + source + ">" : "")
+    })
+    brief.push("## References", references.join("\n"))
+  }
+  for (const flow of board.flows || []) {
+    if (!flow.steps.length) continue
+    const steps = flow.steps.map((step, index) =>
+      (index + 1) + ". " + label(step.screen_name || step.item_id) + (step.caption ? " — " + label(step.caption) : ""))
+    brief.push("## " + label(flow.title), steps.join("\n"))
+  }
+  return front.concat("---").join("\n") + "\n\n" + brief.join("\n\n") + "\n"
+}
+const exporter = $("exporter")
+const exportFormat = $("export-format")
+const exportPreview = $("export-preview")
+const exportStatus = $("export-status")
+let exportsForBoard
+
+async function copyExport(field) {
+  const current = exportsForBoard
+  const format = exportFormat.value
+  try {
+    await navigator.clipboard.writeText(field.value)
+    if (exporter.open && current === exportsForBoard && format === exportFormat.value) exportStatus.textContent = "Copied"
+  } catch {
+    if (!exporter.open || current !== exportsForBoard || format !== exportFormat.value) return
+    field.focus()
+    field.select()
+    exportStatus.textContent = "Press " + (/Mac/.test(navigator.platform) ? "⌘C" : "Ctrl+C") + " to copy."
+  }
+}
+function showExport() {
+  const feed = exportFormat.value === "feed"
+  exportPreview.hidden = $("export-copy").hidden = feed
+  $("export-feed").hidden = !feed
+  exportStatus.textContent = ""
+  if (!feed) {
+    exportPreview.value = exportsForBoard[exportFormat.value]
+    exportPreview.scrollTop = exportPreview.scrollLeft = 0
+  }
+}
+function feedExports(board) {
+  const origin = location.origin
+  const word = value => /^[\w.:/-]+$/.test(value) ? value : "'" + value.replaceAll("'", "'\"'\"'") + "'"
+  const reference = origin + boardLink(board).slice(0, -1)
+  const fields = [
+    ["feed-url", "Atom feed URL", new URL("/feed.xml", origin).href],
+    ["follow-command", "Follow command", "pour follow " + word(origin)],
+    ["repour-command", "Repour command", "pour repour " + word(reference) + " --into inbox"]
+  ]
+  $("export-feed").replaceChildren(...fields.map(([key, name, value]) => {
+    const label = el("label", "meta", name)
+    const field = el("input")
+    field.id = label.htmlFor = "export-" + key
+    field.dataset.key = field.id
+    field.readOnly = true
+    field.value = value
+    const button = action("Copy", () => copyExport(field), "", "copy-" + key)
+    button.setAttribute("aria-label", "Copy " + name.toLowerCase())
+    const row = el("div", "export-feed-row")
+    row.append(label, field, button)
+    return row
+  }))
+}
+async function openExporter(board) {
+  const tokens = exportTokens(board)
+  const outputs = {
+    design:designBrief(board, tokens),
+    css:cssTokens(tokens, false),
+    tailwind:cssTokens(tokens, true),
+    dtcg:dtcgTokens(tokens)
+  }
+  exportsForBoard = outputs
+  exportFormat.value = "design"
+  feedExports(board)
+  showExport()
+  if (!exporter.open) exporter.showModal()
+  try {
+    const response = await fetch(pathFor(board) + "/design.md", {signal:AbortSignal.timeout(5000)})
+    if (!response.ok || response.headers.get("Content-Type")?.includes("text/html")) return
+    const text = await response.text()
+    if (!text.trim() || /^\s*<(?:!doctype\s+html|html\b)/i.test(text)) return
+    outputs.design = text
+    if (exporter.open && exportsForBoard === outputs && exportFormat.value === "design") showExport()
+  } catch {}
+}
+exportFormat.onchange = showExport
+$("export-copy").onclick = () => copyExport(exportPreview)
+exporter.onkeydown = event => event.stopPropagation()
 async function loadNode() {
   const node = await request("/.well-known/pour.json")
   const name = (node.handle || "").replace(/^@/, "")
@@ -254,10 +396,10 @@ async function loadNode() {
   controls.append(action("Follow in Pour", () => handle ? command(handle) : copy("pour follow " + location.origin, "Pour command copied"), "primary", "follow"))
   if (slug) {
     setupSections(board)
-    const brief = action("Copy for AI", () => design(board), "", "copy-design")
-    brief.append(el("span", "format", " / DESIGN.md"))
-    brief.title = "Copy DESIGN.md"
-    controls.append(action("Repour", () => command(boardRef(board), "inbox"), "", "repour-board"), brief, action("Copy link", () => copy(location.href), "", "copy-board"))
+    const exportButton = action("Export", () => openExporter(board), "", "export")
+    exportButton.setAttribute("aria-haspopup", "dialog")
+    exportButton.setAttribute("aria-controls", "exporter")
+    controls.append(action("Repour", () => command(boardRef(board), "inbox"), "", "repour-board"), exportButton, action("Copy link", () => copy(location.href), "", "copy-board"))
   }
   $("intro").append(text, controls)
   $("fallback")?.remove()
@@ -269,7 +411,7 @@ quickJump(add => {
   const follow = document.querySelector('[data-key="follow"]')
   if (follow) add("Action", "Follow " + (handle || location.host), "follow", () => follow.click())
   for (const board of boards) {
-    add("Action", "Copy DESIGN.md" + (slug ? "" : " · " + board.title), "design-" + board.slug, () => design(board))
+    add("Action", "Export" + (slug ? "" : " · " + board.title), "export-" + board.slug, () => openExporter(board), "Copy DESIGN.md tokens feed")
   }
   for (const name of nodeBoards) {
     const board = boards.find(board => board.slug === name)

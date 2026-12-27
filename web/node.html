@@ -36,6 +36,28 @@
   <button id="close" data-key="close-inspector" aria-label="Close inspector">Close</button>
   <div id="detail"></div>
 </dialog>
+<dialog id="exporter" aria-labelledby="export-title">
+  <div class="row">
+    <h2 id="export-title">Export</h2>
+    <form method="dialog"><button type="submit" data-key="close-export">Close</button></form>
+  </div>
+  <div class="export-format">
+    <label for="export-format">Format</label>
+    <select id="export-format" data-key="export-format" autofocus>
+      <option value="design">DESIGN.md</option>
+      <option value="css">CSS custom properties</option>
+      <option value="tailwind">Tailwind v4 @theme</option>
+      <option value="dtcg">W3C DTCG JSON</option>
+      <option value="feed">Atom feed and commands</option>
+    </select>
+  </div>
+  <textarea id="export-preview" data-key="export-preview" aria-label="Export preview" readonly spellcheck="false"></textarea>
+  <div id="export-feed" hidden></div>
+  <div class="row export-footer">
+    <p id="export-status" role="status"></p>
+    <button id="export-copy" class="primary" type="button" data-key="copy-export">Copy</button>
+  </div>
+</dialog>
 <div id="notice" role="status"></div>
 <footer><a href="/">Pour</a><p>©2026 <a href="https://wlkr.si">WLKR.SI</a> · <a href="https://github.com/wlkr-si/pour">GitHub</a> · <a href="https://x.com/wlkrsi">X</a></p></footer>
 </body>

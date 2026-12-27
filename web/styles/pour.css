@@ -273,6 +273,35 @@ dialog {
 }
 
 dialog::backdrop { background: var(--over-picture-scrim) }
+#exporter { width: min(640px, 94vw); padding: 16px 24px 24px }
+#exporter > .row:first-child { flex-wrap: nowrap; margin-bottom: 12px }
+#exporter form { margin: 0 }
+.export-format { display: grid; gap: 4px; margin-bottom: 16px }
+.export-format label { color: var(--text-secondary); font-size: 12px; line-height: 16px }
+#export-format { justify-self: start; max-width: 100%; border: 1px solid var(--line-strong) }
+#export-preview {
+  display: block;
+  width: 100%;
+  height: clamp(128px, 42svh, 336px);
+  padding: 16px;
+  border: 1px solid var(--line-hairline);
+  border-radius: 0;
+  resize: none;
+  background: var(--surface-sunken);
+  color: var(--text-primary);
+  font: 400 12px/20px var(--mono);
+}
+#export-feed { display: grid; gap: 12px }
+.export-feed-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 8px;
+}
+.export-feed-row label { grid-column: 1 / -1 }
+.export-feed-row input { width: 100%; font: 400 12px/20px var(--mono) }
+.export-footer { margin-top: 16px; min-height: var(--control-height) }
+#export-status { color: var(--text-secondary) }
 #close { position: absolute; right: 12px; top: 12px; background: var(--surface-raised) }
 #detail { display: grid; grid-template-columns: minmax(0, 1fr) minmax(264px, 24vw); align-items: center; width: min(92vw, 1300px) }
 #detail > :is(img, video) { display: block; width: 100%; max-height: 86svh; object-fit: contain; background: var(--control-hover) }
@@ -466,12 +495,12 @@ footer > a { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacin
 
 @media (max-width: 899px) {
   .gallery .intro { gap: 12px }
-  .gallery .format { display: none }
   .gallery .intro .actions { gap: 0 }
   .gallery .intro button { padding-inline: 8px; white-space: nowrap }
 }
 
 @media (max-width: 599px) {
+  #exporter { padding: 12px 16px 16px }
   .gallery { padding-top: 8px }
   .gallery .intro { padding-bottom: 8px }
   .gallery .intro .actions { width: 100%; justify-content: space-between; gap: 8px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none }
