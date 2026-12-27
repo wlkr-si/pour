@@ -20,7 +20,7 @@ flowchart LR
 
 ## Source map
 
-This map follows the v1.15 source at `9c85fff`. Module paths in each table are relative to the directory named above it.
+Module paths in each table are relative to the directory named above it.
 
 ### Blood core
 
@@ -58,6 +58,7 @@ The modules in [`engine/`](../engine/) connect the core to disk, SQLite, process
 | `backup.blood`, `bundle.blood`, `merge.blood`, `doctor.blood` | Verified backups and recovery, portable board bundles, library merges and repair. |
 | `history.blood`, `inventory.blood`, `snapshot.blood` | Recorded activity, trash and library inventory, and board snapshots. |
 | `node.blood`, `peer.blood`, `feed.blood` | Live nodes and static exports, following and mirroring, repours and Starter Packs, and Atom feeds. |
+| `public_flows.blood`, `references.blood` | List public flows, check revisions and import browser Saved JSON into private boards. |
 | `registry.blood`, `discovery.blood`, `auth.blood`, `limits.blood`, `clerk/verify.mjs` | Verified handles, board listings and public save search, authentication, rate limits and the production Clerk adapter. |
 | `daemon.blood`, `window.blood`, `pack.blood` | Unix socket dispatch, Rune window controls, design packs and confined recipe execution. |
 
@@ -70,6 +71,7 @@ PDF export renders saved previews, text and flow steps to pages and writes the P
 | [`cli/`](../cli/) | `main.blood` handles entry and exit status, `describe.blood` exposes the CLI contract, `skill.blood` emits the bundled guide, `mcp.blood` handles stdio JSON-RPC and `tools.blood` defines and dispatches the [MCP tools](cli.md#mcp-tools), including `discover_public` for public saves, `board_theme` for semantic tokens and specimen cards, `export_slideshow` for offline HTML, `inspect_font` for metadata and optional PNG cards and `library_palette` for colors across all local regular boards. `package.blood` declares the package. |
 | [`app/src/`](../app/src/) | `main.rs` wires the Rune app, `library.rs` handles library data and socket requests, and `commands.rs` implements the command palette. `brand.rs`, `view.rs`, `art.rs` and `demo.rs` supply the theme, UI elements and demo content. |
 | Rune browsing and curation in `app/src/` | `gallery.rs`, `spatial.rs`, `board.rs`, `flows.rs`, `screens.rs`, `phone.rs`, `search.rs`, `curate.rs`, `smart.rs` and `taxonomy.rs`. |
+| Rune flow review in `app/src/` | `curate/intake.rs` reviews local file batches. `discovery/flows.rs` reviews public sequences before saving them privately. |
 | [`app/src/sample.rs`](../app/src/sample.rs) | **Cmd+K → Sample image** opens the Image Sampler Studio for local previews, swatches and palette copying. |
 | [`app/src/palette/theme.rs`](../app/src/palette/theme.rs) | **Palette → UI theme** and **Cmd+K → UI theme** open the UI Theme Studio. Rune validates the token values and contrast checks before showing the previews. |
 | [`app/src/font.rs`](../app/src/font.rs) | Rune’s Font Inspector Studio shows the font’s weight on a 100–900 ruler, lists OpenType table tags and exports a 1600 × 900 Font Spec Card PNG in Dark or Light. |

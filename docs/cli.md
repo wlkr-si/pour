@@ -65,8 +65,8 @@ pour import PATH --from pour [--registry URL] [--dry-run]
 pour import PATH --from folder|eagle|bookmarks|arena|markdown|feed --board SLUG [--dry-run]
 pour import --css FILE.css --board SLUG [--require-private] [--title TEXT] [--tags CSV] [--section NAME] [--dry-run]
 pour import --tokens FILE.json --board SLUG [--require-private] [--title TEXT] [--tags CSV] [--section NAME] [--dry-run]
-pour flow create BOARD SLUG [--app NAME] [--app-name NAME] [--title TEXT] [--tags CSV]
-pour flow add-step BOARD SLUG [ITEM_ID] [--item ID] [--screen-name TEXT] [--name TEXT] [--caption TEXT] [--interaction TEXT]
+pour flow create BOARD SLUG [--screens ID,ID] [--app NAME] [--app-name NAME] [--title TEXT] [--tags CSV] [--require-private]
+pour flow add-step BOARD SLUG [ITEM_ID] [--item ID] [--screen-name TEXT] [--name TEXT] [--caption TEXT] [--interaction TEXT] [--require-private]
 pour flow edit-step BOARD SLUG --index N [--item ID] [--screen-name NAME] [--caption TEXT]
 pour flow move-step BOARD SLUG --index N --to M [--item ID]
 pour flow show BOARD SLUG
@@ -74,7 +74,9 @@ pour flow show BOARD SLUG
 
 Omit `--board` on `save` or `--into` on `repour` to use Inbox. The first successful write creates a private `inbox` board. A dry run leaves it uncreated. If Inbox is public, unlisted, smart or in the trash, the implicit save is refused. Other destinations must already exist. An explicit public destination can make additions visible immediately.
 
-Use `--require-private` on `save`, `save --from-list`, `note`, `styleguide`, `import --css`, `import --tokens`, `clip-url`, `repour`, `copy` or `move` for an action presented as private. Pour checks the destination under the write lock and requires a private or local regular board. For `copy` and `move`, the check applies to `--to`. A board that has become public or unlisted is refused. With this flag, `clip-url` can omit `--board` to use Inbox.
+To make a flow from existing pictures in one write, pass `--screens` with their comma-separated IDs in display order. Each step starts with the save’s title. A missing picture leaves the board unchanged. Retry the same slug and ordered IDs to get the existing flow with `changed: false`, including any edits to the labels. A different sequence needs a new slug. Use `--dry-run --json` to inspect the proposed `flow.steps` before writing.
+
+Use `--require-private` on `save`, `save --from-list`, `note`, `styleguide`, `import --css`, `import --tokens`, `clip-url`, `flow create`, `flow add-step`, `repour`, `copy` or `move` for an action presented as private. Pour checks the destination under the write lock and requires a private or local regular board. For `copy` and `move`, the check applies to `--to`. A board that has become public or unlisted is refused. With this flag, `clip-url` can omit `--board` to use Inbox.
 
 `save`, `note` and `styleguide` return `item`. `watch` emits a `ready` event with `directory` and `board`, then per-file events with `file` and either `result` or `problem`. The `done` event includes `changed`, `dry_run`, `saved`, `duplicates` and `errors`.
 
@@ -86,7 +88,7 @@ Use `--require-private` on `save`, `save --from-list`, `note`, `styleguide`, `im
 
 Preview a browser Saved export with `pour import pour-references.json --from pour --dry-run --json`. This reads only the selected file, even without an initialized library. It checks the version 1 format and lists board names, destination slugs and link counts. Preview never contacts a registry or creator. Empty collections create no boards. If a registry hosts creators under `/nodes/<handle>`, use that registry's origin for both preview and import.
 
-After confirmation, omit `--dry-run`. Pour resolves each creator through the configured registry and requires the same verified origin. An item link selects only its original ID and hash. A board link copies its current public saves and flows. Each new private board gets its Saved title and a dedicated slug. A private marker travels with the board through renames, trash, restore and library backups. Preview shows the proposed slug. Apply returns the current local slug. Pour refuses unrelated, trashed, smart or nonprivate destinations. It preserves source attribution, skips exact duplicates and leaves Following and publishing unchanged. If two different sources use the same flow slug, both flows are kept with distinct local names. Reimporting the same source flow keeps your local edits.
+After confirmation, omit `--dry-run`. Pour resolves each creator through the configured registry and requires the same verified origin. An item link selects its original ID and hash. A flow link selects one sequence and its screens in order, with a revision that must still match. A board link copies its current public saves and flows. Each new private board gets its Saved title and a dedicated slug. A private marker travels with the board through renames, trash, restore and library backups. Preview shows the proposed slug. Apply returns the current local slug. Pour refuses unrelated, trashed, smart or nonprivate destinations. It preserves source attribution, skips exact duplicates and leaves Following and publishing unchanged. If two different sources use the same flow slug, both flows are kept with distinct local names. Reimporting the same source flow keeps your local captions and other edits when the saved sequence still matches.
 
 Inspect `references`, `saved` and `failed` in the result and on each entry in `boards`. These count requested links, newly saved items and unsuccessful links, respectively. One board link can add several saves. Preview reports zero saved and failed. Check `errors` even on exit 0 for the destination `board`, zero-based link `index`, `code` and `message`. Completed links remain saved if another fails. Retry the export after correcting a failed link. If `reindex` is true, the saves are on disk and `pour reindex` will refresh search.
 
@@ -308,7 +310,9 @@ pour starter-pack follow FILE.json [--mirror] [--dry-run]
 pour following [--status]
 pour sync [--mirror]
 pour verify-node HANDLE_DOMAIN_OR_URL [--registry URL]
+pour public-flows BOARD_REF [--registry URL] [--handle NAME] [--cache --flow SLUG --flow-revision HEX [--dry-run]]
 pour repour BOARD_OR_ITEM_REF [--into BOARD] [--require-private] [--hash HASH] [--registry URL] [--handle NAME]
+pour repour BOARD_REF --flow SLUG [--flow-revision HEX] --require-private [--into BOARD] [--registry URL] [--handle NAME]
 pour registry serve [--port NUMBER] [--public]
 pour registry refresh [--all] [--handle NAME] [--registry URL]
 pour claim HANDLE [--node-url URL] [--registry URL]
@@ -346,6 +350,32 @@ The top-level `source` is returned even when `changed: false` reports an existin
 
 `claim` obtains a `claim_token`. Publish the challenge with `init --claim-token` before calling `verify`. Keep the registry session credentials private. `registry refresh` updates a verified listing. `--all` refreshes verified accounts from the registry's own state directory and returns `refreshed` and `skipped`. `discover` returns `boards`. Add `--cache` to fetch up to three previews per board, prioritizing covers. Each pass attempts up to 24 missing previews within a time budget. Unavailable previews do not hide listings. See [Self-hosting](self-hosting.md) for production setup.
 
+### Keep an exact public flow
+
+List the sequences from [@mono’s Mobile onboarding board](https://mono.pour.sh/b/mobile-onboarding-flow/?flow=onboarding). Use a direct board URL and `--handle` to pin the creator’s site. The metadata-only response includes `handle`, `node_url`, `board_slug` and `flows`. Each flow includes its ordered steps, media hashes and `revision`. The example uses `jq` to select the flow and read the receipt.
+
+```sh
+ref=https://mono.pour.sh/b/mobile-onboarding-flow/
+listed=$(pour public-flows "$ref" --handle mono --json)
+printf '%s\n' "$listed" | jq '.flows[] | select(.slug == "onboarding")'
+revision=$(printf '%s\n' "$listed" | jq -er '.flows[] | select(.slug == "onboarding") | .revision')
+pour repour "$ref" --handle mono --flow onboarding \
+  --flow-revision "${revision:?Review the flow first}" --require-private --dry-run --json
+```
+
+For a visual review, run `pour public-flows "$ref" --handle mono --cache --flow onboarding --flow-revision "$revision" --json`. This fetches just the selected flow’s previews, even on a large board. Check `failed` and `failed_hashes` for previews still missing and repeat the command to retry. It leaves your boards and Following alone. Omit the cache options for a metadata-only listing.
+
+Check the creator, step count, revision and private destination in the preview. Repour’s dry run can fetch originals to validate them and writes no saves. Once reviewed, apply with the same revision and read the saved flow from the receipt.
+
+```sh
+saved=$(pour repour "$ref" --handle mono --flow onboarding \
+  --flow-revision "${revision:?Review the flow first}" --require-private --json) &&
+pour flow show "$(printf '%s\n' "$saved" | jq -er '.board.slug')" \
+  "$(printf '%s\n' "$saved" | jq -er '.flow.local_slug')" --json
+```
+
+The revision covers each step’s screen ID, original hash, screen name, caption and interaction in order. A change to those steps is refused and needs a fresh review. The default destination is private Inbox. Use `--into SLUG` in both commands for an existing private board. A handle reference such as `@mono/mobile-onboarding-flow` resolves through the current registry listing. Once saved, the flow and its credited screens work offline.
+
 ## Posters and packs
 
 ```text
@@ -375,6 +405,7 @@ pour window close
 pour window shot OUTPUT.png [--replace]
 pour window tree
 pour window press CONTROL_KEY
+pour window drop CONTROL_KEY FILE [FILE ...]
 pour window type TEXT
 pour window key CHORD
 pour window scroll PIXELS
@@ -382,6 +413,8 @@ pour window wait TEXT
 ```
 
 Pages are `wall`, `pinboard`, `flows` and `discover`. `shot` renders offscreen. Each `--step` is a quoted action such as `"press tab-flows"`. `--tree` includes the rendered text tree. `window show` opens the installed Rune app inactive and starts the daemon if needed. `window tree` reports stable control keys for `press`, and `window wait` waits up to 10 seconds for text. The live inspector uses `$POUR_HOME/run/window.sock`.
+
+Use `pour window drop wall-drop FILE [FILE ...]` on the Mac Wall to open the file review. Relative paths are resolved from the terminal’s working directory. Pass a Saved JSON export on its own to open the import review. Follow with `pour window tree --json` to inspect the dialog before confirming.
 
 ## Daemon socket protocol
 
@@ -399,9 +432,11 @@ Open a new connection for each request. Send one UTF-8 JSON object with a newlin
 {"args":["history","--board","studio","--limit","10"]}
 ```
 
+To list the onboarding board’s public flows over the same socket, send `{"args":["public-flows","@mono/mobile-onboarding-flow"]}`. For `repour`, use separate array entries for `--flow`, `--flow-revision`, their values and `--require-private`.
+
 The reply is one newline-terminated JSON object with the command's result, such as `{"events":[]}`, or a problem with `code`, `message` and `changed`. The daemon limits requests to 64,000,000 bytes and uses a three-second read timeout. `pour stop` sends the literal `{"args":["stop"]}` frame and receives `{"running":false,"changed":true}`.
 
-Supported command groups are `version`, `status`, `history`, `trash list`, `profile`, `snapshot`, `sheet`, `deck`, `portfolio`, `diff`, `board` (including `board edit`), `dedupe`, `doctor`, `tag`, `section`, `palette`, `palette-diff`, `theme`, `contrast`, `harmony`, `cluster`, `related`, `stats`, `digest`, `facets`, `audit`, `verify-node`, `move`, `copy`, `bundle create`, `color`, `font`, `sample`, `import --from pour`, `import --css`, `import --tokens`, `starter-pack`, `export BOARD --slideshow`, `export --tokens`, `export --single-file`, `export --pdf`, `export --svg`, `save`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search` (including `search --save-smart`), `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. The aliases accept the same arguments as the following forms.
+Supported command groups are `version`, `status`, `history`, `trash list`, `profile`, `snapshot`, `sheet`, `deck`, `portfolio`, `diff`, `board` (including `board edit`), `dedupe`, `doctor`, `tag`, `section`, `palette`, `palette-diff`, `theme`, `contrast`, `harmony`, `cluster`, `related`, `stats`, `digest`, `facets`, `audit`, `verify-node`, `move`, `copy`, `bundle create`, `color`, `font`, `sample`, `import --from pour`, `import --css`, `import --tokens`, `starter-pack`, `export BOARD --slideshow`, `export --tokens`, `export --single-file`, `export --pdf`, `export --svg`, `save`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search` (including `search --save-smart`), `similar`, `follow`, `following`, `sync`, `public-flows`, `repour`, `discover` and `pin`. The aliases accept the same arguments as the following forms.
 
 | Socket alias | Command |
 | --- | --- |
@@ -420,7 +455,7 @@ Supported command groups are `version`, `status`, `history`, `trash list`, `prof
 pour mcp
 ```
 
-Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same 74 tools as `pour describe --json` under `mcp.tools`.
+Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same 75 tools as `pour describe --json` under `mcp.tools`.
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"library_history","arguments":{"board":"studio","limit":10}}}
@@ -503,11 +538,14 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `gro
 | `following_status` | — | — | Read peer sync times, errors and offline media counts. |
 | `verify_node` | `node` | `registry` | Audit a live node or @handle including public boards, feed, PNG and sampled media. |
 | `discover_public` | `query` | — | Find public pictures through the server’s configured registry. Read `boards[].items` for the actual IDs and hashes. |
-| `repour` | `ref` | `into`, `registry`, `hash`, `require_private`, `dry_run` | Copy a public board or item. Pass an item ID and hash with `require_private: true` for one private picture. Read the verified `source` at the top level of `structuredContent`. `board.items` is the destination’s item count. |
+| `public_flows` | `reference` | `registry`, `handle` | List public flows with ordered steps, media hashes and revisions. Pass `handle` for a direct board URL. |
+| `repour` | `ref` | `into`, `registry`, `handle`, `hash`, `flow`, `flow_revision`, `require_private`, `dry_run` | Copy a public board, item or flow. For one flow use its slug, the reviewed revision and `require_private: true`. `structuredContent.flow` gives the source sequence and `local_slug`. For one picture use its ID and hash and read `structuredContent.source`. `board.items` is the destination’s item count. |
 | `compile_design_md` | — | `board`, `all`, `out`, `replace`, `dry_run` | Compile DESIGN.md, tokens and references. Pass board as a slug or comma-separated slugs, or set all for non-empty regular boards. Use dry_run to preview. |
 | `status` | — | — | Inspect this library, item counts, daemon and window state. |
 
 The search tools return `total` and `results`, with at most 20 returned hits by default. An explicit `search_saves.limit` applies before `total` is calculated. `dedupe` returns `clusters` of references with `board`, `id` and `title`. `list_boards` without `board` gives summaries with `slug`, `title`, `visibility`, `cover_item_id`, `items`, `flows` and `smart` when applicable. `repour` returns a board summary.
+
+To keep one flow, call `public_flows` with `reference`, then preview `repour` with `ref`, `flow`, `flow_revision`, `require_private: true` and `dry_run: true`. After review, apply with the same revision and call `get_flow` with `board` and `slug` from `structuredContent.board.slug` and `structuredContent.flow.local_slug`.
 
 The history, harmony, cluster, related, stats, facets, color inspection, image sampling, library digest, library palette, palette simulation, palette diff, backup, board edit, audit, board theme, contrast matrix, deck export, PDF export, SVG export, slideshow export, single-file HTML export, search promotion, font inspection, vault export, batch save, copy, trash, portfolio and Starter Pack tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
 

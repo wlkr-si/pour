@@ -30,11 +30,19 @@
       <h1>Coding agents</h1>
       <p>Give your agent a board to work from. Ask it to find a matching color, compare the steps in a flow or capture the current wall without opening a window. <a href="#mcp">Connect your agent over MCP →</a></p>
       <h2 id="first-brief">Start with a visual brief</h2>
-      <p>In <a href="/discover?view=saved" data-key="saved-brief">Saved</a>, open one board, choose <strong>Share board</strong> and review the references. Choose <strong>Copy brief</strong> and paste it into a chat. A public creator page also lets you share one picture or a step in a flow.</p>
+      <p>Open <a href="https://mono.pour.sh/b/mobile-onboarding-flow/?flow=onboarding" data-key="agent-flow">First run by @mono</a>. Choose <strong>Save flow</strong> and put the five screens in a new board. In <a href="/discover?view=saved" data-key="saved-brief">Saved</a>, open that board and choose <strong>Share board</strong>.</p>
+      <p>Choose <strong>Download visual brief</strong> to give an agent the pictures, interactions and credits in one HTML file. For a text prompt with source links, choose <strong>Copy brief</strong>. Try asking, “What should the library look like if I skip the import on screen four?”</p>
       <p>On your Mac, open a board and choose <strong>Share → Export Markdown with originals</strong>. Use <strong>Save As</strong> to keep the folder where your agent can read it. Check the images, notes, source links and creator credits in the Markdown file before sharing. The folder can include private originals.</p>
       <p>Try asking your agent to read the flow table, open each linked image in order and explain what changed between screens. Ask it to cite the step that supports each observation.</p>
       <p>For an example, see <a href="/chair" data-key="chair">how an agent turned a chair in a painting into an illustrated catalogue</a>. The source and a prompt to try are below the chair.</p>
       <p><a href="/first-run" data-key="first-run">Try the prototype an agent made from five saved screens</a> and see what happens when you skip the import.</p>
+      <h3 id="keep-flow">Keep the originals in order</h3>
+      <p>With a local library, list the creator’s public flows and review the steps. Copy the <code>revision</code> for <code>onboarding</code> into the preview command.</p>
+      <pre id="review-flow"><code>pour public-flows @mono/mobile-onboarding-flow --json
+pour repour @mono/mobile-onboarding-flow --flow onboarding \
+  --flow-revision REVISION --require-private --dry-run --json</code></pre>
+      <p>The preview can download pictures to check them. It leaves the library unchanged. To keep the flow in your private Inbox, run the second command again without <code>--dry-run</code>. If an image, the order or a step annotation changed, review the sequence again.</p>
+      <p>In MCP, call <code>public_flows</code> with <code>reference</code>. Pass the same address as <code>ref</code> to <code>repour</code> with <code>flow</code>, <code>flow_revision</code> and <code>require_private: true</code>. Preview with <code>dry_run: true</code> first. After saving, give <code>get_flow</code> the returned <code>board.slug</code> and <code>flow.local_slug</code> as <code>board</code> and <code>slug</code>.</p>
       <h2>The CLI contract</h2>
       <p>For board work, <a href="/docs/">initialize a library</a> first. Run the agent with the same <code>POUR_HOME</code> as the desktop app. Use <code>--json</code> for machine-readable output and <code>--dry-run</code> to preview a change.</p>
       <pre id="inspect-library"><code>pour describe --json
@@ -322,8 +330,11 @@ pour recipe studio "$recipes/react-tokens.js" --out tokens.ts</code></pre>
       <pre id="drive-window"><code>pour window show wall
 pour window press tab-flows
 pour window tree --json</code></pre>
+      <p>To review your own screenshots, return to the Wall. Each file path is a separate argument. Check the destination before you confirm.</p>
+      <pre id="drop-screens"><code>pour window show wall --json
+pour window drop wall-drop "Before tap.png" "After tap.png" --json</code></pre>
       <h2 id="mcp">Connect over MCP</h2>
-      <p>Pour exposes 74 tools. Use <code>tools/list</code> to inspect the input schemas in your installed version.</p>
+      <p>Pour exposes 75 tools. Use <code>tools/list</code> to inspect the input schemas in your installed version.</p>
       <details id="mcp-tools">
         <summary>MCP tool names</summary>
         <pre id="mcp-tool-names"><code>audit_board
@@ -397,6 +408,7 @@ sync_peers
 following_status
 verify_node
 discover_public
+public_flows
 repour
 compile_design_md
 status</code></pre>

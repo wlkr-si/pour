@@ -47,6 +47,26 @@ Check the returned `source` again. `changed: false` means the copy was already i
 
 Over MCP, call `discover_public` with `{"query":"claim a handle"}`. Pass the selected reference and hash to `repour` with `require_private: true` and preview with `dry_run: true`. Check `structuredContent.source` on preview and apply. The [agent guide](https://pour.sh/docs/agents.html#public-search) has both tool argument objects.
 
+## Keep and share one public flow
+
+Open [First run by @mono](https://mono.pour.sh/b/mobile-onboarding-flow/?flow=onboarding) while signed out. **Present** walks through the five screens. **Share flow** copies a link or text brief for this sequence. Choose **Save flow**, check @mono’s credit and the order from **Welcome** to **Ready**, then choose a private board in the browser or enter **First impressions** and choose **Create and save**. Open the board in [Saved](https://pour.sh/discover?view=saved). Clearing browser site data removes the collection, so download a copy to keep it.
+
+In **Share board**, choose the handoff you need.
+
+- **Download visual brief** saves one HTML file you can open offline. Add an introduction if you like. The file includes embedded previews, captions, available palettes, source links and credits. A flow contributes its ordered steps and a saved board link contributes its cover. The browser needs a connection to verify the sources and prepare the file. If a source or preview is unavailable, fix the reference or retry the download.
+- **Copy brief** gives an agent text with links, credits and flow annotations. Ask it to compare **Import saves** and **Ready** and describe what an empty library should show after the person skips importing.
+- **Download JSON** keeps the Saved board’s references for transfer to a local library. On Mac, drop the file on the Wall or choose **⌘K → Import from web**, review the board and choose **Import to private boards**. Import numbered parts one at a time. The import retrieves originals from their current public sources. Imported screens work offline in **Flows**.
+
+To import the same JSON from the CLI, set `file` to the download path. Review the offline preview, then apply while online. Check `failed` and `errors` in the receipt and use the returned board slug to open the flow.
+
+```sh
+file="$HOME/Downloads/pour-references-first-impressions.json"
+pour import "$file" --from pour --dry-run --json
+pour import "$file" --from pour --json
+```
+
+To go directly from the creator’s board to the library, use the [exact flow commands](cli.md#keep-an-exact-public-flow). On Mac, choose **Flow** on the board in **Discover → Community**, check the sequence and private destination, then choose **Save flow**.
+
 ## 1. Migrate an existing library
 
 Choose a regular board for each source so you can review the results separately. The examples cover a folder of images, an Eagle `.library`, an Are.na channel JSON export, a Markdown moodboard, an Atom or RSS XML file and a Netscape bookmarks HTML export. Substitute your files for the samples and keep any bundled media beside its export at the original relative paths.
@@ -109,6 +129,20 @@ pour flow sheet ui-studies signup-mobile --out "$work/signup-storyboard.png" --c
 ```
 
 Flow indices start at zero. The item ID guards against editing a different step if the order changed. Open `signup-storyboard.png` and check the order, captions and crops on the 2400-pixel-wide poster. To render the Clipper recording, use its saved flow slug in the sheet command.
+
+### Make a flow from files on Mac
+
+Drop several screenshots on the Wall or choose **+ Save → Choose files…**. Check the list and pick Inbox or another private board. Confirm the save and check the saved, duplicate and failed counts. **Retry** processes failed files. **New flow** starts with the saved screens in review order, using each saved image once. Edit the steps in **Flows**.
+
+To open the same review from a terminal, show the Wall and send the files to `wall-drop`. Replace the example paths with your screenshots.
+
+```sh
+pour window show wall --json
+pour window drop wall-drop ./welcome.png ./signup.png ./ready.png --json
+pour window tree --json
+```
+
+The tree exposes `save-files`, `draft-destination`, `submit-draft` and `save-files-flow` for review, destination, save and flow creation. For writes without the window, use `save --from-list`, `flow create` and `flow add-step` with `--require-private`.
 
 ## 3. Curate a growing library
 

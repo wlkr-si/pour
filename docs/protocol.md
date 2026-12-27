@@ -220,6 +220,12 @@ To copy a search result, use `pour repour "@handle/board/$ITEM_ID" --hash "$ITEM
 
 `pour verify-node <url-or-@handle> --json` checks the node manifest and each listed board. It samples up to eight unique originals, with a 32,000,000-byte limit per original, and checks their SHA-256. It checks samples' corresponding previews where applicable, parses `/feed.xml` for a well-formed `feed` root, and decodes `/og.png` as PNG. The feed and OG PNG each have an 8,000,000-byte fetch limit, and the PNG also has an 8,000,000-pixel cap. The audit yields `ok`, `boards`, `checked_blobs`, `checked_thumbs`, `checked_thumb_hashes` and `issues`. Inspect `ok` to determine whether the audit passed.
 
+### Exact flow references
+
+`pour public-flows @handle/board --json` reads public board metadata and lists flows with 1–128 visual steps. Each gets a `revision`. Form one UTF-8 row per step as `item_id:hash:name_bytes:screen_name:caption_bytes:caption:interaction_bytes:interaction`. Count bytes for each annotation and use empty strings for missing values. Preserve the text as given. Join the rows with LF and no final LF, then compute the SHA-256 digest. The flow title and app label are separate display metadata.
+
+A version 1 browser Saved export uses `kind: "flow"`, `flow_slug` and `hash` for a flow reference. The `hash` holds the sequence revision. If `steps` is present, the offline import preview checks it against the revision. Apply checks the verified creator origin and current flow revision before fetching the selected originals. See the [Saved workflow](workflows.md#keep-and-share-one-public-flow).
+
 ## Starter Pack
 
 A Starter Pack is a local UTF-8 JSON document of at most 1,000,000 bytes (1 MB). It lists 1–50 peers in follow order. A peer handle is a bare slug or a domain alias as described above. Handles must be unique across the pack. Each `node_url` is a node origin accepted by the peer fetcher. A domain alias must match its HTTPS origin. Peer `display_name` and `bio` default to empty strings. `curator` is the pack creator's local handle, which may be empty.

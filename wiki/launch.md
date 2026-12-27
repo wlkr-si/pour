@@ -10,4 +10,8 @@ On 2026-12-27, [0.3.0](https://github.com/wlkr-si/pour/releases/tag/v0.3.0) carr
 
 On 2026-12-27, [#158](https://github.com/wlkr-si/pour/issues/158) started the same journey with a detail someone remembered. [The registry](https://github.com/wlkr-si/pour/commit/32fe937) could match a picture or a step in a flow from verified public descriptions. [The web](https://github.com/wlkr-si/pour/commit/44dba75) and [the Mac](https://github.com/wlkr-si/pour/commit/45d886e) showed the individual result. The [agent walkthrough](https://github.com/wlkr-si/pour/commit/d762d22) kept a single original with its creator credit. A creator still controlled which boards to publish, and a search required a connection.
 
+On 2026-12-27 the [0.4.0 release](https://github.com/wlkr-si/pour/releases/tag/v0.4.0) let a visitor search for “Claim a handle”, save that one screenshot and take its original to a private Mac board. In [First run](https://pour.sh/first-run), the order of the screens carried the idea. An isolated screenshot lost what happened before and after Skip.
+
+That led to [#167](https://github.com/wlkr-si/pour/issues/167). A visitor can keep the author’s sequence and labels, or arrange their own screenshots into a flow on the Mac. People who just want to share a selection can take a single illustrated file from Saved. The file opens offline and includes credits.
+
 See the [original product spec](../docs/spec.md) and [decision log](log.md).

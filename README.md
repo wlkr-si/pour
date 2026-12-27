@@ -8,7 +8,7 @@ Keep a collection of images, everyday objects, type, and the small decisions tha
 
 Search [Van Gogh chair](https://pour.sh/discover?q=Van%20Gogh%20chair) in Discover. Open *The Bedroom* and save it for the yellow chair. You can follow [@atelier](https://pour.sh/@atelier) for more. [Saved](https://pour.sh/discover?view=saved) keeps your links and credits in this browser. Clearing site data removes them. Export the collection to keep a copy.
 
-On an Apple silicon Mac running macOS 15 or later, unzip Pour, move it to Applications, and open it. Drop an image on the Wall or choose **Create a board**. The library works offline without an account. **Discover** lets you follow a creator and **Repour** copies an item or board to your library with its source.
+On an Apple silicon Mac running macOS 15 or later, unzip Pour, move it to Applications, and open it. Drop images on the Wall to review and save them to a private board. Choose **New flow** after saving to start with the screens in review order. The library works offline without an account. **Discover** lets you review and keep public flows, pictures and boards with their source credits.
 
 To bring one browser board to the Mac, open it in Saved and choose **Share board → Download JSON**. To take all your boards, choose **Export JSON** on the Saved overview. Drop the file on the Wall or choose **⌘K → Import from web**. Review the boards, then choose **Import to private boards**. Pour retrieves the originals from their public sites. If Saved offers numbered parts, download and import each in order. Keep the files to retry unavailable items. Your follows stay in the browser.
 
@@ -16,9 +16,9 @@ To bring one browser board to the Mac, open it in Saved and choose **Share board
 
 An agent used the yellow chair from *The Bedroom* to make [this interactive catalogue](https://pour.sh/chair). Try the three paint finishes. The painting, credit and an example prompt are under the chair.
 
-An agent also read [five mobile onboarding screens](https://mono.pour.sh/b/mobile-onboarding-flow/) in order. One screen offered a way to skip importing pictures, but the next showed a full library. Try **Skip for now** in [the prototype](https://pour.sh/first-run) to see the missing state.
+Open [@mono’s five-screen onboarding flow](https://mono.pour.sh/b/mobile-onboarding-flow/?flow=onboarding). Choose **Present** to step through it, then **Save flow** to check the creator and ordered screens before choosing a private browser board. Try **Skip for now** in [the prototype](https://pour.sh/first-run) to see how the library looks when a person skips importing pictures.
 
-- **On the web**, open one Saved board and choose **Share board → Copy brief**. Review the links and credits before pasting them into a chat.
+- **On the web**, open the board in [Saved](https://pour.sh/discover?view=saved) and choose **Share board → Download visual brief** for one offline HTML file with previews and credits. Choose **Copy brief** for text or **Download JSON** to [import the flow into Pour](docs/workflows.md#keep-and-share-one-public-flow).
 - **On the Mac**, choose **Share → Export Markdown with originals** and give your agent the whole exported folder. It contains a Markdown guide, the board’s files and any flows in order. To share just the text, choose **Copy text brief for an agent**.
 
 ## Share a board
