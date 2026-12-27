@@ -85,7 +85,7 @@ capture_url="http://127.0.0.1:$capture_port"
 
 command_name() {
   case "$1" in
-    backup|board|bundle|flow|item|registry|section|snapshot|starter-pack|tag) printf 'pour %s %s' "$1" "$2" ;;
+    backup|board|bundle|flow|item|registry|section|snapshot|starter-pack|tag|trash) printf 'pour %s %s' "$1" "$2" ;;
     styleguide) if [ "$2" = sheet ]; then printf 'pour styleguide sheet'; else printf 'pour styleguide'; fi ;;
     *) printf 'pour %s' "$1" ;;
   esac
@@ -1668,6 +1668,110 @@ prove_v12() {
   prove_save_from_list "$library"
 }
 
+prove_trash() {
+  local library=v14 board=material-studies other=color-studies id status=0
+  local fixture="$demo/assets/editorial-objects/blue-hour.png"
+  pour "$library" init >/dev/null
+  pour "$library" board create "$board" --title 'Material Studies' >/dev/null
+  pour "$library" board create "$other" >/dev/null
+  pour "$library" save "$fixture" --board "$board" >/dev/null
+  pour "$library" save "$fixture" --board "$other" --title 'Blue Hour' > "$run/trash-save.json"
+  id=$(jq -er '.item.id' "$run/trash-save.json")
+  pour "$library" board show "$board" > "$run/trash-board-before.json"
+  pour "$library" board show "$other" > "$run/trash-item-board-before.json"
+  pour "$library" board delete "$board" >/dev/null
+  pour "$library" item delete "$id" --board "$other" >/dev/null
+  pour "$library" trash list > "$run/trash-list.json"
+  require_json '.changed == false and
+    (.boards | length) == 1 and (.boards[0] |
+      .slug == $board and .title == "Material Studies" and .items == 1 and .flows == 0 and
+      .deleted_at > 0 and .restorable == true and .conflict == false) and
+    (.items | length) == 1 and (.items[0] |
+      .board == $other and .id == $id and .title == "Blue Hour" and .kind == "save" and
+      .deleted_at > 0 and .restorable == true and .conflict == false)' \
+    'Trash list did not find both restorable entries' "$run/trash-list.json" --arg board "$board" --arg other "$other" --arg id "$id"
+  pour "$library" trash list --board "$board" > "$run/trash-board-scope.json"
+  require_json '.boards == $all[0].boards and .items == []' \
+    'Trash list did not isolate the deleted board' "$run/trash-board-scope.json" --slurpfile all "$run/trash-list.json"
+  pour "$library" trash list --board "$other" > "$run/trash-item-scope.json"
+  require_json '.boards == [] and .items == $all[0].items' \
+    'Trash list did not isolate the deleted item' "$run/trash-item-scope.json" --slurpfile all "$run/trash-list.json"
+
+  cp -R "$run/$library/trash/board-$board" "$run/$library/boards/$board"
+  pour "$library" trash list --board "$board" > "$run/trash-conflict.json"
+  require_json '.items == [] and .boards == ($all[0].boards | map(.conflict = true | .restorable = false))' \
+    'Trash list did not flag the conflicting slug' "$run/trash-conflict.json" --slurpfile all "$run/trash-list.json"
+  POUR_HOME="$run/$library" "$binary" board restore "$board" --json > "$run/trash-refused.json" || status=$?
+  [ "$status" -eq 4 ] || die "Restoring a conflicting slug returned $status instead of 4."
+  require_json '.code == "refused" and .changed == false' 'Restore did not refuse the conflicting slug' "$run/trash-refused.json"
+  mv "$run/$library/boards/$board" "$run/trash-conflicting-board"
+
+  pour "$library" board restore "$board" > "$run/trash-board-restore.json"
+  require_json '.changed == true and .slug == $board' 'Board restore did not change the library' "$run/trash-board-restore.json" --arg board "$board"
+  pour "$library" item restore "$id" --board "$other" > "$run/trash-item-restore.json"
+  require_json '.changed == true' 'Item restore did not change the library' "$run/trash-item-restore.json"
+  pour "$library" trash list > "$run/trash-restored.json"
+  require_json '.boards == [] and .items == []' 'Trash retained a restored entry' "$run/trash-restored.json"
+  pour "$library" board show "$board" > "$run/trash-board-after.json"
+  pour "$library" board show "$other" > "$run/trash-item-board-after.json"
+  require_json '.board == $before[0].board' 'Board restore changed its contents' "$run/trash-board-after.json" \
+    --slurpfile before "$run/trash-board-before.json"
+  require_json '.board == $before[0].board' 'Item restore changed its board contents' "$run/trash-item-board-after.json" \
+    --slurpfile before "$run/trash-item-board-before.json"
+  pour "$library" doctor > "$run/trash-doctor.json"
+  require_json '.ok == true and .index_ok == true and .orphan_scan_complete == true and
+    .invalid_records == [] and .orphan_blobs == 0 and .orphan_thumbs == 0' \
+    'Doctor found a problem after restoring from trash' "$run/trash-doctor.json"
+}
+
+prove_portfolio() {
+  local theme poster receipt
+  for theme in dark light; do
+    poster="$run/portfolio-$theme.png"
+    receipt="$run/portfolio-$theme.json"
+    pour mono portfolio --out "$poster" --boards mono-design-system,mobile-onboarding-flow --theme "$theme" > "$receipt"
+    require_json '.changed == true and .dry_run == false and .file == $file and .width == 2400 and
+      .boards == ["mono-design-system","mobile-onboarding-flow"] and .saves > 0 and (.palette | length) > 0' \
+      "The $theme portfolio did not render the selected boards" "$receipt" --arg file "$poster"
+    require_sheet_png "$poster" "$(jq -er '.height' "$receipt")"
+  done
+  if cmp -s "$run/portfolio-dark.png" "$run/portfolio-light.png"; then die 'Dark and light portfolio posters are identical.'; fi
+}
+
+prove_recipes_v2() {
+  local board=mono-design-system
+  pour mono recipe "$board" "$root/recipes/svg-palette.js" --out "$run/svg-palette.svg" > "$run/recipe-svg-palette.json"
+  python3 - "$run/svg-palette.svg" <<'PY' || die 'The SVG palette recipe did not produce a valid palette SVG.'
+from pathlib import Path
+from sys import argv
+from xml.etree import ElementTree
+
+svg = ElementTree.parse(Path(argv[1])).getroot()
+namespace = {"svg": "http://www.w3.org/2000/svg"}
+assert svg.tag == "{http://www.w3.org/2000/svg}svg"
+assert svg.find("svg:title", namespace).text == "Mono Design System — Board palette"
+assert len(svg.findall(".//svg:rect", namespace)) > 1
+PY
+  pour mono recipe "$board" "$root/recipes/design-brief.js" --out "$run/design-brief.md" > "$run/recipe-design-brief.json"
+  grep -Fxq '# Mono Design System — Design brief' "$run/design-brief.md" &&
+    grep -Fxq '## Typography and style guide' "$run/design-brief.md" &&
+    grep -Fq 'Typography Scale' "$run/design-brief.md" || die 'The design brief omitted the board title, style guide or references.'
+  pour mono recipe "$board" "$root/recipes/css-theme.js" --out "$run/css-theme.css" > "$run/recipe-css-theme.json"
+  grep -Fxq ':root {' "$run/css-theme.css" &&
+    grep -Fxq '@media (prefers-color-scheme: dark) {' "$run/css-theme.css" &&
+    grep -Eq '^  --palette-1: #[[:xdigit:]]{6};$' "$run/css-theme.css" || die 'The CSS theme omitted the color modes or board palette.'
+  pour mono recipe "$board" "$root/recipes/taste-report.js" --out "$run/taste-report.md" > "$run/recipe-taste-report.json"
+  grep -Fxq '# Mono Design System — Taste report' "$run/taste-report.md" &&
+    grep -Eq '^- \*\*Saves\*\* [1-9][0-9]* total$' "$run/taste-report.md" &&
+    grep -Fxq '## Palette' "$run/taste-report.md" || die 'The taste report omitted the board title, saves or palette.'
+}
+
+prove_v14() {
+  prove_trash
+  prove_portfolio
+  prove_recipes_v2
+}
+
 prove_milestone() {
   local issue=$1 proof=$2 requirement name flag
   shift 2
@@ -1749,15 +1853,18 @@ else
   printf 'demo-network: verifying #55 Markdown vault, board editing, and file-list ingest\n' >&2
   prove_v12
   printf '{"status":"passed"}\n' > "$run/issue-55.json"
+  printf 'demo-network: verifying #71 trash, portfolio posters, and Psychoscript v2 recipes\n' >&2
+  prove_v14
+  printf '{"status":"passed"}\n' > "$run/issue-71.json"
   jq -n --slurpfile diff "$run/issue-13.json" --slurpfile migration "$run/issue-14.json" \
     --slurpfile portability "$run/issue-15.json" --slurpfile curation "$run/issue-18.json" \
     --slurpfile v05 "$run/issue-24.json" --slurpfile v06 "$run/issue-28.json" --slurpfile recipes "$run/issue-32.json" \
     --slurpfile v07 "$run/issue-33.json" --slurpfile v08 "$run/issue-38.json" --slurpfile v09 "$run/issue-42.json" \
     --slurpfile v10 "$run/issue-46.json" --slurpfile v11 "$run/issue-50.json" --slurpfile v12 "$run/issue-55.json" \
-    --slurpfile v13 "$run/issue-60.json" \
+    --slurpfile v13 "$run/issue-60.json" --slurpfile v14 "$run/issue-71.json" \
     '{"13": $diff[0], "14": $migration[0], "15": $portability[0], "18": $curation[0], "24": $v05[0],
       "28": $v06[0], "32": $recipes[0], "33": $v07[0], "38": $v08[0], "42": $v09[0], "46": $v10[0], "50": $v11[0],
-      "55": $v12[0], "60": $v13[0]}' > "$run/milestones.json"
+      "55": $v12[0], "60": $v13[0], "71": $v14[0]}' > "$run/milestones.json"
 fi
 pour atelier status > "$run/atelier-status.json"
 pour mono status > "$run/mono-status.json"

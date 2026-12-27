@@ -199,3 +199,36 @@ pour skill > "$work/pour-skill.md"
 ```
 
 Give the agent the guide, `DESIGN.md` for the brief, `tokens.json` for implementation values and `references.json` for source material. Review the files before sharing them because a pack can include private references. See the [CLI and MCP reference](cli.md) for tool arguments and response fields.
+
+## 7. Reversible Trash & Portfolio Poster
+
+Use two boards in the disposable library to try deleting a whole board and a single item.
+
+```sh
+export POUR_HOME="$work/library"
+pour board create poster-studies --title "Poster studies"
+pour board create material-archive --title "Material archive"
+pour save examples/demo/assets/editorial-objects/paper-weight.png --board material-archive
+item_id=$(pour save examples/demo/assets/editorial-objects/blue-hour.png --board poster-studies --json | jq -er '.item.id')
+pour board delete material-archive --json
+pour item delete "$item_id" --board poster-studies --json
+pour trash list --json
+pour trash list --board poster-studies --json
+```
+
+The full list shows both deletions. The scoped list shows the item in `poster-studies`. Check that both entries report `restorable: true` and `conflict: false`, then restore them and check the library.
+
+```sh
+pour board restore material-archive --json
+pour item restore "$item_id" --board poster-studies --json
+pour trash list --json
+pour doctor --json
+```
+
+Preview the selected boards and dimensions, then render both themes. Review the PNG before sharing it because the portfolio can include private boards and its totals and palette describe the local library.
+
+```sh
+pour portfolio --out "$work/portfolio-light.png" --boards poster-studies,material-archive --dry-run --json
+pour portfolio --out "$work/portfolio-light.png" --boards poster-studies,material-archive --theme light --json
+pour portfolio --out "$work/portfolio-dark.png" --boards poster-studies,material-archive --theme dark --json
+```

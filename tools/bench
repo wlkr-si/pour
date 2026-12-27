@@ -285,6 +285,23 @@ for theme in ("dark", "light"):
     print(f"Style Guide Specimen Poster {theme} render median {median(samples) * 1000:.3f} ms "
           f"(2400 × {report['height']}, {report['items']} style guide)")
 
+portfolio_boards = ["gallery", "sample", "specimens"]
+total_saves = len(items) + len(sample)
+for theme in ("dark", "light"):
+    samples = []
+    for i in range(10):
+        path = f"portfolio-{theme}-{i}.png"
+        seconds, report = run("portfolio", "--out", path, "--boards", ",".join(portfolio_boards),
+                              "--theme", theme, "--json")
+        require(report["changed"] and not report["dry_run"] and report["file"] == path and
+                report["width"] == 2400 and report["height"] > 0 and report["boards"] == portfolio_boards and
+                report["total_boards"] == len(portfolio_boards) and report["saves"] == total_saves and
+                len(report["palette"]) == 6, f"Unexpected {theme} Creator Portfolio Showcase Poster report")
+        check_png(path, 2400, report["height"])
+        samples.append(seconds)
+    print(f"Creator Portfolio Showcase Poster {theme} render median {median(samples) * 1000:.3f} ms "
+          f"(2400 × {report['height']}, {len(portfolio_boards)} boards, {total_saves} saves)")
+
 vault_boards = {"gallery", "sample", "specimens"}
 vault_assets = {f"{item['hash']}.png" for item in items}
 samples = []

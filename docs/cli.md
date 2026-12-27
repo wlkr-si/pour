@@ -130,6 +130,7 @@ pour section list [--board SLUG]
 pour section rename OLD NEW [--board SLUG]
 pour move ID --from BOARD --to BOARD [--section NAME]
 pour copy ID --from BOARD --to BOARD [--section NAME] [--dry-run]
+pour trash list [--board SLUG]
 pour board delete SLUG
 pour board restore SLUG
 pour board purge SLUG --yes
@@ -150,6 +151,8 @@ Taxonomy lists return `tags` or `sections`. Renames report `boards_updated` and 
 `copy` adds a save, note or style guide to another regular board using the same item ID and original blob. It preserves the source item, cover and flow steps. Use `--section` to set the destination section. The response includes `id`, `changed` and `dry_run`. A repeat reports `changed: false` and leaves the destination item's metadata intact.
 
 Delete moves a board or item to trash. Restore brings it back. Purge permanently removes its trash record. `dedupe` returns visual `clusters` for review. `doctor` checks the library and can repair previews and the index with `--fix`. `gc` previews by default and reports `orphan_blobs`, `orphan_thumbs`, `reclaimable_bytes` and `deleted`. `reindex` rebuilds `index.sqlite`.
+
+`trash list` is read-only and returns `changed: false` and two arrays, `boards` and `items`, newest first within each array. Board entries contain `slug`, `title`, `items` and `flows` (counts). Item entries contain `board`, `id`, `kind` and `title`. Each entry has `deleted_at` in Unix milliseconds, `restorable` and `conflict`. `--board SLUG` filters both arrays. A live board at the deleted board's slug is a board conflict. A missing or non-editable destination board, or a live item with the same ID, is an item conflict. Check `restorable` before running a restore.
 
 ## Snapshots and diff
 
@@ -222,6 +225,7 @@ The node and registry listen on loopback by default, on ports 4190 and 4191 resp
 ## Posters and packs
 
 ```text
+pour portfolio --out FILE.png [--boards SLUG,...] [--theme dark|light] [--replace]
 pour sheet BOARD --out FILE.png [--theme dark|light] [--cols 3|4|5] [--palette] [--replace]
 pour flow sheet BOARD SLUG --out FILE.png [--theme dark|light] [--cols 3|4|5] [--replace]
 pour styleguide sheet BOARD --out FILE.png [--theme dark|light] [--replace] [--dry-run]
@@ -231,6 +235,8 @@ pour recipe BOARD SCRIPT.js [--out FILE] [--replace]
 ```
 
 Board sheets and flow sheets write 2400px-wide PNGs. Their JSON returns `file`, `width`, `height`, `items` and `palette`. `export --tokens` writes a chosen token format or returns it on stdout. `recipe` runs a [confined JavaScript recipe](recipes.md) with the board and its tokens and returns `result`.
+
+`portfolio` writes a 2400px-wide Creator Portfolio Showcase Poster for up to six non-empty regular boards. Supply comma-separated slugs in display order or use the default selection, which starts with profile pins. The default theme is `light`. The JSON response contains `changed`, `dry_run`, `file`, `width`, `height`, `boards` (selected slugs), `total_boards`, `saves` and `palette`. The counts and palette cover the local library, including private boards, even when you select specific boards. Use `--dry-run` to inspect the selection and dimensions before writing and `--replace` to overwrite an existing PNG.
 
 `styleguide sheet` renders the board's saved style guides as a 2400px-wide Specimen Poster with colors, fonts, type scale, corner radii and spacing. The default theme is `light`. Its JSON returns `changed`, `dry_run`, `file`, `width`, `height` and `items`, the number of style guides. Use `--dry-run` to preview the dimensions and destination, and `--replace` to overwrite an existing PNG.
 
@@ -271,7 +277,7 @@ Open a new connection for each request. Send one UTF-8 JSON object with a newlin
 
 The reply is one newline-terminated JSON object with the command's result, such as `{"events":[]}`, or a problem with `code`, `message` and `changed`. The daemon limits requests to 64,000,000 bytes and uses a three-second read timeout. `pour stop` sends the literal `{"args":["stop"]}` frame and receives `{"running":false,"changed":true}`.
 
-Supported command groups are `status`, `history`, `profile`, `snapshot`, `sheet`, `diff`, `board` (including `board edit`), `dedupe`, `doctor`, `tag`, `section`, `palette`, `harmony`, `cluster`, `related`, `stats`, `verify-node`, `move`, `copy`, `bundle create`, `export --tokens`, `save`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search`, `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. The aliases accept the same arguments as the following forms.
+Supported command groups are `status`, `history`, `trash list`, `profile`, `snapshot`, `sheet`, `portfolio`, `diff`, `board` (including `board edit`), `dedupe`, `doctor`, `tag`, `section`, `palette`, `harmony`, `cluster`, `related`, `stats`, `verify-node`, `move`, `copy`, `bundle create`, `export --tokens`, `save`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search`, `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. The aliases accept the same arguments as the following forms.
 
 | Socket alias | Command |
 | --- | --- |
@@ -290,7 +296,7 @@ Supported command groups are `status`, `history`, `profile`, `snapshot`, `sheet`
 pour mcp
 ```
 
-Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tool array as `pour describe --json` under `mcp.tools`. The table covers the 52 v1.3 tools.
+Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tool array as `pour describe --json` under `mcp.tools`. The table covers the 54 v1.4 tools.
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"library_history","arguments":{"board":"studio","limit":10}}}
@@ -333,6 +339,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `groups`, `l
 | `tag_items` | `action`, `board`, `ids`, `tags` | `dry_run` | Add or remove tags for comma-separated item IDs. |
 | `move_item` | `item_id`, `from`, `to` | `section`, `dry_run` | Move a saved item between boards. |
 | `copy_save` | `item_id`, `from`, `to` | `section`, `dry_run` | Copy a save, note or style guide, preserving the source and sharing the original blob. |
+| `list_trash` | — | `board` | Inspect [trash](#curation-and-maintenance) and optionally filter both lists by board slug. |
 | `dedupe` | — | `board`, `threshold` | List visual duplicate clusters. |
 | `doctor` | — | `fix`, `dry_run` | Check or repair the library. |
 | `create_snapshot` | `board`, `name` | `note`, `replace`, `dry_run` | Save a board snapshot. |
@@ -350,6 +357,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `groups`, `l
 | `sync_peers` | — | `mirror`, `dry_run` | Refresh followed boards. |
 | `verify_node` | `node` | — | Audit a live node. |
 | `repour` | `ref`, `into` | `dry_run` | Copy a public reference with attribution. |
+| `export_portfolio_sheet` | `out` | `boards`, `theme`, `replace`, `dry_run` | Render a [Creator Portfolio Showcase Poster](#posters-and-packs). Use a comma-separated string for `boards`. |
 | `export_sheet` | `board`, `out` | `theme`, `cols`, `palette`, `replace`, `dry_run` | Render a board sheet. |
 | `export_flow_sheet` | `board`, `flow`, `out` | `theme`, `cols`, `replace`, `dry_run` | Render a flow storyboard. |
 | `export_styleguide_sheet` | `board`, `out` | `theme`, `replace`, `dry_run` | Render a 2400px Style Guide Specimen Poster. |
@@ -357,7 +365,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `groups`, `l
 
 The search tools return `total` and `results`, with at most 20 returned hits by default. An explicit `search_saves.limit` applies before `total` is calculated. `dedupe` returns `clusters` of references with `board`, `id` and `title`. `list_boards` without `board` gives summaries with `slug`, `title`, `visibility`, `cover_item_id`, `items`, `flows` and `smart` when applicable. `repour` returns a board summary.
 
-The history, harmony, cluster, related, stats, backup, board edit, vault export, batch save, copy and Starter Pack tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
+The history, harmony, cluster, related, stats, backup, board edit, vault export, batch save, copy, trash, portfolio and Starter Pack tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
 
 ## Environment variables
 
