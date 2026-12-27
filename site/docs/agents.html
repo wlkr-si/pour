@@ -150,6 +150,12 @@ pour palette studio --count 8 --out card.png --theme dark --json</code></pre>
       <pre id="simulate-palette"><code>pour palette studio --cvd --json
 pour palette studio --cvd --out cvd.png --theme light --dry-run --json</code></pre>
       <p>Compare <code>normal</code> with the full-severity Machado simulations in <code>protanopia</code>, <code>deuteranopia</code> and <code>tritanopia</code>. Each row keeps the same swatch order. A pair counts once per mode when its OkLab distance falls from at least 0.08 to below 0.05. Read <code>collision_count</code> and check <code>collisions</code> for the mode, original and simulated hex codes and distances. Remove <code>--dry-run</code> to write the 1600 × 900 PNG.</p>
+      <h3 id="contrast">Find readable pairs</h3>
+      <p>Give <code>contrast_matrix</code> a regular or smart board slug as <code>board</code>, or run <code>pour contrast &lt;board&gt; [--out FILE.png]</code>. The <a href="/docs/#contrast">Contrast tab</a> uses the same matrix. It reserves two places for Paper (<code>#F5F4F1</code>) and Obsidian (<code>#181817</code>) alongside up to six distinct board colors.</p>
+      <pre id="contrast-report"><code>pour contrast studio --json
+pour contrast studio --out contrast.png --theme dark --json</code></pre>
+      <p>Each entry in <code>pairs</code> has a background (<code>bg</code>), foreground (<code>fg</code>), unrounded <code>ratio</code> and <code>grade</code>. Both directions count. The diagonal is empty. <code>aa_count</code> includes every ratio of at least 4.5, including the <code>aaa_count</code> pairs at 7 or above. The tab and PNG show <code>AA Large</code> as <strong>AA+</strong> and <code>Fail</code> as <strong>—</strong>.</p>
+      <p>Read <code>best_pair</code> for the highest contrast. Omit <code>out</code> for a read-only report or supply a PNG path for a 1600 × 900 card.</p>
       <h3 id="palette-diff">Compare palettes offline</h3>
       <p>Run <code>pour palette-diff &lt;board-a&gt; &lt;board-b&gt;</code> or pass <code>board_a</code> and <code>board_b</code> to <code>diff_palettes</code>. Either board can be a local slug, a smart board or a cached <code>@handle/slug</code>.</p>
       <pre id="compare-palettes"><code>pour palette-diff studio print --json</code></pre>
@@ -166,6 +172,10 @@ pour palette studio --cvd --out cvd.png --theme light --dry-run --json</code></p
       <p>Give <code>export_single_file_board</code> a <code>board</code> and an <code>out</code> path ending in <code>.html</code>. Set <code>dry_run</code> to <code>true</code> and check <code>items</code>, <code>flows</code> and <code>bytes</code> before writing. The file can include private previews, notes and captions. The size limit is 32 MB.</p>
       <pre id="preview-single-file"><code>pour export --single-file studio --out board.html --dry-run --json</code></pre>
       <p>Choose <code>light</code> (default) or <code>dark</code> for <code>theme</code>. Omit <code>--dry-run</code> to write the file. Set <code>replace</code> only when you intend to overwrite an existing export.</p>
+      <h3 id="pdf">Preview a print lookbook</h3>
+      <p>Give <code>export_board_pdf</code> a <code>board</code> slug and an <code>out</code> path ending in <code>.pdf</code>. The CLI equivalent is <code>pour export --pdf &lt;board&gt; --out lookbook.pdf</code>. Set <code>dry_run</code> to <code>true</code> to check <code>pages</code> and <code>bytes</code> before writing. The limits are 12 US Letter pages and 32 MB.</p>
+      <pre id="preview-pdf"><code>pour export --pdf studio --out lookbook.pdf --theme light --dry-run --json</code></pre>
+      <p>Choose <code>light</code> or <code>dark</code> for <code>theme</code>. Omit <code>--dry-run</code> to write the PDF. Review previews, quotes and flow storyboards for private material before sharing. Use <code>replace</code> only to overwrite an existing file.</p>
       <h2 id="taste">Read a collection’s visual patterns</h2>
       <p>Use <code>library_stats</code> over MCP or run <code>pour stats</code>. The report covers all regular boards unless you supply a board slug. Read <code>counts</code>, <code>orientations</code>, <code>top_tags</code>, <code>top_cameras</code> and <code>top_domains</code>. Each mood’s <code>share</code> is a fraction of saves with a usable first swatch.</p>
       <pre id="inspect-taste"><code>pour stats --board studio --json
@@ -204,11 +214,14 @@ pour pack --all --out library-kit</code></pre>
       <p>Over MCP, give <code>compile_design_md</code> one slug or a comma-separated list in <code>board</code>, or set <code>all</code> to <code>true</code>. Use <code>dry_run</code> to preview. Combined packs stay local. Review source URLs and notes before sharing.</p>
       <p>For a single board, <code>--publish</code> also copies the brief to the board as <code>design.md</code>. Only public boards serve it.</p>
       <h2 id="recipes">Run a confined Psychoscript recipe</h2>
-      <p>Pour v1.4 bundles 14 confined <a href="https://github.com/wlkr-si/pour/tree/main/recipes">Psychoscript recipes</a>. Pass the board slug and a script path. These examples use the command-line installer. From a source checkout, set <code>recipes=./recipes</code> instead.</p>
+      <p>Pour v1.7 bundles 17 confined <a href="https://github.com/wlkr-si/pour/tree/main/recipes">Psychoscript recipes</a>. Pass the board slug and a script path. These examples use the command-line installer. From a source checkout, set <code>recipes=./recipes</code> instead.</p>
       <pre id="run-recipe"><code>recipes=~/.local/pour/current/recipes
 pour recipe studio "$recipes/contrast-audit.js" --json
 pour recipe studio "$recipes/svg-palette.js" --out palette.svg
-pour recipe studio "$recipes/css-theme.js" --out studio.css</code></pre>
+pour recipe studio "$recipes/css-theme.js" --out studio.css
+pour recipe studio "$recipes/accessibility-report.js" --out accessibility.md
+pour recipe studio "$recipes/svg-contrast-grid.js" --out contrast.svg
+pour recipe studio "$recipes/react-tokens.js" --out tokens.ts</code></pre>
       <dl>
         <dt><code>css.js</code></dt><dd>CSS custom properties for the board palette.</dd>
         <dt><code>tailwind.js</code></dt><dd>Tailwind v4 <code>@theme</code> declarations.</dd>
@@ -224,6 +237,9 @@ pour recipe studio "$recipes/css-theme.js" --out studio.css</code></pre>
         <dt><code>design-brief.js</code></dt><dd>A Markdown brief with typography, colors, flows, annotated references and quotes.</dd>
         <dt><code>css-theme.js</code></dt><dd>Light and dark CSS custom properties with a board accent, contrasting text and numbered swatches.</dd>
         <dt><code>taste-report.js</code></dt><dd>A Markdown summary of saves, flows, sections, tags, sources, orientations and palette balance.</dd>
+        <dt><code>accessibility-report.js</code></dt><dd>A Markdown report on text contrast, near-duplicate swatches and colors that look alike in color vision simulations.</dd>
+        <dt><code>svg-contrast-grid.js</code></dt><dd>An SVG contrast matrix for up to six ranked palette colors plus Paper and Obsidian.</dd>
+        <dt><code>react-tokens.js</code></dt><dd>A standalone TypeScript module with palette, typography and light and dark theme tokens.</dd>
       </dl>
       <p>To <a href="https://github.com/wlkr-si/pour/blob/main/docs/recipes.md">write a recipe</a>, define <code>function recipe(board, tokens)</code> and return text or a JSON value. Psychoscript has no host functions, filesystem access, network, clock or randomness. Pour reads the script and writes the output. Without <code>--out</code>, read <code>result</code> in the JSON response. Use <code>--dry-run</code> to preview a file and <code>--replace</code> to overwrite different contents.</p>
       <h2 id="ingest">Capture references from a script</h2>
@@ -243,7 +259,7 @@ pour recipe studio "$recipes/css-theme.js" --out studio.css</code></pre>
 pour window press tab-flows
 pour window tree --json</code></pre>
       <h2 id="mcp">Connect over MCP</h2>
-      <p>Pour v1.6 exposes 59 MCP tools. The two new tools are <a href="#color-vision"><code>simulate_palette_cvd</code></a> and <a href="#palette-diff"><code>diff_palettes</code></a>. Use <code>tools/list</code> to inspect the names and input schemas in your installed version.</p>
+      <p>Pour v1.7 exposes 61 MCP tools, including <a href="#contrast"><code>contrast_matrix</code></a> and <a href="#pdf"><code>export_board_pdf</code></a>. Use <code>tools/list</code> to inspect the names and input schemas in your installed version.</p>
       <p>The client starts <code>pour mcp</code> over standard input and output. It needs access to the Pour executable and your library. Use a separate <code>POUR_HOME</code> if you want to share only a subset of references.</p>
       <h3>Codex</h3>
       <pre id="codex"><code>codex mcp add pour -- pour mcp</code></pre>

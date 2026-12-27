@@ -308,14 +308,17 @@ const auditPaper = "#F5F4F1", auditObsidian = "#181817"
 function contrastRatio(light, base) {
   return (Math.max(light, base) + .05) / (Math.min(light, base) + .05)
 }
+function contrastGrade(ratio) {
+  return ratio >= 7 ? "AAA" : ratio >= 4.5 ? "AA" : ratio >= 3 ? "AA Large" : "Fail"
+}
 function contrastRow(name, reference, light) {
   const ratio = contrastRatio(light, luminance(reference))
-  const level = ratio >= 7 ? "AAA" : ratio >= 4.5 ? "AA" : ratio >= 3 ? "AA Large" : "Low"
+  const level = contrastGrade(ratio)
   const row = el("div", "contrast")
   const label = el("span", "meta", name)
   label.title = reference
   label.style.setProperty("--color", reference)
-  row.append(label, el("span", "", ratio.toFixed(2) + ":1"), el("span", "meta", level))
+  row.append(label, el("span", "", ratio.toFixed(2) + ":1"), el("span", "meta", level === "Fail" ? "Low" : level))
   return row
 }
 function sampleColor(hex, key) {
@@ -669,6 +672,13 @@ function simulateColorVision(samples) {
   }
   return {rows, collisions}
 }
+function paletteCommand(key, title, command) {
+  const line = el("div", "palette-command")
+  const button = copyButton("Copy", command, "", key, title)
+  button.setAttribute("aria-live", "polite")
+  line.append(el("code", "", command), button)
+  return line
+}
 function colorVisionPanel(board) {
   const samples = unifiedPalette(board.items, 5)
   if (!samples.length) return el("p", "muted", "No visible colors in this board.")
@@ -707,19 +717,132 @@ function colorVisionPanel(board) {
   panel.append(chart, report)
   if (validSlug(slug)) {
     const actions = el("div", "palette-actions")
-    for (const [key, title, command] of [
-      ["copy-cvd-command", "Copy color vision card command", "pour palette " + slug + " --cvd --out cvd.png"],
-      ["copy-palette-diff-command", "Copy palette comparison command", "pour palette-diff " + slug + " <other>"]
-    ]) {
-      const line = el("div", "palette-command")
-      const button = copyButton("Copy", command, "", key, title)
-      button.setAttribute("aria-live", "polite")
-      line.append(el("code", "", command), button)
-      actions.append(line)
-    }
+    actions.append(paletteCommand("copy-cvd-command", "Copy color vision card command", "pour palette " + slug + " --cvd --out cvd.png"),
+      paletteCommand("copy-palette-diff-command", "Copy palette comparison command", "pour palette-diff " + slug + " <other>"))
     panel.append(actions)
   }
   return panel
+}
+function boxSample(pixels, width, height, vertical) {
+  const size = vertical ? height : width
+  const lines = vertical ? width : height
+  const step = vertical ? width * 4 : 4
+  const output = new Uint8ClampedArray(64 * lines * 4)
+  const radius = Math.max(1, size / 64) / 2
+  for (let i = 0; i < 64; i++) {
+    const center = (i + .5) * size / 64
+    const start = Math.max(0, Math.round(center - radius))
+    const end = Math.min(size, Math.round(center + radius))
+    const weight = Math.round(2**22 / (end - start)) / 2**22
+    for (let line = 0; line < lines; line++) {
+      const source = (vertical ? line : line * width) * 4
+      const dest = (vertical ? i * width + line : line * 64 + i) * 4
+      for (let c = 0; c < 4; c++) {
+        let sum = 0
+        for (let j = start; j < end; j++) sum += pixels[source + j * step + c]
+        output[dest + c] = Math.round(sum * weight)
+      }
+    }
+  }
+  return output
+}
+async function thumbnailPalette(hash) {
+  const image = new Image()
+  image.src = "/thumbs/" + hash
+  await image.decode()
+  const width = image.naturalWidth, height = image.naturalHeight
+  if (width > 400 || height > 16384) throw new Error("Unexpected thumbnail size")
+  const canvas = el("canvas")
+  canvas.width = width
+  canvas.height = height
+  const context = canvas.getContext("2d")
+  context.drawImage(image, 0, 0)
+  const pixels = context.getImageData(0, 0, width, height).data
+  for (let i = 0; i < pixels.length; i += 4) {
+    const alpha = pixels[i + 3] / 255
+    if (alpha < 1) for (let c = i; c < i + 3; c++) pixels[c] *= alpha
+  }
+  const small = height - 64 > 2 * (width - 64)
+    ? boxSample(boxSample(pixels, width, height, true), width, 64, false)
+    : boxSample(boxSample(pixels, width, height, false), 64, height, true)
+  const palette = []
+  for (let i = 0; i < small.length; i += 4) {
+    const alpha = small[i + 3]
+    if (alpha < 32) continue
+    let hex = "#"
+    for (let c = i; c < i + 3; c++) hex += Math.floor(small[c] * 255 / alpha).toString(16).padStart(2, "0")
+    palette.push(hex)
+  }
+  return unifiedPalette([{palette}], 6)
+}
+function contrastMatrix(samples) {
+  const colors = new Set(samples.map(sample => sample.hex))
+  colors.delete(auditPaper)
+  colors.delete(auditObsidian)
+  const swatches = [...colors, auditPaper, auditObsidian].map(hex => ({hex:hex.toLowerCase(), light:luminance(hex)}))
+  const panel = el("div", "contrast-matrix")
+  const scroll = el("div", "matrix-scroll")
+  scroll.tabIndex = 0
+  scroll.setAttribute("role", "region")
+  scroll.setAttribute("aria-label", "Contrast matrix")
+  const table = el("table")
+  table.setAttribute("aria-label", "WCAG 2.1 contrast by background row and foreground column")
+  const head = table.createTHead().insertRow()
+  head.append(el("th", "meta", "Bg ↓  Fg →"))
+  const body = table.createTBody()
+  function header({hex}, scope) {
+    const cell = el("th")
+    cell.scope = scope
+    cell.style.setProperty("--color", hex)
+    cell.setAttribute("aria-label", (scope === "row" ? "Background " : "Foreground ") + hex)
+    cell.append(el("code", "", hex.slice(1)))
+    return cell
+  }
+  let aa = 0, aaa = 0
+  for (const bg of swatches) {
+    head.append(header(bg, "col"))
+    const row = body.insertRow()
+    row.append(header(bg, "row"))
+    for (const fg of swatches) {
+      const cell = row.insertCell()
+      if (bg === fg) continue
+      const ratio = contrastRatio(bg.light, fg.light)
+      const grade = contrastGrade(ratio)
+      if (grade === "AA" || grade === "AAA") aa++
+      if (grade === "AAA") aaa++
+      cell.style.backgroundColor = bg.hex
+      cell.style.color = fg.hex
+      cell.dataset.ratio = ratio
+      cell.dataset.grade = grade
+      const value = ratio.toFixed(2)
+      const label = el("span", "", value)
+      label.append(" ", el("span", "", grade === "Fail" ? "—" : grade === "AA Large" ? "AA+" : grade))
+      cell.append(label)
+      cell.title = fg.hex + " on " + bg.hex + " · " + value + ":1 · " + grade
+      cell.setAttribute("aria-label", value + " to 1, " + grade)
+    }
+  }
+  const summary = el("div", "row matrix-summary")
+  summary.append(el("h3", "", aa + " AA pairs · " + aaa + " AAA pairs"),
+    el("p", "meta", "WCAG 2.1 · AA+ Large text only · — Fail"))
+  scroll.append(table)
+  panel.append(summary, scroll)
+  if (validSlug(slug)) {
+    const actions = el("div", "palette-actions")
+    actions.append(paletteCommand("copy-contrast-command", "Copy contrast command", "pour contrast " + slug + " --out contrast.png"))
+    panel.append(actions)
+  }
+  return panel
+}
+function contrastPanel(board) {
+  const samples = unifiedPalette(board.items, 6)
+  const item = board.items[0]
+  if (board.items.length !== 1 || item.kind !== "save" || samples.length === 6 || !/^[a-f0-9]{64}$/.test(item.hash)) {
+    return contrastMatrix(samples)
+  }
+  const loading = el("p", "muted", "Sampling colors…")
+  thumbnailPalette(item.hash).catch(() => samples).then(colors => loading.replaceWith(contrastMatrix(colors)))
+  return loading
 }
 function paletteButton(board, samples) {
   const dialog = el("dialog")
@@ -750,9 +873,7 @@ function paletteButton(board, samples) {
     actions.append(copyButton("Copy CSS variables", css, "", "copy-palette-css"))
     if (validSlug(slug)) {
       const command = "pour palette " + slug + " --out palette.png"
-      const line = el("div", "palette-command")
-      line.append(el("code", "", command), copyButton("Copy", command, "", "copy-palette-command", "Copy pour palette command"))
-      actions.prepend(line)
+      actions.prepend(paletteCommand("copy-palette-command", "Copy pour palette command", command))
     }
     const legend = el("div", "row meta")
     const surfaces = el("span", "", "WCAG 2.1 AA ≥ 4.5:1 · Paper ")
@@ -810,6 +931,7 @@ function paletteButton(board, samples) {
     mode("Harmonies", () => harmonyPanel(board, samples, dialog)).disabled = !samples.length
     mode("Taste", () => tastePanel(board, samples))
     mode("Color vision", () => colorVisionPanel(board))
+    mode("Contrast", () => contrastPanel(board))
     specimen.click()
   }
   $("exporter").before(dialog)
@@ -1317,14 +1439,19 @@ const exportFormat = $("export-format")
 const embedFlow = $("embed-flow")
 const exportPreview = $("export-preview")
 const exportStatus = $("export-status")
-const singleFile = copyButton("Copy single-file HTML command", () => {
-  const name = exportsForBoard.board.slug
-  const theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
-  return "pour export --single-file " + name + " --out " + name + ".html --theme " + theme
-}, "", "copy-single-file-command")
-singleFile.setAttribute("aria-live", "polite")
-exportStatus.before(singleFile, portfolioAction())
 let exportsForBoard
+function exportCommand(label, format, extension) {
+  const button = copyButton(label, () => {
+    const name = exportsForBoard.board.slug
+    const theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
+    return "pour export --" + format + " " + name + " --out " + name + "." + extension + " --theme " + theme
+  }, "export-command", "copy-" + format + "-command")
+  button.setAttribute("aria-live", "polite")
+  return button
+}
+const singleFile = exportCommand("Copy single-file HTML command", "single-file", "html")
+const pdfLookbook = exportCommand("Copy PDF lookbook command", "pdf", "pdf")
+exportStatus.before(singleFile, pdfLookbook, portfolioAction())
 
 async function copyExport(field) {
   const current = exportsForBoard
@@ -1429,7 +1556,7 @@ async function openExporter(board) {
     dtcg:dtcgTokens(tokens)
   } : {}
   exportsForBoard = outputs
-  singleFile.hidden = !validSlug(board?.slug)
+  singleFile.hidden = pdfLookbook.hidden = !validSlug(board?.slug)
   exportCard.hidden = true
   if (document.querySelector('meta[property="og:image"]')) exportCard.src = (board ? boardLink(board) : "/") + "og.png"
   $("export-scope").hidden = !!slug || !boards.length
@@ -1582,7 +1709,7 @@ if (!embedded) quickJump(add => {
   if (follow) add("Action", "Follow " + (handle || location.host), "follow", () => follow.click())
   if (!slug) add("Action", "Export profile", "export-profile", () => openExporter(), "Share feed embed HTML")
   for (const board of boards) {
-    add("Action", "Export" + (slug ? "" : " · " + board.title), "export-" + board.slug, () => openExporter(board), "Copy DESIGN.md tokens feed embed HTML share sheet poster single-file offline")
+    add("Action", "Export" + (slug ? "" : " · " + board.title), "export-" + board.slug, () => openExporter(board), "Copy DESIGN.md tokens feed embed HTML share sheet poster single-file offline PDF lookbook")
   }
   for (const name of nodeBoards) {
     const board = boards.find(board => board.slug === name)
@@ -1599,6 +1726,10 @@ if (!embedded) quickJump(add => {
       palette.click()
       $("palette-color-vision").click()
     }, "Palette CVD collisions protanopia deuteranopia tritanopia")
+    add("Action", "Contrast", "palette-contrast", () => {
+      palette.click()
+      $("palette-contrast").click()
+    }, "Palette WCAG matrix AA AAA foreground background")
   }
   if (hasFilters()) add("Action", "Clear filters", "clear-filters", resetFilters)
   for (const button of $("filters").querySelectorAll("[data-filter]")) {

@@ -109,7 +109,12 @@ pour palette poster.png --count 8 --theme dark --out poster-colors.png</code></p
       <pre id="color-vision-commands"><code>pour palette studio --cvd
 pour palette studio --cvd --out cvd.png
 pour palette-diff studio print</code></pre>
-      <p>Both commands are available to copy from the tab. Replace <code>&lt;other&gt;</code> in the comparison command with your second board’s slug.</p>
+      <p>Both commands are available to copy from the tab. Replace <code>&lt;other&gt;</code> in the comparison command with your second board’s slug. Agents can use <a href="/docs/agents.html#color-vision"><code>simulate_palette_cvd</code></a> and <a href="/docs/agents.html#palette-diff"><code>diff_palettes</code></a>.</p>
+      <h3 id="contrast">Choose text and background colors</h3>
+      <p>Open <strong>Palette</strong> → <strong>Contrast</strong>. Pick a background down the left and a text color across the top. Their intersection shows the WCAG 2.1 contrast ratio and grade. The matrix includes up to six board colors plus Paper (<code>#F5F4F1</code>) and Obsidian (<code>#181817</code>).</p>
+      <p>For body text, AA starts at 4.5:1 and AAA at 7:1. <strong>AA+</strong> means only large text passes (at least 3:1). A dash marks a failing pair. Swapping the text and background counts as a second pair, and the AA total includes AAA.</p>
+      <p>Run <code>pour contrast &lt;board&gt; [--out FILE.png]</code> in your library. Omit <code>--out</code> to inspect the pairs, or copy the command from the tab to save a 1600 × 900 PNG.</p>
+      <pre id="contrast-card"><code>pour contrast studio --out contrast.png</code></pre>
       <h3 id="audit">Check a board before sharing</h3>
       <p>In Pour v1.5, open <strong>Palette</strong> → <strong>Specimen</strong> on a board. The <strong>Accessibility check</strong> counts distinct swatches across the board before Pour groups similar colors. It names colors that fall below WCAG 2.1 AA for normal text on both Paper and Obsidian and points out pairs that look alike.</p>
       <p>Choose <strong>Copy audit command</strong> and run it in a library containing that board. The full report also flags missing captions, sources and broken flow steps.</p>
@@ -233,6 +238,10 @@ pour serve --port 4190</code></pre>
       <p>Choose <strong>Export</strong> → <strong>Copy single-file HTML command</strong> to keep the viewer’s theme and use the board slug as the filename. Run the command in your local library, or choose a filename yourself.</p>
       <pre id="export-single-file"><code>pour export --single-file studio --out board.html</code></pre>
       <p>Open the file in a browser to review the previews, notes and flow captions, including any private material. The file works offline and can be up to 32 MB. Send it by AirDrop or email. For originals that someone can import into Pour, <a href="/docs/protocol.html#bundle">create a .pourpack archive</a>.</p>
+      <h2 id="pdf">Print a PDF lookbook</h2>
+      <p>On a board, choose <strong>Export</strong> → <strong>Copy PDF lookbook command</strong>. Run it in your library to use the board slug and the viewer’s light or dark theme. To choose your own filename, use <code>pour export --pdf &lt;board&gt; --out lookbook.pdf</code>.</p>
+      <pre id="export-pdf"><code>pour export --pdf studio --out lookbook.pdf</code></pre>
+      <p>The US Letter pages include picture previews, quotes and flow storyboards. Review private material before sharing. Add <code>--dry-run --json</code> to <a href="/docs/agents.html#pdf">check the page count and size</a> before writing.</p>
       <h2>Export a static site</h2>
       <p>Choose a new or empty directory. Upload its contents to the root of your own site, including the hidden <code>.well-known</code> folder. Run the export again whenever you want to publish changes.</p>
       <pre id="export-site"><code>pour export --static public-site --strip-exif</code></pre>
@@ -241,9 +250,9 @@ pour serve --port 4190</code></pre>
       <p>The <a href="https://github.com/wlkr-si/pour/blob/main/docs/self-hosting.md">self-hosting guide</a> covers release installation, a Linux service, GitHub Pages and Cloudflare Pages.</p>
       <p>Once the files are live, <a href="/docs/protocol.html#verify-node">check the public node</a>. To keep a copy of another creator’s originals, <a href="/docs/protocol.html#mirror">mirror their node</a>.</p>
       <h2 id="agents">Work with a coding agent</h2>
-      <p>Pour v1.6 includes <a href="/docs/agents.html#mcp">59 MCP tools</a>. Ask an agent to find color collisions with <a href="/docs/agents.html#color-vision"><code>simulate_palette_cvd</code></a> or compare two boards with <a href="/docs/agents.html#palette-diff"><code>diff_palettes</code></a>.</p>
+      <p>Pour v1.7 includes <a href="/docs/agents.html#mcp">61 MCP tools</a>. Ask an agent to find readable color pairs with <a href="/docs/agents.html#contrast"><code>contrast_matrix</code></a> or preview a lookbook with <a href="/docs/agents.html#pdf"><code>export_board_pdf</code></a>.</p>
       <p>Use <code>audit_board</code> to check a board, <code>export_single_file_board</code> to preview an offline copy or <code>inspect_font</code> to read a typeface’s details.</p>
-      <p>For a custom export, choose from <a href="/docs/agents.html#recipes">14 bundled Psychoscript recipes</a>. Try <code>svg-palette.js</code> for a swatch sheet, <code>css-theme.js</code> for light and dark colors, or <code>design-brief.js</code> and <code>taste-report.js</code> for Markdown reports.</p>
+      <p>Choose from <a href="/docs/agents.html#recipes">17 bundled Psychoscript recipes</a>. Try <code>accessibility-report.js</code> for a Markdown review, <code>svg-contrast-grid.js</code> for a vector matrix or <code>react-tokens.js</code> for TypeScript themes.</p>
       <p><a href="/docs/protocol.html">Connect your domain and handle →</a></p>
     </article>
   </main>

@@ -419,7 +419,7 @@ dialog::backdrop { background: var(--over-picture-scrim) }
   font-variant-numeric: tabular-nums;
 }
 .taste-moods { display: grid; gap: 16px }
-.palette-audit h3, .taste-moods h3, .cvd-report h3, .related h3 { margin: 0; font: 500 16px/24px var(--sans); letter-spacing: -.16px }
+.palette-audit h3, .taste-moods h3, .cvd-report h3, .matrix-summary h3, .related h3 { margin: 0; font: 500 16px/24px var(--sans); letter-spacing: -.16px }
 .taste-mood { display: grid; grid-template-columns: 48px 1fr 64px; align-items: center; gap: 12px }
 .taste-mood > :last-child { text-align: right }
 .taste-track { height: 8px; background: var(--control-pressed) }
@@ -449,8 +449,45 @@ dialog::backdrop { background: var(--over-picture-scrim) }
 }
 .cvd-report { display: grid; gap: 4px; margin-block: 20px }
 .color-vision .palette-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 40px }
-.color-vision .palette-command { justify-content: space-between }
-.color-vision .palette-command button { border: 1px solid var(--line-strong) }
+:is(.color-vision, .contrast-matrix) .palette-command { justify-content: space-between; gap: 16px }
+:is(.color-vision, .contrast-matrix) .palette-command button { border: 1px solid var(--line-strong) }
+.matrix-summary { gap: 4px 16px; margin-bottom: 12px }
+.matrix-scroll { overflow-x: auto; overscroll-behavior-x: contain; margin-bottom: 16px }
+.matrix-scroll table { width: 100%; border-spacing: 3px; white-space: nowrap; font-variant-numeric: tabular-nums }
+.matrix-scroll th { height: 36px; font-weight: 400; padding: 0 }
+.matrix-scroll th:first-child {
+  position: sticky;
+  left: 0;
+  text-align: left;
+  width: 100px;
+  min-width: 100px;
+  background: var(--surface-raised);
+}
+.matrix-scroll code { display: inline-flex; align-items: center; gap: 8px; vertical-align: middle }
+.matrix-scroll code::before {
+  content: "";
+  width: 20px;
+  height: 20px;
+  background: var(--color);
+  outline: 1px solid var(--over-picture-edge);
+  outline-offset: -1px;
+}
+.matrix-scroll td {
+  min-width: 100px;
+  height: clamp(44px, 6svh, 64px);
+  text-align: center;
+  font-weight: 500;
+  font-size: 16px;
+}
+.matrix-scroll td > span { display: inline-flex; align-items: baseline; gap: 8px }
+.matrix-scroll td span span { font-size: 13px }
+.matrix-scroll [data-grade="Fail"] > span {
+  background: var(--surface-page);
+  color: var(--text-primary);
+  border-radius: 4px;
+  padding: 3px 10px;
+  font-size: 14px;
+}
 @media (max-width: 899px) {
   .color-vision .palette-actions { grid-template-columns: minmax(0, 1fr) }
   .taste-layout { grid-template-columns: minmax(0, 1fr); margin-block: 24px }
@@ -490,7 +527,15 @@ dialog::backdrop { background: var(--over-picture-scrim) }
   .palette-head { gap: 8px }
   .palette-head h2 { font-size: 24px }
   .palette-modes { margin-block: 4px 12px; gap: 0; justify-content: space-between }
-  .palette-modes button { padding-inline: 6px }
+  .palette-modes button { padding-inline: 4px; font-size: 13px; white-space: nowrap }
+  .matrix-summary { margin-bottom: 8px }
+  .matrix-scroll table { border-spacing: 2px }
+  .matrix-scroll th:first-child { width: 80px; min-width: 80px }
+  .matrix-scroll code { gap: 5px }
+  .matrix-scroll code::before { width: 16px; height: 16px }
+  .matrix-scroll td { min-width: 78px; height: 48px; font-size: 14px }
+  .matrix-scroll td > span { gap: 4px }
+  .matrix-scroll td span span { font-size: 12px }
   .cvd-chart { gap: 12px }
   .cvd-row { grid-template-columns: repeat(var(--samples), minmax(0, 1fr)); row-gap: 4px }
   .cvd-row figcaption { grid-column: 1 / -1 }
@@ -602,7 +647,11 @@ dialog::backdrop { background: var(--over-picture-scrim) }
 button.sheet-link { padding-inline: 0 }
 .sheet-link:hover, .website:hover { text-decoration-color: currentColor }
 .export-footer { margin-top: 16px; min-height: var(--control-height) }
-.export-footer [data-key="copy-single-file-command"] { min-width: min(252px, 100%) }
+.export-footer .export-command { min-width: min(252px, 100%) }
+@media (max-width: 599px) {
+  #exporter:has(.export-command:not([hidden])) #export-preview { max-height: max(128px, 24svh) }
+  .export-footer .export-command { text-align: left }
+}
 #export-status { color: var(--text-secondary) }
 #inspector { --sidebar: clamp(320px, 24vw, 400px) }
 .inspector-controls, #save-nav { display: flex; align-items: center; font-variant-numeric: tabular-nums }
