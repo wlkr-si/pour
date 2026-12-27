@@ -12,6 +12,7 @@ const web = ["mark.svg", "styles/pour.css", "styles/fonts.css", "pour.js", "clai
 const site = [
   "index.html", "docs/index.html", "docs/agents.html", "docs/protocol.html", "docs/chair.html", "portfolio/chair.jpg", "favicon.svg", "og.png",
   "docs/first-run.html", "portfolio/first-run.jpg", "styles/first-run.css", "scripts/first-run.js",
+  "docs/rain.html", "portfolio/rain.jpg", "portfolio/rain-print.webp", "styles/rain.css", "scripts/rain.js",
   "pour-mark-dark.svg", "pour-mark-light.svg", "styles/site.css", "scripts/site.js",
   "fonts/OFL.txt", "fonts/geist-400.ttf", "fonts/geist-500.ttf", "fonts/geist-mono-400.ttf"
 ]

@@ -131,6 +131,7 @@ async function route(req, res) {
   if (path === "/") return asset(res, "site/index.html")
   if (path === "/chair" || path === "/chair/") return asset(res, "site/docs/chair.html")
   if (path === "/first-run" || path === "/first-run/") return asset(res, "site/docs/first-run.html")
+  if (path === "/rain" || path === "/rain/") return asset(res, "site/docs/rain.html")
   if (/^\/portfolio\/(below-the-summit|kanbara|cranes)\.webp$/.test(path)) {
     return asset(res, "examples/showcase/weather-in-ink/" + path.slice("/portfolio/".length))
   }
