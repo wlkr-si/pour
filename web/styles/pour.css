@@ -868,6 +868,11 @@ footer > a { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacin
 @media (max-width: 680px) {
   :is(#wall-controls, #node-view) .hud { order: 2; flex-basis: 100%; justify-content: center }
 }
+#following-tools { margin: -8px 0 16px }
+#following-tools nav { gap: 24px; font-weight: 500 }
+#following-tools a { display: inline-flex; align-items: center; min-height: var(--control-height) }
+#following-tools [aria-current] { color: var(--text-primary) }
+#refresh-recent { margin-right: -12px; color: var(--text-secondary) }
 .feed-info { margin-bottom: 20px }
 .feed-info p { max-width: 52ch }
 .discover .back { color: var(--text-secondary) }

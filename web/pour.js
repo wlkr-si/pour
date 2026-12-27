@@ -964,16 +964,16 @@ window.PourSocial = (() => {
     }
     return state
   }
-  function refresh() {
+  function refresh(restored = false) {
     state = undefined
     for (const button of document.querySelectorAll("[data-social]")) update(button)
-    window.dispatchEvent(new Event("pour-social-change"))
+    window.dispatchEvent(new CustomEvent("pour-social-change", {detail:{restored}}))
   }
   window.addEventListener("storage", event => {
     if (event.key === key || event.key === null) refresh()
   })
   window.addEventListener("pageshow", event => {
-    if (event.persisted && state !== undefined) refresh()
+    if (event.persisted && state !== undefined) refresh(true)
   })
   async function write(change, dialog) {
     if (!navigator.locks) {
@@ -1042,6 +1042,10 @@ window.PourSocial = (() => {
     const creator = await profile(handle, expectedSite, signal)
     const board = creator.boards.find(board => board.slug === slug)
     if (!board) throw Error("This board isn’t listed by @" + handle + ".")
+    return listedManifest(board, signal)
+  }
+  async function listedManifest(board, signal) {
+    const {slug} = board
     const url = board.node_url + "/boards/" + slug + "/board.json"
     try {
       const data = await publicJSON(url, signal)
@@ -1467,5 +1471,5 @@ window.PourSocial = (() => {
     $("notice").append(undo)
     undo.focus({preventScroll:true})
   }
-  return {followButton, saveButton, snapshot, listing, manifest, reference, flowSteps, flowRevision, resolveReference, sourceLink, preview, confirmAction, newBoard, remove, unfollow}
+  return {followButton, saveButton, snapshot, listing, manifest, listedManifest, reference, flowSteps, flowRevision, resolveReference, sourceLink, preview, confirmAction, newBoard, remove, unfollow}
 })()

@@ -70,6 +70,7 @@ function browseParams() {
   const search = new URLSearchParams()
   if (view !== "discover") search.set("view", view)
   if (view === "saved") return search
+  if (view === "following" && url.get("feed") === "boards") search.set("feed", "boards")
   for (const name of ["q", "kind", "tag", "mood", "color", "sort"]) {
     const value = url.get(name)
     if (value) search.set(name, value)
@@ -100,7 +101,9 @@ function rememberSearch() {
 }
 function syncSearch() {
   const search = new URLSearchParams()
+  const previous = browseParams()
   if (view === "following") search.set("view", view)
+  if (previous.has("feed")) search.set("feed", "boards")
   const q = $("search").value.trim()
   if (q) search.set("q", q)
   for (const id of ["kind", "tag", "mood"]) if ($(id).value) search.set(id, $(id).value)
@@ -109,9 +112,8 @@ function syncSearch() {
   const alternate = view === "following" ? "discover" : "following"
   const target = new URLSearchParams()
   if (alternate === "following") target.set("view", alternate)
-  for (const [name, value] of search) if (name !== "view") target.set(name, value)
+  for (const [name, value] of search) if (name !== "view" && name !== "feed") target.set(name, value)
   $("views").querySelector('[data-key="' + alternate + '"]').href = browsePath(target)
-  const previous = browseParams()
   if (search.toString() === previous.toString()) return
   const filtered = params => ["q", "kind", "tag", "mood", "color"].some(name => params.has(name))
   const base = filtered(previous) ? history.state?.base : wallPosition()
@@ -135,6 +137,7 @@ function findSaves(query) {
   const filters = browseParams()
   filters.delete("mood")
   filters.delete("view")
+  filters.delete("feed")
   const path = query && "/api/discover?items=1&" + filters.toString().replaceAll("+", "%20")
   if (path === searchResult?.path) return
   if (searchResult) {
@@ -238,6 +241,97 @@ function restorePosition() {
   }
 }
 
+const recentLimit = 24
+let recentFeed
+function resetRecent() {
+  recentFeed?.controller.abort()
+  clearTimeout(recentFeed?.timer)
+  clearTimeout(recentFeed?.deadline)
+  recentFeed = null
+}
+function bySaveTime(a, b) {
+  if (a.created !== b.created) return b.created - a.created
+  for (const field of ["handle", "node_url", "board_slug", "item_id"]) {
+    if (a.ref[field] !== b.ref[field]) return a.ref[field] < b.ref[field] ? -1 : 1
+  }
+  return 0
+}
+function addPictures(entries, board) {
+  for (const item of board.items) {
+    if (item.kind !== "save" || typeof item.mime !== "string" || !item.mime.startsWith("image/") ||
+        !Number.isSafeInteger(item.created_at) || item.created_at < 0 ||
+        (item.visibility != null && item.visibility !== "public")) continue
+    if (entries.length === recentLimit && item.created_at < entries.at(-1).created) continue
+    const ref = social.reference(board, item)
+    const entry = {ref, caption:ref.caption, created:item.created_at}
+    if (entries.length === recentLimit && bySaveTime(entry, entries.at(-1)) >= 0) continue
+    entries.push(entry)
+    entries.sort(bySaveTime)
+    if (entries.length > recentLimit) entries.pop()
+  }
+}
+function showRecent() {
+  const {entries, pending, failed} = recentFeed
+  $("collection").setAttribute("aria-busy", !!pending)
+  $("refresh-recent").disabled = !!pending
+  $("state").textContent = pending ? "Loading pictures…" :
+    failed ? (entries.length ? "Some boards couldn’t be reached." : "Couldn’t load recent pictures.") :
+    entries.length ? "" : "No pictures yet."
+  if (lightbox.open) return
+  const key = $("collection").contains(document.activeElement) && document.activeElement.dataset.key
+  showReferences(entries.slice())
+  if (key) document.querySelector('[data-key="' + CSS.escape(key) + '"]')?.focus({preventScroll:true})
+  if (!pending) restorePosition()
+}
+function loadRecent(pool) {
+  if (recentFeed) return showRecent()
+  const job = recentFeed = {controller:new AbortController(), entries:[], pending:pool.length, failed:0}
+  const {signal} = job.controller
+  const sites = new Map()
+  for (const listing of pool) {
+    const origin = new URL(listing.node_url).origin
+    if (!sites.has(origin)) sites.set(origin, [])
+    sites.get(origin).push(listing)
+  }
+  const queue = [...sites.values()]
+  job.deadline = setTimeout(() => {
+    job.controller.abort()
+    clearTimeout(job.timer)
+    job.failed += job.pending
+    job.pending = 0
+    showRecent()
+  }, 10000)
+  async function read() {
+    while (queue.length && !signal.aborted) {
+      const site = queue.shift()
+      const listing = site.shift()
+      try {
+        const board = await social.listedManifest(listing, AbortSignal.any([signal, AbortSignal.timeout(3500)]))
+        if (signal.aborted) return
+        addPictures(job.entries, board)
+      } catch {
+        if (signal.aborted) return
+        job.failed++
+      }
+      if (site.length) queue.push(site)
+      job.pending--
+      if (!job.pending) {
+        clearTimeout(job.deadline)
+        clearTimeout(job.timer)
+        showRecent()
+      } else if (!job.timer) job.timer = setTimeout(() => {
+        job.timer = null
+        if (!signal.aborted) showRecent()
+      }, 150)
+    }
+  }
+  showRecent()
+  for (let i = 0; i < Math.min(4, sites.size); i++) read()
+}
+$("refresh-recent").onclick = () => {
+  resetRecent()
+  render()
+}
 function render() {
   if (!feed || !loaded) return
   syncSearch()
@@ -273,18 +367,28 @@ function render() {
     ranks.set(board.handle, board.rank + 1)
   }
   result.sort((a,b) => (recent ? 0 : (b.repours || 0) - (a.repours || 0) || a.rank - b.rank) || (b.updated_at || 0) - (a.updated_at || 0))
+  const picturesOnly = following && pool.length && !filters && !query && !recent && !browseParams().has("feed")
+  if (!picturesOnly) resetRecent()
   shown = result
-  showWall(result, returning?.wall)
+  showWall(picturesOnly ? [] : result, returning?.wall)
   $("starter-pack").disabled = !result.length
   $("starter-pack").onclick = () => openPack(result)
   $("context").replaceChildren()
   showSearch(filtered, !!(filters || query))
-  if (following) showFollowing(saved, people, pool, query)
+  if (following) showFollowing(saved, people, pool, query, picturesOnly)
+  if (picturesOnly) return loadRecent(result)
   restorePosition()
 }
-function showFollowing(saved, people, pool, query) {
+function showFollowing(saved, people, pool, query, picturesOnly) {
+  $("following-tools").hidden = !pool.length
+  $("refresh-recent").hidden = !picturesOnly
+  for (const link of $("following-tools").querySelectorAll("a")) {
+    if (link.dataset.key === (picturesOnly ? "following-recent" : "following-boards")) link.setAttribute("aria-current", "page")
+    else link.removeAttribute("aria-current")
+  }
   $("browse-tools").hidden = !pool.length
   if (!pool.length) {
+    $("state").textContent = ""
     $("filters").hidden = true
     $("filter-toggle").setAttribute("aria-expanded", false)
   }
@@ -292,7 +396,7 @@ function showFollowing(saved, people, pool, query) {
     "Following " + count(people.length, "creator") + " in this browser" : "Follow a creator to see their boards here."
   const line = el("div", "row feed-info")
   line.append(el("p", "muted", text), destination("/discover", "Find creators →", "find-creators"))
-  $("context").append(line)
+  if (!picturesOnly) $("context").append(line)
   if (saved && !people.length && boards.length && !query) {
     const suggestions = el("section", "private-grid")
     suggestions.setAttribute("aria-label", "Suggested creators")
@@ -318,7 +422,6 @@ function showFollowing(saved, people, pool, query) {
     row.append(action("Unfollow", () => social.unfollow(handle, node_url), "", "unfollow-" + handle))
     $("context").append(row)
   }
-  if (!pool.length) $("state").textContent = ""
 }
 function clearFilters() {
   active = $("tag").value = $("search").value = $("kind").value = mood.value = ""
@@ -364,12 +467,12 @@ async function inspect(index) {
   const byline = credit(ref)
   info.append(row, byline)
   if (caption) info.append(el("p", "", caption))
-  $("picture").replaceChildren(social.preview(ref, !feed), info)
+  $("picture").replaceChildren(social.preview(ref, !feed || !!recentFeed), info)
   $("position").textContent = (position + 1) + " / " + pictures.length
   $("previous").disabled = $("next").disabled = pictures.length < 2
   if (!lightbox.open) lightbox.showModal()
   lightbox.scrollTop = 0
-  if (!feed) return
+  if (!feed || recentFeed) return
   const status = el("p", "muted", "Opening save…")
   status.setAttribute("role", "status")
   info.append(status)
@@ -386,7 +489,10 @@ async function inspect(index) {
 $("previous").onclick = () => inspect(position - 1)
 $("next").onclick = () => inspect(position + 1)
 $("dismiss").onclick = () => lightbox.close()
-lightbox.onclose = () => $("picture").replaceChildren()
+lightbox.onclose = () => {
+  $("picture").replaceChildren()
+  if (recentFeed && recentFeed.entries.some((entry, index) => pictures[index] !== entry)) showRecent()
+}
 lightbox.onkeydown = event => {
   if (event.target.matches("video")) return
   if (event.key === "ArrowLeft") $("previous").click()
@@ -980,8 +1086,12 @@ function downloadJSON(json, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
+let discovery
 async function discover() {
-  const data = await request("/api/discover", {cache:"no-store"})
+  discovery?.abort()
+  const controller = discovery = new AbortController()
+  const data = await request("/api/discover", {cache:"no-store", signal:AbortSignal.any([controller.signal, AbortSignal.timeout(15000)])})
+  if (controller.signal.aborted) return
   const seen = new Set()
   boards = []
   for (const entry of data.boards || []) {
@@ -999,27 +1109,36 @@ async function discover() {
   for (const tag of [...new Set(boards.flatMap(board => board.tags))].sort()) $("tag").add(new Option(tag, tag, false, tag === selected))
   hues = selection(boards.flatMap(board => board.palette || []))
   loaded = true
+  resetRecent()
   render()
 }
 
 function load() {
   const start = detail ? openBoard : discover
   start().catch(error => {
+    if (error.name === "AbortError") return
     $("state").replaceChildren(error.message, " ", action("Try again", load, "", "retry"))
     if (error.boardURL) $("state").append(destination(error.boardURL, "Original board ↗", "original-board"))
   })
 }
 let followed = social.snapshot()?.following || []
-window.addEventListener("pour-social-change", () => {
+window.addEventListener("pour-social-change", event => {
   if (detail) return arrangeReferences()
   if (view === "saved") return savedView()
   const next = social.snapshot()?.following || []
   const added = next.filter(person => !followed.some(prev => prev.handle === person.handle && prev.node_url === person.node_url))
-  const changed = added.length || next.length !== followed.length
+  const removed = next.length - added.length < followed.length
+  const needsListings = added.some(person => !boards.some(board => board.handle === person.handle && board.node_url === person.node_url))
   followed = next
-  if (view === "following" && changed) render()
-  else arrangeReferences()
-  if (added.some(person => !boards.some(board => board.handle === person.handle && board.node_url === person.node_url))) load()
+  if (needsListings) {
+    load()
+    if (!removed) return
+  }
+  if (view === "following" && (removed || added.length || event.detail?.restored && recentFeed)) {
+    if (event.detail?.restored) returning = history.state
+    resetRecent()
+    render()
+  } else arrangeReferences()
 })
 if (!detail && view === "saved") {
   document.querySelector(".skip-link").onclick = event => {
