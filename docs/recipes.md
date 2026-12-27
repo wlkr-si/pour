@@ -22,7 +22,7 @@ function recipe(board, tokens) {
 | Input | Fields |
 | --- | --- |
 | `board` | `slug`, `title`, `description`, `visibility`, `tags`, `items`, `flows` |
-| `board.items[]` | `id`, `kind`, `title`, `hash`, `mime`, `source_url`, `tags`, `palette`, optional `section`, `note`, `author`, and a nullable `styleguide` |
+| `board.items[]` | `id`, `kind`, `title`, `hash`, `mime`, `width`, `height`, `source_url`, `tags`, `palette`, optional `section`, `note`, `caption`, `author`, and a nullable `styleguide` |
 | `board.flows[]` | `id`, `slug`, `title`, `app_name`, `tags`, and ordered `steps` with `item_id`, `screen_name`, `caption`, and `interaction` |
 | `tokens.palette[]` | Up to eight ranked board swatches with `hex` (sRGB `#rrggbb`), OkLab `l`, `a`, `b`, and normalized `weight` |
 | `tokens.styles` | Merged style-guide string arrays for `colors`, `fonts`, `type_scale`, `radii`, `spacing`, and optional `shadows` |
@@ -47,10 +47,18 @@ The examples use the Atelier and Mono demo boards.
 | `markdown.js` | Moodboard with sections, image saves, and attributed quotes | `pour recipe editorial-objects recipes/markdown.js --out "$library/moodboard.md"` |
 | `contrast-audit.js` | JSON with every unique pair of palette swatches and its contrast rating | `pour recipe editorial-objects recipes/contrast-audit.js --out contrast.json` |
 | `flow-audit.js` | Markdown review with the app name and ordered steps for each multi-screen flow | `pour recipe mobile-onboarding-flow recipes/flow-audit.js --out flow-review.md` |
+| `svg-palette.js` | Standalone 800 px SVG with the board title, color swatches, and text contrast ratings | `pour recipe editorial-objects recipes/svg-palette.js --out palette.svg` |
+| `design-brief.js` | Markdown creative brief with palette contrast, typography and style-guide specimens, UI flows, annotated references, and attributed quotes | `pour recipe mobile-onboarding-flow recipes/design-brief.js --out design-brief.md` |
+| `css-theme.js` | Light and dark CSS custom properties with a board accent, contrasting accent ink, and numbered palette swatches | `pour recipe mono-design-system recipes/css-theme.js --out board-theme.css` |
+| `taste-report.js` | Markdown report on item kinds, flows, sections, tags, source hostnames, orientations, and palette balance | `pour recipe editorial-objects recipes/taste-report.js --out taste-report.md` |
 
 Use the legacy `value`/`type` format in Tokens Studio. The typography group contains independent family and size tokens, plus line-height and weight tokens when the captured scale supplies them. Flutter uses the first swatch as the seed and the first captured font family when available. On boards without swatches it uses the first six-digit guide color or Material blue. [Tokens Studio token formats](https://docs.tokens.studio/manage-settings/token-format)
 
 The contrast audit rates the unrounded ratio against WCAG 2.1 text thresholds. `AAA` is at least 7:1, `AA` is at least 4.5:1, and `AA Large` is at least 3:1. Lower values are `Fail`. `contrast` is the rounded display value. [WCAG 2.1 minimum contrast](https://www.w3.org/WAI/WCAG21/Understanding/contrast-minimum), [WCAG 2.1 enhanced contrast](https://www.w3.org/WAI/WCAG21/Understanding/contrast-enhanced)
+
+The SVG palette and CSS theme compare Paper `#F5F4F1` and Obsidian `#181817` as text inks. The SVG labels a swatch `Below AA` when both inks fall short of 4.5:1 and puts that label on a contrasting backing. The CSS theme uses the highest-chroma swatch that meets AA with either ink and falls back to Pour's olive if none qualifies. Numbered swatches are shared by both themes.
+
+The design brief includes rationale saved with `pour annotate BOARD ITEM_ID "Caption"`. The taste report counts named sections and shows unsectioned saves in their own row. It ranks tags and hostnames by item count and uses swatch weights for the light and dark split, with an OkLab lightness of 0.5 as the cutoff.
 
 ### Reimport a Markdown moodboard
 
