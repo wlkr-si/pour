@@ -118,6 +118,7 @@ priv fn rows(root: str, kind: str, camera: str) -> Vec<Hit> needs { std.sys.Fs }
         sql = "SELECT items.record FROM cameras JOIN items ON items.board=cameras.board AND items.id=cameras.id WHERE instr(cameras.camera,?)>0"
         params = [bsqlite.OwnedVal.text(camera)]
     }
+    sql.push(" ORDER BY items.board, items.rowid")
     let result = db.query_params(sql, params) ?? {
         if !camera.is_empty() { return rows(root,kind,"")? }
         fail failed("Cannot query index.sqlite")
@@ -132,13 +133,27 @@ priv fn rows(root: str, kind: str, camera: str) -> Vec<Hit> needs { std.sys.Fs }
 }
 
 @derive(Copy)
-priv struct Ranked { index: u64, score: u64, order: f64 }
+priv struct Ranked { index: u64 = 0, score: u64, order: f64 }
+
+priv fn sort_hits(mut ranked: Vec<Ranked>, order: str) {
+    ranked.sort_by { x,y =>
+        if order.is_empty() && x.score != y.score { y.score.cmp(x.score) }
+        else if x.order < y.order { .Less } else if x.order > y.order { .Greater }
+        else if x.score != y.score { y.score.cmp(x.score) }
+        else { x.index.cmp(y.index) }
+    }
+}
+
+priv fn search_spec(a: Args) -> pour.SmartQuery fails { Problem } {
+    let text = if a.word(0) == "similar" { "" } else if a.words.len() > 1 { std.text.join(a.words.slice(1,a.words.len())," ") } else { a.get("query") }
+    let spec = query_spec(a,text)?
+    spec.ranked = true
+    spec
+}
 
 pub fn search(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     let similar = a.word(0) == "similar"
-    let spec = query_spec(a,"")?
-    let text = if similar { "" } else if a.words.len() > 1 { std.text.join(a.words.slice(1,a.words.len())," ") } else { a.get("query") }
-    let terms = std.text.split_whitespace(std.text.lower(text))
+    let spec = search_spec(a)?
     let limit = std.num.parse_u64(a.get("limit")) ?? 0
     if a.opts.contains("--limit") && limit == 0 { fail usage("Use a positive --limit") }
     if similar {
@@ -146,7 +161,6 @@ pub fn search(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, s
         spec.color = ""
     }
     let filter = compile_filter(spec)?
-    filter.camera = std.text.split_whitespace(std.text.lower(spec.camera))
     let list = if !similar && !filter.camera.is_empty() && a.get("board").is_empty() { rows(root,spec.kind,filter.camera[0])? }
         else { scoped_rows(root,if similar { "" } else { a.get("board") },spec.kind)? }
     let order = a.get("sort")
@@ -162,9 +176,8 @@ pub fn search(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, s
     for i in 0..scope.len() {
         let h = scope[i]
         let it = h.item
-        let .Some(distance) = matches(filter,h.board,it) else { continue }
-        let .Some(score) = pour.search_rank(terms,h.board,it) else { continue }
-        let metric = distance
+        let .Some(hit) = matches(filter,h.board,it) else { continue }
+        let metric = hit.order
         let bits: u64 = 0
         if similar {
             if it.id == target.id { continue }
@@ -175,13 +188,9 @@ pub fn search(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, s
         let value = pour.order_value(it,order,metric)
         scope[i].distance = metric
         scope[i].hamming = bits
-        ranked.push(Ranked { index:i,score,order:value })
+        ranked.push(Ranked { index:i,score:hit.score,order:value })
     }
-    ranked.sort_by { x,y =>
-        if order.is_empty() && x.score != y.score { y.score.cmp(x.score) }
-        else if x.order < y.order { .Less } else if x.order > y.order { .Greater }
-        else { y.score.cmp(x.score) }
-    }
+    sort_hits(mut ranked,order)
     let count = if limit == 0 { ranked.len() } else { std.num.min(limit,ranked.len()) }
     let out = [scope[ranked[i].index].clone() for i in 0..count]
     reply(false, false, "results", std.json.encode(out))

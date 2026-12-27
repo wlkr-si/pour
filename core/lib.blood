@@ -63,6 +63,7 @@ pub struct Flow {
 }
 
 pub struct SmartQuery {
+    pub ranked: bool = false
     pub orientation: str = ""
     pub camera: str = ""
     pub min_width: u64 = 0
@@ -76,6 +77,8 @@ pub struct SmartQuery {
 
 @derive(std.Json)
 priv struct SmartFields {
+    @std.Json(omit_empty: true)
+    ranked: Option<bool> = .None
     @std.Json(omit_empty: true)
     orientation: str = ""
     @std.Json(omit_empty: true)
@@ -94,6 +97,7 @@ priv struct SmartFields {
 impl std.Json for SmartQuery {
     fn to_json(q: Self, mut out: [u8], mut at: u64) {
         let fields = SmartFields {
+            ranked:if q.ranked { .Some(true) } else { .None },
             orientation:q.orientation.clone(),camera:q.camera.clone(),min_width:if q.min_width == 0 { .None } else { .Some(q.min_width) },
             section:q.section.clone(),query:q.query.clone(),color:q.color.clone(),mood:q.mood.clone(),tag:q.tag.clone(),kind:q.kind.clone()
         }
@@ -107,7 +111,7 @@ impl std.Json for SmartQuery {
     fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
         let q: SmartFields = std.Json.from_json_at(bytes,mut at,depth)?
         SmartQuery {
-            orientation:q.orientation,camera:q.camera,min_width:q.min_width ?? 0,
+            ranked:q.ranked ?? false,orientation:q.orientation,camera:q.camera,min_width:q.min_width ?? 0,
             section:q.section,query:q.query,color:q.color,mood:q.mood,tag:q.tag,kind:q.kind
         }
     }

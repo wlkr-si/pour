@@ -45,6 +45,43 @@ priv fn visibility(v: str) -> str fails { Problem } {
     v.clone()
 }
 
+priv fn create_smart(root: str, a: Args, b: pour.Board) -> str needs { std.sys.Fs, std.sys.Clock } fails { Problem, std.sys.IoError } {
+    validate_smart(b)?
+    let view = b.clone()
+    resolve_board(mut view,boards(root)?)?
+    if !a.dry {
+        persist(root,b)?
+        activity(root,Activity { action:"board",board:b.slug.clone(),target:b.slug.clone(),detail:"smart" })
+    }
+    if a.word(0) == "search" {
+        return "{\"changed\":true,\"dry_run\":${a.dry},\"board\":${std.json.encode(view)},\"matches\":${view.items.len()+view.flows.len()}}"
+    }
+    reply(true,a.dry,"board",std.json.encode(view))
+}
+
+priv fn search_text(value: str) -> bool {
+    for c in value.chars() { if !std.text.is_whitespace(c) { return true } }
+    false
+}
+
+priv fn promote_search(root: str, a: Args) -> str needs { std.sys.Fs, std.sys.Clock } fails { Problem, std.sys.IoError } {
+    let filters: Vec<str> = ["--color","--mood","--tag","--kind","--section","--orientation","--camera","--min-width"]
+    let extra = a.opts.keys_view().any({ k => k != "--save-smart" && k != "--title" && k != "--query" && !filters.contains(k) })
+    if extra || a.yes || !a.steps.is_empty() || (a.words.len() > 1 && a.opts.contains("--query")) {
+        fail usage("Use search [QUERY] [filters] --save-smart SLUG [--title TEXT] without --board, --limit or --sort")
+    }
+    let slug = valid(a.get("save-smart"))?
+    let spec = search_spec(a)?
+    if !search_text(spec.query) && !filters.any({ k => search_text(a.opts.lookup(k) ?? "") }) {
+        fail usage("Supply a query or filter to save a smart board")
+    }
+    if present("$root/boards/$slug",true)? { fail refused("A board with this slug already exists") }
+    if present("$root/trash/board-$slug",true)? { fail refused("Restore or purge the old board first") }
+    let title = a.get("title").trim()
+    let b = pour.Board { slug:slug.clone(),title:if search_text(title) { title } else { slug },smart:.Some(spec),visibility:"private" }
+    create_smart(root,a,b)?
+}
+
 pub fn board_command(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
     let op = a.word(1)
     if op == "list" { return reply(false, false, "boards", std.json.encode(resolved_boards(boards(root)?)?)) }
@@ -57,14 +94,7 @@ pub fn board_command(root: str, a: Args) -> str needs { World } fails { Problem,
         let b = pour.Board { slug: slug.clone(), title: a.opt("title", slug), tags: a.tags(), description: a.get("description"), visibility: visibility(a.opt("visibility","private"))? }
         if a.opts.contains("--smart") {
             b.smart = .Some(query_spec(a,a.get("query"))?)
-            validate_smart(b)?
-            let view = b.clone()
-            resolve_board(mut view,boards(root)?)?
-            if !a.dry {
-                persist(root,b)?
-                activity(root,Activity { action:"board",board:slug.clone(),target:slug.clone(),detail:"smart" })
-            }
-            return reply(true,a.dry,"board",std.json.encode(view))
+            return create_smart(root,a,b)?
         }
         if !a.dry {
             persist(root,b)?
@@ -276,6 +306,7 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
             if a.words.len() != 2 || !a.opts.is_empty() || !a.steps.is_empty() || a.yes { fail usage("Use audit BOARD [--dry-run]") }
             std.json.encode(pour.audit(view_board(root,a.word(1))?))
         },
+        "export" if a.opts.contains("--svg") => export_svg(root,a)?,
         "export" if a.opts.contains("--pdf") => export_pdf(root,a)?,
         "export" => export_html(root,a)?,
         "contrast" => contrast_command(root,a)?,
@@ -295,6 +326,7 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
         "save" | "note" | "styleguide" => save(root, a)?,
         "flow" => flow_command(root, a)?,
         "item" | "delete" | "restore" | "purge" => item_command(root, a)?,
+        "search" if a.opts.contains("--save-smart") => promote_search(root,a)?,
         "search" | "similar" => search(root, a)?,
         "dedupe" => dedupe(root,a)?,
         "tag" if a.word(1) == "add" || a.word(1) == "remove" => tag_items(root,a)?,
@@ -314,12 +346,13 @@ priv fn read_only(a: Args) -> bool {
     if cmd == "trash" { return a.word(1) == "list" }
     if cmd == "digest" || cmd == "deck" || cmd == "facets" || cmd == "portfolio" || cmd == "audit" || cmd == "contrast" || cmd == "palette-diff" { return true }
     if cmd == "styleguide" { return a.word(1) == "sheet" }
+    if cmd == "search" { return !a.opts.contains("--save-smart") }
     if cmd == "cluster" { return !a.opts.contains("--apply-sections") }
     if cmd == "starter-pack" || cmd == "export" || cmd == "backup" || cmd == "harmony" || cmd == "related" || cmd == "stats" { return true }
     if cmd == "tag" || cmd == "section" { return a.word(1) == "list" }
     if cmd == "snapshot" { return a.word(1) == "list" || a.word(1) == "diff" }
     if cmd == "flow" { return a.word(1) == "show" || a.word(1) == "sheet" }
-    cmd == "history" || cmd == "palette" || cmd == "following" || cmd == "sheet" || cmd == "search" || cmd == "similar" || cmd == "dedupe" || (cmd == "board" && (a.word(1) == "list" || a.word(1) == "show"))
+    cmd == "history" || cmd == "palette" || cmd == "following" || cmd == "sheet" || cmd == "similar" || cmd == "dedupe" || (cmd == "board" && (a.word(1) == "list" || a.word(1) == "show"))
 }
 
 pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
@@ -356,14 +389,14 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
     }
     if cmd == "discover" { return discover_command(root,a)? }
     if cmd == "export" {
-        let modes = ["--tokens","--static","--markdown","--single-file","--pdf"]
+        let modes = ["--tokens","--static","--markdown","--single-file","--pdf","--svg"]
         let selected = [key.clone() for key in modes if a.opts.contains(key)]
-        if selected.len() != 1 { fail usage("Choose one of --tokens, --static, --markdown, --single-file or --pdf") }
+        if selected.len() != 1 { fail usage("Choose one of --tokens, --static, --markdown, --single-file, --pdf or --svg") }
         if a.opts.contains("--tokens") { return token_export(root,a)? }
         if a.opts.contains("--static") { return export_site(root,a)? }
     }
     if cmd == "version" { return "{\"version\":\"${pour.VERSION}\"}" }
-    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status history trash list profile snapshot create|list|diff|restore board create|edit|list|show|cover|publish|delete|restore|purge save [--from-list FILE] annotate import --from|--css|--tokens backup create|verify|restore bundle create|import merge watch clip-url crawl diff note styleguide FILE|sheet flow create|add-step|edit-step|move-step|show|sheet tag add|remove|list|rename section list|rename move copy dedupe doctor gc item delete|restore|purge search similar reindex serve export --static|--tokens|--markdown|--single-file|--pdf audit contrast color font sample digest sheet deck portfolio palette [--cvd] palette-diff [--out FILE.png] harmony cluster related stats facets follow following starter-pack create|follow sync verify-node repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
+    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status history trash list profile snapshot create|list|diff|restore board create|edit|list|show|cover|publish|delete|restore|purge save [--from-list FILE] annotate import --from|--css|--tokens backup create|verify|restore bundle create|import merge watch clip-url crawl diff note styleguide FILE|sheet flow create|add-step|edit-step|move-step|show|sheet tag add|remove|list|rename section list|rename move copy dedupe doctor gc item delete|restore|purge search [--save-smart SLUG] similar reindex serve export --static|--tokens|--markdown|--single-file|--pdf|--svg audit contrast color font sample digest sheet deck portfolio palette [--cvd] palette-diff [--out FILE.png] harmony cluster related stats facets follow following starter-pack create|follow sync verify-node repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
     if cmd == "status" || (a.dry && cmd == "init") { return dispatch(root, a)? }
     if cmd == "init" && !std.sys.Fs.exists(root)? {
         std.sys.Fs.make_dir_all(std.path.parent(root) ?? ".")?
@@ -377,8 +410,9 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
         let _ = present("$root/run/follow.lock",false)?
         return std.sys.Fs.with_lock("$root/run/follow.lock",.ExclusiveNonBlocking,|| -> str { sync_peers(root,a)? })?
     }
-    let mode: std.os.FlockMode = if a.dry || read_only(a) { .SharedNonBlocking } else { .ExclusiveNonBlocking }
-    if (cmd == "trash" && read_only(a)) || cmd == "digest" || cmd == "deck" || cmd == "facets" || cmd == "audit" || cmd == "contrast" || cmd == "palette-diff" || cmd == "export" && (a.opts.contains("--single-file") || a.opts.contains("--pdf")) {
+    let shared = a.dry || read_only(a)
+    let mode: std.os.FlockMode = if shared { .SharedNonBlocking } else { .ExclusiveNonBlocking }
+    if (cmd == "search" && shared) || (cmd == "trash" && read_only(a)) || cmd == "digest" || cmd == "deck" || cmd == "facets" || cmd == "audit" || cmd == "contrast" || cmd == "palette-diff" || cmd == "export" && (a.opts.contains("--single-file") || a.opts.contains("--pdf") || a.opts.contains("--svg")) {
         if !present("$root/.lock",false)? { return dispatch(root,a)? }
         let fd = std.sys.Fs.open("$root/.lock",.ReadNonBlockNoFollow)?
         defer std.sys.Fs.close_quiet(move fd)

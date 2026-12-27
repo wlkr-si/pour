@@ -1,0 +1,221 @@
+namespace pour.engine
+
+priv const SVG_LIMIT: u64 = 16_000_000
+
+priv fn svg_size(size: u64) fails { Problem } {
+    if size > SVG_LIMIT { fail refused("SVG exceeds 16 MB. Choose a smaller board.") }
+}
+
+priv fn svg_theme(theme: str) -> Paper fails { Problem } {
+    match theme {
+        "light" => Paper { page:"#F5F4F1",surface:"#FDFCFA",ink:"#181817",muted:"#625F58" },
+        "dark" => Paper { page:"#181817",surface:"#242422",ink:"#F5F4F1",muted:"#B8B6AF" },
+        _ => fail usage("Choose light or dark"),
+    }
+}
+
+priv fn svg_rect(mut art: str, f: Frame, fill: str) {
+    art.push("<rect x=\"${f.x}\" y=\"${f.y}\" width=\"${f.w}\" height=\"${f.h}\" fill=\"${escape(fill)}\"/>")
+}
+
+priv fn svg_text(mut art: str, text: str, x: u64, y: u64, size: u64, ink: str, mono: bool) {
+    let family = if mono { "Geist Mono, ui-monospace, monospace" } else { "Geist, -apple-system, sans-serif" }
+    let weight = if size >= 20 { 500u64 } else { 400u64 }
+    let spacing = if size >= 30 { "-0.035em" } else if mono { "0" } else { "-0.01em" }
+    let value = escape(text).replace("://","&#58;//")
+    art.push("<text x=\"$x\" y=\"$y\" font-family=\"$family\" font-size=\"$size\" font-weight=\"$weight\" letter-spacing=\"$spacing\" fill=\"${escape(ink)}\">$value</text>")
+}
+
+priv fn svg_lines(font: Map<u32,Glyph>, text: str, width: u64, size: u64, limit: u64) -> Vec<str> {
+    let lines: Vec<str> = []
+    let line: str = ""
+    let units: u64 = 0
+    let space: u64 = 0
+    let prefix: u64 = 0
+    let budget = width*940/size
+    for code in text.chars() {
+        let blank = code < 32 || code == 65534 || code == 65535 || std.text.is_whitespace(code)
+        if blank && (line.is_empty() || line.ends_with(" ")) { continue }
+        let c: u32 = if blank { 32 } else { code }
+        let advance = if font.get_view(c) is .Some(g) { std.num.max(g.advance,1u64) } else { 1000u64 }
+        if units+advance > budget {
+            if lines.len()+1 == limit {
+                let shortened = line.trim()
+                while units+1000 > budget && !shortened.is_empty() {
+                    let at = shortened.floor_char_boundary(shortened.len()-1)
+                    let last = std.text.decode_char(shortened,at).c
+                    units = units.saturating_sub(if font.get_view(last) is .Some(g) { std.num.max(g.advance,1u64) } else { 1000u64 })
+                    shortened = shortened[0..at].clone()
+                }
+                lines.push("${shortened.trim()}…")
+                return lines
+            }
+            if space > 0 && !blank {
+                lines.push(line[0..space].clone())
+                line = line[space+1..line.len()].clone()
+                units -= prefix
+            } else {
+                lines.push(line.trim())
+                line = ""
+                units = 0
+            }
+            space = 0
+            if blank { continue }
+        }
+        units += advance
+        if blank { space = line.len(); prefix = units }
+        line.push_scalar(c)
+    }
+    if !line.is_empty() { lines.push(line.trim()) }
+    lines
+}
+
+priv fn svg_block(mut art: str, font: Map<u32,Glyph>, text: str, f: Frame, size: u64, ink: str, limit: u64) -> u64 {
+    let y = f.y
+    for line in svg_lines(font,text,f.w,size,limit) {
+        svg_text(mut art,line,f.x,y,size,ink,false)
+        y += f.h
+    }
+    y
+}
+
+priv fn svg_palette(mut art: str, b: pour.Board, top: u64) -> u64 {
+    let colors = pour.visible_swatches(pour.unified_palette(b.items,5))
+    if colors.is_empty() { return top }
+    art.push("<g id=\"Palette\">")
+    for i in 0..colors.len() {
+        let .Some(check) = pour.palette_check(colors[i]) else { continue }
+        let left = 80+1440*i/colors.len()
+        let right = 80+1440*(i+1)/colors.len()
+        let grade = if !check.passes { "Low" } else if check.contrast_ink >= 7.0 { "AAA" } else { "AA" }
+        let ink = if check.passes { check.ink.clone() } else { "#181817" }
+        let ground = if check.passes { check.hex.clone() } else { "#F5F4F1" }
+        art.push("<g id=\"Swatch-${i+1}\">")
+        svg_rect(mut art,Frame { x:left,y:top,w:right-left,h:100 },check.hex)
+        if !check.passes { svg_rect(mut art,Frame { x:left+12,y:top+56,w:98,h:32 },ground) }
+        svg_text(mut art,check.hex,left+22,top+78,18,ink,true)
+        svg_rect(mut art,Frame { x:right-68,y:top+58,w:50,h:28 },ink)
+        art.push("<g text-anchor=\"middle\">")
+        svg_text(mut art,grade,right-43,top+77,15,ground,true)
+        art.push("</g>")
+        art.push("</g>")
+    }
+    art.push("</g>")
+    top+140
+}
+
+priv fn svg_header(mut art: str, b: pour.Board, font: Map<u32,Glyph>, theme: Paper) -> u64 {
+    art.push("<g id=\"Header\"><g id=\"Monolith-P\" transform=\"translate(80 44) scale(0.6)\"><path fill=\"${escape(theme.ink)}\" d=\"M16 0h24v32H15V1h1z\"/><path fill=\"#98904A\" d=\"M16 0v56H0V16A16 16 0 0 1 16 0z\"/></g>")
+    svg_text(mut art,"Pour",114,77,36,theme.ink,false)
+    let flows = if b.flows.len() == 1 { "1 flow" } else { "${b.flows.len()} flows" }
+    let counts = "${saves_label(b.items.len())}   ·   $flows"
+    art.push("<g text-anchor=\"end\">")
+    svg_text(mut art,counts,1520,74,20,theme.muted,false)
+    art.push("</g><line x1=\"80\" x2=\"1520\" y1=\"112\" y2=\"112\" stroke=\"${escape(theme.muted)}\" stroke-opacity=\"0.35\"/>")
+    let title = if b.title.trim().is_empty() { b.slug.clone() } else { b.title.clone() }
+    let y = svg_block(mut art,font,title,Frame { x:80,y:214,w:1440,h:78 },72,theme.ink,2)-78
+    if !b.description.trim().is_empty() {
+        y = svg_block(mut art,font,b.description,Frame { x:80,y:y+46,w:1380,h:32 },24,theme.muted,2)-32
+    }
+    if !b.tags.is_empty() {
+        let tags = std.text.join(["#$tag" for tag in b.tags],"   ·   ")
+        y = svg_block(mut art,font,tags,Frame { x:80,y:y+39,w:1440,h:26 },18,theme.ink,2)-26
+    }
+    art.push("</g>")
+    svg_palette(mut art,b,y+44)
+}
+
+priv fn svg_picture(mut art: str, root: str, it: pour.Item, f: Frame) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    check_hash(it.hash)?
+    require_dir("$root/thumbs")?
+    let base = "$root/thumbs/${it.hash}"
+    let path = if present("$base.png",false)? { "$base.png" } else { "${base}_400.png" }
+    if !present(path,false)? { fail refused("Missing thumbnail for ${it.id}. Run pour doctor.") }
+    let size = std.sys.Fs.lstat(path)?.len
+    svg_size(size)?
+    svg_size(art.len()+std.enc.base64_encoded_len(size,.Standard))?
+    let bytes = disk_bytes(path,size)?
+    if !valid_thumb(bytes,it) { fail refused("Damaged thumbnail for ${it.id}. Run pour doctor.") }
+    art.push("<image x=\"${f.x}\" y=\"${f.y}\" width=\"${f.w}\" height=\"${f.h}\" preserveAspectRatio=\"xMidYMid meet\" href=\"data:image/png;base64,")
+    art.push(std.enc.base64_str(bytes,.Standard))
+    art.push("\"/>")
+}
+
+priv fn svg_note(mut art: str, it: pour.Item, f: Frame, font: Map<u32,Glyph>, theme: Paper) {
+    let size = if it.note.char_count() > 110 { 27u64 } else { 35u64 }
+    let step = size*5/4
+    let frame = Frame { x:f.x+32,y:f.y+36+size,w:f.w-64,h:step }
+    let _ = svg_block(mut art,font,it.note,frame,size,theme.ink,(f.h-112)/step)
+    if !it.author.trim().is_empty() {
+        let _ = svg_block(mut art,font,"— ${it.author}",Frame { x:f.x+32,y:f.y+f.h-34,w:f.w-64,h:24 },19,theme.muted,1)
+    }
+}
+
+priv fn svg_style(mut art: str, style: pour.StyleGuide, f: Frame, font: Map<u32,Glyph>, theme: Paper) {
+    let width = f.w-64
+    let x = f.x+32
+    let colors: Vec<str> = []
+    for raw in style.colors {
+        if pour.color(raw) is .Some(c) { colors.push(c.hex) }
+        if colors.len() == 12 { break }
+    }
+    let y = f.y+32
+    for i in 0..colors.len() {
+        let start = width*i/colors.len()
+        let end = width*(i+1)/colors.len()
+        svg_rect(mut art,Frame { x:x+start,y,w:end-start,h:76 },colors[i])
+    }
+    if !colors.is_empty() { y += 100 }
+    if !style.fonts.is_empty() {
+        svg_text(mut art,"Typefaces",x,y+17,17,theme.muted,false)
+        y = svg_block(mut art,font,std.text.join(style.fonts,", "),Frame { x,y:y+54,w:width,h:34 },28,theme.ink,2)
+    }
+    if !style.spacing.is_empty() {
+        svg_text(mut art,"Spacing",x,y+17,17,theme.muted,false)
+        let _ = svg_block(mut art,font,std.text.join(style.spacing,"  ·  "),Frame { x,y:y+49,w:width,h:26 },20,theme.ink,1)
+    }
+}
+
+priv fn svg_item(mut art: str, root: str, it: pour.Item, f: Frame, font: Map<u32,Glyph>, theme: Paper) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    svg_rect(mut art,f,theme.surface)
+    let y = f.y+f.h+34
+    if it.kind == "note" || it.kind == "quote" {
+        svg_note(mut art,it,f,font,theme)
+    } else {
+        if it.styleguide is .Some(style) { svg_style(mut art,style,f,font,theme) }
+        else if it.kind == "save" { svg_picture(mut art,root,it,f)? }
+        y = svg_block(mut art,font,it.title,Frame { x:f.x,y,w:f.w,h:28 },22,theme.ink,1)
+    }
+    let _ = svg_block(mut art,font,it.caption,Frame { x:f.x,y,w:f.w,h:23 },17,theme.muted,2)
+    svg_size(art.len())?
+}
+
+priv fn export_svg(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let path = a.get("out")
+    if a.words.len() != 2 || a.yes || !a.steps.is_empty() || !std.text.ascii_lower_str(path).ends_with(".svg") || path.contains("\0") || a.opts.keys_view().any({ k => k != "--svg" && k != "--out" && k != "--theme" && k != "--replace" }) {
+        fail usage("Use export --svg BOARD --out FILE.svg [--theme light|dark] [--replace]")
+    }
+    let replace = a.opts.contains("--replace")
+    let name = a.opt("theme","light")
+    let theme = svg_theme(name)?
+    if present(path,false)? && !replace { fail refused("Use --replace to overwrite an SVG file.") }
+    let b = view_board(root,a.word(1))?
+    let font = lettering()?
+    let header: str = ""
+    let top = svg_header(mut header,b,font,theme)
+    let count = std.num.min(18u64,b.items.len())
+    let height = top+((count+2)/3)*560+32
+    let art = "<svg xmlns=\"http&#58;//www.w3.org/2000/svg\" width=\"1600\" height=\"$height\" viewBox=\"0 0 1600 $height\">"
+    svg_rect(mut art,Frame { x:0,y:0,w:1600,h:height },theme.page)
+    art.push(header)
+    for i in 0..count {
+        let f = Frame { x:80+i%3*488,y:top+i/3*560,w:464,h:432 }
+        art.push("<g id=\"Item-${i+1}\">")
+        svg_item(mut art,root,b.items[i],f,font,theme)?
+        art.push("</g>")
+    }
+    art.push("</svg>")
+    svg_size(art.len())?
+    if !a.dry { backup_write(path,art,replace)? }
+    "{\"changed\":true,\"dry_run\":${a.dry},\"board\":${std.json.encode(b.slug)},\"file\":${std.json.encode(path)},\"theme\":\"$name\",\"width\":1600,\"height\":$height,\"items\":$count,\"bytes\":${art.len()}}"
+}

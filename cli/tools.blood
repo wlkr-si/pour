@@ -13,6 +13,7 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"contrast_matrix",description:"Grade every foreground and background pair in a local or smart board palette plus Paper and Obsidian. AA counts include AAA. Optionally write a light or dark 1600×900 PNG.",required:["board"],optional:["out","theme","replace","dry_run"] },
         Tool { name:"export_board_deck",description:"Export up to ten numbered PNG slides from a local or smart board. Choose portrait (default), square or landscape and dark (default) or light. Preview the output directory and filenames with dry_run. Replace only Pour slides.",required:["board","out"],optional:["format","theme","replace","dry_run"] },
         Tool { name:"export_board_pdf",description:"Export a light or dark US Letter lookbook with private previews, quotes and flow storyboards. Preview pages and bytes with dry_run. Limited to 12 pages and 32 MB.",required:["board","out"],optional:["theme","replace","dry_run"] },
+        Tool { name:"export_board_svg",description:"Export a local or smart board as a 1600px light or dark SVG sheet with editable text, swatches and embedded PNG previews. Includes up to 18 items and 16 MB. Preview dimensions and bytes with dry_run.",required:["board","out"],optional:["theme","replace","dry_run"] },
         Tool { name:"export_single_file_board",description:"Export a private offline HTML board with embedded previews, notes and flows up to 32 MB. Preview before replacing a file.",required:["board","out"],optional:["theme","replace","dry_run"] },
         Tool { name:"inspect_font",description:"Read names, license, style flags, glyph count and table tags from a local TrueType or OpenType font up to 16 MB. No library required.",required:["path"] },
         Tool { name:"inspect_color",description:"Inspect #rgb, #rrggbb, rgb(...) or hsl(...) without a library. Returns RGB, HSL, OkLab, OkLCh, mood, WCAG contrast and ink, color vision simulations and five harmonies.",required:["color"] },
@@ -46,6 +47,7 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"annotate_save",description:"Record why a reference was saved. Supply text (1–2048 bytes) or set clear to true. Captions on public boards are public.",required:["board","item_id"],optional:["text","clear","dry_run"] },
         Tool { name:"copy_save",description:"Copy a save, note or style guide between regular boards. Keep the source cover and flows, and reuse the original file.",required:["item_id","from","to"],optional:["section","dry_run"] },
         Tool { name:"move_item",description:"Move an item, clearing source cover and flow links. Preview first.",required:["item_id","from","to"],optional:["section","dry_run"] },
+        Tool { name:"promote_search_smart_board",description:"Save a ranked library search as a new private smart board. Supply the destination board slug and at least one query or filter. Preview the resolved board and match count with dry_run.",required:["board"],optional:["query","title","color","mood","tag","kind","section","orientation","camera","min_width","dry_run"] },
         Tool { name:"search_saves",description:"Rank references by all query terms, including typos. Filter by camera, portrait, landscape or square orientation, and limit the result count.",optional:["query","color","board","tag","kind","section","mood","sort","orientation","camera","min_width","limit"] },
         Tool { name:"export_portfolio_sheet",description:"Export a 2400px creator PNG with up to six boards. Supply comma-separated slugs in display order or start with pins. Includes private library totals and palette. Preview with dry_run.",required:["out"],optional:["boards","theme","replace","dry_run"] },
         Tool { name:"export_sheet",description:"Render a 2400px board PNG. Choose light or dark, 3–5 columns and optional palette. Preview with dry_run.",required:["board","out"],optional:["theme","cols","palette","replace","dry_run"] },
@@ -145,8 +147,9 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
         "inspect_color" => ["color",a.opts.remove("--color") ?? ""],
         "sample_image" => ["sample",a.opts.remove("--path") ?? ""],
         "contrast_matrix" => ["contrast",a.opts.remove("--board") ?? ""],
-        "export_single_file_board" | "export_board_pdf" => {
-            a.opts.insert(if tool.name == "export_board_pdf" { "--pdf" } else { "--single-file" },"true")
+        "export_single_file_board" | "export_board_pdf" | "export_board_svg" => {
+            let mode = match tool.name { "export_board_pdf" => "--pdf", "export_board_svg" => "--svg", _ => "--single-file" }
+            a.opts.insert(mode,"true")
             ["export",a.opts.remove("--board") ?? ""]
         },
         "list_trash" => ["trash","list"],
@@ -198,6 +201,11 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
         },
         "copy_save" => ["copy",a.opts.remove("--item-id") ?? ""],
         "move_item" => ["move",a.get("item-id")],
+        "promote_search_smart_board" => {
+            let slug = a.opts.remove("--board") ?? ""
+            a.opts.insert("--save-smart",slug)
+            ["search"]
+        },
         "search_saves" => ["search",a.get("query")],
         "export_portfolio_sheet" => ["portfolio"],
         "export_sheet" => ["sheet",a.get("board")],

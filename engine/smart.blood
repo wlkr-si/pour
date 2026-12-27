@@ -4,6 +4,7 @@ priv struct Filter {
     spec: pour.SmartQuery
     colors: Vec<pour.Swatch> = []
     camera: Vec<str>
+    terms: Vec<str> = []
 }
 
 priv fn validate_dimensions(spec: pour.SmartQuery) fails { Problem } {
@@ -25,7 +26,11 @@ priv fn compile_filter(spec: pour.SmartQuery) -> Filter fails { Problem } {
     validate_dimensions(spec)?
     let camera = std.text.lower(spec.camera.trim())
     let filter = Filter { spec:spec.clone(),camera:if camera.is_empty() { [] } else { [camera] } }
-    filter.spec.query = std.text.ascii_lower_str(spec.query)
+    if spec.ranked {
+        filter.terms = std.text.split_whitespace(std.text.lower(spec.query))
+        filter.camera = std.text.split_whitespace(std.text.lower(spec.camera))
+        filter.spec.query = ""
+    } else { filter.spec.query = std.text.ascii_lower_str(spec.query) }
     if !spec.color.is_empty() {
         for value in spec.color.split(",") {
             let .Some(c) = pour.color(value.trim()) else { fail usage("Use comma-separated #rrggbb colors") }
@@ -44,7 +49,7 @@ priv fn validate_smart(b: pour.Board) fails { Problem } {
     }
 }
 
-priv fn matches(filter: Filter, slug: str, it: pour.Item) -> Option<f64> {
+priv fn matches(filter: Filter, slug: str, it: pour.Item) -> Option<Ranked> {
     let s = filter.spec
     if !s.kind.is_empty() && s.kind != it.kind { return .None }
     if it.width < s.min_width || !pour.oriented(it,s.orientation) { return .None }
@@ -56,29 +61,53 @@ priv fn matches(filter: Filter, slug: str, it: pour.Item) -> Option<f64> {
     if !s.tag.is_empty() && !it.tags.contains(s.tag) { return .None }
     if !s.mood.is_empty() && !pour.matches_mood(it.palette,s.mood) { return .None }
     if !s.query.is_empty() && !std.text.ascii_lower_str("${it.title} ${it.note} ${it.caption} ${it.author} ${it.section} ${it.source_url} ${std.text.join(it.tags, " ")} $slug ${it.id}").contains(s.query) { return .None }
-    if filter.colors.is_empty() { return .Some(0.0) }
+    let .Some(score) = pour.search_rank(filter.terms,slug,it) else { return .None }
+    if filter.colors.is_empty() { return .Some(Ranked { score,order:0.0 }) }
     let distance = 0.0
     for color in filter.colors {
         let d = pour.closest(it.palette,color)
         if d > 0.14 { return .None }
         distance += d
     }
-    .Some(distance / filter.colors.len().to_f64())
+    .Some(Ranked { score,order:distance / filter.colors.len().to_f64() })
+}
+
+@derive(Copy)
+priv struct SmartRef { board: u64, index: u64, flow: bool }
+
+priv fn smart_refs(list: Vec<pour.Board>, spec: pour.SmartQuery, kind: str) -> Vec<SmartRef> fails { Problem } {
+    let filter = compile_filter(spec)?
+    let refs: Vec<SmartRef> = []
+    let ranked: Vec<Ranked> = []
+    for i in 0..list.len() {
+        let src = list[i]
+        if src.smart.is_some() { continue }
+        for j in 0..src.items.len() {
+            let it = src.items[j]
+            if !kind.is_empty() && kind != it.kind { continue }
+            let .Some(hit) = matches(filter,src.slug,it) else { continue }
+            if spec.ranked { hit.index = refs.len(); ranked.push(hit) }
+            refs.push(SmartRef { board:i,index:j,flow:false })
+        }
+        if (kind.is_empty() || kind == "flow") && (spec.kind.is_empty() || spec.kind == "flow") {
+            for j in 0..src.flows.len() {
+                let .Some(hit) = matches(filter,src.slug,flow_item(src,src.flows[j])) else { continue }
+                if spec.ranked { hit.index = refs.len(); ranked.push(hit) }
+                refs.push(SmartRef { board:i,index:j,flow:true })
+            }
+        }
+    }
+    if !spec.ranked { return refs }
+    sort_hits(mut ranked,"")
+    [refs[hit.index] for hit in ranked]
 }
 
 priv fn resolve_board(mut b: pour.Board, list: Vec<pour.Board>) fails { Problem } {
     let .Some(spec) = b.smart else { return }
-    let filter = compile_filter(spec)?
-    for src in list {
-        if src.smart.is_some() { continue }
-        for it in src.items {
-            if matches(filter,src.slug,it).is_some() { b.items.push(it.clone()) }
-        }
-        if spec.kind.is_empty() || spec.kind == "flow" {
-            for f in src.flows {
-                if matches(filter,src.slug,flow_item(src,f)).is_some() { b.flows.push(f.clone()) }
-            }
-        }
+    for ref in smart_refs(list,spec,"")? {
+        let src = list[ref.board]
+        if ref.flow { b.flows.push(src.flows[ref.index].clone()) }
+        else { b.items.push(src.items[ref.index].clone()) }
     }
 }
 
@@ -98,15 +127,12 @@ priv fn scoped_rows(root: str, slug: str, kind: str) -> Vec<Hit> needs { std.sys
     if slug.is_empty() { return rows(root,kind,"")? }
     let b = stored_board(root,slug)?
     if b.smart is .Some(spec) {
-        let filter = compile_filter(spec)?
+        let list = boards(root)?
         let out: Vec<Hit> = []
-        for src in boards(root)? {
-            if src.smart.is_some() { continue }
-            for it in flatten(src) {
-                if (kind.is_empty() || kind == it.kind) && matches(filter,src.slug,it).is_some() {
-                    out.push(Hit { board:src.slug.clone(),item:it.clone() })
-                }
-            }
+        for ref in smart_refs(list,spec,kind)? {
+            let src = list[ref.board]
+            let item = if ref.flow { flow_item(src,src.flows[ref.index]) } else { src.items[ref.index].clone() }
+            out.push(Hit { board:src.slug.clone(),item })
         }
         return out
     }
