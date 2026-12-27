@@ -1,0 +1,81 @@
+namespace pour.engine
+
+@derive(std.Json)
+priv struct Facet { value: str, count: u64 }
+
+@derive(std.Json)
+priv struct Facets {
+    changed: bool = false
+    dry_run: bool
+    boards: u64
+    items: u64
+    flows: u64
+    kinds: Vec<Facet>
+    sections: Vec<Facet>
+    tags: Vec<Facet>
+    domains: Vec<Facet>
+    cameras: Vec<Facet>
+    orientations: Vec<Facet>
+    moods: Vec<Facet>
+    visibility: Vec<Facet>
+}
+
+priv fn tally(mut counts: Map<str,u64>, value: str) {
+    if value.is_empty() { return }
+    let n = counts.lookup(value) ?? 0
+    counts.insert(value.clone(),n+1)
+}
+
+priv fn ranked_facets(counts: Map<str,u64>) -> Vec<Facet> {
+    [Facet { count:counts.lookup(key) ?? 0,value:key.clone() } for key in pour.ranked_names(counts,counts.len())]
+}
+
+priv fn facets(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if a.words.len() > 2 || a.yes || !a.opts.is_empty() || !a.steps.is_empty() { fail usage("Use facets [BOARD] [--dry-run]") }
+    let scoped = a.words.len() == 2
+    let slug = if scoped { valid(a.word(1))? } else { "" }
+    let list = boards(root)?
+    let visibility: Map<str,u64> = Map.new()
+    let filter: Option<Filter> = .None
+    let found = !scoped
+    for b in list {
+        tally(mut visibility,b.visibility)
+        if b.slug != slug { continue }
+        found = true
+        if b.smart is .Some(spec) { filter = .Some(compile_filter(spec)?) }
+    }
+    if !found { fail missing("Unknown board $slug") }
+    let kinds: Map<str,u64> = Map.new()
+    let sections: Map<str,u64> = Map.new()
+    let tags: Map<str,u64> = Map.new()
+    let domains: Map<str,u64> = Map.new()
+    let cameras: Map<str,u64> = Map.new()
+    let orientations: Map<str,u64> = Map.new()
+    let moods: Map<str,u64> = Map.new()
+    let items: u64 = 0
+    let flows: u64 = 0
+    for b in list {
+        if b.smart.is_some() || (scoped && filter.is_none() && b.slug != slug) { continue }
+        for it in flatten(b) {
+            if filter is .Some(query) && matches(query,b.slug,it).is_none() { continue }
+            if it.kind == "flow" { flows += 1 } else { items += 1 }
+            tally(mut kinds,it.kind)
+            tally(mut sections,it.section)
+            pour.tally_tags(mut tags,it.tags)
+            tally(mut domains,source_domain(it.source_url))
+            if it.exif is .Some(e) { tally(mut cameras,camera_name(e)) }
+            for name in ["portrait","landscape","square"] {
+                if pour.oriented(it,name) { tally(mut orientations,name); break }
+            }
+            for mood in ["warm","cool","light","dark","muted","vivid"] {
+                if pour.matches_mood(it.palette,mood) { tally(mut moods,mood) }
+            }
+        }
+    }
+    std.json.encode(Facets {
+        dry_run:a.dry,boards:if scoped { 1 } else { list.len() },items,flows,
+        kinds:ranked_facets(kinds),sections:ranked_facets(sections),tags:ranked_facets(tags),
+        domains:ranked_facets(domains),cameras:ranked_facets(cameras),orientations:ranked_facets(orientations),
+        moods:ranked_facets(moods),visibility:ranked_facets(visibility),
+    })
+}

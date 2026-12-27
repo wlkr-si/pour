@@ -11,6 +11,7 @@ priv fn tools() -> Vec<Tool> {
     [
         Tool { name:"audit_board",description:"Check board contrast, similar swatches, save metadata and flow integrity. Returns a score, counts, palette checks and findings.",required:["board"],optional:["dry_run"] },
         Tool { name:"contrast_matrix",description:"Grade every foreground and background pair in a local or smart board palette plus Paper and Obsidian. AA counts include AAA. Optionally write a light or dark 1600×900 PNG.",required:["board"],optional:["out","theme","replace","dry_run"] },
+        Tool { name:"export_board_deck",description:"Export up to ten numbered PNG slides from a local or smart board. Choose portrait (default), square or landscape and dark (default) or light. Preview the output directory and filenames with dry_run. Replace only Pour slides.",required:["board","out"],optional:["format","theme","replace","dry_run"] },
         Tool { name:"export_board_pdf",description:"Export a light or dark US Letter lookbook with private previews, quotes and flow storyboards. Preview pages and bytes with dry_run. Limited to 12 pages and 32 MB.",required:["board","out"],optional:["theme","replace","dry_run"] },
         Tool { name:"export_single_file_board",description:"Export a private offline HTML board with embedded previews, notes and flows up to 32 MB. Preview before replacing a file.",required:["board","out"],optional:["theme","replace","dry_run"] },
         Tool { name:"inspect_font",description:"Read names, license, style flags, glyph count and table tags from a local TrueType or OpenType font up to 16 MB. No library required.",required:["path"] },
@@ -32,6 +33,7 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"rename_section",description:"Rename an item section across regular boards. Preview with dry_run.",required:["old","new"],optional:["board","dry_run"] },
         Tool { name:"cluster_board",description:"Group visual saves deterministically by color or visual hash. Choose 3–6 groups (default 4). Preview apply_sections with dry_run. Replace includes previously named sections.",required:["board"],optional:["groups","by","apply_sections","replace","dry_run"] },
         Tool { name:"related_boards",description:"Rank local boards by palette, tags and visual similarity. Optionally include cached followed boards and limit the result count.",required:["board"],optional:["include_following","limit"] },
+        Tool { name:"library_facets",description:"Count kinds, sections, tags, domains, cameras, orientations and moods across the library or one local or smart board. Includes library-wide board visibility counts. Sorted by count then value.",optional:["board","dry_run"] },
         Tool { name:"library_stats",description:"Summarize regular boards or one board. Set public to preview only published data without storage or snapshots. Optionally export a light or dark 1600×900 taste card PNG with creator, top tags and source domains.",optional:["board","public","out","theme","replace","dry_run"] },
         Tool { name:"color_harmony",description:"Build an OkLCh harmony from a #rrggbb source or board slug and find three close visual saves per color. Choose complementary (default), analogous, triadic, split or ramp. Limit matches with board.",required:["source"],optional:["scheme","board"] },
         Tool { name:"simulate_palette_cvd",description:"Simulate protanopia, deuteranopia and tritanopia on a local or smart board. Inspect collapsed color pairs or export a 1600×900 four-row PNG.",required:["board"],optional:["count","theme","out","replace","dry_run"] },
@@ -130,6 +132,8 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
             [if tool.name == "cluster_board" { "cluster" } else { "related" },slug]
         },
         "library_stats" => ["stats"],
+        "library_facets" => if a.opts.remove("--board") is .Some(slug) { ["facets",slug] } else { ["facets"] },
+        "export_board_deck" => ["deck",a.opts.remove("--board") ?? ""],
         "audit_board" => ["audit",a.opts.remove("--board") ?? ""],
         "inspect_font" => ["font",a.opts.remove("--path") ?? ""],
         "contrast_matrix" => ["contrast",a.opts.remove("--board") ?? ""],

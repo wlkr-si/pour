@@ -1,0 +1,326 @@
+namespace pour.engine
+
+priv const DECK_LIMIT: u64 = 10
+
+@derive(std.Json)
+priv struct DeckPlan {
+    changed: bool = true
+    dry_run: bool
+    board: str
+    dir: str
+    format: str
+    theme: str
+    width: u64
+    height: u64
+    slides: Vec<str> = ["01-cover.png"]
+}
+
+priv struct Deck {
+    font: Map<u32,Glyph>
+    theme: Paper
+    title: str
+    summary: str
+    width: u64
+    height: u64
+    pages: u64
+    colors: Vec<pour.Swatch>
+}
+
+priv fn slide_number(i: u64) -> str { if i < 10 { "0$i" } else { "$i" } }
+
+priv fn deck_summary(b: pour.Board) -> str {
+    let summary = saves_label(b.items.count({ it => it.kind == "save" }))
+    let notes = b.items.count({ it => it.kind == "note" })
+    if notes > 0 { summary.push(if notes == 1 { "    ·    1 quote" } else { "    ·    $notes quotes" }) }
+    summary.push(if b.flows.len() == 1 { "    ·    1 flow" } else { "    ·    ${b.flows.len()} flows" })
+    summary
+}
+
+priv fn slide_header(d: Deck, page: u64, context: str) -> str {
+    let ink = d.theme.ink
+    let art = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${d.width}\" height=\"${d.height}\"><rect width=\"${d.width}\" height=\"${d.height}\" fill=\"${d.theme.page}\"/>"
+    art.push("<g transform=\"translate(64 48) scale(0.65)\"><path fill=\"$ink\" d=\"M16 0h24v32H15V1h1z\"/><path fill=\"#98904A\" d=\"M16 0v56H0V16A16 16 0 0 1 16 0z\"/></g>")
+    art.push(label(d.font,"Pour",100,84,39,112,ink))
+    if !context.is_empty() { art.push(label(d.font,context,216,82,25,d.width-460,d.theme.muted)) }
+    let count = "${slide_number(page)}  /  ${slide_number(d.pages)}"
+    art.push(label(d.font,count,d.width-64-measure(d.font,count,25),82,25,160,ink))
+    art
+}
+
+priv fn deck_lines(d: Deck, mut art: str, text: str, x: u64, y: u64, width: u64, size: u64, limit: u64, ink: str) -> u64 {
+    let clean = std.text.join(std.text.split_whitespace(text)," ")
+    if clean.is_empty() { return y }
+    let step = size*5/4
+    let lines = wrap_lines(d.font,clean,width,size,limit)
+    for i in 0..lines.len() { art.push(label(d.font,lines[i],x,y+step*i,size,width,ink)) }
+    y+step*(lines.len()-1)
+}
+
+priv fn cover_frame(d: Deck, mut art: str, pic: image.Image, area: Frame) -> Frame {
+    let w = pic.w.to_u64()
+    let h = pic.h.to_u64()
+    if w == 0 || h == 0 || d.colors.is_empty() { return area }
+    let fw = std.num.max(1u64,w*area.h/h)
+    let fh = std.num.max(1u64,h*area.w/w)
+    if fw+112 <= area.w {
+        let edge = area.x+fw+20
+        for i in 0..d.colors.len() {
+            let y = area.y+area.h*i/d.colors.len()
+            let height = area.y+area.h*(i+1)/d.colors.len()-y
+            art.push("<rect x=\"$edge\" y=\"$y\" width=\"${area.w-fw-20}\" height=\"$height\" fill=\"${d.colors[i].hex}\"/>")
+        }
+        return Frame { x:area.x,y:area.y,w:fw,h:area.h }
+    }
+    if fh+112 <= area.h {
+        art.push(portfolio_bar(d.font,d.colors,Frame { x:area.x,y:area.y+fh+20,w:area.w,h:area.h-fh-20 },false,d.theme))
+        return Frame { x:area.x,y:area.y,w:area.w,h:fh }
+    }
+    area
+}
+
+priv fn deck_quote(d: Deck, it: pour.Item, f: Frame) -> str {
+    let art = book_mat(f,d.theme)
+    let pad = std.num.min(60u64,std.num.min(f.w,f.h)/10)
+    let width = f.w-2*pad
+    let text = std.text.join(std.text.split_whitespace(it.note)," ")
+    let size = std.num.min(88u64,std.num.min(width/10,f.h/6))
+    if text.char_count() > 80 { size = size*3/4 }
+    let step = size*6/5
+    let byline = if it.author.is_empty() { 0u64 } else { 58u64 }
+    let limit = std.num.max(1u64,(f.h-2*pad-byline)/step)
+    let lines = wrap_lines(d.font,text,width,size,limit)
+    let top = f.y+(f.h-lines.len()*step-byline)/2+size*4/5
+    for i in 0..lines.len() { art.push(label(d.font,lines[i],f.x+pad,top+i*step,size,width,d.theme.ink)) }
+    if byline > 0 { art.push(label(d.font,it.author,f.x+pad,top+(lines.len()-1)*step+byline,25,width,d.theme.muted)) }
+    art
+}
+
+priv fn deck_cover(root: str, d: Deck, b: pour.Board, node: pour.NodeManifest, hero: Option<pour.Item>) -> image.Image needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let byline = if node.handle.is_empty() { node.display_name.clone() } else { "@${node.handle}" }
+    let art = slide_header(d,1,byline)
+    let wide = d.width > d.height
+    let w = if wide { 616u64 } else { d.width-128 }
+    let start: u64 = if wide { 294 } else { 220 }
+    let size: u64 = if measure(d.font,d.title,96) <= w { 96 } else if wide || measure(d.font,d.title,76) <= w { 76 } else { 64 }
+    let bottom = deck_lines(d,mut art,d.title,64,start,w,size,if wide { 3 } else { 2 },d.theme.ink)
+    if !b.description.trim().is_empty() {
+        bottom = deck_lines(d,mut art,b.description,64,bottom+60,w,32,if wide { 4 } else { 2 },d.theme.muted)
+    }
+    let tags = if b.tags.is_empty() { d.summary.clone() } else { std.text.join(["#$tag" for tag in b.tags],"     ") }
+    art.push(label(d.font,tags,64,d.height-58,26,w,d.theme.ink))
+    let f = if wide { Frame { x:736,y:138,w:d.width-800,h:d.height-202 } }
+        else { Frame { x:64,y:bottom+50,w,h:d.height-bottom-176 } }
+    if hero is .Some(it) {
+        if it.kind == "save" {
+            let pic = strip_thumb(root,"",it)?
+            let frame = cover_frame(d,mut art,pic,f)
+            art.push(book_mat(frame,d.theme))
+            art.push("</svg>")
+            let canvas = rendered(art)?
+            fit_screen(mut canvas,pic,frame)?
+            return canvas
+        }
+        art.push(deck_quote(d,it,f))
+    } else if !d.colors.is_empty() { art.push(portfolio_bar(d.font,d.colors,f,false,d.theme)) }
+    art.push("</svg>")
+    rendered(art)?
+}
+
+priv fn deck_palette(d: Deck) -> image.Image fails { Problem } {
+    let art = slide_header(d,2,d.title)
+    let w = d.width-128
+    art.push(label(d.font,"Palette",64,216,88,w-230,d.theme.ink))
+    art.push(label(d.font,"OkLab",d.width-64-measure(d.font,"OkLab",29),213,29,180,d.theme.muted))
+    let colors = pour.aa_specimens(d.colors)
+    let height = d.height-418
+    for i in 0..colors.len() {
+        let c = colors[i]
+        let y = 274+height*i/colors.len()
+        let h = 274+height*(i+1)/colors.len()-y
+        let baseline = y+h/2
+        art.push("<rect x=\"64\" y=\"$y\" width=\"$w\" height=\"$h\" fill=\"${c.hex}\"/>")
+        art.push(label(d.font,c.hex,96,baseline+14,43,w/3,c.ink))
+        art.push(label(d.font,pour.capitalized(c.mood),64+w*2/5,baseline+11,33,w/4,c.ink))
+        let ratio = "${c.ink}    ${hundredths(c.contrast_ink)}:1"
+        art.push(label(d.font,ratio,d.width-96-measure(d.font,ratio,24),baseline+8,24,300,c.ink))
+    }
+    art.push(label(d.font,d.summary,64,d.height-62,26,w-320,d.theme.ink))
+    let key = "WCAG ink and contrast"
+    art.push(label(d.font,key,d.width-64-measure(d.font,key,24),d.height-62,24,300,d.theme.muted))
+    art.push("</svg>")
+    rendered(art)?
+}
+
+priv fn deck_grid(root: str, d: Deck, b: pour.Board, indices: Vec<u64>, start: u64, page: u64) -> image.Image needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let art = slide_header(d,page,d.title)
+    let n = std.num.min(4u64,indices.len()-start)
+    let cols = if n == 1 { 1u64 } else { 2u64 }
+    let rows = (n+cols-1)/cols
+    let pitch = (d.height-154)/rows
+    let boxes: Vec<Frame> = []
+    for i in 0..n {
+        let it = b.items[indices[start+i]]
+        let span = if n == 3 && i == 2 { 1u64 } else { cols }
+        let stride = (d.width-100)/span
+        let x = 64+i%span*stride
+        let y = 134+i/cols*pitch
+        let w = stride-28
+        let side = d.width > d.height && rows == 2 && it.kind == "save" && it.width <= it.height
+        let f = if side { Frame { x,y,w:300,h:pitch-36 } } else { Frame { x,y,w,h:pitch-122 } }
+        boxes.push(f)
+        if it.kind == "note" { art.push(deck_quote(d,it,f)) }
+        else { art.push(book_mat(f,d.theme)) }
+        let title = if it.kind == "note" { "Quote" } else { it.title.clone() }
+        let caption = if it.caption.is_empty() { it.section.clone() } else { it.caption.clone() }
+        let number = slide_number(start+i+1)
+        if side {
+            let left = x+f.w+30
+            let space = w-f.w-52
+            art.push(label(d.font,number,left,y+32,24,54,d.theme.muted))
+            art.push(label(d.font,title,left,y+103,36,space,d.theme.ink))
+            let _ = deck_lines(d,mut art,caption,left,y+151,space,25,5,d.theme.muted)
+        } else {
+            let baseline = f.y+f.h+36
+            art.push(label(d.font,number,x,baseline,22,42,d.theme.muted))
+            art.push(label(d.font,title,x+48,baseline,26,f.w-48,d.theme.ink))
+            let _ = deck_lines(d,mut art,caption,x+48,baseline+31,f.w-48,21,2,d.theme.muted)
+        }
+    }
+    art.push("</svg>")
+    let canvas = rendered(art)?
+    for i in 0..n {
+        let it = b.items[indices[start+i]]
+        if it.kind == "save" { fit_screen(mut canvas,strip_thumb(root,"",it)?,boxes[i])? }
+    }
+    canvas
+}
+
+priv fn deck_flow(root: str, d: Deck, flow: pour.Flow, screens: Map<str,pour.Item>, page: u64) -> image.Image needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let art = slide_header(d,page,d.title)
+    let steps = flow.steps.len()
+    let n = std.num.min(4u64,steps)
+    let meta = if steps == 1 { "1 step" } else if steps > n { "1–$n of $steps steps" } else { "$steps steps" }
+    let width = measure(d.font,meta,26)
+    art.push(label(d.font,flow.title,64,196,64,d.width-176-width,d.theme.ink))
+    art.push(label(d.font,meta,d.width-64-width,194,26,width,d.theme.muted))
+    let boxes: Vec<Frame> = []
+    for i in 0..n {
+        let step = flow.steps[i]
+        let .Some(it) = screens.get_view(step.item_id) else { fail refused("Missing flow screen") }
+        let pitch = (d.width-104)/n
+        let f = Frame { x:64+i*pitch,y:244,w:pitch-24,h:d.height-460 }
+        boxes.push(f)
+        art.push(book_mat(f,d.theme))
+        let name = if step.screen_name.is_empty() { it.title.clone() } else { step.screen_name.clone() }
+        let y = f.y+f.h+42
+        art.push(label(d.font,slide_number(i+1),f.x,y,22,40,d.theme.muted))
+        art.push(label(d.font,name,f.x+42,y,25,f.w-42,d.theme.ink))
+        let caption = if step.caption.is_empty() { it.caption.clone() } else { step.caption.clone() }
+        let _ = deck_lines(d,mut art,caption,f.x,y+40,f.w,22,3,d.theme.muted)
+        if !step.interaction.is_empty() { art.push(label(d.font,"→  ${step.interaction}",f.x,d.height-46,21,f.w,d.theme.ink)) }
+    }
+    art.push("</svg>")
+    let canvas = rendered(art)?
+    for i in 0..n {
+        let .Some(it) = screens.get_view(flow.steps[i].item_id) else { fail refused("Missing flow screen") }
+        fit_screen(mut canvas,strip_thumb(root,"",it)?,boxes[i])?
+    }
+    canvas
+}
+
+priv fn deck_colophon(d: Deck, node: pour.NodeManifest) -> image.Image fails { Problem } {
+    let art = slide_header(d,d.pages,d.title)
+    let w = d.width-128
+    let y = d.height/2-50
+    let name = if node.display_name.trim().is_empty() { d.title.clone() } else { node.display_name.trim() }
+    let size = if measure(d.font,name,110) <= w { 110u64 } else { 76u64 }
+    art.push(label(d.font,name,64,y,size,w,d.theme.ink))
+    let call = if node.handle.is_empty() { "Made with Pour" } else { "pour follow @${node.handle}" }
+    if !node.handle.is_empty() {
+        let address = "pour.sh/@${node.handle}"
+        let px = if measure(d.font,address,46) <= w { 46u64 } else { 32u64 }
+        art.push(label(d.font,address,64,y+76,px,w,d.theme.muted))
+    }
+    art.push(label(d.font,d.summary,64,y+168,31,w,d.theme.ink))
+    art.push(portfolio_bar(d.font,d.colors,Frame { x:64,y:d.height-176,w,h:40 },false,d.theme))
+    art.push(label(d.font,call,64,d.height-58,31,w,d.theme.ink))
+    art.push("</svg>")
+    rendered(art)?
+}
+
+priv fn deck_hero(b: pour.Board, indices: Vec<u64>, screens: Map<str,pour.Item>, flow: u64) -> Option<pour.Item> {
+    if !b.cover_item_id.is_empty() {
+        for i in indices { if b.items[i].id == b.cover_item_id { return .Some(b.items[i].clone()) } }
+    }
+    for i in indices { if b.items[i].kind == "save" { return .Some(b.items[i].clone()) } }
+    if !indices.is_empty() { return .Some(b.items[indices[0]].clone()) }
+    if flow < b.flows.len() && !b.flows[flow].steps.is_empty() { return screens.lookup(b.flows[flow].steps[0].item_id) }
+    .None
+}
+
+priv fn render_deck(root: str, stage: str, b: pour.Board, plan: DeckPlan, colors: Vec<pour.Swatch>, indices: Vec<u64>, flow: u64) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let node = config(root)?
+    let theme = if plan.theme == "dark" { Paper { page:"#181817",surface:"#282826",ink:"#F5F4F1",muted:"#B2B0A9" } }
+        else { Paper { page:"#F5F4F1",surface:"#E9E7E1",ink:"#181817",muted:"#625F58" } }
+    let title = if b.title.trim().is_empty() { b.slug.clone() } else { b.title.trim() }
+    let d = Deck { font:lettering()?,theme,title,summary:deck_summary(b),width:plan.width,height:plan.height,pages:plan.slides.len(),colors:colors.clone() }
+    let screens = book_screens(root,b)?
+    let start: u64 = 0
+    for i in 0..plan.slides.len() {
+        let name = plan.slides[i]
+        let canvas = if i == 0 { deck_cover(root,d,b,node,deck_hero(b,indices,screens,flow))? }
+            else if name.ends_with("-palette.png") { deck_palette(d)? }
+            else if name.ends_with("-flow.png") { deck_flow(root,d,b.flows[flow],screens,i+1)? }
+            else if name.ends_with("-colophon.png") { deck_colophon(d,node)? }
+            else {
+                let grid = deck_grid(root,d,b,indices,start,i+1)?
+                start += 4
+                grid
+            }
+        write_png("$stage/$name",slide_png(canvas,name)?,false)?
+    }
+}
+
+priv fn deck(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let dir = a.get("out")
+    while dir.ends_with("/") { dir = dir[0..dir.len()-1].clone() }
+    if a.words.len() != 2 || dir.is_empty() || a.yes || !a.steps.is_empty() || a.opts.keys_view().any({ k => k != "--out" && k != "--format" && k != "--theme" && k != "--replace" }) {
+        fail usage("Use deck BOARD --out DIRECTORY [--format portrait|square|landscape] [--theme dark|light] [--replace]")
+    }
+    let format = a.opt("format","portrait")
+    let theme = a.opt("theme","dark")
+    if theme != "dark" && theme != "light" { fail usage("Choose dark or light") }
+    let height: u64 = match format {
+        "portrait" => 1350,
+        "square" => 1080,
+        "landscape" => 900,
+        _ => fail usage("Choose portrait, square or landscape"),
+    }
+    let b = view_board(root,a.word(1))?
+    let plan = DeckPlan { dry_run:a.dry,board:b.slug.clone(),dir,format:format.clone(),theme,width:if format == "landscape" { 1600 } else { 1080 },height }
+    let colors = pour.visible_swatches(board_samples(root,b,5)?)
+    if !colors.is_empty() { plan.slides.push("02-palette.png") }
+    let indices = [i for i in 0..b.items.len() if b.items[i].kind == "save" || b.items[i].kind == "note"]
+    let flow = b.flows.len()
+    for i in 0..b.flows.len() {
+        if !b.flows[i].steps.is_empty() { flow = i; break }
+    }
+    let limit = DECK_LIMIT-if flow < b.flows.len() { 2u64 } else { 1u64 }
+    for _i in 0..((indices.len()+3)/4) {
+        if plan.slides.len() >= limit { break }
+        plan.slides.push("${slide_number(plan.slides.len()+1)}-saves.png")
+    }
+    if flow < b.flows.len() { plan.slides.push("${slide_number(plan.slides.len()+1)}-flow.png") }
+    plan.slides.push("${slide_number(plan.slides.len()+1)}-colophon.png")
+    let dest = export_directory(plan.dir,a.dry,"deck")?
+    let replace = a.opts.contains("--replace")
+    let _ = prior_slides(dest,plan.slides,replace)?
+    if !a.dry {
+        let stage = "${backup_parent(dest)}/.pour-deck-${random_id()?}"
+        std.sys.Fs.create_dir_mode(stage,448)?
+        defer { std.sys.Fs.remove_tree(stage) ?? () }
+        render_deck(root,stage,b,plan,colors,indices,flow)?
+        publish_slides(stage,dest,plan.slides,replace)?
+    }
+    std.json.encode(plan)
+}

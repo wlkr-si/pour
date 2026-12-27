@@ -1,0 +1,76 @@
+namespace pour.engine
+
+priv const PNG_HEADER: u64 = 33
+
+priv fn slide_mark(name: str) -> Vec<u8> {
+    let chunk = "tEXtSoftware\0Pour deck / $name"
+    let mark = std.bytes.Bytes.new()
+    mark.push_u32_be((chunk.len()-4).to_u32())
+    mark.push_str(chunk)
+    mark.push_u32_be(std.hash.crc32(chunk))
+    std.bytes.Bytes.into_vec(move mark)
+}
+
+priv fn slide_png(canvas: image.Image, name: str) -> Vec<u8> fails { Problem } {
+    let png = image.png_encode(canvas) ?? { fail failed("Cannot encode $name") }
+    let mark = slide_mark(name)
+    let data = std.bytes.Bytes.with_capacity(png.len()+mark.len())
+    data.push_bytes(png[0..PNG_HEADER])
+    data.push_bytes(mark)
+    data.push_bytes(png[PNG_HEADER..png.len()])
+    std.bytes.Bytes.into_vec(move data)
+}
+
+priv fn marked_slide(path: str, name: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path,.ReadNonBlockNoFollow)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let st = std.sys.Fs.stat_fd(fd)?
+    let mark = slide_mark(name)
+    if !(st.kind is .File) || st.len < PNG_HEADER+mark.len() { return false }
+    let actual = std.sys.Fs.read_exact_at(fd,PNG_HEADER,mark.len())?
+    for i in 0..mark.len() { if actual[i] != mark[i] { return false } }
+    true
+}
+
+priv fn prior_slides(dest: str, names: Vec<str>, replace: bool) -> Vec<str> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let prior: Vec<str> = []
+    if !present(dest,true)? { return prior }
+    let entries = std.sys.Fs.list(dest)?
+    if !replace && !entries.is_empty() { fail refused("Choose an empty deck directory or use --replace") }
+    for name in names {
+        let path = "$dest/$name"
+        if present(path,false)? {
+            if !marked_slide(path,name)? { fail refused("Choose another directory. $name is not a Pour slide.") }
+            prior.push(name.clone())
+        }
+    }
+    for entry in entries {
+        if !(entry.kind is .File) || names.contains(entry.name) { continue }
+        let name = entry.name
+        if name.len() > 16 || !name.ends_with(".png") { continue }
+        for i in 2..=DECK_LIMIT {
+            let number = slide_number(i)
+            if name == "$number-saves.png" || name == "$number-flow.png" || name == "$number-colophon.png" || name == "02-palette.png" {
+                if marked_slide("$dest/$name",name)? { prior.push(name.clone()) }
+                break
+            }
+        }
+    }
+    prior
+}
+
+priv fn publish_slides(stage: str, dest: str, names: Vec<str>, replace: bool) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let prior = prior_slides(dest,names,replace)?
+    if !present(dest,true)? {
+        std.sys.Fs.rename(stage,dest)?
+        return
+    }
+    for name in names {
+        let path = "$dest/$name"
+        if prior.contains(name) { std.sys.Fs.rename("$stage/$name",path)? }
+        else { std.sys.Fs.link_os(std.path.OsPath.from_str("$stage/$name"),std.path.OsPath.from_str(path))? }
+    }
+    for name in prior {
+        if !names.contains(name) { std.sys.Fs.remove("$dest/$name")? }
+    }
+}

@@ -92,6 +92,14 @@ priv fn camera_name(e: pour.Exif) -> str {
     "$make $model".trim()
 }
 
+priv fn source_domain(source: str) -> str {
+    if source.is_empty() { return "" }
+    let url = http.parse_url(source) ?? { return "" }
+    let host = std.text.ascii_lower_str(url.host)
+    if host.ends_with(".") { return host[0..host.len()-1].clone() }
+    host
+}
+
 priv fn summarize_items(mut data: LibraryStats, items: Vec<pour.Item>) {
     let tags: Map<str,u64> = Map.new()
     let domains: Map<str,u64> = Map.new()
@@ -100,14 +108,7 @@ priv fn summarize_items(mut data: LibraryStats, items: Vec<pour.Item>) {
     for name in ["warm","cool","dark","light","vivid","muted"] { data.moods.push(MoodShare { mood:name.clone() }) }
     for it in items {
         pour.tally_tags(mut tags,it.tags)
-        if !it.source_url.is_empty() && (try http.parse_url(it.source_url)) is .Ok(url) {
-            let host = url.host.clone()
-            if host.ends_with(".") { host = host[0..host.len()-1].clone() }
-            if !host.is_empty() {
-                let n = domains.lookup(host) ?? 0
-                domains.insert(host,n+1)
-            }
-        }
+        tally(mut domains,source_domain(it.source_url))
         if it.kind == "note" { data.counts.notes += 1; continue }
         if it.kind == "styleguide" { data.counts.styleguides += 1; continue }
         if it.kind != "save" { continue }
@@ -115,13 +116,7 @@ priv fn summarize_items(mut data: LibraryStats, items: Vec<pour.Item>) {
         if pour.oriented(it,"portrait") { data.orientations.portrait += 1 }
         else if pour.oriented(it,"landscape") { data.orientations.landscape += 1 }
         else if pour.oriented(it,"square") { data.orientations.square += 1 }
-        if it.exif is .Some(e) {
-            let camera = camera_name(e)
-            if !camera.is_empty() {
-                let n = cameras.lookup(camera) ?? 0
-                cameras.insert(camera,n+1)
-            }
-        }
+        if it.exif is .Some(e) { tally(mut cameras,camera_name(e)) }
         if it.palette.is_empty() { continue }
         let colors = pour.specimens([it.palette[0].clone()])
         if colors.is_empty() { continue }

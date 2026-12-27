@@ -49,3 +49,17 @@ pub fn contrast_matrix(colors: Vec<Swatch>) -> ContrastMatrix {
     }
     ContrastMatrix { swatches,aa_count,aaa_count,best_pair:pairs[best].clone(),pairs }
 }
+
+pub fn aa_specimens(colors: Vec<Swatch>) -> Vec<Specimen> {
+    let samples = specimens(colors)
+    for c in mut samples {
+        if c.contrast_ink >= 4.5 { continue }
+        let rgb = std.enc.hex_decode_vec(c.hex[1..7]) ?? { continue }
+        let y = luminance(rgb[0],rgb[1],rgb[2])
+        let black = contrast(y,0.0)
+        let white = contrast(y,1.0)
+        c.ink = if black >= white { "#000000" } else { "#ffffff" }
+        c.contrast_ink = std.num.max(black,white)
+    }
+    samples
+}

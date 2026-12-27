@@ -81,12 +81,17 @@ priv fn md_board(b: pour.Board) -> str needs { std.sys.Random } fails { Problem,
     text
 }
 
-priv fn vault_path(dir: str, dry: bool) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+priv fn export_directory(dir: str, dry: bool, kind: str) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     let name = std.path.file_name(dir) ?? ""
-    if name.is_empty() || name == "." || name == ".." || dir.contains("\0") || dir.starts_with("--") { fail usage("Choose a vault directory") }
+    if name.is_empty() || name == "." || name == ".." || dir.contains("\0") || dir.starts_with("--") { fail usage("Choose a $kind directory") }
     let parent = backup_parent(dir)
     if !dry { std.sys.Fs.make_dir_all(parent)? }
-    let dest = if dry && !std.sys.Fs.exists(parent)? { dir.clone() } else { std.path.join(std.sys.Fs.resolve(parent)?,name) }
+    if dry && !std.sys.Fs.exists(parent)? { return dir.clone() }
+    std.path.join(std.sys.Fs.resolve(parent)?,name)
+}
+
+priv fn vault_path(dir: str, dry: bool) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let dest = export_directory(dir,dry,"vault")?
     if present(dest,true)? && !std.sys.Fs.list(dest)?.is_empty() { fail refused("Choose a new or empty vault directory") }
     dest
 }
