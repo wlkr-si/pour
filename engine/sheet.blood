@@ -109,6 +109,33 @@ priv fn board_layout(b: pour.Board, cols: u64, theme: Paper, palette: bool) -> S
     Sheet { title:b.title.clone(),items,boxes,colors,theme:theme.clone(),height }
 }
 
+priv fn story_width(it: pour.Item, height: u64, minimum: u64) -> u64 {
+    std.num.max(minimum,std.num.min(it.width,2*it.height)*height/it.height)
+}
+
+priv fn fit_story_row(items: Vec<pour.Item>, minimum: u64, y: u64) -> Vec<Frame> {
+    let span = 2208-40*(items.len()-1)
+    let height: u64 = 0
+    let limit: u64 = 1450
+    while height < limit {
+        let trial = (height+limit+1)/2
+        let used: u64 = 0
+        for it in items { used += story_width(it,trial,minimum) }
+        if used <= span { height = trial } else { limit = trial-1 }
+    }
+    let widths = [story_width(it,height,minimum) for it in items]
+    let extra = span
+    for width in widths { extra -= width }
+    let boxes: Vec<Frame> = []
+    let x: u64 = 96
+    for i in 0..widths.len() {
+        let w = widths[i]+(i+1)*extra/widths.len()-i*extra/widths.len()
+        boxes.push(Frame { x,y,w,h:height })
+        x += w+40
+    }
+    boxes
+}
+
 priv fn story_layout(b: pour.Board, flow: pour.Flow, cols: u64, theme: Paper) -> Sheet fails { Problem } {
     if flow.steps.is_empty() { fail refused("Choose a flow with screens") }
     let items: Vec<pour.Item> = []
@@ -129,8 +156,13 @@ priv fn story_layout(b: pour.Board, flow: pour.Flow, cols: u64, theme: Paper) ->
             height = std.num.max(height,std.num.min(1450u64,std.num.max(width/2,it.height*width/it.width)))
             items.push(it.clone())
         }
-        for j in 0..n {
-            boxes.push(Frame { x:96+j*40+j*span/cols,y,w:(j+1)*span/cols-j*span/cols,h:height })
+        if flow.steps.len() < cols && items.any({ it => it.width > it.height }) {
+            boxes = fit_story_row(items,(span+cols-1)/cols,y)
+            height = boxes[0].h
+        } else {
+            for j in 0..n {
+                boxes.push(Frame { x:96+j*40+j*span/cols,y,w:(j+1)*span/cols-j*span/cols,h:height })
+            }
         }
         y += height+380
         if y > 16_000 { fail refused("Storyboard too tall. Use more columns or a shorter flow.") }
