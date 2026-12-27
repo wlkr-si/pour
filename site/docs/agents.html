@@ -53,10 +53,17 @@ pour save poster.png --board studio --dry-run --json</code></pre>
       <pre id="ranked-photos"><code>pour search "morning light" --orientation landscape --kind save --camera Leica --limit 8 --json
 pour search Inter --kind styleguide --json</code></pre>
       <p>Read camera details from the optional <code>exif</code> object. A missing field means the value is unknown. Before sharing source files, review the <a href="/docs/protocol.html#exif">limits of EXIF removal</a>.</p>
+      <h3 id="annotate">Record a design decision</h3>
+      <p>In v1.1, use the item ID from search with <code>annotate_save</code>. Pass <code>board</code>, <code>item_id</code> and <code>text</code> (1–2048 bytes). The caption is searchable and becomes public with its board.</p>
+      <pre id="annotate-save"><code>pour annotate studio "$ITEM_ID" "Align the labels with the image edge." --dry-run --json</code></pre>
+      <p>Check <code>changed</code> and <code>item.caption</code>, then omit <code>--dry-run</code> to save. To remove the caption, replace the text with <code>--clear</code> or pass <code>clear: true</code> over MCP.</p>
       <h3>Send a contact sheet for review</h3>
       <p>Give <code>export_sheet</code> a board slug and an output path. Preview the export with <code>dry_run</code>, then render the poster and check the PNG. Use a different filename for each version.</p>
       <pre id="poster-preview"><code>pour sheet studio --out studio-dark.png --theme dark --cols 3 --palette --dry-run --json
 pour sheet studio --out studio-dark.png --theme dark --cols 3 --palette --json</code></pre>
+      <h3 id="styleguide-sheet">Render the saved style guides</h3>
+      <p>For boards with <code>kind</code> set to <code>styleguide</code> on at least one item, call <code>export_styleguide_sheet</code> with <code>board</code> and <code>out</code>. Check <code>items</code> for the guide count and <code>width</code> for the 2400-pixel poster.</p>
+      <pre id="styleguide-poster"><code>pour styleguide sheet studio --out guide.png --json</code></pre>
       <h3 id="storyboard">Check a flow in one image</h3>
       <p>Read the step order with <code>get_flow</code>. In v0.6, use <code>export_flow_sheet</code> with the board, flow and output path to render a numbered storyboard. Compare its captions with the recorded steps.</p>
       <pre id="flow-poster"><code>pour flow sheet studio first-visit --out flow.png --theme dark --json</code></pre>
@@ -74,7 +81,7 @@ pour snapshot restore studio before-edit --dry-run --json</code></pre>
       <p>Read the local profile, then preview the new pin order. Apply it by removing <code>--dry-run</code>. Check the public <code>/profile.json</code> after publishing and <a href="/docs/protocol.html#refresh">refresh the registry</a> if the creator has a verified handle.</p>
       <pre id="profile-preview"><code>pour profile --json
 pour profile --pin-boards studio,sketches --dry-run --json</code></pre>
-      <p>If the manifest has <code>sheets</code> set to <code>true</code>, read <code>/b/&lt;slug&gt;/sheet.png</code> for a board preview. For an interactive view, use the live node’s <a href="/docs/protocol.html#oembed"><code>/oembed.json</code> endpoint</a>.</p>
+      <p>Only request PNG sheets when <code>sheets</code> is <code>true</code> and the manifest lists public boards. Read <code>/taste.png</code> for the public profile, <code>/b/&lt;slug&gt;/taste.png</code> for one listed board or <code>/b/&lt;slug&gt;/sheet.png</code> for its moodboard. For an interactive view, use the live node’s <a href="/docs/protocol.html#oembed"><code>/oembed.json</code> endpoint</a>.</p>
       <h2 id="curate">Tag and move saves</h2>
       <p>Read the IDs from <code>pour board show studio --json</code>. Set <code>IDS</code> to one ID or several separated by commas. Preview the change, then repeat the command without <code>--dry-run</code> to apply it.</p>
       <pre id="tag-saves"><code>pour tag add studio "$IDS" --tags print,poster --dry-run --json
@@ -122,6 +129,7 @@ pour palette studio --count 8 --out card.png --theme dark --json</code></pre>
       <pre id="inspect-taste"><code>pour stats --board studio --json
 pour stats --out taste.png --json</code></pre>
       <p>With <code>--out</code>, check <code>file</code>, <code>width</code> and <code>height</code> in the response. Rune’s Taste studio opens with <code>cmd-taste</code> in the command menu and shows the whole library.</p>
+      <p>To reproduce the public card, run <code>pour stats --public --json</code> or set <code>public</code> to <code>true</code> in <code>library_stats</code>. Add <code>--board studio</code> to limit the result to one public board. Both public views exclude private and unlisted boards, local snapshots and storage totals.</p>
       <h3 id="related">Choose boards to compare</h3>
       <p>Use <code>related_boards</code> to rank boards by palette, tags and visual similarity. Read <code>score</code>, <code>shared_tags</code> and <code>palette_distance</code> before choosing a pair for <a href="#diff">a detailed comparison</a>. Include cached follows only when you want them in the results.</p>
       <pre id="rank-boards"><code>pour related studio --include-following --limit 4 --json</code></pre>

@@ -420,6 +420,54 @@ function specimen(item, selected, copy, filter) {
   return column
 }
 
+function tasteCard(copy) {
+  const card = byId("taste-card")
+  const surfaces = byId("taste-surface").children
+  function setSurface(theme) {
+    card.dataset.theme = theme
+    for (const surface of surfaces) surface.setAttribute("aria-pressed", surface.value === theme)
+  }
+  for (const surface of surfaces) surface.onclick = () => setSurface(surface.value)
+  setSurface(document.documentElement.dataset.theme)
+
+  const palette = ["#1F2527", "#284CD7", "#CC5F45", "#898C7D", "#D2CAB2", "#F2F0E9"]
+  for (const [index, hex] of palette.entries()) {
+    const code = document.createElement("code")
+    code.textContent = hex
+    const chip = button("taste-copy-" + hex.slice(1), "Copy " + hex, () => copy(code))
+    chip.style.backgroundColor = hex
+    chip.style.color = luminance(hex) > .179 ? "#161513" : "#F7F6F3"
+    chip.textContent = String(index + 1).padStart(2, "0")
+    chip.append(code)
+    byId("taste-palette").append(chip)
+  }
+
+  function column(name, entries, bars = false) {
+    const section = document.createElement("section")
+    const title = document.createElement("h3")
+    title.textContent = name
+    const list = document.createElement("dl")
+    for (const [label, count] of Object.entries(entries)) {
+      const term = document.createElement("dt")
+      const value = document.createElement("dd")
+      term.textContent = label
+      value.textContent = count + (bars ? "%" : "")
+      if (bars) {
+        const track = document.createElement("span")
+        track.style.setProperty("--share", count + "%")
+        value.prepend(track)
+      }
+      list.append(term, value)
+    }
+    section.append(title, list)
+    byId("taste-stats").append(section)
+  }
+  column("Mood", {Warm:26, Cool:12, Dark:10, Light:34, Vivid:14, Muted:4}, true)
+  column("Library", {Saves:250, Boards:12, Flows:8, Notes:42, "Style guides":6, Snapshots:3})
+  column("Top tags", {materials:62, print:51, ceramics:38, lettering:27, editorial:24, interiors:16})
+  column("Sources", {"artic.edu":54, "metmuseum.org":38, "vam.ac.uk":28, "moma.org":24, "cooperhewitt.org":17})
+}
+
 function movePin(node, item) {
   let start
   const move = (x, y) => {
@@ -734,6 +782,7 @@ function demo(copy) {
       mode.setAttribute("aria-pressed", mode === active)
     }
     if (active === byId("tab-flows") && !byId("steps").children.length) flow(items)
+    if (active === byId("tab-taste") && !byId("taste-palette").children.length) tasteCard(copy)
     if (active === byId("tab-specimen") && sheet.dataset.filter !== filter) {
       const samples = filter ? nearestColors(items, filter).slice(0,6) :
         [[0,0], [8,0], [4,1], [7,0], [2,0], [9,1]].map(([i,j]) => ({item:items[i], hex:items[i].colors[j]}))

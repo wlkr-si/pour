@@ -51,6 +51,7 @@
         <button id="tab-canvas" aria-controls="canvas-demo" aria-pressed="true">Spatial Canvas</button>
         <button id="tab-flows" aria-controls="flow-demo" aria-pressed="false">UI Flow</button>
         <button id="tab-specimen" aria-controls="specimen-demo" aria-pressed="false">Palette Specimen</button>
+        <button id="tab-taste" aria-controls="taste-demo" aria-pressed="false">Taste Card</button>
       </div>
       <div id="canvas-demo">
         <div class="intro">
@@ -96,6 +97,20 @@
           <p>OkLab lightness, chroma and hue · WCAG 2.1 contrast</p>
         </div>
         <div id="specimens"></div>
+      </div>
+      <div id="taste-demo" hidden>
+        <section id="taste-card" aria-label="Studio Taste Card">
+          <div class="taste-heading">
+            <h2>@studio</h2>
+            <div id="taste-surface" role="group" aria-label="Taste Card surface">
+              <button id="taste-paper" value="light">Paper</button>
+              <button id="taste-obsidian" value="dark">Obsidian</button>
+            </div>
+            <span class="logo"><span class="mark"></span>Pour</span>
+          </div>
+          <div id="taste-palette" role="group" aria-label="Master OkLab palette"></div>
+          <div id="taste-stats"></div>
+        </section>
       </div>
       <noscript>Enable JavaScript to explore the interactive library.</noscript>
     </section>

@@ -62,6 +62,10 @@ pour board show studio</code></pre>
       <pre id="save-note"><code>pour note "Make each line earn its place." --board studio --section Typography --json</code></pre>
       <p>Use the item ID from the note or any picture on the board as its cover.</p>
       <pre id="choose-cover"><code>pour board cover studio "$ITEM_ID"</code></pre>
+      <h3 id="annotate">Remember why you saved a picture</h3>
+      <p>In Pour v1.1, give <code>pour annotate</code> the board slug, the picture’s ID from <code>pour board show studio</code> and a caption. A new caption replaces the previous one.</p>
+      <pre id="annotate-save"><code>pour annotate studio "$ITEM_ID" "Keep the narrow margin between the picture and its label."</code></pre>
+      <p>On a public board, anyone can search for these words and read them beneath the picture’s title and camera details. To remove the caption, run <code>pour annotate studio "$ITEM_ID" --clear</code>. Flow steps keep their own captions.</p>
       <h2 id="taxonomy">Organize tags and sections</h2>
       <p>A save can have several tags and one section. In v0.7, list them by the number of saves that use each name. Preview a rename before applying it.</p>
       <pre id="organize-studio"><code>pour tag list --board studio
@@ -107,6 +111,7 @@ pour board show prints --json</code></pre>
       <pre id="taste-card"><code>pour stats --out taste.png
 pour stats --board studio --out studio-taste.png</code></pre>
       <p>The first card covers all regular boards. The second covers just <code>studio</code>. Leave off <code>--out</code> to read the counts without writing a file.</p>
+      <p>Use <code>pour stats --public</code> to preview what visitors can see. The profile card at <code>/taste.png</code> covers public boards only. Each <code>/b/&lt;slug&gt;/taste.png</code> covers one public board. Private and unlisted boards, snapshots and storage totals stay out of both.</p>
       <h3 id="related">Find related boards</h3>
       <p>For a starting point on your next board, look for collections with similar palettes, tags and images. Add <code>--include-following</code> to include boards you’ve already synced.</p>
       <pre id="related-boards"><code>pour related studio --limit 4</code></pre>
@@ -126,6 +131,9 @@ pour watch pour-inbox --board studio</code></pre>
       <p><code>pour clip-url</code> screenshots a public HTTP or HTTPS page in an isolated browser. It needs Node.js 22 or later and local Chromium. Set <code>POUR_CHROMIUM</code> if Chromium is installed at a custom path. Use <code>--styleguide</code> to collect computed styles and <code>--flow SLUG</code> to add a screen to a flow.</p>
       <pre id="capture-url"><code>pour clip-url https://example.com --board studio --styleguide</code></pre>
       <p>If you moved the Pour executable away from its source tree, set <code>POUR_CAPTURE_ADAPTER</code> to the path of <code>engine/capture.mjs</code>.</p>
+      <h3 id="styleguide-sheet">Print a style guide</h3>
+      <p>Collect the board’s saved style guides in one 2400-pixel-wide PNG. The poster shows colors, type, corner radii and spacing. Add <code>--theme dark</code> for Obsidian.</p>
+      <pre id="guide-poster"><code>pour styleguide sheet studio --out guide.png</code></pre>
       <h3 id="crawl">Capture a sequence of pages</h3>
       <p>Use <code>pour crawl</code> to follow links on one site or set <code>--routes</code> to visit paths in a specific order. Each run saves a flow with page titles, URL captions and a shared style guide.</p>
       <pre id="crawl-site"><code>pour crawl https://example.org --board studio --flow first-visit --pages 3</code></pre>
@@ -166,18 +174,18 @@ pour backup verify library.pourbackup</code></pre>
       <pre id="serve-board"><code>pour board publish studio
 pour serve --port 4190</code></pre>
       <p>Open <code>http://127.0.0.1:4190/b/studio/</code> in a browser. The board’s social preview is at <code>/b/studio/og.png</code>. The node’s preview is at <code>/og.png</code>. Stop the server with Control-C.</p>
-      <p>On a mixed board, choose <strong>Images</strong>, <strong>Notes</strong> or <strong>Guides</strong>. Select a tag to narrow the results. The canvas and Grid share the same filters. Choose <strong>Clear</strong> or press <kbd>Escape</kbd> to see the whole board again.</p>
+      <p>Use <strong>Search board</strong> to find words in a title, caption, note, section or tag. Narrow the results to <strong>Images</strong>, <strong>Notes</strong> or <strong>Guides</strong>. The canvas and Grid share the same filters. Choose <strong>Clear</strong> or press <kbd>Escape</kbd> to see the whole board again.</p>
       <p>Open <strong>Palette</strong> to compare up to eight colors across the whole board. Click a hex code to copy it or choose <strong>Copy CSS variables</strong> for the full set. <strong>Filter board</strong> finds saves with that color. The <a href="#palette">palette command</a> runs in a local library containing the board.</p>
       <p>Switch from <strong>Specimen</strong> to <strong>Harmonies</strong>, pick a seed swatch and choose a scheme. Click a matching picture to open it or choose <strong>Copy pour harmony</strong> to run the same colors against your own library.</p>
-      <p>Choose <strong>Taste</strong> for the whole board’s mood and orientation breakdown. Copy the <a href="#taste">taste card command</a> to run it in a library containing that board. Scroll past the canvas to find <a href="/docs/protocol.html#related">other public boards by the same creator</a>.</p>
+      <p>Choose <strong>Taste</strong> for the whole board’s mood and orientation breakdown. Choose <strong>Open Taste Card PNG</strong> when available, or copy the <a href="#taste">Taste Card command</a> into a library containing that board. Scroll past the canvas to find <a href="/docs/protocol.html#related">other public boards by the same creator</a>.</p>
       <p>Choose <strong>Export</strong> → <strong>Links and commands</strong> to <a href="/docs/protocol.html#sharing">print a contact sheet</a>, open the moodboard at <code>/b/studio/sheet.png</code> or copy the <a href="/docs/protocol.html#oembed">oEmbed URL</a> for a site that accepts rich previews.</p>
       <p>Open a picture and press <kbd>←</kbd> or <kbd>→</kbd> to browse the filtered board. Click a swatch to copy its hex value, then choose <strong>Filter by color</strong> to find related saves. Open a style guide to see its type scale, corner radii and spacing.</p>
       <p>Choose <strong>Flows</strong>, then <strong>Present</strong> beside a flow title. Press <kbd>→</kbd> or <kbd>Space</kbd> to advance, <kbd>←</kbd> to go back and <kbd>Escape</kbd> to return to the strip. You can also <a href="/docs/protocol.html#embed">embed a board or flow</a> on another page.</p>
       <h2>Export a static site</h2>
       <p>Choose a new or empty directory. Upload its contents to the root of your own site, including the hidden <code>.well-known</code> folder. Run the export again whenever you want to publish changes.</p>
       <pre id="export-site"><code>pour export --static public-site --strip-exif</code></pre>
-      <p>Add <code>--with-sheets</code> to include a moodboard PNG for each public board.</p>
-      <p>This removes EXIF from exported JPEGs and hides camera details in board manifests. <a href="/docs/protocol.html#exif">Check other file formats for location data</a> before sharing.</p>
+      <p>Add <code>--with-sheets</code> to include a profile Taste Card and a moodboard and Taste Card for each public board.</p>
+      <p><code>--strip-exif</code> removes EXIF from exported JPEGs and hides camera details in board manifests. Captions remain public. <a href="/docs/protocol.html#exif">Check other file formats for location data</a> before sharing.</p>
       <p>The <a href="https://github.com/wlkr-si/pour/blob/main/docs/self-hosting.md">self-hosting guide</a> covers release installation, a Linux service, GitHub Pages and Cloudflare Pages.</p>
       <p>Once the files are live, <a href="/docs/protocol.html#verify-node">check the public node</a>. To keep a copy of another creator’s originals, <a href="/docs/protocol.html#mirror">mirror their node</a>.</p>
       <p>For an offline handoff, <a href="/docs/protocol.html#bundle">create a .pourpack file</a> instead.</p>

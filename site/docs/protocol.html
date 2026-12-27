@@ -38,6 +38,7 @@
         <dd>The public manifest without the ownership challenge. In v0.6 both files can include <code>bio</code>, <code>website</code> and an ordered list of public board slugs in <code>pinned_boards</code>.</dd>
         <dt><code>/boards/&lt;slug&gt;/board.json</code></dt>
         <dd>Each board lists images, notes, flows, tags, palette swatches, file hashes and attribution. If the node lists the slug in <code>design_boards</code>, a <code>design.md</code> file sits beside the board manifest.</dd>
+        <dd>In v1.1, <code>pour annotate</code> sets an item’s optional <code>caption</code>. Treat it as plain text. A public board exposes the caption in JSON, search and the picture viewer. Use <code>pour annotate studio "$ITEM_ID" --clear</code> to remove it before publishing.</dd>
         <dt><code>/blobs/&lt;sha256&gt;</code></dt>
         <dd>The published file. Its address is the SHA-256 digest of its bytes. PNG previews use the same address under <code>/thumbs/</code>. The optional <code>thumb_sha256</code> field in a board item gives the digest of the preview itself.</dd>
         <dt><code>/b/&lt;slug&gt;/</code></dt>
@@ -46,6 +47,8 @@
         <dd>1200 × 630 PNG social preview cards for the node and for a public board. The pages reference their cards in Open Graph metadata.</dd>
         <dt><code>/b/&lt;slug&gt;/sheet.png</code></dt>
         <dd>A full moodboard poster. The manifest sets <code>sheets</code> to <code>true</code> on live nodes and static exports made with <code>--with-sheets</code>.</dd>
+        <dt id="taste-cards"><code>/taste.png</code> and <code>/b/&lt;slug&gt;/taste.png</code></dt>
+        <dd>1600 × 900 Taste Cards for the profile and one public board. Request them only when <code>sheets</code> is <code>true</code> and the manifest lists at least one board. Use a listed slug for a board card.</dd>
         <dt><code>/feed.xml</code></dt>
         <dd>An Atom feed of public boards and up to 50 of their latest saves. Subscribe to the node’s feed URL from any Atom reader.</dd>
       </dl>
@@ -58,6 +61,7 @@
       <p><a href="/docs/#snapshots">Board snapshots</a>, <a href="/docs/agents.html#history">activity history</a> and <a href="/docs/agents.html#pack">multi-board packs</a> stay in the local library. Restoring a public board changes what a live node serves. Export and upload a static site again to update it.</p>
       <h2 id="related">Taste and related boards</h2>
       <p>On a public board, <strong>Palette</strong> → <strong>Taste</strong> reads the full <code>board.json</code> in the browser. Each save with a valid first swatch contributes to one mood. Dimensions give the orientation. The viewer counts tags, source hostnames and any published camera models.</p>
+      <p>The node builds <a href="#taste-cards">Taste Cards</a> from published boards only. The profile combines all public boards. A board card uses that board alone. Neither includes private or unlisted boards, snapshot history or storage totals. Preview the same selection with <code>pour stats --public</code>.</p>
       <p>Below the canvas, the viewer compares public boards listed in <code>/.well-known/pour.json</code> by OkLab palette and shared tags. It shows up to four other boards on that node. Embeds and printouts omit this strip.</p>
       <p>In a local library, <code>pour related</code> also compares visual fingerprints. Add <code>--include-following</code> to search cached boards from other nodes. Rune’s <a href="/docs/#taste">Taste studio</a> covers the library. Use <code>--board</code> to make a card for a single board.</p>
       <pre id="local-taste"><code>pour related studio --include-following
@@ -67,7 +71,7 @@ pour stats --board studio --out taste-card.png</code></pre>
       <p>In Rune’s <a href="/docs/#cluster">Cluster studio</a>, group saves by color or visual similarity. The preview stays local. Applying groups writes each assigned name to the item’s <code>section</code> field.</p>
       <pre id="preview-sections"><code>pour cluster studio --by color
 pour cluster studio --by visual --apply-sections --dry-run</code></pre>
-      <p>Remove <code>--dry-run</code> to apply the second command. On a public board, the live node serves the updated sections immediately. For a static site, export and upload it again. Taste cards stay local unless you share them.</p>
+      <p>Remove <code>--dry-run</code> to apply the second command. On a public board, the live node serves the updated sections immediately. For a static site, export and upload it again.</p>
       <h2 id="exif">Camera details and location privacy</h2>
       <p>Pour v0.5 reads JPEG and PNG EXIF locally in Blood. The optional <code>exif</code> object on a save can include <code>make</code>, <code>model</code>, <code>lens</code>, <code>focal_mm</code>, <code>aperture</code>, <code>iso</code> and <code>taken_at</code>. Clients should skip missing fields. The reader ignores GPS coordinates.</p>
       <p><strong>Original files can still contain GPS data.</strong> The live node serves originals, as does a default static export. To remove camera details from exported manifests and strip EXIF and GPS metadata from JPEG copies, use a new directory.</p>
@@ -79,7 +83,9 @@ pour cluster studio --by visual --apply-sections --dry-run</code></pre>
       <p>Choose <strong>Export</strong> on the node or board to see its social card when one is available. Choose <strong>Links and commands</strong> to copy a URL or subscribe to the feed. On a board, copy the contact sheet command and run it in a library with that board.</p>
       <pre id="share-poster"><code>pour sheet studio --out poster.png
 pour flow sheet studio first-visit --out flow.png</code></pre>
-      <p>The first command renders the whole board. The second turns one flow into a numbered <a href="/docs/#storyboard">storyboard</a>. Both write local PNGs and leave the public preview unchanged.</p>
+      <p>The first command renders the whole board. The second turns one flow into a numbered <a href="/docs/#storyboard">storyboard</a>. On boards with saved style guides, <strong>Links and commands</strong> also offers a <a href="/docs/#styleguide-sheet">style guide poster</a>.</p>
+      <pre id="share-styleguide"><code>pour styleguide sheet studio --out guide.png</code></pre>
+      <p>These commands write local PNGs and leave the public previews unchanged.</p>
       <h2 id="embed">Embed a board or flow</h2>
       <p>Open the board on its public host. Choose <strong>Export</strong> → <strong>Embed HTML</strong>. If the board has flows, choose the whole board or a single flow under <strong>View</strong>. Copy the iframe into your page.</p>
       <pre id="embed-board"><code>&lt;iframe src="https://art.example/b/studio/?embed=1" width="100%" height="640" style="border:1px solid #d9d6cf;border-radius:10px" loading="lazy"&gt;&lt;/iframe&gt;</code></pre>

@@ -15,6 +15,7 @@ const colorGroups = new Map()
 const filters = {section:"", kind:"", tag:""}
 const itemKind = item => item.styleguide ? "styleguide" : item.kind || "save"
 const itemTags = item => Array.isArray(item.tags) ? item.tags.filter(tag => typeof tag === "string" && tag.trim()) : []
+const itemKeywords = item => [item.section, item.note, item.caption, ...itemTags(item)].join(" ")
 function command(reference, into = "") {
   const local = !handle && reference.startsWith(location.origin + "/b/") && /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)?$/.test(reference.slice(location.origin.length + 3))
   if (!local && !/^@[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+){0,2}$/.test(reference)) return notice("Invalid Pour reference")
@@ -464,6 +465,19 @@ function colorBand(samples) {
   }
   return band
 }
+function sheetLink(path, label, key) {
+  const anchor = link(path, label, "sheet-link")
+  anchor.dataset.key = key
+  anchor.target = "_blank"
+  anchor.rel = "noopener noreferrer"
+  return anchor
+}
+function hasPublicSheets(board) {
+  return manifest.sheets === true && nodeBoards.includes(board.slug) && (!board.visibility || board.visibility === "public")
+}
+function tasteLink(board, key) {
+  return sheetLink(boardLink(board) + "taste.png", "Open Taste Card PNG", key)
+}
 function tastePanel(board, samples) {
   const moods = new Map(["Warm", "Cool", "Dark", "Light", "Vivid", "Muted"].map(name => [name, 0]))
   const tags = new Map(), cameras = new Map(), sources = new Map()
@@ -529,6 +543,7 @@ function tastePanel(board, samples) {
     const command = "pour stats --board " + slug + " --out taste-card.png"
     const line = el("div", "palette-actions palette-command")
     line.append(el("code", "", command), copyButton("Copy pour stats", command, "", "copy-stats-command"))
+    if (hasPublicSheets(board)) line.prepend(tasteLink(board, "palette-taste-png"))
     panel.append(line)
   }
   return panel
@@ -659,6 +674,8 @@ async function inspect(board, item, step, trigger) {
   if (step) aside.append(el("p", "", [step.caption, step.interaction].filter(Boolean).join(" · ")))
   const camera = item.exif && cameraLine(item.exif)
   if (camera) aside.append(el("p", "meta camera", camera))
+  const caption = trimmed(item.caption)
+  if (caption && itemKind(item) === "save") aside.append(el("p", "rationale", caption))
   const tags = itemTags(item)
   if (tags.length) aside.append(el("p", "muted", tags.join(" · ")))
   const {palette, filter} = inspectorColors(item)
@@ -887,12 +904,16 @@ flowToggle.setAttribute("aria-controls", "flows")
 flowToggle.setAttribute("aria-expanded", "false")
 const mood = moodSelector(render)
 $("count").after(flowToggle, mood)
+const search = el("input")
+let keywords = []
 const clear = action("Clear", resetFilters, "", "clear-filters")
 clear.setAttribute("aria-keyshortcuts", "Escape")
 function hasFilters() {
-  return activeColor || mood.value || filters.section || filters.tag || filters.kind
+  return keywords.length || activeColor || mood.value || filters.section || filters.tag || filters.kind
 }
 function clearSelection(color = "") {
+  keywords = []
+  search.value = ""
   filters.section = filters.tag = filters.kind = mood.value = ""
   activeColor = color
 }
@@ -914,6 +935,15 @@ function filterColor(hex, item) {
   $("hues").querySelector('[aria-pressed="true"]')?.focus({preventScroll:true})
 }
 function setupFilters(board) {
+  search.id = search.dataset.key = "board-search"
+  search.type = "search"
+  search.placeholder = "Search board"
+  search.setAttribute("aria-label", search.placeholder)
+  search.oninput = () => {
+    keywords = search.value.toLowerCase().match(/\S+/g) || []
+    render()
+  }
+  $("summary").prepend(search)
   const sections = new Set(), kinds = new Set(), tags = new Map()
   for (const item of board.items) {
     if (typeof item.section === "string" && item.section.trim()) sections.add(item.section)
@@ -964,6 +994,10 @@ function setupFilters(board) {
 function included(item) {
   if (filters.section && item.section !== filters.section || filters.kind && itemKind(item) !== filters.kind ||
       filters.tag && !itemTags(item).includes(filters.tag) || !matchesMood(item.palette, mood.value)) return false
+  if (keywords.length) {
+    const text = [item.title, itemKeywords(item)].join(" ").toLowerCase()
+    if (!keywords.every(word => text.includes(word))) return false
+  }
   if (!activeColor) return true
   const palette = paletteFor(item)
   const group = colorGroups.get(activeColor)
@@ -1129,6 +1163,9 @@ function feedExports(board) {
       fields.push(["oembed", "oEmbed URL", endpoint.href])
     }
     fields.push(["sheet-command", "Moodboard PNG", "pour sheet " + word(board.slug) + " --out poster.png"])
+    if (board.items.some(item => item.kind === "styleguide")) {
+      fields.push(["styleguide-sheet-command", "Style guide PNG", "pour styleguide sheet " + word(board.slug) + " --out guide.png"])
+    }
     for (const flow of board.flows || []) {
       if (!/^[a-z0-9_-]+$/.test(flow.slug) || !flow.steps?.length) continue
       fields.push(["flow-sheet-" + flow.slug, "Storyboard · " + (flow.title || flow.slug),
@@ -1153,12 +1190,9 @@ function feedExports(board) {
     row.append(label, field, button)
     return row
   }))
-  if (board && manifest.sheets === true) {
-    const sheet = link(boardLink(board) + "sheet.png", "Open moodboard PNG", "sheet-link")
-    sheet.dataset.key = "open-sheet"
-    sheet.target = "_blank"
-    sheet.rel = "noopener noreferrer"
-    $("export-feed").prepend(sheet)
+  if (board && hasPublicSheets(board)) {
+    $("export-feed").prepend(sheetLink(boardLink(board) + "sheet.png", "Open moodboard PNG", "open-sheet"),
+      tasteLink(board, "export-taste-png"))
   }
   if (board && slug) {
     $("export-feed").prepend(action("Print contact sheet", () => {
@@ -1312,6 +1346,7 @@ async function loadNode() {
   if (!slug) {
     const website = profileWebsite(manifest.website)
     if (website) text.append(website)
+    if (manifest.sheets === true && boards.length) text.append(sheetLink("/taste.png", "Taste Card PNG", "profile-taste-png"))
   }
   if (results.length !== boards.length) text.append(el("p", "muted", "Some boards couldn’t be loaded."))
   const controls = el("div", "actions")
@@ -1365,7 +1400,7 @@ if (!embedded) quickJump(add => {
   for (const board of boards) {
     for (const item of board.items) {
       add(slug ? "Save" : board.title, item.title || item.id, "save-" + board.slug + "-" + item.id,
-        () => inspect(board, item), [item.section, item.note, ...itemTags(item)].join(" "))
+        () => inspect(board, item), itemKeywords(item))
     }
   }
 })
