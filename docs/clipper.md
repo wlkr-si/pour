@@ -18,6 +18,8 @@ Keep the token private. Pour Clipper stores it on this device and sends it only 
 
 On macOS, use Option for Alt. If your browser leaves a shortcut unassigned, set it at `chrome://extensions/shortcuts`.
 
+The popup shows up to six colors from the visible page and its primary font. Select a swatch to copy its hex code. The preview is available on web pages the browser lets Pour inspect.
+
 - **Pick element / region.** Hover to see the size of an element. Click to save its visible bounds, or drag to draw a region. Press Escape to cancel.
 - **Capture full page.** Save the page from the top as one PNG. Pour covers up to eight viewports and fewer on very large displays to stay under 40 million pixels. It hides fixed and sticky headers from later slices, then returns you to your starting scroll position.
 - **Save a quote.** Highlight text, right-click it, and choose **Save selection as Pour quote**.
@@ -25,6 +27,8 @@ On macOS, use Option for Alt. If your browser leaves a shortcut unassigned, set 
 - **Extract style guide.** Save a page’s visible colors, fonts, type sizes, radii, shadows and spacing.
 
 Use **Tags** (comma-separated) and **Section** to organize clips and quotes. Pour remembers both fields separately for the last 50 hostnames with saved values. Right-click saves use the values from the popup for that hostname. Clear the fields to remove the remembered values. Tag and section names cannot start with `--`.
+
+Use **Rationale (optional)** to add a caption to a screenshot, region or selected harvested assets. The field clears when the clip is saved or queued and starts empty each time you open the popup. A rationale can use up to 2,048 UTF-8 bytes and cannot start with `--`.
 
 ## Record a flow
 

@@ -1,3 +1,5 @@
+importScripts("styleguide.js")
+
 const store = chrome.storage.local
 const session = chrome.storage.session
 const queueLimit = 8
@@ -178,6 +180,31 @@ function meta(tab, board, metadata) {
   return {board, title:tab.title || "Untitled", source_url:tab.url || "", ...metadata}
 }
 
+function clipCaption(rationale, tab) {
+  if (rationale === undefined) return ""
+  const caption = rationale.text.trim()
+  if (caption.startsWith("--")) throw new Error("Rationale can’t start with --.")
+  if (new TextEncoder().encode(caption).length > 2048) throw new Error("Keep the rationale within 2,048 bytes.")
+  if (rationale.tabId !== tab.id || rationale.url !== tab.url) throw new Error("The page changed. Reopen Pour to add a rationale.")
+  return caption
+}
+
+async function pageStyles(tab, preview = false) {
+  const [{result}] = await chrome.scripting.executeScript({target:{tabId:tab.id}, func:extractStyles, args:[preview]})
+  return result
+}
+
+async function pagePreview() {
+  try {
+    const tab = await currentTab()
+    const styles = await pageStyles(tab, true)
+    await ensureActive(tab)
+    return styles
+  } catch {
+    return null
+  }
+}
+
 function base64(bytes) {
   let encoded = ""
   for (let offset = 0; offset < bytes.length; offset += 24576) {
@@ -210,11 +237,11 @@ async function cancelPicker() {
   await pageAction(picker.page, "picker-close").catch(() => {})
 }
 
-async function openPicker(tab, board, port, metadata) {
+async function openPicker(tab, board, port, metadata, caption) {
   await cancelPicker()
   const page = await pageScript(tab)
   const font = await fetch(chrome.runtime.getURL("fonts/geist-mono-400.woff2"))
-  const picker = {page, tab, board, port, metadata, id:crypto.randomUUID()}
+  const picker = {page, tab, board, port, metadata, caption, id:crypto.randomUUID()}
   await session.set({picker})
   try {
     await pageAction(page, "picker-open", {id:picker.id, font:base64(new Uint8Array(await font.arrayBuffer()))})
@@ -318,13 +345,15 @@ async function clipImage(src, payload, destination) {
 async function saveImages(message, board, destination) {
   const {images, tab} = message
   if (!Array.isArray(images) || !images.length || images.length > 30) throw new Error("Choose up to 30 images.")
+  const caption = clipCaption(message.rationale, tab)
+  if (caption) await ensureActive(tab)
   const metadata = await siteMetadata(tab.url, message.metadata, message.metadata !== undefined)
   const saved = [], queued = []
   let failure = ""
   for (const [index, image] of images.entries()) {
     chrome.runtime.sendMessage({type:"harvest-progress", current:index + 1, total:images.length}).catch(() => {})
     try {
-      const result = await clipImage(image.src, {...meta(tab, board, metadata), title:image.label || tab.title || "Untitled"}, destination)
+      const result = await clipImage(image.src, {...meta(tab, board, metadata), caption, title:image.label || tab.title || "Untitled"}, destination)
       if (result.queued) queued.push(index)
       else saved.push(index)
     } catch (error) {
@@ -389,18 +418,19 @@ async function run(message, picker) {
   }
 
   const tab = picker?.tab || message.invokedTab || await currentTab()
+  const caption = picker?.caption ?? clipCaption(message.rationale, tab)
   const metadata = picker?.metadata ?? await siteMetadata(tab.url, message.metadata, message.metadata !== undefined)
-  if (type === "pick") return openPicker(tab, board, destination.port, metadata)
+  if (type === "pick") return openPicker(tab, board, destination.port, metadata, caption)
   await cancelPicker()
   if (type === "guide") {
-    const [{result:styleguide}] = await chrome.scripting.executeScript({target:{tabId:tab.id}, files:["styleguide.js"]})
+    const styleguide = await pageStyles(tab)
     if (!styleguide) throw new Error("This page cannot be inspected.")
     await api("styleguide", {...meta(tab, board, metadata), styleguide}, destination)
     return "Style guide saved to " + board + "."
   }
   if (!["screen", "step", "full-page", "picker-result"].includes(type)) throw new Error("Unknown capture action.")
   const target = picker?.board || (step ? flow.board : board)
-  const payload = meta(tab, target, metadata)
+  const payload = {...meta(tab, target, metadata), caption}
   let extent = ""
   if (picker) payload.data_url = await crop(picker, message.rect, message.viewport)
   else if (type === "full-page") {
@@ -468,13 +498,14 @@ async function harvestPage(kind) {
   const result = await pageAction(await pageScript(tab), "harvest-scan", {kind})
   if (result.tab.url !== tab.url) throw new Error("The tab changed. Harvest again.")
   await ensureActive(tab)
-  return result
+  return {...result, tab:{...result.tab, id:tab.id, windowId:tab.windowId}}
 }
 
 async function popupAction(message) {
   try {
     switch (message.type) {
       case "boards": return boards()
+      case "page-preview": return {result:await pagePreview()}
       case "harvest-scan": return {result:await harvestPage(message.kind)}
       case "site-metadata": return {result:await siteMetadata(message.url, message.metadata, message.metadata !== undefined)}
       case "edit-step":

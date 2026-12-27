@@ -37,6 +37,21 @@ form, fieldset, section, #recording { display: grid; gap: 8px; min-width: 0 }
 fieldset, #settings { margin-top: 16px }
 #settings:not([hidden]) + fieldset { display: none }
 section { padding-top: 16px }
+#page-preview { gap: 4px }
+#page-swatches { display: flex }
+#page-swatches:empty, #page-preview .row:has(#page-font:empty):has(#palette-feedback:empty) { display: none }
+#page-swatches button {
+  flex: 1;
+  min-height: 36px;
+  padding: 0;
+  border-radius: 0;
+  background: var(--swatch);
+}
+#page-swatches button:focus-visible { z-index: 1; outline-offset: 1px }
+#page-font, #palette-feedback { color: var(--text-secondary); font-size: 12px; line-height: 16px }
+#page-font { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#palette-feedback { flex: none }
+#palette-feedback code { font: 400 12px/16px "Geist Mono", ui-monospace, monospace }
 label, #summary, #count, #queue-count, #message, input::placeholder { color: var(--text-secondary); overflow-wrap: anywhere }
 label, #count, #queue-count { font-size: 12px; line-height: 16px }
 label input { margin-top: 4px }
@@ -76,7 +91,7 @@ button.primary:disabled { background: var(--control-hover) }
 .capture-options button { padding-inline: 4px }
 .field-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 8px 12px }
 #clip-metadata input, .flow-step input { margin-top: 0 }
-#metadata-error { color: var(--danger); font-size: 12px }
+#metadata-error, #rationale-error { color: var(--danger); font-size: 12px }
 #offline-queue { margin-top: 12px; border-top: 1px solid var(--line-hairline) }
 #harvest-results { display: grid; gap: 8px }
 #harvest-modes { gap: 0; border-bottom: 1px solid var(--line-hairline) }
@@ -110,7 +125,7 @@ button.primary:disabled { background: var(--control-hover) }
 }
 .image-choice span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 #harvest-status { color: var(--text-secondary); overflow-wrap: anywhere }
-#harvest-status:empty, #metadata-error:empty, #harvest-images:empty { display: none }
+#harvest-status:empty, #metadata-error:empty, #rationale-error:empty, #harvest-images:empty { display: none }
 #flow-steps {
   display: grid;
   gap: 12px;
@@ -121,14 +136,14 @@ button.primary:disabled { background: var(--control-hover) }
 .flow-step { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--line-hairline) }
 .flow-step h3 { margin: 0; font-size: 14px; font-weight: 500 }
 .flow-step .row button { width: auto; min-height: 32px; color: var(--text-secondary) }
-.step-caption { grid-column: 1 / -1 }
+.wide-field { grid-column: 1 / -1 }
 #message:not(:empty) { margin-top: 12px }
 kbd { font: 400 12px/16px "Geist Mono", ui-monospace, monospace }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px }
 ::selection { background: var(--selection-fill); color: var(--selection-text) }
 
 @media (pointer: coarse) {
-  input, select, button, .flow-step .row button { min-height: 44px }
+  input, select, button, .flow-step .row button, #page-swatches button { min-height: 44px }
 }
 
 @media (prefers-reduced-motion: reduce) {

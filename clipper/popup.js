@@ -2,7 +2,7 @@ const $ = id => document.getElementById(id)
 const store = chrome.storage.local
 let usable = false
 let working = false
-let metadataUrl, harvestedTab, savingImages = false
+let sourceTab, harvestedTab, savingImages = false
 let harvestKind = "images"
 const stepFields = [
   ["screen_name", "Screen name", 120],
@@ -24,8 +24,42 @@ async function send(type, fields) {
   if (reply.error) throw Object.assign(new Error(reply.error), {code:reply.code})
   return reply.result
 }
+async function loadPreview() {
+  const preview = await send("page-preview")
+  if (!preview) return
+  const {colors, fonts} = preview
+  const family = fonts[0]?.match(/^"([^"]*)"|^'([^']*)'|^([^,]+)/)
+  const font = (family?.[1] ?? family?.[2] ?? family?.[3] ?? "").trim()
+  $("page-font").textContent = font
+  $("page-font").title = font
+  const feedback = $("palette-feedback")
+  let copiedTimer
+  const swatches = colors.filter(hex => /^#[0-9a-f]{6}$/.test(hex)).map(hex => {
+    const swatch = document.createElement("button")
+    swatch.type = "button"
+    swatch.id = "swatch-" + hex.slice(1)
+    swatch.title = hex
+    swatch.setAttribute("aria-label", "Copy " + hex)
+    swatch.style.setProperty("--swatch", hex)
+    swatch.onclick = async () => {
+      clearTimeout(copiedTimer)
+      try {
+        await navigator.clipboard.writeText(hex)
+        const code = document.createElement("code")
+        code.textContent = hex
+        feedback.replaceChildren("Copied ", code)
+      } catch {
+        feedback.textContent = "Couldn’t copy " + hex
+      }
+      copiedTimer = setTimeout(() => feedback.replaceChildren(), 1800)
+    }
+    return swatch
+  })
+  $("page-swatches").replaceChildren(...swatches)
+  $("page-preview").hidden = !font && !swatches.length
+}
 function metadata() {
-  if (!metadataUrl) return undefined
+  if (!sourceTab) return undefined
   return {tags:$("tags").value, section:$("section").value}
 }
 function validMetadata() {
@@ -36,20 +70,34 @@ function validMetadata() {
   $("metadata-error").textContent = invalidTags || invalidSection ? "Tags and section can’t start with --." : ""
   return !invalidTags && !invalidSection
 }
+function validRationale() {
+  const text = $("rationale").value.trim()
+  let error = ""
+  if (text.startsWith("--")) error = "Rationale can’t start with --."
+  else if (new TextEncoder().encode(text).length > 2048) error = "Keep the rationale within 2,048 bytes."
+  $("rationale").setAttribute("aria-invalid", Boolean(error))
+  $("rationale-error").textContent = error
+  return !error
+}
+function rationale() {
+  const text = $("rationale").value.trim()
+  if (text) return {text, tabId:sourceTab.id, url:sourceTab.url}
+}
 async function loadMetadata() {
   const [tab] = await chrome.tabs.query({active:true, lastFocusedWindow:true})
   if (!/^https?:\/\//i.test(tab?.url || "")) return
   const {tags, section} = await send("site-metadata", {url:tab.url})
   $("tags").value = tags.join(", ")
   $("section").value = section
-  metadataUrl = tab.url
+  sourceTab = tab
   $("clip-metadata").hidden = false
 }
 for (const id of ["tags", "section"]) {
   $(id).oninput = () => {
-    if (validMetadata()) send("site-metadata", {url:metadataUrl, metadata:metadata()}).catch(error => status(error.message))
+    if (validMetadata()) send("site-metadata", {url:sourceTab.url, metadata:metadata()}).catch(error => status(error.message))
   }
 }
+$("rationale").oninput = validRationale
 function primaryCapture() {
   const selected = !$("save-selected").disabled
   const recording = !$("recording").hidden
@@ -80,7 +128,7 @@ function stepRow(slug, key, index) {
   for (const [field, name, limit] of stepFields) {
     const label = document.createElement("label")
     label.textContent = name
-    if (field === "caption") label.className = "step-caption"
+    if (field === "caption") label.className = "wide-field"
     const input = document.createElement("input")
     input.id = "flow-step-" + (index + 1) + "-" + field
     input.name = field
@@ -277,19 +325,20 @@ chrome.runtime.onMessage.addListener(message => {
 })
 $("save-selected").onclick = async () => {
   const selected = imageChoices.filter(({choice}) => choice.checked)
-  if (!selected.length || !validMetadata()) return
+  if (!selected.length || !validMetadata() || !validRationale()) return
   savingImages = true
   $("tools").disabled = $("connection").disabled = true
   harvestStatus("Saving " + selected.length + "…")
   try {
     const {saved, queued, message} = await send("harvest-save", {
-      tab:harvestedTab, images:selected.map(({image}) => image), metadata:metadata()
+      tab:harvestedTab, images:selected.map(({image}) => image), metadata:metadata(), rationale:rationale()
     })
     const completed = new Set([...saved, ...queued].map(index => selected[index]))
     for (const {label} of completed) label.remove()
     imageChoices = imageChoices.filter(choice => !completed.has(choice))
     updateHarvest()
     harvestStatus(message)
+    if (completed.size) $("rationale").value = ""
     await store.remove("lastMessage")
   } catch (error) {
     harvestStatus(error.message)
@@ -303,9 +352,14 @@ $("save-selected").onclick = async () => {
 }
 async function capture(type, fields = {}) {
   if (working) return
-  if (["screen", "step", "pick", "full-page", "guide"].includes(type)) {
+  const clips = ["screen", "step", "pick", "full-page"].includes(type)
+  if (clips || type === "guide") {
     if (!validMetadata()) return
     fields.metadata = metadata()
+  }
+  if (clips) {
+    if (!validRationale()) return
+    fields.rationale = rationale()
   }
   working = true
   await queueState()
@@ -313,6 +367,7 @@ async function capture(type, fields = {}) {
   status("Working…")
   try {
     const message = await send(type, fields)
+    if (clips) $("rationale").value = ""
     if (type === "pick") window.close()
     if (type === "step" || type === "discard" || type === "finish") {
       $("screen-name").value = $("caption").value = ""
@@ -353,3 +408,4 @@ chrome.commands.getAll().then(commands => {
 })
 load()
 loadMetadata().catch(error => status(error.message))
+loadPreview().catch(() => {})

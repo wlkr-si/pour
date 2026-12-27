@@ -11,6 +11,13 @@
     <h1><img alt="" src="icons/pour.svg" width="10" height="14">Pour</h1>
     <button id="connection" aria-controls="settings" aria-expanded="false">Connecting…</button>
   </header>
+  <section id="page-preview" aria-label="Page palette and typography" hidden>
+    <div id="page-swatches" role="group" aria-label="Page colors"></div>
+    <div class="row">
+      <p id="page-font" aria-label="Primary font"></p>
+      <p id="palette-feedback" role="status"></p>
+    </div>
+  </section>
   <form id="settings" hidden>
     <label>Local port<input type="number" id="port" min="1" max="65535" required value="4190"></label>
     <label>Token from $POUR_HOME/clipper.token<input id="token" type="password" autocomplete="off" placeholder="Paste your token"></label>
@@ -22,8 +29,10 @@
     <div id="clip-metadata" class="field-grid" hidden>
       <label>Tags<input id="tags" placeholder="Comma-separated" maxlength="240" autocomplete="off" aria-describedby="metadata-error"></label>
       <label>Section<input id="section" maxlength="120" autocomplete="off" aria-describedby="metadata-error"></label>
+      <label class="wide-field">Rationale (optional)<input id="rationale" maxlength="2048" autocomplete="off" aria-describedby="rationale-error"></label>
     </div>
     <p id="metadata-error" role="status"></p>
+    <p id="rationale-error" role="status"></p>
     <button id="screen" class="primary">Clip visible screenshot</button>
     <div class="row capture-options">
       <button id="pick">Pick element / region</button>

@@ -1,5 +1,6 @@
-(() => {
-  const values = Object.fromEntries(["colors", "fonts", "type_scale", "radii", "shadows", "spacing"].map(name => [name, new Map()]))
+function extractStyles(preview) {
+  const groups = preview ? ["colors", "fonts"] : ["colors", "fonts", "type_scale", "radii", "shadows", "spacing"]
+  const values = Object.fromEntries(groups.map(name => [name, new Map()]))
   function count(group, value) {
     if (!value || value === "none" || value === "normal" || value === "0px") return
     const map = values[group]
@@ -13,15 +14,17 @@
   }
   const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_ELEMENT)
   let element = walker.currentNode
-  for (let index = 0; element && index < 15000; index++, element = walker.nextNode()) {
+  const limit = preview ? 2000 : 15000
+  for (let index = 0; element && index < limit; index++, element = walker.nextNode()) {
     const rect = element.getBoundingClientRect()
     if (!rect.width || !rect.height || rect.bottom <= 0 || rect.top >= innerHeight || rect.right <= 0 || rect.left >= innerWidth) continue
     const style = getComputedStyle(element)
     if (style.visibility !== "visible" || style.opacity === "0" || style.display === "none") continue
     count("fonts", style.fontFamily)
-    count("type_scale", style.fontSize)
     color(style.color)
     color(style.backgroundColor)
+    if (preview) continue
+    count("type_scale", style.fontSize)
     count("radii", style.borderRadius)
     count("shadows", style.boxShadow)
     for (const key of ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "marginTop", "marginRight", "marginBottom", "marginLeft", "rowGap", "columnGap"]) {
@@ -29,6 +32,6 @@
     }
   }
   return Object.fromEntries(Object.entries(values).map(([name, counts]) => [
-    name, [...counts].sort((a,b) => b[1] - a[1]).slice(0, 32).map(([value]) => value)
+    name, [...counts].sort((a,b) => b[1] - a[1]).slice(0, preview ? (name === "colors" ? 6 : 1) : 32).map(([value]) => value)
   ]))
-})()
+}
