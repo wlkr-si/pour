@@ -139,7 +139,7 @@
     <section id="migration" aria-labelledby="migration-title">
       <div>
         <h2 id="migration-title">Bring your library</h2>
-        <p>Use an existing board for Eagle, bookmarks and folders. The Obsidian export includes private boards and their original files.</p>
+        <p>Bring in collections or turn design tokens into a style guide. Use an existing board for Eagle, bookmarks and folders. The Obsidian export includes private boards and their original files.</p>
         <a href="/docs/#import">Import and export guide →</a>
       </div>
       <dl>
@@ -149,6 +149,8 @@
         <div><dt>Atom / RSS</dt><dd id="import-feed"><code>pour import --from feed feed.xml --board reading</code></dd></div>
         <div><dt>Bookmarks</dt><dd id="import-bookmarks"><code>pour import --from bookmarks bookmarks.html --board links</code></dd></div>
         <div><dt>Local folder</dt><dd id="import-folder"><code>pour import --from folder ./references --board studio</code></dd></div>
+        <div><dt>CSS / Tailwind v4</dt><dd id="import-css"><code>pour import --css tokens.css --board system</code></dd></div>
+        <div><dt>W3C DTCG tokens</dt><dd id="import-tokens"><code>pour import --tokens tokens.json --board system</code></dd></div>
         <div><dt>Export to Markdown</dt><dd id="export-markdown"><code>pour export --markdown ./vault</code></dd></div>
       </dl>
     </section>
@@ -168,7 +170,7 @@
     <section class="features">
       <div><h2>Check a palette.</h2><p>Find readable text colors in a WCAG contrast matrix. Machado simulations show which swatches look alike with different types of color vision deficiency.</p><a href="/docs/#contrast">Explore palettes →</a></div>
       <div><h2>Share a board.</h2><p>Send a board and its flows as a single offline HTML file. For print, Pour builds PDF lookbooks in pure Blood.</p><a href="/docs/protocol.html#bundle">Share offline →</a></div>
-      <div><h2>Build from it.</h2><p>Pour v1.7 includes 61 MCP tools and 17 Psychoscript recipes. Turn a board into design tokens or an accessibility report.</p><a href="/docs/agents.html">Connect an agent →</a></div>
+      <div><h2>Build from it.</h2><p>Pour v1.10 includes 67 MCP tools and 17 Psychoscript recipes. Turn a board into design tokens or an accessibility report.</p><a href="/docs/agents.html">Connect an agent →</a></div>
     </section>
     <dialog id="inspector" aria-labelledby="title">
       <button aria-label="Close preview" id="close">×</button>

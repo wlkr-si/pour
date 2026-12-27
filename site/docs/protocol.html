@@ -120,7 +120,12 @@ pour palette-diff studio @mono/print</code></pre>
       <pre id="local-contrast"><code>pour contrast studio --out contrast.png</code></pre>
       <p>The <a href="/docs/agents.html#contrast"><code>contrast_matrix</code></a> MCP tool runs in the local library.</p>
       <h3 id="local-reports">Inspect a library or image locally</h3>
-      <p>Pour v1.9 includes <a href="/docs/agents.html#mcp">65 MCP tools</a>. <a href="/docs/agents.html#facets"><code>library_facets</code></a> reads the local library or a board. <a href="/docs/agents.html#sample"><code>sample_image</code></a> reads a local image file. Run <code>pour facets [board]</code> or <code>pour sample &lt;file&gt; [--count N]</code> for the same reports from the command line.</p>
+      <p><a href="/docs/agents.html#facets"><code>library_facets</code></a> reads the local library or a board. <a href="/docs/agents.html#sample"><code>sample_image</code></a> reads a local image file. Run <code>pour facets [board]</code> or <code>pour sample &lt;file&gt; [--count N]</code> for the same reports from the command line.</p>
+      <h3 id="design-tokens">Import tokens before publishing</h3>
+      <p>Use a local library to <a href="/docs/#design-tokens">import a style guide</a> from CSS, Tailwind v4 or W3C DTCG JSON. Preview with <code>--dry-run</code>, then remove it to save. If the board is already public, the new style guide can go live as soon as you save it.</p>
+      <pre id="local-css-import"><code>pour import --css tokens.css --board system --dry-run</code></pre>
+      <pre id="local-dtcg-import"><code>pour import --tokens tokens.json --board system --dry-run</code></pre>
+      <p>Pour v1.10 includes <a href="/docs/agents.html#mcp">67 MCP tools</a>. <a href="/docs/agents.html#design-tokens"><code>import_css_styleguide</code> and <code>import_dtcg_tokens</code></a> run in the local library over stdio.</p>
       <h2 id="embed">Embed a board or flow</h2>
       <p>Open the board on its public host. Choose <strong>Export</strong> → <strong>Embed HTML</strong>. If the board has flows, choose the whole board or a single flow under <strong>View</strong>. Copy the iframe into your page.</p>
       <pre id="embed-board"><code>&lt;iframe src="https://art.example/b/studio/?embed=1" width="100%" height="640" style="border:1px solid #d9d6cf;border-radius:10px" loading="lazy"&gt;&lt;/iframe&gt;</code></pre>

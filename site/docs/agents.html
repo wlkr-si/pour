@@ -260,6 +260,10 @@ pour recipe studio "$recipes/react-tokens.js" --out tokens.ts</code></pre>
       <p><code>pour watch</code> writes one JSON object per line. Read the <code>ready</code> event before dropping files into the watched directory, then read <code>saved</code>, <code>duplicate</code> or <code>error</code> for each ingest. A bounded run ends with a <code>done</code> summary.</p>
       <p>Use <code>pour clip-url</code> or the MCP tool <code>clip_url</code> to save a public page screenshot. The tool takes a URL and a board, with optional <code>styleguide</code> and <code>flow</code> inputs.</p>
       <p>For a sequence, use <a href="/docs/#crawl"><code>pour crawl</code></a> or <code>crawl_flow</code>. Supply the site, destination board and flow slug. Read the captured steps back with <code>get_flow</code>.</p>
+      <h3 id="design-tokens">Import a style guide from tokens</h3>
+      <p>In v1.10, call <code>import_css_styleguide</code> for a CSS or Tailwind v4 file or <code>import_dtcg_tokens</code> for W3C DTCG JSON. Both require a local <code>path</code> and a destination <code>board</code> slug. They also accept <code>title</code>, <code>tags</code> as comma-separated text, <code>section</code> and <code>dry_run</code>.</p>
+      <pre id="preview-token-import"><code>{"path":"tokens.json","board":"system","dry_run":true}</code></pre>
+      <p>Check <code>imported</code> and <code>duplicates</code> in the preview. Applying the import saves one style guide and creates a local board if the slug is new. For the matching <code>pour import --css</code> and <code>pour import --tokens</code> commands, see the <a href="/docs/#design-tokens">Quickstart</a>.</p>
       <h2>Inspect Rune offscreen</h2>
       <p>Press <kbd>?</kbd> outside a text field or choose <code>cmd-shortcuts</code> in the command menu. The keyboard shortcuts overlay appears in the tree as <code>keyboard-shortcuts</code>. Press <code>shortcuts-close</code> to dismiss it.</p>
       <p>In Rune’s command menu, <a href="/docs/#studios">Manage tags &amp; sections and Palette studio</a> correspond to the taxonomy and palette commands. Use <code>cmd-taxonomy</code> or <code>cmd-palette-studio</code> in the open menu. Select a board first for the palette.</p>
@@ -271,7 +275,7 @@ pour recipe studio "$recipes/react-tokens.js" --out tokens.ts</code></pre>
 pour window press tab-flows
 pour window tree --json</code></pre>
       <h2 id="mcp">Connect over MCP</h2>
-      <p>Pour v1.9 exposes 65 MCP tools, including <a href="#deck"><code>export_board_deck</code></a>, <a href="#facets"><code>library_facets</code></a>, <a href="#sample"><code>sample_image</code></a> and <a href="#digest"><code>library_digest</code></a>. Use <code>tools/list</code> to inspect the names and input schemas in your installed version.</p>
+      <p>Pour v1.10 exposes 67 MCP tools, including <a href="#design-tokens"><code>import_css_styleguide</code> and <code>import_dtcg_tokens</code></a>. Use <code>tools/list</code> to inspect the names and input schemas in your installed version.</p>
       <p>The client starts <code>pour mcp</code> over standard input and output. It needs access to the Pour executable and your library. Use a separate <code>POUR_HOME</code> if you want to share only a subset of references.</p>
       <h3>Codex</h3>
       <pre id="codex"><code>codex mcp add pour -- pour mcp</code></pre>

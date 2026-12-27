@@ -45,11 +45,17 @@ pour board show studio</code></pre>
       <pre id="board-edit"><code>pour board edit studio --title "Print studies" --description "Paper and ink" --tags print,ink --rename prints --dry-run</code></pre>
       <p>This previews the change. Remove <code>--dry-run</code> to apply it. If you rename the board, use <code>prints</code> in place of <code>studio</code> below.</p>
       <h2 id="import">Bring in a collection</h2>
-      <p>Choose one source and an existing board. Preview the import first, then remove <code>--dry-run</code> to save it. Repeating an import keeps your existing edits. You can also <a href="#markdown-vault">take your boards back to Obsidian</a>.</p>
+      <p>Choose one source and a destination board. Preview the import first, then remove <code>--dry-run</code> to save it. Repeating an import keeps your existing edits. You can also <a href="#markdown-vault">take your boards back to Obsidian</a>.</p>
+      <h3 id="design-tokens">Import CSS or design tokens</h3>
+      <p>In v1.10, <code>pour import --css &lt;file.css&gt; --board &lt;slug&gt;</code> reads CSS and Tailwind v4 files. <code>pour import --tokens &lt;tokens.json&gt; --board &lt;slug&gt;</code> reads W3C Design Tokens Community Group (DTCG) JSON.</p>
+      <pre id="import-css"><code>pour import --css tokens.css --board system --dry-run</code></pre>
+      <pre id="import-tokens"><code>pour import --tokens tokens.json --board system --dry-run</code></pre>
+      <p>Each import saves one style guide from a local UTF-8 file up to 4 MB. Include at least one supported color or font family. DTCG JSON can be up to 16 levels deep. When you apply the import, Pour creates a local board if the slug is new. Add <code>--title</code>, <code>--tags</code> or <code>--section</code> to label the save.</p>
       <h3 id="from-list">Save a selection of files</h3>
       <p>Put up to 500 local paths in a UTF-8 text file, one per line. Relative paths start in the folder where you run Pour. Check <code>failed</code> and <code>errors</code> for files Pour couldn’t read.</p>
       <pre id="save-from-list"><code>pour save --from-list paths.txt --board studio --dry-run</code></pre>
       <h3>Folders, Eagle and bookmarks</h3>
+      <p>Use an existing board for these sources.</p>
       <pre id="import-folder"><code>pour import ./archive --from folder --board studio --dry-run</code></pre>
       <p>Pour walks the folder tree, turns relative paths into sections and uses folder names as tags. It skips hidden folders and links.</p>
       <pre id="import-eagle"><code>pour import ./References.library --from eagle --board studio --dry-run</code></pre>
@@ -263,7 +269,7 @@ pour serve --port 4190</code></pre>
       <p>The <a href="https://github.com/wlkr-si/pour/blob/main/docs/self-hosting.md">self-hosting guide</a> covers release installation, a Linux service, GitHub Pages and Cloudflare Pages.</p>
       <p>Once the files are live, <a href="/docs/protocol.html#verify-node">check the public node</a>. To keep a copy of another creator’s originals, <a href="/docs/protocol.html#mirror">mirror their node</a>.</p>
       <h2 id="agents">Work with a coding agent</h2>
-      <p>Pour v1.9 includes <a href="/docs/agents.html#mcp">65 MCP tools</a>. Ask an agent to preview a <a href="/docs/agents.html#deck">carousel deck</a>, count <a href="/docs/agents.html#facets">library facets</a>, <a href="/docs/agents.html#sample">sample an image</a> or prepare a <a href="/docs/agents.html#digest">weekly digest</a>.</p>
+      <p>Pour v1.10 includes <a href="/docs/agents.html#mcp">67 MCP tools</a>. Ask an agent to <a href="/docs/agents.html#design-tokens">import CSS or DTCG design tokens</a>, preview a <a href="/docs/agents.html#deck">carousel deck</a>, count <a href="/docs/agents.html#facets">library facets</a>, <a href="/docs/agents.html#sample">sample an image</a> or prepare a <a href="/docs/agents.html#digest">weekly digest</a>.</p>
       <p>Use <code>audit_board</code> to check a board, <code>export_single_file_board</code> to preview an offline copy or <code>inspect_font</code> to read a typeface’s details.</p>
       <p>Choose from <a href="/docs/agents.html#recipes">17 bundled Psychoscript recipes</a>. Try <code>accessibility-report.js</code> for a Markdown review, <code>svg-contrast-grid.js</code> for a vector matrix or <code>react-tokens.js</code> for TypeScript themes.</p>
       <p><a href="/docs/protocol.html">Connect your domain and handle →</a></p>
