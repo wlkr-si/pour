@@ -20,12 +20,14 @@ priv fn css_number(raw: str) -> Option<f64> {
     .Some(n)
 }
 
-priv fn css_fraction(raw: str, scale: f64) -> Option<f64> {
+priv fn css_fraction(raw: str, scale: f64, strict: bool) -> Option<f64> {
     let percent = raw.ends_with("%")
     if !percent && scale == 0.0 { return .None }
     let value = if percent { raw[0..raw.len()-1].clone() } else { raw.clone() }
     let n = css_number(value) ?? { return .None }
-    .Some(std.num.clamp(n / (if percent { 100.0 } else { scale }),0.0,1.0))
+    let fraction = n / (if percent { 100.0 } else { scale })
+    if strict && (fraction < 0.0 || fraction > 1.0) { return .None }
+    .Some(std.num.clamp(fraction,0.0,1.0))
 }
 
 priv fn css_hue(raw: str) -> Option<f64> {
@@ -48,37 +50,51 @@ priv fn hsl_byte(hue: f64, amplitude: f64, lightness: f64) -> u8 {
     css_byte(lightness-amplitude*wave)
 }
 
-priv fn css_function(name: str, body: str) -> str {
+priv fn css_function(name: str, body: str, strict: bool) -> str {
+    if strict && name != "rgb" && name != "hsl" { return "" }
     let hsl = name == "hsl" || name == "hsla"
     if !hsl && name != "rgb" && name != "rgba" { return "" }
+    if strict {
+        for i in 0..body.len() {
+            if body.byte(i) == '.' && (i+1 == body.len() || !std.text.is_ascii_digit(body.byte(i+1))) { return "" }
+        }
+    }
     let parts: Vec<str> = []
     if body.contains(",") {
         parts = [s.trim() for s in body.split(",")]
         if parts.len() != 3 && parts.len() != 4 { return "" }
+        if strict && !hsl && parts.any({ p => p.ends_with("%") != parts[0].ends_with("%") }) { return "" }
     } else {
         parts = std.text.split_whitespace(body.replace("/"," / "))
         if parts.len() != 3 && (parts.len() != 5 || parts[3] != "/") { return "" }
     }
-    if parts.len() > 3 && css_fraction(parts[parts.len()-1],1.0).is_none() { return "" }
+    if parts.len() > 3 && (strict || css_fraction(parts[parts.len()-1],1.0,false).is_none()) { return "" }
     if hsl {
         let h = css_hue(parts[0]) ?? { return "" }
-        let s = css_fraction(parts[1],0.0) ?? { return "" }
-        let l = css_fraction(parts[2],0.0) ?? { return "" }
+        let s = css_fraction(parts[1],0.0,strict) ?? { return "" }
+        let l = css_fraction(parts[2],0.0,strict) ?? { return "" }
         let a = s*std.num.min(l,1.0-l)
         return "#${std.enc.hex_str([hsl_byte(h,a,l),hsl_byte(h+8.0,a,l),hsl_byte(h+4.0,a,l)])}"
     }
     let channels: Vec<u8> = []
     for i in 0..3u64 {
-        let n = css_fraction(parts[i],255.0) ?? { return "" }
+        let n = css_fraction(parts[i],255.0,strict) ?? { return "" }
         channels.push(css_byte(n))
     }
     "#${std.enc.hex_str(channels)}"
 }
 
 priv fn css_color(raw: str) -> str {
+    parse_css_color(raw,false)
+}
+
+priv fn parse_css_color(raw: str, strict: bool) -> str {
     let value = std.text.ascii_lower_str(raw.trim())
-    if value.starts_with("#") { return css_hex(value) }
+    if value.starts_with("#") {
+        if strict && value.len() != 4 && value.len() != 7 { return "" }
+        return css_hex(value)
+    }
     if !value.ends_with(")") || value.len() > 256 { return "" }
     let open = value.find("(") ?? { return "" }
-    css_function(value[0..open],value[open+1..value.len()-1])
+    css_function(value[0..open],value[open+1..value.len()-1],strict)
 }

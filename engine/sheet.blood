@@ -436,11 +436,16 @@ priv fn contrast_badge(font: Map<u32,Glyph>, x: u64, ratio: f64, light: bool, ed
     badge
 }
 
-priv fn specimen_header(font: Map<u32,Glyph>, title: str, theme: Paper) -> str {
+priv fn specimen_page(font: Map<u32,Glyph>, theme: Paper) -> str {
     let art = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1600\" height=\"900\"><rect width=\"1600\" height=\"900\" fill=\"${theme.page}\"/>"
-    art.push(label(font,title,64,121,78,1180,theme.ink))
     art.push("<g transform=\"translate(1376 72) scale(0.9)\"><path fill=\"${theme.ink}\" d=\"M16 0h24v32H15V1h1z\"/><path fill=\"#98904A\" d=\"M16 0v56H0V16A16 16 0 0 1 16 0z\"/></g>")
     art.push(label(font,"Pour",1426,121,52,110,theme.ink))
+    art
+}
+
+priv fn specimen_header(font: Map<u32,Glyph>, title: str, theme: Paper) -> str {
+    let art = specimen_page(font,theme)
+    art.push(label(font,title,64,121,78,1180,theme.ink))
     art
 }
 

@@ -1,0 +1,88 @@
+namespace pour
+
+@derive(Copy, std.Json)
+pub struct Rgb { pub r: u8, pub g: u8, pub b: u8 }
+
+@derive(Copy, std.Json)
+pub struct Hsl { pub h: f64, pub s: f64, pub l: f64 }
+
+@derive(Copy, std.Json)
+pub struct OkLab { pub l: f64, pub a: f64, pub b: f64 }
+
+@derive(Copy, std.Json)
+pub struct OkLch { pub l: f64, pub c: f64, pub h: f64 }
+
+@derive(std.Json)
+pub struct Simulations { pub protanopia: str, pub deuteranopia: str, pub tritanopia: str }
+
+@derive(std.Json)
+pub struct Harmonies {
+    pub complementary: Vec<str>
+    pub analogous: Vec<str>
+    pub triadic: Vec<str>
+    pub split_complementary: Vec<str>
+    pub ramp: Vec<str>
+}
+
+@derive(std.Json)
+pub struct ColorReport {
+    pub changed: bool = false
+    pub hex: str
+    pub rgb: Rgb
+    pub hsl: Hsl
+    pub oklab: OkLab
+    pub oklch: OkLch
+    pub mood: str
+    pub contrast_paper: f64
+    pub contrast_obsidian: f64
+    pub grade_paper: str
+    pub grade_obsidian: str
+    pub ink: str
+    pub contrast_ink: f64
+    pub cvd: Simulations
+    pub harmonies: Harmonies
+}
+
+priv fn rgb_hsl(rgb: Rgb) -> Hsl {
+    let r = rgb.r.to_f64()
+    let g = rgb.g.to_f64()
+    let b = rgb.b.to_f64()
+    let high = std.num.max(r,std.num.max(g,b))
+    let low = std.num.min(r,std.num.min(g,b))
+    let span = high-low
+    let l = (high+low)*100.0/510.0
+    if span == 0.0 { return Hsl { h:0.0,s:0.0,l } }
+    let sector = if high == r { (g-b)/span } else if high == g { 2.0+(b-r)/span } else { 4.0+(r-g)/span }
+    let s = 100.0*span/std.num.min(high+low,510.0-high-low)
+    Hsl { h:sector.rem_euclid(6.0)*60.0,s,l }
+}
+
+priv fn harmony_hex(base: Swatch, scheme: str) -> Vec<str> {
+    [c.hex.clone() for c in harmony(base,scheme)]
+}
+
+pub fn inspect_color(raw: str) -> Option<ColorReport> {
+    let hex = parse_css_color(raw,true)
+    if hex.is_empty() { return .None }
+    let bytes = std.enc.hex_decode_vec(hex[1..7]) ?? { return .None }
+    let rgb = Rgb { r:bytes[0],g:bytes[1],b:bytes[2] }
+    let base = swatch(rgb.r,rgb.g,rgb.b)
+    let colors: Vec<Swatch> = [base.clone()]
+    let c = aa_specimens(colors)[0]
+    let sims = simulate_palette_cvd(colors)
+    .Some(ColorReport {
+        hex,rgb,hsl:rgb_hsl(rgb),
+        oklab:OkLab { l:base.l,a:base.a,b:base.b },oklch:OkLch { l:c.l,c:c.c,h:c.h },
+        mood:c.mood.clone(),contrast_paper:c.contrast_paper,contrast_obsidian:c.contrast_obsidian,
+        grade_paper:contrast_grade(c.contrast_paper),grade_obsidian:contrast_grade(c.contrast_obsidian),
+        ink:c.ink.clone(),contrast_ink:c.contrast_ink,
+        cvd:Simulations {
+            protanopia:sims.protanopia[0].hex.clone(),deuteranopia:sims.deuteranopia[0].hex.clone(),
+            tritanopia:sims.tritanopia[0].hex.clone(),
+        },
+        harmonies:Harmonies {
+            complementary:harmony_hex(base,"complementary"),analogous:harmony_hex(base,"analogous"),
+            triadic:harmony_hex(base,"triadic"),split_complementary:harmony_hex(base,"split"),ramp:harmony_hex(base,"ramp"),
+        },
+    })
+}

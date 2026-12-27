@@ -323,6 +323,11 @@ priv fn read_only(a: Args) -> bool {
 }
 
 pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    if a.word(0) == "color" {
+        if a.words.len() != 2 || !a.opts.is_empty() || !a.steps.is_empty() || a.yes { fail usage("Use color COLOR") }
+        let .Some(report) = pour.inspect_color(a.word(1)) else { fail refused("Choose #rgb, #rrggbb, rgb(...) or hsl(...) without alpha.") }
+        return std.json.encode(report)
+    }
     if a.word(0) == "sample" { return sample_image(a)? }
     if a.word(0) == "font" {
         let path = a.word(1)
@@ -358,7 +363,7 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
         if a.opts.contains("--static") { return export_site(root,a)? }
     }
     if cmd == "version" { return "{\"version\":\"${pour.VERSION}\"}" }
-    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status history trash list profile snapshot create|list|diff|restore board create|edit|list|show|cover|publish|delete|restore|purge save [--from-list FILE] annotate import --from|--css|--tokens backup create|verify|restore bundle create|import merge watch clip-url crawl diff note styleguide FILE|sheet flow create|add-step|edit-step|move-step|show|sheet tag add|remove|list|rename section list|rename move copy dedupe doctor gc item delete|restore|purge search similar reindex serve export --static|--tokens|--markdown|--single-file|--pdf audit contrast font sample digest sheet deck portfolio palette [--cvd] palette-diff harmony cluster related stats facets follow following starter-pack create|follow sync verify-node repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
+    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status history trash list profile snapshot create|list|diff|restore board create|edit|list|show|cover|publish|delete|restore|purge save [--from-list FILE] annotate import --from|--css|--tokens backup create|verify|restore bundle create|import merge watch clip-url crawl diff note styleguide FILE|sheet flow create|add-step|edit-step|move-step|show|sheet tag add|remove|list|rename section list|rename move copy dedupe doctor gc item delete|restore|purge search similar reindex serve export --static|--tokens|--markdown|--single-file|--pdf audit contrast color font sample digest sheet deck portfolio palette [--cvd] palette-diff [--out FILE.png] harmony cluster related stats facets follow following starter-pack create|follow sync verify-node repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
     if cmd == "status" || (a.dry && cmd == "init") { return dispatch(root, a)? }
     if cmd == "init" && !std.sys.Fs.exists(root)? {
         std.sys.Fs.make_dir_all(std.path.parent(root) ?? ".")?

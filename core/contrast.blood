@@ -17,6 +17,10 @@ pub struct ContrastMatrix {
     pub best_pair: ContrastPair
 }
 
+priv fn contrast_grade(ratio: f64) -> str {
+    if ratio >= 7.0 { "AAA" } else if ratio >= 4.5 { "AA" } else if ratio >= 3.0 { "AA Large" } else { "Fail" }
+}
+
 pub fn contrast_matrix(colors: Vec<Swatch>) -> ContrastMatrix {
     let swatches: Vec<str> = []
     let levels: Vec<f64> = []
@@ -40,7 +44,7 @@ pub fn contrast_matrix(colors: Vec<Swatch>) -> ContrastMatrix {
         for j in 0..swatches.len() {
             if i == j { continue }
             let ratio = contrast(levels[i],levels[j])
-            let grade = if ratio >= 7.0 { "AAA" } else if ratio >= 4.5 { "AA" } else if ratio >= 3.0 { "AA Large" } else { "Fail" }
+            let grade = contrast_grade(ratio)
             if ratio >= 4.5 { aa_count += 1 }
             if ratio >= 7.0 { aaa_count += 1 }
             if !pairs.is_empty() && ratio > pairs[best].ratio { best = pairs.len() }

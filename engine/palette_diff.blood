@@ -1,0 +1,84 @@
+namespace pour.engine
+
+priv fn thousandths(value: f64) -> str {
+    let n = (value.abs()*1000.0+0.5).to_u64()
+    let sign = if n > 0 && value < 0.0 { "−" } else { "" }
+    "$sign${n/1000}.${(n/100)%10}${(n/10)%10}${n%10}"
+}
+
+priv fn delta_label(font: Map<u32,Glyph>, name: str, value: f64, right: u64, theme: Paper) -> str {
+    let sign = if value >= 0.0005 { "+" } else { "" }
+    let number = "$sign${thousandths(value)}"
+    let x = right-measure(font,number,35)
+    let art = label(font,name,x-16-measure(font,name,28),210,28,200,theme.muted)
+    art.push(label(font,number,x,210,35,160,theme.ink))
+    art
+}
+
+priv fn palette_heading(font: Map<u32,Glyph>, left: pour.Board, right: pour.Board, data: pour.PaletteDiff, theme: Paper) -> str {
+    let a = if left.title.trim().is_empty() { left.slug.clone() } else { left.title.trim() }
+    let b = if right.title.trim().is_empty() { right.slug.clone() } else { right.title.trim() }
+    let art = specimen_page(font,theme)
+    let size = if measure(font,"$a vs $b",78) <= 1224 { 78u64 } else { 58u64 }
+    let divider = measure(font," vs ",size)
+    let available = 1224-divider
+    let width = std.num.min(measure(font,a,size),available-std.num.min(available/2,measure(font,b,size)))
+    art.push(label(font,a,64,121,size,width,theme.ink))
+    art.push(label(font," vs ",64+width,121,size,divider,theme.muted))
+    art.push(label(font,b,64+width+divider,121,size,available-width,theme.ink))
+    let score = "${(data.similarity*100.0+0.5).to_u64()}% match"
+    let w = measure(font,score,38)+44
+    art.push("<rect x=\"64\" y=\"165\" width=\"$w\" height=\"64\" rx=\"8\" fill=\"${theme.ink}\"/>")
+    art.push(label(font,score,86,210,38,w-44,theme.page))
+    art.push(delta_label(font,"∆Lightness",data.delta_l,860,theme))
+    art.push(delta_label(font,"∆Chroma",data.delta_c,1208,theme))
+    art.push(delta_label(font,"∆Warm",data.delta_warm_share,1536,theme))
+    art
+}
+
+priv fn palette_edge(f: Frame, theme: Paper) -> str {
+    "<rect x=\"${f.x}.5\" y=\"${f.y}.5\" width=\"${f.w-1}\" height=\"${f.h-1}\" fill=\"none\" stroke=\"${theme.ink}\" stroke-opacity=\"0.16\"/>"
+}
+
+priv fn palette_strip(font: Map<u32,Glyph>, name: str, colors: Vec<pour.Swatch>, y: u64, theme: Paper) -> str {
+    let row = pour.aa_specimens(pour.visible_swatches(colors))
+    let art = label(font,name,64,y+88,34,52,theme.ink)
+    for i in 0..row.len() {
+        let c = row[i]
+        let x = 128+1408*i/row.len()
+        let w = 128+1408*(i+1)/row.len()-x
+        art.push("<rect x=\"$x\" y=\"$y\" width=\"$w\" height=\"152\" fill=\"${c.hex}\"/>")
+        art.push(label(font,c.hex,x+20,y+128,27,w-40,c.ink))
+    }
+    art.push(palette_edge(Frame { x:128,y,w:1408,h:152 },theme))
+    art
+}
+
+priv fn palette_pairs(font: Map<u32,Glyph>, pairs: Vec<pour.PalettePair>, theme: Paper) -> str {
+    let art = label(font,"Nearest matches",64,667,36,620,theme.ink)
+    let key = "A → B    ·    ∆OkLab"
+    art.push(label(font,key,1536-measure(font,key,26),666,26,360,theme.muted))
+    for i in 0..pairs.len() {
+        let p = pairs[i]
+        let x = 64+1504*i/pairs.len()
+        let w = 64+1504*(i+1)/pairs.len()-x-32
+        let chip = (w-168)/2
+        art.push(guide_rule(x,694,w,theme))
+        art.push("<rect x=\"$x\" y=\"722\" width=\"$chip\" height=\"50\" fill=\"${p.from_hex}\"/><rect x=\"${x+chip}\" y=\"722\" width=\"$chip\" height=\"50\" fill=\"${p.to_hex}\"/>")
+        art.push(palette_edge(Frame { x,y:722,w:chip*2,h:50 },theme))
+        let distance = thousandths(p.delta_oklab)
+        art.push(label(font,distance,x+w-measure(font,distance,38),760,38,160,theme.ink))
+        art.push(label(font,"${p.from_hex}  →  ${p.to_hex}",x,826,24,w,theme.muted))
+    }
+    art
+}
+
+priv fn palette_diff_png(left: pour.Board, right: pour.Board, x: Vec<pour.Swatch>, y: Vec<pour.Swatch>, data: pour.PaletteDiff, theme: Paper) -> Vec<u8> fails { Problem } {
+    let font = lettering()?
+    let art = palette_heading(font,left,right,data,theme)
+    art.push(palette_strip(font,"A",x,270,theme))
+    art.push(palette_strip(font,"B",y,430,theme))
+    art.push(palette_pairs(font,data.pairs,theme))
+    art.push("</svg>")
+    image.png_encode(rendered(art)?) ?? { fail failed("Cannot encode palette comparison PNG") }
+}
