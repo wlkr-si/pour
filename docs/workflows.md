@@ -9,6 +9,44 @@ pour init
 pour status --json
 ```
 
+## Find and keep one public picture
+
+Search the public registry for **claim a handle**. The `--items` flag finds pictures. Omit it to search public board listings, or run `pour search` to search your local library offline.
+
+```sh
+pour discover --items "claim a handle" --json > "$work/matches.json"
+jq -r '.boards[] as $board | $board.items[] |
+  [$board.handle, $board.slug, $board.node_url, .id, .hash, .title] | @tsv' "$work/matches.json"
+```
+
+Choose the picture called **Claim a handle**. This preview uses the source ID and hash returned by the registry and only runs when the title identifies one match.
+
+```sh
+unset ref hash
+if hit=$(jq -ce '
+  [.boards[] as $board | $board.items[]
+   | select(.title == "Claim a handle")
+   | {ref: ("@" + $board.handle + "/" + $board.slug + "/" + .id), hash}]
+  | select(length == 1) | .[0]
+' "$work/matches.json"); then
+  ref=$(printf '%s\n' "$hit" | jq -er '.ref')
+  hash=$(printf '%s\n' "$hit" | jq -er '.hash')
+  pour repour "$ref" --hash "$hash" --require-private --dry-run --json
+fi
+```
+
+Review the preview receipt for the picture’s title, creator, site and item ID. If several titles match, refine the query or narrow the selection to the creator and board you want. When the preview succeeds and the source is the one you chose, run the same repour without `--dry-run`.
+
+```sh
+pour repour "${ref:?Choose one result first}" --hash "${hash:?Choose one result first}" --require-private --json
+pour following --status --json
+pour search "claim a handle" --board inbox --json
+```
+
+The repour copies one picture with its credit to private Inbox. Use `--into SLUG` in both commands for an existing private board. Following stays as it was. Once saved, the picture is available offline. A changed hash is refused. A handle-based save checks the current verified site each time. See the [CLI reference](cli.md#networking-and-registry) if your confirmation requires the exact site address.
+
+Over MCP, call `discover_public` with `{"query":"claim a handle"}`. Read the same fields from `structuredContent.boards[].items` and the containing board. Pass the selected reference and hash to `repour` with `require_private: true`. Add `dry_run: true` for the preview. The [agent guide](https://pour.sh/docs/agents.html#public-search) has both tool argument objects.
+
 ## 1. Migrate an existing library
 
 Choose a regular board for each source so you can review the results separately. The examples cover a folder of images, an Eagle `.library`, an Are.na channel JSON export, a Markdown moodboard, an Atom or RSS XML file and a Netscape bookmarks HTML export. Substitute your files for the samples and keep any bundled media beside its export at the original relative paths.

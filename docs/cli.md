@@ -308,12 +308,13 @@ pour starter-pack follow FILE.json [--mirror] [--dry-run]
 pour following [--status]
 pour sync [--mirror]
 pour verify-node HANDLE_DOMAIN_OR_URL [--registry URL]
-pour repour BOARD_OR_ITEM_REF [--into BOARD] [--require-private] [--registry URL] [--handle NAME]
+pour repour BOARD_OR_ITEM_REF [--into BOARD] [--require-private] [--hash HASH] [--registry URL] [--handle NAME]
 pour registry serve [--port NUMBER] [--public]
 pour registry refresh [--all] [--handle NAME] [--registry URL]
 pour claim HANDLE [--node-url URL] [--registry URL]
 pour verify HANDLE [--node-url URL] [--registry URL]
 pour discover [QUERY] [--registry URL] [--color #rrggbb] [--tag TAG] [--kind save|flow|styleguide] [--sort recent|trending] [--cache]
+pour discover --items QUERY [--registry URL] [--color #rrggbb] [--tag TAG] [--kind save|flow|styleguide] [--sort recent|trending] [--cache]
 pour discover --status [--registry URL]
 ```
 
@@ -321,13 +322,23 @@ The node and registry listen on loopback by default, on ports 4190 and 4191 resp
 
 To export only one already-public local board, add `--board SLUG`. Check the dry run first. The selected slug must appear as `board` and as the sole entry in `boards`. An older helper may ignore the selection, so stop if either field is missing. Omitting the selector exports every public board. Export keeps the library’s existing visibility settings.
 
-An unfiltered `discover --cache` saves the listings for offline browsing. `discover --status` reads the last saved listing for the selected registry without contacting it. It takes no query, filters or `--cache` option. Refresh online to follow or repour. Search results do not replace the offline listing.
+`discover [QUERY]` searches public board listings by creator and board metadata. `pour discover --items "claim a handle" --json` searches public visual saves by indexed text, including titles, captions and tags. Every query term must match the save or its board and creator context. The query goes to the registry. Use `pour search` for your local library, including private saves.
+
+Item search returns `item_search: true`, matching `boards` and their `items`. Read the containing board’s `handle`, `slug` and `node_url`, and the selected item’s `id` and `hash`. `truncated: true` marks a partial result set. Use the [one-picture workflow](workflows.md#find-and-keep-one-public-picture) to keep just that match.
+
+An unfiltered `discover --cache` saves listings for offline browsing. Run `discover --status` without a query, filters or `--cache` to read that snapshot for the selected registry. Searches need a connection. Adding `--cache` to a search can store previews, while the offline board listing comes from the unfiltered browse.
 
 Discovery and handle lookups use `https://pour.sh` by default. Set `POUR_REGISTRY` for another registry, or pass `--registry URL` to override it for one command. Without either override, `claim`, `verify` and single-handle `registry refresh` use the local development registry at `http://127.0.0.1:4191`. Pour refuses to send `POUR_SESSION` to an implicit destination. Direct node origins and domain aliases skip registry lookup.
 
 For a trusted creator URL, `follow ORIGIN --handle NAME` and `repour BOARD_OR_ITEM_URL --handle NAME` check the handle reported by that node. Direct root origins work without the registry. Use an `@handle` and `--registry URL` to require a fresh registry lookup. For a creator hosted at `REGISTRY/nodes/NAME`, use `@NAME` or pair the URL with `--handle NAME`. Pour checks that the configured registry still lists that exact address as verified.
 
-`follow` caches public boards and previews. `sync` refreshes them, and `--mirror` also keeps verified original media offline. `following` returns `boards`, or `peers` with `--status`. `verify-node` audits a live node. `repour @handle/board[/item]` copies a public board or item into a local board. You can also paste `https://host/b/board/?item=ID` or `https://host/b/board/ID`. The item ID is 16 lowercase hexadecimal characters. A malformed or ambiguous selection is refused. Repour uses a followed origin when available unless you specify `--registry`. Inspect `board.items[].source` for the handle, origin, board slug and original item ID. A repour of a repour also retains the earliest reported credit in `original_source`. Duplicate files keep their local metadata. Offline, read cached boards with `following` and use `board show` for copies already saved.
+`follow` caches public boards and previews. `sync` refreshes them, and `--mirror` also keeps verified original media offline. `following` returns `boards`, or `peers` with `--status`. `verify-node` audits a live node.
+
+`repour @handle/board[/item]` copies a public board or item. Use `@handle/board/ID` with `--hash HASH --require-private` to keep just one public picture without following its creator. The ID is 16 lowercase hexadecimal characters and the hash is 64. The hash checks that the current public item still matches the selected picture. An `@handle` repour with `--hash` or `--registry` resolves the current verified site. Other `@handle` repours can use the followed site.
+
+Use `--dry-run --json` to review the destination and `board.items[].source` before saving. The preview contacts the creator site and can fetch the original. Applying a handle-based save resolves the site again. To use the exact reviewed site, pass its trusted item URL (`https://host/b/board/ID` or `https://host/b/board/?item=ID`) with `--handle NAME` and the same hash and privacy guard. Keep the same registry for search, preview and save.
+
+The result keeps the immediate source under `board.items[].source` and any earlier credit under `original_source`. Duplicate files keep their local metadata. Use `board show` or `search --board SLUG` offline to find copies already saved.
 
 `starter-pack create` writes a [Starter Pack](protocol.md#starter-pack) using 1–50 cached followed peers. Supply `--handles @atelier,@mono` to select peers, or omit it to include all followed peers. The response includes `changed`, `dry_run`, `file`, `nodes` and `bytes`. Overwriting an existing pack requires `--replace`.
 
@@ -409,7 +420,7 @@ Supported command groups are `version`, `status`, `history`, `trash list`, `prof
 pour mcp
 ```
 
-Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tool array as `pour describe --json` under `mcp.tools`. The table covers all 73 v1.15 tools.
+Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same 74 tools as `pour describe --json` under `mcp.tools`.
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"library_history","arguments":{"board":"studio","limit":10}}}
@@ -417,7 +428,7 @@ Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimit
 
 Tool results carry `structuredContent`, a `content` array with the same payload as JSON text and `isError`. Engine errors set `isError: true` and put the problem object in `structuredContent`. Protocol errors use JSON-RPC `error`. These include `-32700` for parse errors, `-32600` for invalid or oversized requests, `-32601` for unknown methods and `-32602` for unknown tools or invalid tool arguments. Request frames are capped at 1,048,576 bytes.
 
-Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `groups`, `limit`, `min_width`, `pages` and `threshold`. The boolean fields are `all`, `apply_sections`, `clear`, `cvd`, `dry_run`, `fix`, `force`, `headless`, `include_following`, `mirror`, `mobile`, `palette`, `public`, `replace` and `styleguide`. Use comma-separated strings where the corresponding CLI uses CSV. Unknown fields are rejected.
+Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `groups`, `limit`, `min_width`, `pages` and `threshold`. The boolean fields are `all`, `apply_sections`, `clear`, `cvd`, `dry_run`, `fix`, `force`, `headless`, `include_following`, `mirror`, `mobile`, `palette`, `public`, `replace`, `require_private` and `styleguide`. Use comma-separated strings where the corresponding CLI uses CSV. Unknown fields are rejected.
 
 | Tool | Required | Optional | Operation |
 | --- | --- | --- | --- |
@@ -491,7 +502,8 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `gro
 | `sync_peers` | — | `mirror`, `dry_run` | Refresh followed boards. Enable mirror to download and verify all originals. |
 | `following_status` | — | — | Read peer sync times, errors and offline media counts. |
 | `verify_node` | `node` | `registry` | Audit a live node or @handle including public boards, feed, PNG and sampled media. |
-| `repour` | `ref` | `into`, `registry`, `dry_run` | Copy a public @handle/board[/item] or board URL into a local board with attribution. |
+| `discover_public` | `query` | — | Find public pictures through the server’s configured registry. Read `boards[].items` for the actual IDs and hashes. |
+| `repour` | `ref` | `into`, `registry`, `hash`, `require_private`, `dry_run` | Copy a public board or item with attribution. For one picture, use its item ID and hash and set `require_private: true`. Omit `into` for private Inbox. |
 | `compile_design_md` | — | `board`, `all`, `out`, `replace`, `dry_run` | Compile DESIGN.md, tokens and references. Pass board as a slug or comma-separated slugs, or set all for non-empty regular boards. Use dry_run to preview. |
 | `status` | — | — | Inspect this library, item counts, daemon and window state. |
 

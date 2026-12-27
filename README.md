@@ -6,7 +6,7 @@ Keep a collection of images, everyday objects, type, and the small decisions tha
 
 ## Start with one picture
 
-Open [@atelier](https://pour.sh/@atelier), choose **Objects in color**, and look for the yellow chair in *The Bedroom*. Save the picture to a board, then follow the creator. [Saved](https://pour.sh/discover?view=saved) keeps your links and credits in this browser. Clearing site data removes them. Export the collection to keep a copy.
+Search [Van Gogh chair](https://pour.sh/discover?q=Van%20Gogh%20chair) in Discover. Open *The Bedroom* and save it for the yellow chair. You can follow [@atelier](https://pour.sh/@atelier) for more. [Saved](https://pour.sh/discover?view=saved) keeps your links and credits in this browser. Clearing site data removes them. Export the collection to keep a copy.
 
 On an Apple silicon Mac running macOS 15 or later, unzip Pour, move it to Applications, and open it. Drop an image on the Wall or choose **Create a board**. The library works offline without an account. **Discover** lets you follow a creator and **Repour** copies an item or board to your library with its source.
 
@@ -15,6 +15,8 @@ To bring one browser board to the Mac, open it in Saved and choose **Share board
 ## Give an agent something to look at
 
 An agent used the yellow chair from *The Bedroom* to make [this interactive catalogue](https://pour.sh/chair). Try the three paint finishes. The painting, credit and an example prompt are under the chair.
+
+An agent also read [five mobile onboarding screens](https://mono.pour.sh/b/mobile-onboarding-flow/) in order. One screen offered a way to skip importing pictures, but the next showed a full library. Try **Skip for now** in [the prototype](https://pour.sh/first-run) to see the missing state.
 
 - **On the web**, open one Saved board and choose **Share board → Copy brief**. Review the links and credits before pasting them into a chat.
 - **On the Mac**, choose **Share → Export Markdown with originals** and give your agent the whole exported folder. It contains a Markdown guide, the board’s files and any flows in order. To share just the text, choose **Copy text brief for an agent**.
@@ -34,13 +36,14 @@ curl -fsSL https://pour.sh/install | sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-From a fresh library, follow a creator and make a private copy of a board.
+Find one signup screen and make a private copy with its source. You can do this without following the creator.
 
 ```sh
 pour init
-pour discover --json
-pour follow @atelier --json
-pour repour @atelier/objects-in-color --json
+pour discover --items "claim a handle" --json
+pour repour @mono/mobile-onboarding-flow/4cb49e28a71590bd \
+  --hash 4cb49e28a71590bd28c96f3b4b470fa0298058ac17d3abd585b4c01756c8294e \
+  --require-private --json
 pour board show inbox --json
 ```
 

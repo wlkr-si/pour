@@ -4,8 +4,9 @@
 
 [Start with one picture](../README.md#start-with-one-picture) on the web or in the Mac app. You can browse and keep a private library without signing in. [Claim a handle](https://pour.sh/claim) when you want a shareable profile.
 
-- [Discover](https://pour.sh/discover) shows published boards. Follow a creator to see their boards in Following. Choose **Save** on a picture or board and give the collection a name. [Saved](https://pour.sh/discover?view=saved) belongs to this browser.
-- On the Mac, **Repour** makes a local copy with attribution. Choose a private destination or start with Inbox. Open **Flows** to see screens in sequence.
+- In [Discover](https://pour.sh/discover), try **claim a handle**. Pictures and matching boards appear separately. Open the picture, choose **Save** and check the creator link and preview before choosing a board. [Saved](https://pour.sh/discover?view=saved) keeps links and credits in this browser.
+- On the Mac, go to **Discover → Community → Search public pictures**. Open the match, check the source and choose **Repour** to keep a copy with credit in a private board or Inbox. Saved copies work offline. **Follow** is a separate action.
+- The [search and private save workflow](workflows.md#find-and-keep-one-public-picture) shows how to select one result by its source ID and hash from the CLI or MCP.
 - To bring one board to your Mac, open it in Saved and choose **Share board → Download JSON**. Choose **Copy brief** to give an agent its links and credits instead.
 - To bring a whole browser collection into Pour, [export your links from Saved and preview them on the Mac](https://pour.sh/docs/#from-web). If you download several parts, import each file in turn. A retry keeps the copies you already have.
 - In the Mac app, choose **Share → Export Markdown with originals** and save the folder. Give the whole folder to your agent so it can see the images and read the steps in each flow. [Try the chair study](https://pour.sh/chair) or [read the agent guide](https://pour.sh/docs/agents.html).

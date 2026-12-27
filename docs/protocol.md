@@ -14,6 +14,7 @@ Start with `GET /.well-known/pour.json`. Require `protocol: 1`, then fetch the b
 | `/boards/<slug>/design.md` | Optional UTF-8 Markdown, `text/markdown; charset=utf-8` |
 | `/blobs/<sha256>` | Original bytes with the item's `mime`. The SHA-256 of the bytes is the URL digest. |
 | `/thumbs/<sha256>` | 400px-wide PNG preview, `image/png`. The URL uses the original's digest. When supplied, the item's `thumb_sha256` is the digest of the preview bytes. Style guides have no preview. |
+| `/previews/<sha256>` | Gallery preview for a public save, derived from the same 400px PNG. Returns `image/jpeg` when the image is opaque and the JPEG is smaller, or `image/png` otherwise. Use `/thumbs/<sha256>` for the bytes identified by `thumb_sha256`. |
 | `/og.png` | 1200 × 630 profile card, `image/png` |
 | `/b/<slug>/og.png` | 1200 × 630 board card, `image/png` |
 | `/b/<slug>/sheet.png` | 2400px-wide board contact sheet at variable height, `image/png`. Uses four columns, light theme and a palette strip when colors are available. |
@@ -23,9 +24,9 @@ Start with `GET /.well-known/pour.json`. Require `protocol: 1`, then fetch the b
 | `/oembed.json?url=<encoded-board-url>` | JSON `Embed` describing a public board or a flow on it |
 | `/`, `/index.html`, `/b/<slug>`, `/b/<slug>/`, `/b/<slug>/index.html` | HTML profile or public board viewer |
 
-Live application responses carry `X-Content-Type-Options: nosniff`. Successful blob and thumbnail responses carry `Cache-Control: public, max-age=31536000, immutable`. Blob responses also carry `Content-Security-Policy: sandbox; default-src 'none'`. Both Taste Card routes use `Cache-Control: no-store`.
+Live application responses carry `X-Content-Type-Options: nosniff`. Successful blob, thumbnail and gallery preview responses carry `Cache-Control: public, max-age=31536000, immutable`. Blob responses also carry `Content-Security-Policy: sandbox; default-src 'none'`. Both Taste Card routes use `Cache-Control: no-store`.
 
-Only `public` boards appear in the manifest, profile, feed and library Taste Card. Requests for a private or unlisted board's viewer, JSON, design brief, oEmbed or board-specific images return HTTP 404 when otherwise valid. Blobs and thumbnails are accessible if any public board references their hash.
+Only `public` boards appear in the manifest, profile, feed and library Taste Card. Requests for a private or unlisted board's viewer, JSON, design brief, oEmbed or board-specific images return HTTP 404 when otherwise valid. A media file stays accessible while any public board references it.
 
 Successful live GET responses for the non-HTML resources in the table send `Access-Control-Allow-Origin: *` and omit `Access-Control-Allow-Credentials`. HTML viewers are outside that wildcard policy, as is the node's `/api/*`. The loopback API returns HTTP 403 `refused` for an untrusted web origin and HTTP 401 `unauthorized` for an allowed read or write with a missing or invalid bearer token. An allowed Chromium extension origin receives `Access-Control-Allow-Origin` set to that exact origin. The creator Caddy proxy returns HTTP 404 for `/api/*` before forwarding. A node run with `--public` also returns HTTP 404 for those routes. Registry API routes belong to the separate registry service.
 
@@ -34,6 +35,8 @@ The oEmbed request must contain exactly one `url` parameter. Its decoded value i
 A malformed oEmbed query, a URL outside the configured board origin and path prefix, or an unusable configured origin produce HTTP 400 `usage`. Unknown public boards and flows produce HTTP 404 `not-found`. The application returns 404 for missing public routes, 403 `refused` for refused operations and 500 for internal failures. Handled application errors carry `code`, `message` and `changed: false`. An I/O error reading a backing file can return HTTP 500 with `{"code":"failed","message":"Cannot read resource"}` even when a manifest advertises the resource.
 
 Static exports include the manifest, profile, board JSON, exported media, Atom feed, social cards, HTML and available design briefs for public boards. `pour export --static DIR --with-sheets` adds board contact sheets and board Taste Cards, adds the library Taste Card when at least one public board exists, and advertises `sheets: true`. Static exports omit `oembed` and have no oEmbed or `/api/*` handlers. Board viewers are written as `/b/<slug>/index.html`. The host controls status codes, headers and any redirect from `/b/<slug>` to `/b/<slug>/`.
+
+Static exports keep `/thumbs/<sha256>` and add `/previews/<sha256>.jpg` when a smaller JPEG is available. The generated HTML links to the JPEG when present and to the PNG otherwise. A live node reads `$POUR_HOME/thumbs/<sha256>_400.png` to serve both formats. Both preview paths use the original's hash as the address.
 
 The generated `_headers` file sets wildcard CORS on `/.well-known/*`, `/profile.json`, `/boards/*`, `/thumbs/*` and `/blobs/*`. It sets `Content-Type: image/png` on thumbnails and `Content-Security-Policy: sandbox; default-src 'none'` and `X-Content-Type-Options: nosniff` on originals. Configure equivalent headers on hosts that ignore `_headers`, and configure the host to serve each extensionless original with the item's `mime`. With `--strip-exif`, the exporter clears item `exif` fields, strips metadata from JPEG blobs and recalculates their hashes and item IDs. It copies their preview bytes to the new hash paths and updates affected cover and flow step references.
 
@@ -84,6 +87,7 @@ JSON text is UTF-8. `string[]` is an array of strings, `number` is a floating-po
 | `x`, `y` | Nullable numbers, default `null`. Pinboard coordinates. |
 | `width`, `height` | `uint64`, default `0`. Media pixel dimensions. |
 | `note`, `author`, `section` | Strings, default `""`, omitted if empty |
+| `caption` | String, default `""`, omitted if empty. Up to 2,048 UTF-8 bytes. |
 | `source_url` | String, default `""`. Original reference URL. |
 | `tags` | `string[]`, default `[]` |
 | `palette` | `Swatch[]`, default `[]`. Up to 32 swatches for a save or note accepted by the reference peer and bundle readers. |
@@ -153,7 +157,7 @@ When an existing record occupies the usual ID, a credited item can instead use t
 
 ## Registry and handle ownership
 
-The registry stores handle reservations, profile and board metadata, and URLs for previews. Clients fetch media directly from the nodes. A claimable handle is a slug of 3–24 characters. The registry accepts a single leading `@` on input and stores the bare handle. Reserved names are `admin`, `root`, `api`, `pour`, `help`, `support`, `discover`, `claim`, `registry`, `settings`, `login`, `system`, `www`, `official`, `security`, `staff` and `wlkr`.
+The registry stores handle reservations, public metadata and preview URLs. Creators host their originals and previews on their nodes, and clients fetch media directly from those nodes. A claimable handle is a slug of 3–24 characters. The registry accepts a single leading `@` on input and stores the bare handle. Reserved names are `admin`, `root`, `api`, `pour`, `help`, `support`, `discover`, `claim`, `registry`, `settings`, `login`, `system`, `www`, `official`, `security`, `staff` and `wlkr`.
 
 | Method and path | Request | HTTP 200 response |
 | --- | --- | --- |
@@ -163,6 +167,7 @@ The registry stores handle reservations, profile and board metadata, and URLs fo
 | `POST /api/handles/refresh` | Bearer and JSON with `handle`. An optional nonempty `node_url` must match the stored origin. | Updated verified registry profile |
 | `GET /api/handles/<handle>` | Handle in the path | Stored registry profile with `changed: false`. An unverified reservation has `verified: false`, an empty `node_url` and an empty `boards` array. |
 | `GET /api/discover` | Optional `tag`, `color`, `kind`, `sort` and `q` query parameters | `{"changed":false,"dry_run":false,"boards":[...]}`. Only verified entries appear. |
+| `GET /api/discover?items=1&q=<query>` | Required `q`. The usual board filters and sort still apply. | Same envelope with `item_search: true` and matching saves in `boards[].items`. Includes `truncated: true` when a limit cuts coverage. |
 | `GET /api/config` | None | `{"clerk_publishable_key":"..."}`. The value is empty in development mode. |
 | `GET /`, `/claim`, `/claim/` | None | HTML handle claim page |
 | `GET /@<handle>`, `/u/<handle>` | Handle in the path | HTML claim and profile viewer. For a verified handle, share metadata uses its node origin and profile card. An unknown handle still serves the claim page with HTTP 200. |
@@ -177,13 +182,25 @@ A listing carries `handle`, `node_url`, `slug`, `title` and `description` string
 
 The optional `thumbnail_ids` array identifies the items in `thumbnails`, in the same order. Two items with different IDs can have the same preview URL. If the IDs are absent, older listings use the first 16 characters of each file hash. Skip misaligned previews and use the board manifest for the full list of items.
 
-Discovery matches exact `tag` and `kind` values. `color` is a percent-encoded `#rrggbb` matched within OkLab distance 0.14. `q` is a case-insensitive ASCII substring over the handle, domain alias, bio, title, description and tags. Results sort by descending repour count, then descending `updated_at`. `sort=recent` sorts only by descending `updated_at`. Discovery computes repour counts from stored external item attributions by source origin and board slug.
+Discovery matches exact board `tag` and `kind` values. `color` is a percent-encoded `#rrggbb` matched within OkLab distance 0.14 of the board palette. In board mode, `q` is a case-insensitive ASCII substring over the handle, domain alias, bio, title, description and tags. Results sort by descending repour count, then descending `updated_at`. `sort=recent` sorts only by descending `updated_at`. Discovery computes repour counts from stored external item attributions by source origin and board slug.
 
-The owner places the returned `claim_token` in the node's `/.well-known/pour.json`, then calls verify with the origin. The registry requires the manifest to decode with protocol 1 and match the reserved handle, normalized origin and challenge exactly. It checks profile fields, including a 280-byte bio limit, valid pinned slugs and a full HTTP(S) website URL when present. It fetches each listed board, checks that its slug matches and that it is public, and rejects duplicate boards. The limits are 100 public boards, 8,000,000 bytes per fetched JSON document, and 32,000,000 aggregate bytes of board JSON. Before fetching each board, the registry stops if at least 12 seconds have elapsed since verification started. A successful refresh replaces the listing. A failed refresh leaves the previous verified listing available from lookup and discovery. `pour registry refresh --all` skips nodes it cannot reindex.
+The owner places the returned `claim_token` in the node's `/.well-known/pour.json`, then calls verify with the origin. The registry requires the manifest to decode with protocol 1 and match the reserved handle, normalized origin and challenge exactly. It checks profile fields, including a 280-byte bio limit, valid pinned slugs and a full HTTP(S) website URL when present. It fetches each listed board, checks that its slug matches and that it is public, and rejects duplicate boards. The limits are 100 public boards, 8,000,000 bytes per fetched JSON document, and 32,000,000 aggregate bytes of board JSON. Before fetching each board, the registry stops if at least 12 seconds have elapsed since verification started.
+
+A successful refresh replaces both indices. Publish changes at the creator origin before refreshing. Removing a save from its public board or taking the board out of the public manifest removes the corresponding hits on the next successful refresh. A failed refresh leaves the previous metadata available from lookup and discovery. `pour registry refresh --all` reports nodes it cannot reindex under `skipped`.
 
 Production writes use an active Clerk session through `Authorization: Bearer <session>`. Loopback development supports `dev-` Bearer sessions when Clerk settings are unset. The reference registry accepts Bearer values of 20–16,384 bytes. Its HTTP listener returns a plain-text HTTP 413 when the request body exceeds 16,384 bytes. Handled application errors include 400 `usage`, 401 `unauthorized` for a missing or out-of-length Bearer value, 403 `refused` for invalid sessions or rejected verification, 404 `not-found` for a missing reservation, 409 `taken` for another account's reservation, 429 `rate-limited` with `Retry-After` in seconds, and 500 for internal failures.
 
 Check and write operations have separate rate buckets per endpoint. The client bucket is shared by direct traffic. A registry bound to loopback with `POUR_TRUST_PROXY=1` keys it to the final comma-separated field of `X-Forwarded-For` when that field is a valid IP address. Check allows a burst of 30 per client key and replenishes one request every 500 ms. Each write allows a burst of 12 and replenishes one every 5 seconds. The authenticated subject bucket also applies to writes and to checks with a Bearer token. It allows a burst of 20 with 500 ms replenishment for check, or a burst of 6 with 10-second replenishment for each write.
+
+### Public item search
+
+Pour 0.4 adds item search to the registry while keeping node protocol v1. Existing registry records still appear in board discovery. Verify or refresh a node to populate its item index from its current public board JSON. Older protocol-v1 nodes can supply that metadata. Clients should check `item_search: true` before interpreting the response as saves. An older registry may return ordinary board listings for the same request.
+
+Item search requires 1–16 whitespace-separated terms in at most 256 UTF-8 bytes. Every term must match a case-insensitive substring in the save's title, caption or tags, its flow title, app name, flow tags, screen name or step caption, or its board slug, title, tags, creator handle, domain alias or display name. The index includes only `kind: "save"` items from regular public boards. Search reads descriptive metadata without fetching media. When a title, caption, app name or screen name consists of an HTTP(S) URL, the search projection omits that text.
+
+Each `boards[].items[]` entry carries `id`, `hash`, `kind`, `title`, `caption`, `width`, `height`, `mime` and `tags`. Use the enclosing listing's `node_url`, `handle` and `slug` with the item's ID and hash. Read that node's board JSON for full attribution and use its `/thumbs/<hash>` and `/blobs/<hash>` for media. Registry HTTP responses keep the ordinary board cover thumbnails in the listing. `pour discover --items` derives the returned `thumbnails` and `thumbnail_ids` from the matched saves.
+
+Item search returns up to 100 saves across all boards and less than 8,000,000 bytes of JSON. The search index has an 8,000,000-byte metadata budget per node, a 32,768-byte record limit per save and a 4,096-byte flow-label limit per save. Boards above 10,000 items or 1,024 flows have no indexed saves. When limits cut coverage in the queried boards or response, `truncated: true` indicates that some saves or labels may be missing.
 
 ## Following, mirroring and auditing
 
@@ -198,6 +215,8 @@ The peer reader accepts at most 512 unique board slugs per manifest and 10,000 i
 `pour follow --mirror` and `pour sync --mirror` enable mirroring and fetch the full-size blobs. The setting persists in the peer's sync record. Later syncs can reuse cached originals that still match their expected SHA-256. Originals are stored under `blobs/<hash>.<ext>` in the peer folder, once per unique hash, including style guide originals. Each original must match the SHA-256 advertised in `Item.hash`. The original limits are 32,000,000 bytes per blob and 256,000,000 bytes per peer, separate from the preview limit. The reference writer derives paths from validated identifiers and rejects unexpected file types and symlinks in the cache. A successful sync installs the staged peer cache. A failed sync leaves the previous board and media cache in place.
 
 `pour following --status --json` reports `peers` with `handle`, `node_url`, `synced_at` (last successful sync, in Unix milliseconds), `boards`, `items`, `mirror`, `mirrored_blobs`, `mirrored_bytes` and `last_error`. An empty `last_error` is the normal success value. Status counts cached files and bytes. Use the board hashes to reverify their contents offline. Cached boards and media can be read without the source node. Repour fetches its originals from the live source and checks their SHA-256 before ingestion.
+
+To copy a search result, use `pour repour "@handle/board/$ITEM_ID" --hash "$ITEM_HASH" --require-private --json` against the same registry used for discovery. For a short handle, the hash guard resolves the current registry listing, then checks the live board, item ID, save kind and expected hash before copying. A removed item or a changed hash fails the copy. With no `--into`, the destination is Inbox.
 
 `pour verify-node <url-or-@handle> --json` checks the node manifest and each listed board. It samples up to eight unique originals, with a 32,000,000-byte limit per original, and checks their SHA-256. It checks samples' corresponding previews where applicable, parses `/feed.xml` for a well-formed `feed` root, and decodes `/og.png` as PNG. The feed and OG PNG each have an 8,000,000-byte fetch limit, and the PNG also has an 8,000,000-pixel cap. The audit yields `ok`, `boards`, `checked_blobs`, `checked_thumbs`, `checked_thumb_hashes` and `issues`. Inspect `ok` to determine whether the audit passed.
 

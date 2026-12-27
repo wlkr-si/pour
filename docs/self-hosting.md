@@ -17,7 +17,7 @@ Open the board and choose **Share → Review for publishing**. Review every imag
 
 **Export this board as a static site** builds a folder for the selected public board. **Export all public boards as a static site** includes every public board in that library. Use **Save As** to put the folder where you want, and **Show in Finder** to inspect it. Upload only the site folder. Keep your source library private.
 
-To stop sharing, choose **Make private…**, review the change and confirm. A live node stops serving the board. To update a static copy, replace the previously deployed site and remove old files from the host. Copies already downloaded by other people can remain.
+To stop sharing, choose **Make private…**, review the change and confirm. A live node stops serving the board. For a static site, replace the deployment and remove old files from the host. Then [refresh the registry](#claim-and-refresh-a-handle) to remove the board and its saves from Discover. Files still referenced by public boards remain public. Copies already cached or downloaded can remain.
 
 ## 1. Run a creator node
 
@@ -49,9 +49,9 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now pour-node
 ```
 
-The [node unit](../deploy/systemd/pour-node.service) sets `DynamicUser=true`, `StateDirectory=pour-node`, `StateDirectoryMode=0700` and `POUR_HOME=/var/lib/pour-node`. Keep the release layout intact with `web/`, `engine/` and `recipes/` beside `bin/`. The release includes all nine [served web assets](architecture.md#clients-and-assets) for the creator node and registry. Restart the service after installing a newer release. See the [systemd hardening settings](security.md#production-registry-checklist) shared by both units.
+The [node unit](../deploy/systemd/pour-node.service) sets `DynamicUser=true`, `StateDirectory=pour-node`, `StateDirectoryMode=0700` and `POUR_HOME=/var/lib/pour-node`. Keep the release layout intact with `web/`, `engine/` and `recipes/` beside `bin/`. Keep the publishing library's originals and `thumbs/<sha256>_400.png` files with the board data. The live server generates gallery previews from those PNGs. Restart the service after installing a newer release. See the [served web assets](architecture.md#clients-and-assets) and [systemd hardening settings](security.md#production-registry-checklist).
 
-Copy the creator block from [the Caddyfile](../deploy/Caddyfile) and set its hostname. Point DNS at the server and allow inbound TCP 80 and 443 for Caddy. The service binds to `127.0.0.1:4190`. Caddy terminates HTTPS and returns an empty HTTP 404 for `/api/*` before proxying. It sets `Cache-Control: public, max-age=31536000, immutable` on HTTP 200, 206 and 304 responses under `/blobs/*` and `/thumbs/*`. The node supplies `X-Content-Type-Options: nosniff` and applies `Content-Security-Policy: sandbox; default-src 'none'` to originals.
+Copy the creator block from [the Caddyfile](../deploy/Caddyfile) and set its hostname. Point DNS at the server and allow inbound TCP 80 and 443 for Caddy. The service binds to `127.0.0.1:4190`. Caddy terminates HTTPS, enables zstd and gzip, and returns an empty HTTP 404 for `/api/*` before proxying. It sets `Cache-Control: public, max-age=31536000, immutable` on HTTP 200, 206 and 304 responses under `/blobs/*`, `/thumbs/*` and `/previews/*`. The node supplies `X-Content-Type-Options: nosniff` and applies `Content-Security-Policy: sandbox; default-src 'none'` to originals.
 
 Successful live GETs for public manifests, board data, media, Atom, social cards, contact sheets, Taste Cards and oEmbed return `Access-Control-Allow-Origin: *` without `Access-Control-Allow-Credentials`. Keep the [Clipper](clipper.md) on a separate local library listener. Its loopback API checks Host and origin and requires the local bearer token for reads and writes.
 
@@ -84,7 +84,7 @@ Omit `--board studio` from both commands to include all public boards.
 
 `--strip-exif` clears camera fields in board records, removes JPEG APP1 and APP13 metadata from exported copies and recalculates affected hashes. `--with-sheets` writes board contact sheets at `/b/<board>/sheet.png` and board Taste Cards at `/b/<board>/taste.png`. It writes `/taste.png` when the export has at least one public board and advertises `"sheets": true` in `/.well-known/pour.json`. Static nodes serve those files directly. oEmbed requires a live node.
 
-Deploy at the site root and preserve `.well-known/pour.json`. The site's HTTPS origin must match the library's `--node-url`. The export's `_headers` file supplies wildcard CORS for manifests, profiles, board files, blobs and thumbnails, sets PNG content type on thumbnails and applies security headers to blobs. Configure a content type for each extensionless original based on the item's `mime`. Check the deployed responses and configure equivalent headers where the host ignores `_headers`.
+Deploy the complete export at the site root, including `.well-known/pour.json`, `thumbs/`, any JPEGs under `previews/` and both files under `styles/`. Serve the JPEGs as `image/jpeg`. The site's HTTPS origin must match the library's `--node-url`. The export's `_headers` file supplies wildcard CORS for manifests, profiles, board files, blobs and thumbnails, sets PNG content type on thumbnails and applies security headers to blobs. Configure a content type for each extensionless original based on the item's `mime`. Check the deployed responses and configure equivalent headers where the host ignores `_headers`.
 
 - **GitHub Pages.** Put a separate, public-only Pour library in `library/` of the publishing repository. Copy [the workflow](../deploy/github-pages/pour-publish.yml) to `.github/workflows/pour-publish.yml` and set **Settings → Pages → Source** to **GitHub Actions**. Use a root user or organization site or a custom domain so the protocol's root-relative paths resolve. Run **Publish Pour node** from **Actions**. Set the optional repository variable `POUR_VERSION` to pin the CLI release.
 - **Cloudflare Pages.** Create a Pages Direct Upload project, keep `_headers` in the export and deploy with `npx wrangler pages deploy public --project-name pour-library`.
@@ -100,7 +100,7 @@ POUR_HOME="$HOME/.pour-reader" pour follow https://node.example.com --mirror --j
 
 ## 3. Run the handle registry
 
-The registry resolves handles and indexes verified public boards. Use a separate service and state directory, and configure a production Clerk instance for the registry origin. Copy the installed release to `/usr/local/share/pour/` as above. With Node.js 22 or newer on the service PATH, install the locked Clerk adapter dependencies.
+The registry resolves handles and indexes metadata for verified public boards and their saves. The creator node hosts the originals and previews. Use a separate service and state directory, and configure a production Clerk instance for the registry origin. Copy the installed release to `/usr/local/share/pour/` as above. With Node.js 22 or newer on the service PATH, install the locked Clerk adapter dependencies.
 
 ```sh
 sudo npm --prefix /usr/local/share/pour/engine/clerk ci --omit=dev --ignore-scripts
@@ -146,15 +146,22 @@ pour verify gallery --node-url https://node.example.com --json
 
 The verified handle profile and its discovery entries copy the node manifest's optional `sheets` flag. When true, the listing advertises a contact sheet at `/b/<board>/sheet.png` on the creator's origin.
 
-After later updates, refresh the listing and inspect the updated profile.
+After publishing updates or withdrawing a board or save, refresh the listing and check Discover. With Pour 0.4, verification and refresh also index save titles, captions, tags and flow labels. Board discovery continues to work for existing listings. Refresh to add their saves to item results. The registry reads the existing protocol v1 board files.
 
 ```sh
 pour registry refresh --json
 curl -fsS "$POUR_REGISTRY/api/handles/gallery"
-curl -fsSG --data-urlencode 'q=gallery' "$POUR_REGISTRY/api/discover"
+pour discover --items "gallery material" --json
 ```
 
-Registry operators can use `pour registry refresh --all` with the registry state directory as `POUR_HOME` and the service's Clerk environment. A failed refresh keeps the last verified listing.
+After upgrading the registry, run these commands on the registry host with access to its state directory and the same Clerk environment as the service. Review `skipped` after each run.
+
+```sh
+POUR_HOME=/var/lib/pour-registry /usr/local/share/pour/bin/pour registry refresh --all --dry-run --json
+POUR_HOME=/var/lib/pour-registry /usr/local/share/pour/bin/pour registry refresh --all --json
+```
+
+A successful refresh replaces both indices. A failed refresh keeps the last verified listing and search index.
 
 ## Export files for sharing
 
@@ -241,6 +248,8 @@ For an isolated web deployment, `PORT` selects the gateway listener. `POUR_INTER
 
 Only the studio sites at `pour.sh`, `atelier.pour.sh` and `mono.pour.sh` use [the showcase proxy](../deploy/showcase.caddy). A personal site can use the standard Caddy setup above.
 
-From a clean release checkout, run `POUR_BIN=/path/to/pour node deploy/edge-assets.mjs NEW_DIRECTORY` with the matching Linux binary and its media tools. It builds a fresh temporary library from the public examples and writes only the selected site files, raster originals and previews. It never takes a path to a running library. The origin still serves profiles, sign-in, publishing, manifests, SVG originals and file misses.
+From a clean release checkout, run `POUR_BIN=/path/to/pour node deploy/edge-assets.mjs NEW_DIRECTORY` with the matching Linux binary and its media tools. It builds a fresh temporary library from the public examples and writes the selected site files, raster originals and PNG thumbnails. The origin serves profiles, sign-in, publishing, manifests, SVG originals, live `/previews/*` and file misses.
 
 Compare the generated media hashes with the public board manifests before serving the files. Activate the complete directory alongside the matching server revision. Set `POUR_ORIGIN` to the existing gateway upstream. Set `POUR_PUBLIC_FILES` to the read-only release directory or point `/srv/pour-public/current` at it. Validate the configuration before reloading Caddy and retain the previous directory and proxy configuration for rollback. Treat these demo images as permanently public. Removing a board from the origin does not remove files already served by the proxy or cached by visitors.
+
+Showcase startup backfills eligible built-in search records from the existing public node libraries. The index migration writes registry metadata and leaves the node files alone. It drops stale search data and removes withdrawn showcase boards from discovery. To inspect the public save projection locally, run `pour registry index SLUG --json` against a creator library.

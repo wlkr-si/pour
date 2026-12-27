@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Publish Pour boards, refresh a verified handle and share social preview images and a public feed.">
+  <meta name="description" content="Publish Pour boards, refresh public search for a verified handle and share creator-hosted previews and feeds.">
   <title>Open Node Protocol — Pour</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles/site.css">
@@ -40,7 +40,9 @@
         <dd>Each board lists images, notes, flows, tags, palette swatches, file hashes and attribution. If the node lists the slug in <code>design_boards</code>, a <code>design.md</code> file sits beside the board manifest.</dd>
         <dd><code>pour annotate</code> sets an item’s optional <code>caption</code>. Treat it as plain text. A public board exposes the caption in JSON, search and the picture viewer. Use <code>pour annotate studio "$ITEM_ID" --clear</code> to remove it before publishing.</dd>
         <dt><code>/blobs/&lt;sha256&gt;</code></dt>
-        <dd>The published file. Its address is the SHA-256 digest of its bytes. PNG previews use the same address under <code>/thumbs/</code>. The optional <code>thumb_sha256</code> field in a board item gives the digest of the preview itself.</dd>
+        <dd>The published file on its creator’s node. Its address is the SHA-256 digest of its bytes.</dd>
+        <dt><code>/thumbs/&lt;sha256&gt;</code> and <code>/previews/&lt;sha256&gt;</code></dt>
+        <dd>Both use the original’s hash. <code>/thumbs/</code> serves the PNG identified by the optional <code>thumb_sha256</code> field. A live gallery uses <code>/previews/</code> for a smaller JPEG when available or the PNG otherwise. A static gallery uses the exported <code>/previews/&lt;sha256&gt;.jpg</code> when present or the PNG under <code>/thumbs/</code>. Deploy both directories from the export along with its HTML, scripts and styles.</dd>
         <dt><code>/b/&lt;slug&gt;/</code></dt>
         <dd>The board in a browser. The domain root lists published boards.</dd>
         <dt><code>/og.png</code> and <code>/b/&lt;slug&gt;/og.png</code></dt>
@@ -72,8 +74,10 @@
       <p>Run <code>pour digest [--days N] [--out FILE.png]</code> in your local library or use <a href="/docs/agents.html#digest"><code>library_digest</code></a>. The <a href="/docs/#digest">weekly digest</a> can include private saves. Review the PNG before sharing.</p>
       <p><a href="/docs/#snapshots">Board snapshots</a>, <a href="/docs/agents.html#history">activity history</a> and <a href="/docs/agents.html#pack">multi-board packs</a> stay in the local library. Restoring a public board changes what a live node serves. Export and upload a static site again to update it.</p>
       <p>The <a href="/docs/#trash">Trash Inspector</a> runs locally. Use <code>pour trash list [--board SLUG]</code> or <code>list_trash</code> to check deleted boards and items for restore conflicts. Nodes expose no trash endpoint.</p>
-      <h3>Search public boards</h3>
-      <p>In <a href="/discover">Discover</a>, press <kbd>/</kbd> to search creator handles, bios, board titles and tags. Open <strong>Filters</strong> to choose a mood. Press <kbd>Escape</kbd> to close the panel and keep your filters. With the panel closed, <kbd>Escape</kbd> clears the search and filters and recenters the canvas.</p>
+      <h3 id="item-search">Find a public save</h3>
+      <p>In <a href="/discover">Discover</a>, press <kbd>/</kbd> and describe what you’re looking for. Item search matches words in public save titles, captions, tags, flow labels and creator or board names. Board matches can appear alongside saves. Open a save to see its credit and visit the creator’s site.</p>
+      <pre id="discover-items"><code>pour discover --items "gallery material" --json</code></pre>
+      <p>The registry returns up to 100 matching saves in <code>boards[].items</code> and can mark the response <code>truncated</code>. Creators host the pictures and originals. Existing protocol v1 sites can appear in item results once their registry listings are <a href="#refresh">refreshed</a>.</p>
       <h2 id="related">Taste and related boards</h2>
       <p>On a public board, <strong>Palette</strong> → <strong>Taste</strong> reads the full <code>board.json</code> in the browser. Each save with a valid first swatch contributes to one mood. Dimensions give the orientation. The viewer counts tags, source hostnames and any published camera models.</p>
       <p>The node builds <a href="#taste-cards">Taste Cards</a> from published boards only. The profile combines all public boards. A board card uses that board alone. Neither includes private or unlisted boards, snapshot history or storage totals. Preview the same selection with <code>pour stats --public</code>.</p>
@@ -193,9 +197,9 @@ pour verify-node @gallery --json</code></pre>
       <p>Read <code>ok</code> and <code>issues</code> in the result. Pour checks the manifest, public boards, Atom feed and social preview. It samples up to eight distinct originals, checks their SHA-256 digests and decodes the corresponding PNG previews where applicable.</p>
       <p>Compare <code>checked_thumb_hashes</code> with <code>checked_thumbs</code>. Older manifests can omit preview digests, so a successful check may include previews that Pour could only decode. A sample does not cover every file on a large node.</p>
       <h2 id="refresh">Refresh a public listing</h2>
-      <p>After updating your public boards, make sure the updated manifest is live. Use the same registry session to refresh the listing for the handle in your local library. Use <code>--handle NAME</code> to select a different handle you manage.</p>
+      <p>After publishing edits or withdrawing a board or save, check that the updated public files are live. For static sites, replace the deployment and remove the old files. Then use the same registry session to refresh the handle in your local library. Use <code>--handle NAME</code> to select a different handle you manage.</p>
       <pre id="refresh-listing"><code>pour registry refresh --json</code></pre>
-      <p>The command posts to <code>/api/handles/refresh</code>. The registry fetches the verified node’s manifest and checks its ownership challenge again. Registry operators can run <code>pour registry refresh --all</code> in the registry’s <code>POUR_HOME</code>. Nodes listed under <code>skipped</code> keep their previous listings.</p>
+      <p>The registry checks the ownership challenge again and replaces the board and save indices from the current public files. Registry operators can run <code>pour registry refresh --all --json</code> with the registry’s <code>POUR_HOME</code> and service environment. Nodes listed under <code>skipped</code> keep their previous listings.</p>
       <h2>Follow and repour</h2>
       <p>A short handle resolves through the configured registry. A domain-qualified handle such as <code>@art.example</code> goes directly to <code>https://art.example/.well-known/pour.json</code>. Verified HTTPS nodes can also appear in registry results by domain. Sync refreshes local board manifests and thumbnails for offline browsing.</p>
       <pre id="follow"><code>pour follow @gallery
