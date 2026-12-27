@@ -3,60 +3,93 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Claim your @handle · Pour</title>
+  <title>Claim your handle · Pour</title>
   <link rel="icon" href="/mark.svg">
   <link rel="stylesheet" href="/styles/pour.css">
   <script defer src="/pour.js"></script>
   <script defer src="/claim.js"></script>
 </head>
-<body>
+<body class="registry">
 <a class="skip-link" href="#main">Skip to content</a>
 <header>
   <a class="logo" href="/">Pour</a>
-  <nav aria-label="Main"><a href="/discover">Discover</a><button id="theme" type="button" aria-label="Toggle dark mode" hidden></button></nav>
+  <nav aria-label="Main">
+    <a href="/discover">Discover</a>
+    <a href="/discover?view=saved">Saved</a>
+    <button id="theme" type="button" aria-label="Toggle dark mode" hidden></button>
+  </nav>
 </header>
 <main id="main" tabindex="-1" class="landing">
-  <section id="claim">
+  <section id="claim" hidden>
     <form id="reserve">
-      <h1>Claim</h1>
+      <h1 id="claim-title">Claim your handle</h1>
       <div class="address">
-        <label for="handle">pour.sh/@</label>
-        <input id="handle" aria-label="Your handle" aria-describedby="availability" aria-keyshortcuts="/" placeholder="you" maxlength="24" required autocomplete="off" autocapitalize="none" spellcheck="false">
+        <span id="prefix" class="muted">pour.sh/</span><label for="handle">@</label>
+        <input id="handle" aria-label="Your handle" aria-describedby="availability" aria-keyshortcuts="/" placeholder="you" required autocomplete="off" autocapitalize="none" spellcheck="false">
       </div>
-      <p class="claim-tail">before it’s gone</p>
       <p id="availability" role="status"></p>
-      <button class="primary" id="submit" disabled>Claim it</button>
+      <div class="actions">
+        <button class="primary" id="submit" disabled>Claim handle</button>
+        <a id="visit" hidden>View profile</a>
+      </div>
+      <p class="muted" id="claim-note">Get a public profile now. Connect a site whenever you’re ready.</p>
+      <a id="resume" hidden></a>
     </form>
   </section>
+  <section id="reserved" hidden>
+    <p class="meta">Handle reserved · <a id="public-link">View profile</a></p>
+    <h1 id="reserved-name"></h1>
+    <p class="lead">Your profile is live. Share it or find your first board to save.</p>
+    <div class="actions">
+      <a class="primary" href="/discover">Discover boards</a>
+      <button id="share">Copy profile link</button>
+    </div>
+    <div class="hosting">
+      <h2>Publish your own boards</h2>
+      <p class="muted">Connect a self-hosted Pour site now or come back from your profile.</p>
+      <button id="connect-site">Connect a site</button>
+    </div>
+  </section>
   <section id="connect" hidden>
-    <p class="meta">Handle reserved</p>
-    <h1 id="reserved"></h1>
-    <h2>Connect your node</h2>
-    <p>Run this in your Pour library, then publish with <code>pour export --static ./dist --with-sheets</code> or <code>pour serve</code>. <a href="/docs/protocol.html">Hosting guide →</a></p>
-    <div class="row"><code id="setup-command"></code><button id="copy-command">Copy command</button></div>
-    <div class="row"><code id="token"></code><button id="copy-token">Copy token</button></div>
-    <h2>Verify your node</h2>
-    <form id="verify">
-      <div class="address">
-        <input type="url" id="node-url" required aria-label="Node URL" placeholder="https://pour.yourdomain.com">
-        <button class="primary" id="verify-node">Verify</button>
+    <a id="back-profile"></a>
+    <h1>Connect your site</h1>
+    <p class="lead" id="connection"></p>
+    <form id="verify" novalidate>
+      <h2><label for="node-url">1. Enter your site address</label></h2>
+      <input type="url" id="node-url" required aria-describedby="url-error" autocomplete="url" autocapitalize="none" spellcheck="false" placeholder="https://art.example.com">
+      <p id="url-error" role="status"></p>
+      <div id="publish" hidden>
+        <h2>2. Publish your boards</h2>
+        <p>Run this in Terminal for your Pour library. It adds proof of ownership to your site.</p>
+        <div class="row">
+          <details id="command"><summary>Show command</summary><code id="setup-command"></code></details>
+          <button type="button" id="copy-command">Copy command</button>
+        </div>
+        <p>For a static site, run <code>pour export --static ./dist --with-sheets</code>. Use a new or empty folder each time, such as <code>./dist-2</code> on retry. Upload everything inside it, including the hidden <code>.well-known</code> folder, to your site’s root.</p>
+        <p>For a live server, run <code>pour serve</code> instead.</p>
+        <h2>3. Verify ownership</h2>
+        <p>Pour will check your <a id="manifest" target="_blank" rel="noopener noreferrer">public manifest</a> and list your public boards on your profile.</p>
+        <div class="actions">
+          <button class="primary" id="verify-node">Verify site</button>
+          <a id="later">Finish later</a>
+        </div>
+        <p role="status" id="result"></p>
       </div>
-      <p role="status" id="result"></p>
     </form>
-    <button id="share">Copy profile link</button>
+    <a id="guide" href="/docs/protocol.html#claim" target="_blank" rel="noopener noreferrer">Hosting guide ↗</a>
   </section>
   <section id="profile" hidden>
     <div class="identity">
-      <p class="meta" id="verified"></p>
+      <p class="meta" id="verified" role="status"></p>
       <h1 id="name"></h1>
       <p class="lead" id="bio"></p>
     </div>
     <div class="actions" id="profile-actions"></div>
   </section>
   <section id="profile-boards" aria-label="Public boards" hidden></section>
-  <figure id="print">
-    <canvas id="art" width="880" height="980" aria-hidden="true"></canvas>
-    <figcaption><strong id="printed">@yourname</strong><span id="permalink">pour.sh/@yourname</span></figcaption>
+  <figure id="print" hidden>
+    <canvas id="art" width="960" height="1080" role="img"></canvas>
+    <figcaption><button id="download">Download profile card</button></figcaption>
   </figure>
 </main>
 <div id="notice" role="status"></div>

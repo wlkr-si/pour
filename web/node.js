@@ -1,24 +1,70 @@
+const nodeHome = new URL(document.querySelector("header .logo").href)
+nodeHome.pathname = nodeHome.pathname.replace(/\/$/, "") + "/"
+nodeHome.search = nodeHome.hash = ""
+const nodePath = path => nodeHome.pathname + path
+const hostedHandle = nodeHome.pathname.match(/^\/nodes\/(atelier|mono)\/$/)?.[1]
 const params = new URLSearchParams(location.search)
-const slug = location.pathname.match(/^\/b\/([a-z0-9_-]+)(?:\/index\.html|\/)?$/)?.[1] || params.get("board")
+const route = location.pathname.startsWith(nodeHome.pathname) ? location.pathname.slice(nodeHome.pathname.length) : ""
+const slug = route.match(/^b\/([a-z0-9_-]+)(?:\/index\.html|\/)?$/)?.[1] || params.get("board")
 const embedded = params.get("embed") === "1"
 if (embedded) root.dataset.embed = "true"
-const pathFor = board => "/boards/" + encodeURIComponent(board.slug)
-const boardLink = board => "/b/" + encodeURIComponent(board.slug) + "/"
+const pathFor = board => nodePath("boards/" + encodeURIComponent(board.slug))
+const boardLink = board => nodePath("b/" + encodeURIComponent(board.slug) + "/")
 const validSwatch = value => typeof (value?.hex ?? value) === "string" && /^#[0-9a-f]{6}$/i.test(value.hex ?? value)
 const paletteFor = item => [...(Array.isArray(item.palette) ? item.palette : []), ...Object.values(item.styleguide?.colors || {})]
   .filter(validSwatch)
 const boardColors = board => board.items.flatMap(paletteFor)
-const boardRef = (board, item) => (handle || location.origin + "/b") + "/" + board.slug + (item ? "/" + item.id : "")
-let handle, manifest, showWall, boards = [], nodeBoards = [], hues = [], activeColor = ""
+const validItemId = id => typeof id === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(id)
+let handle, manifest, registry, showWall, boards = [], nodeBoards = [], hues = [], activeColor = ""
 const colorGroups = new Map()
 const filters = {section:"", kind:"", tag:""}
 const itemKind = item => item.styleguide ? "styleguide" : item.kind || "save"
 const itemTags = item => Array.isArray(item.tags) ? item.tags.filter(tag => typeof tag === "string" && tag.trim()) : []
 const itemKeywords = item => [item.section, item.note, item.caption, ...itemTags(item)].join(" ")
-function command(reference, into = "") {
-  const local = !handle && reference.startsWith(location.origin + "/b/") && /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)?$/.test(reference.slice(location.origin.length + 3))
-  if (!local && !/^@[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+){0,2}$/.test(reference)) return notice("Invalid Pour reference")
-  copy(into ? "pour repour " + reference + " --into " + into : "pour follow " + reference, "Pour command copied")
+function shareURL(board, item) {
+  const url = board ? new URL(boardLink(board), nodeHome) : new URL(nodeHome)
+  if (validItemId(item?.id)) url.searchParams.set("item", item.id)
+  return url
+}
+function nodeAddress(value) {
+  const address = http(value)
+  if (!address) return ""
+  const url = new URL(address)
+  return url.search || url.hash ? "" : url.href.replace(/\/$/, "")
+}
+async function findRegistry(name) {
+  if (!/^[a-z0-9_][a-z0-9_-]{1,22}[a-z0-9_]$/.test(name)) return
+  const address = nodeAddress(nodeHome.href)
+  if (!address || nodeAddress(manifest.node_url) !== address) return
+  const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(nodeHome.hostname)
+  const origin = name === hostedHandle ? nodeHome.origin :
+    nodeHome.pathname === "/" && !loopback && nodeHome.protocol === "https:" ? "https://pour.sh" : ""
+  if (!origin) return
+  try {
+    const profile = await request(origin + "/api/handles/" + name, {
+      credentials:"omit", redirect:"error", referrerPolicy:"no-referrer", cache:"no-store", signal:AbortSignal.timeout(3500)
+    })
+    if (profile.verified !== true || profile.handle !== name || nodeAddress(profile.node_url) !== address) return
+    const listed = profile.boards ?? []
+    if (!Array.isArray(listed)) return
+    const boards = new Set(listed.map(window.PourSocial.listing)
+      .filter(board => board?.handle === name && nodeAddress(board.node_url) === address)
+      .map(board => board.slug))
+    return {origin, boards}
+  } catch {}
+}
+function collectionLink(label, key, intent, board, item) {
+  if (!registry || board && (!nodeBoards.includes(board.slug) || !registry.boards.has(board.slug)) ||
+      item && (!validItemId(item.id) || !/^[a-f0-9]{64}$/.test(item.hash))) return
+  const url = new URL("/discover", registry.origin)
+  url.searchParams.set("action", intent)
+  url.searchParams.set("handle", handle.slice(1))
+  if (board) url.searchParams.set("board", board.slug)
+  if (item) url.searchParams.set("item", item.id)
+  const control = link(url, label, intent === "save" || !slug ? "primary" : "node-action")
+  control.dataset.key = key
+  control.referrerPolicy = "no-referrer"
+  return control
 }
 function guideFonts(guide) {
   return Object.values(guide.fonts || {}).filter(font => typeof font === "string" &&
@@ -137,7 +183,7 @@ function media(item, large = false) {
     return note
   }
   const hash = encodeURIComponent(item.hash)
-  const src = "/blobs/" + hash
+  const src = nodePath("blobs/" + hash)
   if (item.kind === "styleguide" || item.styleguide) return guideCard(item)
   if (large && item.mime?.startsWith("video/")) {
     const movie = el("video")
@@ -145,7 +191,7 @@ function media(item, large = false) {
     movie.src = src
     return movie
   }
-  const image = large ? pic(src, item.title) : pic("/thumbs/" + hash, item.title, src)
+  const image = large ? pic(src, item.title) : pic(nodePath("thumbs/" + hash), item.title, src)
   if (item.width && item.height) image.style.aspectRatio = item.width + " / " + item.height
   return image
 }
@@ -748,7 +794,7 @@ function boxSample(pixels, width, height, vertical) {
 }
 async function thumbnailPalette(hash) {
   const image = new Image()
-  image.src = "/thumbs/" + hash
+  image.src = nodePath("thumbs/" + hash)
   await image.decode()
   const width = image.naturalWidth, height = image.naturalHeight
   if (width > 400 || height > 16384) throw new Error("Unexpected thumbnail size")
@@ -998,11 +1044,12 @@ function inspectorColors(item) {
 }
 const inspector = $("inspector")
 let inspected, opener, sequence
-async function inspect(board, item, step, trigger) {
+const currentItemId = () => new URLSearchParams(location.search).get("item")
+async function inspect(board, item, step, trigger, fromAddress = false) {
   const opening = !inspector.open
   if (opening) {
     opener = trigger || document.activeElement
-    sequence = board.items.filter(included)
+    sequence = fromAddress ? board.items : board.items.filter(included)
   }
   const current = inspected = {board, item}
   const index = sequence.indexOf(item)
@@ -1021,22 +1068,48 @@ async function inspect(board, item, step, trigger) {
   const title = note && item.note?.startsWith(item.title) ? "Note" : item.title
   const heading = el("h2", "", step?.screen_name || title || item.id)
   heading.id = "save-title"
-  aside.append(el("p", "meta", board.title), heading)
+  const back = link(shareURL(board), board.title, "meta node-board-link")
+  back.dataset.key = "save-board-link"
+  aside.append(back, heading)
   if (step) aside.append(el("p", "", [step.caption, step.interaction].filter(Boolean).join(" · ")))
   const camera = item.exif && cameraLine(item.exif)
   if (camera) aside.append(el("p", "meta camera", camera))
   const caption = trimmed(item.caption)
   if (caption && itemKind(item) === "save") aside.append(el("p", "rationale", caption))
+  const controls = el("div", "actions node-save-actions")
+  const save = collectionLink("Save", "save-item", "save", board, item)
+  if (save) controls.append(save)
+  controls.append(shareButton(board, item, !save, step))
+  aside.append(controls)
   const tags = itemTags(item)
   if (tags.length) aside.append(el("p", "muted", tags.join(" · ")))
   const {palette, filter} = inspectorColors(item)
   if (guide) preview = specimenSheet(guide, palette)
   else if (palette.childElementCount) aside.append(palette)
   if (filter) aside.append(filter)
-  if (http(item.source_url)) aside.append(link(http(item.source_url), "Original source ↗"))
+  const source = http(item.source_url)
+  if (source) {
+    const original = link(source, "Original source ↗")
+    original.dataset.key = "original-source"
+    original.referrerPolicy = "no-referrer"
+    aside.append(original)
+  }
   const origin = item.source
-  if (origin?.handle && origin.board_slug && http(origin.node_url)) aside.append(link(new URL(boardLink({slug:origin.board_slug}), origin.node_url), "From @" + origin.handle))
-  aside.append(action("Repour", () => command(boardRef(board, item), "inbox"), "primary", "repour-item"))
+  const originBoard = attributionURL(origin)
+  if (originBoard) {
+    const creator = trimmed(origin.handle).replace(/^@/, "")
+    const attribution = link(originBoard, creator ? "From @" + creator : "Original board")
+    attribution.dataset.key = "source-board"
+    attribution.referrerPolicy = "no-referrer"
+    aside.append(attribution)
+  }
+  const original = originalAttribution(item, originBoard, source)
+  if (original) {
+    const attribution = link(original.url, original.label)
+    attribution.dataset.key = "original-source-board"
+    attribution.referrerPolicy = "no-referrer"
+    aside.append(attribution)
+  }
   if (item.kind === "save" && !item.styleguide && board.items.some(other => other !== item && other.kind === "save" && !other.styleguide)) {
     aside.append(action("Compare", () => compare(board, item, step), "", "compare"))
   }
@@ -1048,6 +1121,10 @@ async function inspect(board, item, step, trigger) {
   if (opening) inspector.showModal()
   else if (!inspector.contains(document.activeElement)) $("close").focus({preventScroll:true})
   inspector.scrollTop = 0
+  if (slug && !embedded && !fromAddress && validItemId(item.id) && currentItemId() !== item.id) {
+    if (opening) history.pushState({pourSave:true}, "", shareURL(board, item))
+    else history.replaceState(history.state, "", shareURL(board, item))
+  }
 }
 function advance(offset) {
   if (!inspected || $("save-nav").hidden) return
@@ -1068,10 +1145,27 @@ inspector.onclose = () => {
   $("detail").replaceChildren()
   if (opener?.isConnected) opener.focus({preventScroll:true})
   opener = inspected = sequence = null
+  if (!slug || embedded || !currentItemId()) return
+  if (history.state?.pourSave) history.back()
+  else history.replaceState(null, "", shareURL(boards[0]))
 }
 inspector.onclick = event => {
   if (event.target === inspector) inspector.close()
 }
+function openAddressedSave() {
+  const id = currentItemId()
+  if (!slug || embedded || !boards.length) return
+  const board = boards[0]
+  const item = validItemId(id) && board.items.find(entry => entry.id === id)
+  if (shareDialog.open && shareTarget?.item && shareTarget.item !== item) shareDialog.close()
+  if (item) {
+    if (inspected?.item !== item) inspect(board, item, undefined, undefined, true)
+  } else {
+    if (inspector.open) inspector.close()
+    if (id) notice("This save isn’t on the board.")
+  }
+}
+window.addEventListener("popstate", openAddressedSave)
 function tile(board, item, step, index) {
   const button = action("", event => inspect(board, item, step, event.currentTarget), "tile", step ? "step-" + index + "-" + item.id : "save-" + item.id)
   const label = item.kind === "note" ? [item.note || item.title, item.author].filter(Boolean).join(" · ") : item.title
@@ -1286,6 +1380,20 @@ function filterColor(hex, item) {
   $("hues").querySelector('[aria-pressed="true"]')?.focus({preventScroll:true})
 }
 function setupFilters(board) {
+  const summary = $("summary")
+  const view = $("node-view")
+  const toggle = action("Filters", () => setFiltersOpen(summary.hidden), "", "toggle-filters")
+  toggle.setAttribute("aria-controls", "summary")
+  function setFiltersOpen(open) {
+    summary.hidden = !open
+    toggle.setAttribute("aria-expanded", open)
+  }
+  view.prepend($("count"), toggle, flowToggle)
+  view.hidden = false
+  setFiltersOpen(false)
+  document.addEventListener("keydown", event => {
+    if (isSearchShortcut(event)) setFiltersOpen(true)
+  }, {capture:true})
   search.id = search.dataset.key = "board-search"
   search.type = "search"
   search.placeholder = "Search board"
@@ -1294,7 +1402,7 @@ function setupFilters(board) {
     keywords = search.value.toLowerCase().match(/\S+/g) || []
     render()
   }
-  $("summary").prepend(search)
+  summary.prepend(search)
   const sections = new Set(), kinds = new Set(), tags = new Map()
   for (const item of board.items) {
     if (typeof item.section === "string" && item.section.trim()) sections.add(item.section)
@@ -1340,7 +1448,7 @@ function setupFilters(board) {
     for (const tag of ranked.slice(0, 8)) links.append(choice("tag", tag))
   }
   $("filters").classList.add("board-tools")
-  if (row.childElementCount) $("filters").append(row)
+  if (row.childElementCount) summary.append(row)
 }
 function included(item) {
   if (filters.section && item.section !== filters.section || filters.kind && itemKind(item) !== filters.kind ||
@@ -1372,6 +1480,9 @@ function render() {
     renderFlows()
   }
   $("count").textContent = displayed.length + " " + label + (displayed.length === 1 ? "" : "s")
+  $("filters").classList.toggle("color-active", !!activeColor)
+  const filterToggle = $("node-view").querySelector('[data-key="toggle-filters"]')
+  if (filterToggle) filterToggle.textContent = hasFilters() ? "Filters active" : "Filters"
   flowToggle.hidden = !flows.length
   clear.hidden = !hasFilters()
   for (const button of $("filters").querySelectorAll("[data-filter]")) {
@@ -1388,6 +1499,157 @@ function render() {
   $("filters").hidden = false
   showWall(displayed)
   $("state").textContent = displayed.length ? "" : hasFilters() ? "No matches for these filters." : slug ? "This board has no saves yet." : "No public boards yet."
+}
+function publicSource(value) {
+  const address = http(value)
+  if (!address) return ""
+  const url = new URL(address)
+  if (!url.hostname.includes(".") || /(?:^|\.)(?:localhost|local|internal|test)\.?$/.test(url.hostname) ||
+      /^[\d.]+$/.test(url.hostname) || url.hostname.startsWith("[") || /[?#]/.test(url.href)) return ""
+  return url.href
+}
+function attributionURL(source, forBrief = false) {
+  const base = forBrief ? publicSource(source?.node_url) : nodeAddress(source?.node_url)
+  if (!base || !validSlug(source.board_slug)) return ""
+  const url = new URL("b/" + source.board_slug + "/", base.replace(/\/$/, "") + "/")
+  if (validItemId(source.item_id)) url.searchParams.set("item", source.item_id)
+  return url.href
+}
+function originalAttribution(item, immediate, direct, forBrief = false) {
+  const source = item.original_source
+  if (typeof source?.handle !== "string" || !validItemId(source.item_id)) return
+  const url = attributionURL(source, forBrief)
+  if (!url || url === immediate || url === direct) return
+  const creator = trimmed(source.handle).replace(/^@/, "").replace(/\s+/g, " ")
+  return {url, label:creator ? "Originally by @" + creator : "Original board"}
+}
+function visualBrief(board, selected, selectedStep) {
+  const text = value => trimmed(value).replace(/\s+/g, " ")
+  const boardTitle = text(board.title) || board.slug
+  const itemTitle = item => text(item.title) || item.id
+  const linkLine = (label, url) => "- " + label + ": " + url
+  const items = new Map(board.items.filter(item => validItemId(item.id)).map(item => [item.id, item]))
+  const lines = ["# " + (selected ? itemTitle(selected) : boardTitle)]
+  if (handle) lines.push("", "Curated by " + handle + (selected ? " in " + boardTitle + "." : "."))
+  if (!selected && text(board.description)) lines.push("", text(board.description))
+  const cover = items.get(board.cover_item_id)
+  const visuals = [...items.values()].filter(item => ["save", "styleguide"].includes(itemKind(item)))
+  const entries = visuals.length ? visuals : [...items.values()].filter(item => itemKind(item) === "note")
+  const ordered = entries.includes(cover) ? [cover, ...entries.filter(item => item !== cover)] : entries
+  const references = selected ? [selected] : ordered.slice(0, 8)
+  if (!selected && references.length) lines.push("", visuals.length ? "## Visual references" : "## Notes")
+  for (const item of references) {
+    lines.push("")
+    if (!selected) lines.push("### " + itemTitle(item))
+    if (itemKind(item) === "note") {
+      const author = text(item.author)
+      lines.push("- Note" + (author ? " by " + author : "") + ": " + (text(item.note) || itemTitle(item)))
+    }
+    if (text(item.caption)) lines.push("- Creator’s rationale: " + text(item.caption))
+    lines.push(linkLine("Save", shareURL(board, item).href))
+    const source = http(item.source_url)
+    const direct = publicSource(source)
+    if (direct) lines.push(linkLine("Original source", direct))
+    else if (source && publicSource(new URL(source).origin)) lines.push("- Original source: Open the Original source link on the save.")
+    if (typeof item.hash === "string" && /^[a-f0-9]{64}$/.test(item.hash) && itemKind(item) === "save") {
+      lines.push(linkLine("Media", new URL("blobs/" + item.hash, nodeHome).href))
+    }
+    const palette = colors(paletteFor(item)).slice(0, 5)
+    if (palette.length) lines.push("- Palette: " + palette.join(", "))
+    const attribution = attributionURL(item.source, true)
+    if (attribution) lines.push(linkLine("Collected from", attribution))
+    const original = originalAttribution(item, attribution, direct, true)
+    if (original) lines.push(linkLine(original.label, original.url))
+  }
+  const flowReferences = (board.flows || []).map(flow => ({
+    flow, steps:flow.steps.map((step, i) => ({step, item:items.get(step.item_id), number:i + 1}))
+      .filter(entry => entry.item && (!selected || entry.item === selected))
+  })).filter(entry => entry.steps.length)
+  if (selectedStep) {
+    const index = flowReferences.findIndex(entry => entry.steps.some(reference => reference.step === selectedStep))
+    if (index >= 0) {
+      const [opened] = flowReferences.splice(index, 1)
+      const stepIndex = opened.steps.findIndex(entry => entry.step === selectedStep)
+      if (stepIndex >= 8) opened.steps = [opened.steps[stepIndex], ...opened.steps.slice(0, 7)]
+      flowReferences.unshift(opened)
+    }
+  }
+  for (const {flow, steps} of flowReferences.slice(0, 4)) {
+    lines.push("", "## Flow · " + (text(flow.title) || flow.slug))
+    for (const {step, item, number} of steps.slice(0, 8)) {
+      const detail = [...new Set([text(step.caption), text(step.interaction)])].filter(Boolean).join(" · ")
+      lines.push(number + ". " + (text(step.screen_name) || itemTitle(item)) + (detail ? " — " + detail : ""),
+        "   " + shareURL(board, item).href)
+    }
+  }
+  lines.push("", "## Board", linkLine("Board", shareURL(board).href),
+    linkLine("Public manifest", new URL(pathFor(board) + "/board.json", nodeHome).href))
+  if (selected && text(board.description)) lines.push("- Board direction: " + text(board.description))
+  lines.push("", "Use these references to identify the visual and interaction choices relevant to the task. Explain which choices you would carry over and cite the save or original source for each.")
+  return lines.join("\n") + "\n"
+}
+const shareDialog = $("node-share")
+const shareStatus = $("node-share-status")
+let shareTarget
+const shellWord = value => /^[\w.:/-]+$/.test(value) ? value : "'" + value.replaceAll("'", "'\"'\"'") + "'"
+function localCommand(board, item) {
+  const origin = nodeHome.origin
+  const local = nodeHome.pathname === "/" &&
+    /^(?:https:\/\/[a-z0-9.-]+|http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?)$/.test(origin)
+  const hosted = hostedHandle && registry?.origin === origin
+  if ((!local && !hosted) || item && !/^[a-f0-9]{16}$/.test(item.id)) return ""
+  const registryOption = hosted ? " --registry " + shellWord(origin) : ""
+  if (!board) return "pour follow " + (hosted ? "@" + hostedHandle : shellWord(origin)) + registryOption
+  const reference = shareURL(board).href.slice(0, -1) + (item ? "/" + item.id : "")
+  return "pour repour " + shellWord(reference) + " --into inbox" +
+    (hosted ? " --handle " + hostedHandle + registryOption : "")
+}
+async function copyShareText(value, confirmation, field) {
+  const target = shareTarget
+  try {
+    await navigator.clipboard.writeText(value)
+    if (shareDialog.open && shareTarget === target) shareStatus.textContent = confirmation
+  } catch {
+    if (!shareDialog.open || shareTarget !== target) return
+    field.value = value
+    field.focus()
+    field.select()
+    shareStatus.textContent = "Text selected. Use your device’s Copy action."
+  }
+}
+function openShare(board, item, step) {
+  shareTarget = {board, item}
+  $("node-share-title").textContent = item ? "Share save" : board ? "Share board" : "Share profile"
+  $("node-share-url").value = shareURL(board, item).href
+  $("node-brief").hidden = !board
+  $("node-copy-brief").hidden = !board
+  $("node-brief-text").value = board ? visualBrief(board, item, step) : ""
+  $("node-brief-text").scrollTop = 0
+  $("node-export").hidden = !!item
+  $("node-cli").hidden = !localCommand(board, item) || !board && !!registry
+  $("node-cli").textContent = board ? "Copy local Repour command" : "Copy local Follow command"
+  shareStatus.textContent = ""
+  shareDialog.showModal()
+}
+function shareButton(board, item, primary, step) {
+  const button = action("Share", () => openShare(board, item, step), primary ? "primary" : "", item ? "share-save" : board ? "share-board" : "share-profile")
+  button.setAttribute("aria-haspopup", "dialog")
+  button.setAttribute("aria-controls", "node-share")
+  return button
+}
+$("node-copy-link").onclick = () => {
+  const field = $("node-share-url")
+  copyShareText(shareURL(shareTarget.board, shareTarget.item).href, "Link copied.", field)
+}
+$("node-copy-brief").onclick = () => {
+  const field = $("node-brief-text")
+  copyShareText(field.value, "Brief copied.", field)
+}
+$("node-export").onclick = () => openExporter(shareTarget.board)
+$("node-cli").onclick = () => {
+  const {board, item} = shareTarget
+  const command = localCommand(board, item)
+  if (command) copy(command, "Pour command copied")
 }
 function exportTokens(board) {
   const styles = board.items.flatMap(item => item.styleguide || [])
@@ -1452,7 +1714,7 @@ function designBrief(board, tokens) {
   const brief = ["## Overview", label(board.description) || label(name)]
   if (board.items.length) {
     const references = board.items.map(item => {
-      const source = http(item.source_url) || (item.hash && new URL("/blobs/" + encodeURIComponent(item.hash), location.origin).href)
+      const source = http(item.source_url) || (item.hash && new URL("blobs/" + encodeURIComponent(item.hash), nodeHome).href)
       return "- " + label(item.title || item.id) + (source ? " <" + source + ">" : "")
     })
     brief.push("## References", references.join("\n"))
@@ -1521,37 +1783,35 @@ function showExport() {
   }
 }
 function embedHTML(board) {
-  const url = new URL(board ? boardLink(board) : "/", location.origin)
+  const url = shareURL(board)
   if (embedFlow.value) url.searchParams.set("flow", embedFlow.value)
   url.searchParams.set("embed", "1")
   return `<iframe src="${url.href.replaceAll("&", "&amp;")}" width="100%" height="640" style="border:1px solid #d9d6cf;border-radius:10px" loading="lazy"></iframe>`
 }
 function feedExports(board) {
-  const origin = location.origin
-  const word = value => /^[\w.:/-]+$/.test(value) ? value : "'" + value.replaceAll("'", "'\"'\"'") + "'"
-  const reference = board ? origin + boardLink(board).slice(0, -1) : origin
+  const reference = shareURL(board).href
   const fields = [["link", board ? "Board URL" : "Profile URL", reference]]
   if (board) {
-    if (manifest.oembed === true && http(origin)) {
-      const endpoint = new URL("/oembed.json", http(manifest.node_url) || origin)
-      endpoint.searchParams.set("url", endpoint.origin + boardLink(board))
+    if (manifest.oembed === true && (!manifest.node_url || nodeAddress(manifest.node_url) === nodeAddress(nodeHome.href))) {
+      const endpoint = new URL("oembed.json", nodeHome)
+      endpoint.searchParams.set("url", reference)
       fields.push(["oembed", "oEmbed URL", endpoint.href])
     }
-    fields.push(["sheet-command", "Moodboard PNG", "pour sheet " + word(board.slug) + " --out poster.png"])
+    fields.push(["sheet-command", "Moodboard PNG", "pour sheet " + shellWord(board.slug) + " --out poster.png"])
     if (board.items.some(item => item.kind === "styleguide")) {
-      fields.push(["styleguide-sheet-command", "Style guide PNG", "pour styleguide sheet " + word(board.slug) + " --out guide.png"])
+      fields.push(["styleguide-sheet-command", "Style guide PNG", "pour styleguide sheet " + shellWord(board.slug) + " --out guide.png"])
     }
     for (const flow of board.flows || []) {
       if (!/^[a-z0-9_-]+$/.test(flow.slug) || !flow.steps?.length) continue
       fields.push(["flow-sheet-" + flow.slug, "Storyboard · " + (flow.title || flow.slug),
-        "pour flow sheet " + word(board.slug) + " " + word(flow.slug) + " --out flow.png"])
+        "pour flow sheet " + shellWord(board.slug) + " " + shellWord(flow.slug) + " --out flow.png"])
     }
-    fields.push(["repour-command", "Repour command", "pour repour " + word(reference) + " --into inbox"])
+    const repour = localCommand(board)
+    if (repour) fields.push(["repour-command", "Repour command", repour])
   }
-  fields.push(
-    ["feed-url", "Atom feed URL", new URL("/feed.xml", origin).href],
-    ["follow-command", "Follow command", "pour follow " + word(origin)]
-  )
+  fields.push(["feed-url", "Atom feed URL", new URL("feed.xml", nodeHome).href])
+  const follow = localCommand()
+  if (follow) fields.push(["follow-command", "Follow command", follow])
   $("export-feed").replaceChildren(...fields.map(([key, name, value]) => {
     const label = el("label", "meta", name)
     const field = el("input")
@@ -1569,7 +1829,7 @@ function feedExports(board) {
     $("export-feed").prepend(sheetLink(boardLink(board) + "sheet.png", "Open moodboard PNG", "open-sheet"),
       tasteLink(board, "export-taste-png"))
   } else if (!board && manifest.sheets === true && boards.length) {
-    $("export-feed").prepend(sheetLink("/taste.png", "Open Taste Card PNG", "export-taste-png"))
+    $("export-feed").prepend(sheetLink(nodePath("taste.png"), "Open Taste Card PNG", "export-taste-png"))
   }
   if (board && slug) {
     $("export-feed").prepend(action("Print contact sheet", () => {
@@ -1600,7 +1860,7 @@ async function openExporter(board) {
   exportsForBoard = outputs
   for (const button of boardCommands) button.hidden = !validSlug(board?.slug)
   exportCard.hidden = true
-  if (document.querySelector('meta[property="og:image"]')) exportCard.src = (board ? boardLink(board) : "/") + "og.png"
+  if (document.querySelector('meta[property="og:image"]')) exportCard.src = (board ? boardLink(board) : nodeHome.pathname) + "og.png"
   $("export-scope").hidden = !!slug || !boards.length
   if (!slug && !exportBoard.length) {
     exportBoard.add(exportOption("Profile", ""))
@@ -1670,7 +1930,7 @@ function setupPrint(board) {
   if (print.matches) prepare()
 }
 function showEmbed(board) {
-  const watermark = link(slug ? boardLink(board) : "/", "Pour", "watermark")
+  const watermark = link(shareURL(slug ? board : undefined), "Pour", "watermark")
   watermark.dataset.key = "open-full-board"
   watermark.target = "_blank"
   watermark.rel = "noopener"
@@ -1689,9 +1949,9 @@ function showEmbed(board) {
   $("state").textContent = items.length ? "" : slug ? "This board has no saves yet." : "No public boards yet."
 }
 async function loadNode() {
-  manifest = await request("/.well-known/pour.json").catch(error => {
+  manifest = await request(nodePath(".well-known/pour.json")).catch(error => {
     if (error.status !== 404) throw error
-    return request("/profile.json")
+    return request(nodePath("profile.json"))
   })
   const name = typeof manifest.handle === "string" ? manifest.handle.replace(/^@/, "") : ""
   handle = name ? "@" + name : ""
@@ -1699,13 +1959,16 @@ async function loadNode() {
   const slugs = slug ? [slug] : nodeBoards
   const results = await Promise.allSettled(slugs.map(async key => {
     if (!validSlug(key)) throw new Error("Invalid board address")
-    return request(pathFor({slug:key}) + "/board.json")
+    const board = await request(pathFor({slug:key}) + "/board.json")
+    if (!publicListing(board) || board.slug !== key || !Array.isArray(board.items)) throw new Error("This board is unavailable.")
+    return board
   }))
   boards = results.filter(r => r.status === "fulfilled").map(r => r.value)
   if (results.length && !boards.length) throw results[0].reason
   if (!slug) boards = profileBoards(boards, manifest.pinned_boards)
   showWall = spatialWall($("wall"), slug ? item => tile(boards[0], item) : boardCard, slug ? 0 : 56,
-    {canvasOnly:embedded, startInGrid:!slug && boards.some(board => board.featured)})
+    {canvasOnly:embedded, startInGrid:!!slug || boards.some(board => board.featured),
+      toggleHost:slug && !embedded ? $("node-view") : undefined})
   const board = boards[0]
   const title = slug ? board.title : manifest.display_name || handle || location.host
   document.title = title + " · Pour"
@@ -1716,39 +1979,64 @@ async function loadNode() {
     return
   }
   $("owner").textContent = handle || location.host
-  const text = el("div", slug ? "" : "identity")
+  $("owner").hidden = !!slug
+  document.body.classList.toggle("node-board", !!slug)
+  const text = el("div", slug ? "node-board-heading" : "identity")
+  if (slug) {
+    const author = link(nodeHome, handle || manifest.display_name || nodeHome.host, "node-board-link")
+    author.dataset.key = "board-creator"
+    text.append(author)
+  }
   const heading = el("h1", "", title)
   if (!slug && handle && title !== handle) heading.append(el("span", "muted", handle))
   text.append(heading, el("p", "muted", slug ? board.description : manifest.bio))
   if (!slug) {
     const website = profileWebsite(manifest.website)
     if (website) text.append(website)
-    if (manifest.sheets === true && boards.length) text.append(sheetLink("/taste.png", "Taste Card PNG", "profile-taste-png"))
+    if (manifest.sheets === true && boards.length) text.append(sheetLink(nodePath("taste.png"), "Taste Card PNG", "profile-taste-png"))
   }
   if (results.length !== boards.length) text.append(el("p", "muted", "Some boards couldn’t be loaded."))
-  const controls = el("div", "actions")
-  controls.append(action("Follow in Pour", () => handle ? command(handle) : copy("pour follow " + location.origin, "Pour command copied"), "primary", "follow"))
+  const controls = el("div", "actions node-board-actions")
+  const share = shareButton(slug ? board : undefined, undefined, true)
+  controls.append(share)
   if (slug) {
     setupFilters(board)
     const samples = unifiedPalette(board.items)
     for (const sample of samples) colorGroups.set(sample.hex, sample.members)
     hues = samples.map(sample => sample.hex)
-    controls.append(action("Repour", () => command(boardRef(board), "inbox"), "", "repour-board"), paletteButton(board, samples))
+    $("node-view").append(paletteButton(board, samples))
     showRelated(board, samples)
   } else hues = selection(boards.flatMap(boardColors))
-  const exportButton = action("Export", () => openExporter(slug ? board : undefined), "", "export")
-  exportButton.setAttribute("aria-haspopup", "dialog")
-  exportButton.setAttribute("aria-controls", "exporter")
-  controls.append(exportButton, action("Copy link", () => copy(location.href), "", slug ? "copy-board" : "copy-profile"))
   $("intro").append(text, controls)
   render()
-  if (slug) setupPrint(board)
+  if (slug) {
+    setupPrint(board)
+    openAddressedSave()
+  }
+  registry = await findRegistry(name)
+  if (!registry) return
+  if (shareDialog.open) $("node-cli").hidden = !shareTarget.board || !localCommand(shareTarget.board, shareTarget.item)
+  const collect = slug && collectionLink("Save board", "save-board", "save", board)
+  const follow = collectionLink("Follow " + handle, "follow", "follow")
+  if (collect) controls.prepend(collect)
+  controls.insertBefore(follow, share)
+  if (collect || !slug) share.classList.remove("primary")
+  const activeActions = $("detail").querySelector(".node-save-actions")
+  if (inspected && activeActions) {
+    const save = collectionLink("Save", "save-item", "save", inspected.board, inspected.item)
+    if (save) {
+      activeActions.firstElementChild.classList.remove("primary")
+      activeActions.prepend(save)
+    }
+  }
 }
 loadNode().catch(error => $("state").textContent = error.message)
 
 if (!embedded) quickJump(add => {
   const follow = document.querySelector('[data-key="follow"]')
   if (follow) add("Action", "Follow " + (handle || location.host), "follow", () => follow.click())
+  const share = $("intro").querySelector('[aria-controls="node-share"]')
+  if (share) add("Action", slug ? "Share board" : "Share profile", share.dataset.key, () => share.click(), "Copy direct link and visual brief")
   if (!slug) add("Action", "Export profile", "export-profile", () => openExporter(), "Share feed embed HTML")
   for (const board of boards) {
     add("Action", "Export" + (slug ? "" : " · " + board.title), "export-" + board.slug, () => openExporter(board), "Copy DESIGN.md tokens feed embed HTML share sheet poster single-file offline slideshow HTML PDF lookbook carousel deck vector SVG UI Theme Card")
@@ -1757,7 +2045,7 @@ if (!embedded) quickJump(add => {
     const board = boards.find(board => board.slug === name)
     add("Board", board?.title || name.replaceAll("-", " "), "board-" + name, () => location.assign(boardLink({slug:name})), name)
   }
-  const palette = $("intro").querySelector('[data-key="palette"]')
+  const palette = $("filters").querySelector('[data-key="palette"]')
   if (palette) {
     add("Action", "Palette", "palette", () => palette.click(), "WCAG contrast colors CSS OkLCh harmonies accessibility audit")
     add("Action", "Board taste", "palette-taste", () => {

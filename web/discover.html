@@ -9,40 +9,60 @@
   <script defer src="/pour.js"></script>
   <script defer src="/discover.js"></script>
 </head>
-<body>
-<a class="skip-link" href="#main">Skip to content</a>
+<body class="community-page">
+<a class="skip-link" href="#main" data-key="skip">Skip to content</a>
 <header>
-  <a class="logo" href="/">Pour</a>
+  <a class="logo" href="/" data-key="home">Pour</a>
   <nav aria-label="Main">
-    <a href="/">Claim<span class="claim-address"> pour.sh/@handle</span></a>
-    <button id="starter-pack" type="button" data-key="starter-pack" aria-haspopup="dialog" aria-controls="pack" disabled>Starter pack</button>
-    <button id="jump" type="button" data-key="quick-jump" aria-haspopup="dialog" aria-keyshortcuts="Meta+k Control+k /" title="Quick jump (⌘K, Ctrl+K or /)">Jump</button>
-    <button id="theme" type="button" aria-label="Toggle dark mode" hidden></button>
+    <button id="jump" type="button" data-key="quick-jump" aria-haspopup="dialog" aria-keyshortcuts="Meta+k Control+k" title="Quick jump">Jump</button>
+    <a href="/claim" data-key="claim">Claim your handle</a>
   </nav>
 </header>
 <main id="main" tabindex="-1" class="gallery discover">
-  <section class="intro" aria-label="Discover boards">
-    <h1>Discover</h1>
+  <div class="browse-bar">
+    <nav aria-label="Library" id="views">
+      <a href="/discover" data-key="discover">Discover</a>
+      <a href="/discover?view=following" data-key="following">Following</a>
+      <a href="/discover?view=saved" data-key="saved">Saved</a>
+    </nav>
+    <div id="browse-tools" hidden>
+      <input id="search" data-key="search" type="search" placeholder="Search boards" aria-label="Search handles, bios, boards and tags" aria-controls="wall" autocomplete="off">
+      <button id="filter-toggle" data-key="filters" type="button" aria-expanded="false" aria-controls="filters">Filters</button>
+    </div>
+    <div id="saved-tools" class="actions" hidden>
+      <a id="export" data-key="export-references" download="pour-references.json" title="Download all boards and follows as JSON" hidden>Export JSON</a>
+      <button id="new" data-key="new-board" type="button" class="primary" aria-haspopup="dialog">New board</button>
+    </div>
+  </div>
+  <section id="filters" aria-label="Filter boards" hidden>
     <div id="moods" role="group" aria-label="Filter by mood"></div>
-    <input id="search" data-key="search" type="search" placeholder="Search creators, boards and tags" aria-label="Search handles, bios, boards and tags" aria-controls="wall" autocomplete="off">
-    <select id="sort" data-key="sort" aria-label="Sort by"><option value="trending">Trending</option><option value="recent">Recent</option></select>
-  </section>
-  <section id="filters" aria-label="Filter boards">
-    <div class="row">
-      <div class="actions">
-        <select id="kind" data-key="kind" aria-label="Content kind"><option value="">All kinds</option><option value="save">Saves</option><option value="note">Notes</option><option value="flow">Flows</option><option value="styleguide">Style guides</option></select>
-        <select id="tag" data-key="tag" aria-label="Pattern"><option value="">All patterns</option></select>
-        <div class="actions" id="tags" role="group" aria-label="Filter by pattern"></div>
-      </div>
-      <div id="hues"></div>
+    <div id="hues"></div>
+    <div class="filter-fields">
+      <select id="kind" data-key="kind" aria-label="Content kind"><option value="">All kinds</option><option value="save">Saves</option><option value="note">Notes</option><option value="flow">Flows</option><option value="styleguide">Style guides</option></select>
+      <select id="tag" data-key="tag" aria-label="Pattern"><option value="">All patterns</option></select>
+      <select id="sort" data-key="sort" aria-label="Sort by"><option value="trending">Trending</option><option value="recent">Recent</option></select>
+      <button id="starter-pack" type="button" data-key="starter-pack" aria-haspopup="dialog" aria-controls="pack" disabled>Starter pack</button>
     </div>
   </section>
+  <div id="context"></div>
   <section class="field" aria-label="Community boards" hidden>
     <div id="wall" class="wall" data-key="wall"></div>
   </section>
+  <div id="collection"></div>
   <p id="state" role="status">Loading boards…</p>
   <button id="reset" data-key="reset" hidden>Clear filters</button>
 </main>
+<dialog id="lightbox" aria-labelledby="picture-name">
+  <div class="row">
+    <div class="actions">
+      <button id="previous" data-key="previous-item" aria-label="Previous item">←</button>
+      <span id="position" class="meta"></span>
+      <button id="next" data-key="next-item" aria-label="Next item">→</button>
+    </div>
+    <button id="dismiss" data-key="close-item">Close</button>
+  </div>
+  <div id="picture"></div>
+</dialog>
 <dialog id="pack" aria-labelledby="pack-heading">
   <div class="row">
     <h2 id="pack-heading">Starter pack</h2>
@@ -64,12 +84,8 @@
     <button type="button" id="pack-download" data-key="pack-download" class="primary">Download starter-pack.json</button>
   </div>
   <pre id="pack-json" aria-label="Starter pack JSON" tabindex="0" hidden></pre>
-  <div class="row pack-command">
-    <code id="pack-command">pour starter-pack follow starter-pack.json</code>
-    <button type="button" id="pack-follow" data-key="pack-follow">Copy follow command</button>
-  </div>
 </dialog>
 <div id="notice" role="status"></div>
-<footer><a href="/">Pour</a><p>©2026 <a href="https://wlkr.si">WLKR.SI</a> · <a href="https://github.com/wlkr-si/pour">GitHub</a> · <a href="https://x.com/wlkrsi">X</a></p></footer>
+<footer><a data-key="footer-home" href="/">Pour</a><p>©2026 <a data-key="studio" href="https://wlkr.si">WLKR.SI</a> · <a data-key="github" href="https://github.com/wlkr-si/pour">GitHub</a> · <a data-key="x" href="https://x.com/wlkrsi">X</a></p></footer>
 </body>
 </html>

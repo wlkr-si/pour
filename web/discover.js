@@ -1,70 +1,476 @@
-const patterns = ["onboarding", "pricing", "dark-mode", "typography", "nav", "dashboard"]
-let boards = [], hues = [], active = ""
+const social = window.PourSocial
+const params = new URLSearchParams(location.search)
+const view = ["saved", "following"].includes(params.get("view")) ? params.get("view") : "discover"
+const current = $("views").querySelector('[data-key="' + view + '"]')
+const detail = !params.has("action") && params.has("board")
+const feed = !detail && view !== "saved"
+const heading = el("h1")
+current.replaceWith(heading)
+heading.append(current)
+current.setAttribute("aria-current", "page")
+document.title = current.textContent + " · Pour"
+$("browse-tools").hidden = !feed
+$("saved-tools").hidden = view !== "saved" || detail
+let boards = [], shown = [], hues = [], active = "", loaded = false
+
+function destination(path, label, key, cls = "") {
+  const anchor = link(path, label, cls)
+  anchor.dataset.key = key
+  anchor.rel = "noreferrer"
+  return anchor
+}
+function boardPath(handle, slug) {
+  const search = new URLSearchParams({handle, board:slug})
+  if (view !== "discover") search.set("view", view)
+  return "/discover?" + search
+}
+function creatorLink(handle, key) {
+  return destination("/@" + handle, "@" + handle, "profile-" + key, "muted")
+}
+function count(n, name) {
+  return n + " " + name + (n === 1 ? "" : "s")
+}
 function card(board) {
-  const handle = board.handle
+  const {handle, slug, title} = board
+  const key = handle + "-" + slug
   const article = el("article", "tile community")
-  const anchor = listingLink(board, board.node_url, handle + "-" + board.slug)
-  const info = el("div", "credit")
-  const profile = link("/u/" + handle, "Self-hosted by @" + handle, "muted")
-  profile.dataset.key = "profile-" + handle
-  const follow = action("Follow", () => copy("pour follow @" + handle, "Pour command copied"), "", "follow-" + handle + "-" + board.slug)
-  follow.setAttribute("aria-label", "Follow @" + handle)
-  info.append(profile, follow)
+  if (board.kinds?.includes("flow")) article.classList.add("screen-flow")
+  const anchor = listingLink(board, board.node_url, key)
+  anchor.href = boardPath(handle, slug)
+  anchor.querySelector(".band").remove()
+  anchor.setAttribute("aria-label", "Open " + title + " by @" + handle)
+  const info = el("div", "board-credit")
+  const author = creatorLink(handle, key)
+  const follow = social.followButton(handle, board.node_url)
+  follow.dataset.key = "follow-" + key
+  const save = social.saveButton(handle, slug, undefined, board)
+  info.append(author, follow, save)
   article.append(anchor, info)
   return article
 }
-const showWall = spatialWall($("wall"), card, 84)
+const showWall = spatialWall($("wall"), card, 88, {startInGrid:true, finite:true, toggleHost:$("browse-tools")})
 const mood = moodSelector(render)
 mood.hidden = true
 $("moods").before(mood)
-for (const pattern of patterns) $("tag").add(new Option(pattern, pattern))
-for (const filter of [mood, $("tag")]) {
-  for (const option of filter.options) {
-    if (!option.value) continue
-    const button = action(option.text, () => {
-      filter.value = filter.value === option.value ? "" : option.value
-      render()
-    }, "", filter.id + "-" + option.value)
-    button.value = option.value
-    $(filter.id + "s").append(button)
-  }
+for (const option of mood.options) {
+  if (!option.value) continue
+  const button = action(option.text, () => {
+    mood.value = mood.value === option.value ? "" : option.value
+    render()
+  }, "", "mood-" + option.value)
+  button.value = option.value
+  $("moods").append(button)
 }
+
 function render() {
+  if (!feed || !loaded) return
+  const saved = social.snapshot()
+  const following = view === "following"
+  const people = saved?.following || []
   const kind = $("kind").value
   const tag = $("tag").value
   const query = $("search").value.trim().toLowerCase()
   const color = /^#[a-f0-9]{6}$/.test(query)
   const words = query.split(/\s+/)
+  const filters = [kind, tag, active, mood.value].filter(Boolean).length
+  $("filter-toggle").textContent = "Filters" + (filters ? " · " + filters : "")
   for (const button of $("moods").children) button.setAttribute("aria-pressed", mood.value === button.value)
-  for (const button of $("tags").children) button.setAttribute("aria-pressed", tag === button.value)
   $("hues").replaceChildren(paletteBar(hues, active, color => {
     const selected = color || active
     active = color
     render()
     $("hues").querySelector(`[value="${selected}"]`)?.focus()
   }))
-  const result = boards.filter(board =>
+  const pool = following ? boards.filter(board => people.some(person => person.handle === board.handle && person.node_url === board.node_url)) : boards
+  const result = pool.filter(board =>
     (!kind || board.kinds?.includes(kind)) &&
-    (!tag || board.tags?.includes(tag)) &&
+    (!tag || board.tags.includes(tag)) &&
     matchesMood(board.palette, mood.value) &&
     matches(board.palette, active) &&
     (!query || (color ? matches(board.palette, query) : words.every(word => board.keywords.includes(word)))))
-  result.sort((a,b) => ($("sort").value === "recent" ? 0 : (b.repours || 0) - (a.repours || 0)) || (b.updated_at || 0) - (a.updated_at || 0))
+  const recent = $("sort").value === "recent"
+  const ranks = new Map()
+  for (const board of result) {
+    board.rank = ranks.get(board.handle) || 0
+    ranks.set(board.handle, board.rank + 1)
+  }
+  result.sort((a,b) => (recent ? 0 : (b.repours || 0) - (a.repours || 0) || a.rank - b.rank) || (b.updated_at || 0) - (a.updated_at || 0))
+  shown = result
   showWall(result)
   $("starter-pack").disabled = !result.length
   $("starter-pack").onclick = () => openPack(result)
-  $("state").textContent = result.length ? "" : boards.length ? "No boards match these filters." : "No public boards yet."
-  $("reset").hidden = result.length || !(kind || mood.value || tag || active || query)
+  $("reset").hidden = !(filters || query)
+  $("context").replaceChildren()
+  $("state").textContent = result.length ? "" : pool.length ? "No boards match these filters." : "No public boards yet."
+  if (!following) return
+  $("browse-tools").hidden = !pool.length
+  if (!pool.length) {
+    $("filters").hidden = true
+    $("filter-toggle").setAttribute("aria-expanded", false)
+  }
+  const text = !saved ? "Couldn’t read follows in this browser." : people.length ?
+    "Following " + count(people.length, "creator") + " in this browser" : "Follow a creator to see their boards here."
+  const line = el("div", "row feed-info")
+  line.append(el("p", "muted", text), destination("/discover", "Find creators →", "find-creators"))
+  $("context").append(line)
+  if (saved && !people.length && boards.length) {
+    const suggestions = el("section", "private-grid")
+    suggestions.setAttribute("aria-label", "Suggested creators")
+    const handles = new Set()
+    for (const board of boards) {
+      if (handles.has(board.handle)) continue
+      handles.add(board.handle)
+      suggestions.append(card(board))
+      if (handles.size === 3) break
+    }
+    $("context").append(suggestions)
+  }
+  for (const {handle, node_url} of people) {
+    if (pool.some(board => board.handle === handle && board.node_url === node_url)) continue
+    const row = el("div", "row feed-info")
+    const site = boards.find(board => board.handle === handle)?.node_url
+    row.append(creatorLink(handle, handle))
+    if (site && site !== node_url) {
+      const move = action("Follow new site", () => social.confirmAction("follow", handle, undefined, undefined, {node_url:site}), "primary", "review-follow-" + handle)
+      move.setAttribute("aria-haspopup", "dialog")
+      row.append(el("span", "muted", "Moved to " + site), move)
+    } else row.append(el("span", "muted", "No public boards at this address"))
+    row.append(action("Unfollow", () => social.unfollow(handle, node_url), "", "unfollow-" + handle))
+    $("context").append(row)
+  }
+  if (!pool.length) $("state").textContent = ""
 }
-$("search").oninput = $("kind").onchange = $("tag").onchange = $("sort").onchange = render
 function clearFilters() {
   active = $("tag").value = $("search").value = $("kind").value = mood.value = ""
   render()
-}
-$("reset").onclick = () => {
-  clearFilters()
   $("search").focus()
 }
+$("reset").onclick = clearFilters
+$("search").oninput = $("kind").onchange = $("tag").onchange = $("sort").onchange = render
+$("filter-toggle").onclick = () => {
+  $("filters").hidden = !$("filters").hidden
+  $("filter-toggle").setAttribute("aria-expanded", !$("filters").hidden)
+}
+document.addEventListener("keydown", event => {
+  if (!feed || event.key !== "Escape" || event.defaultPrevented || event.isComposing || document.querySelector("dialog[open]")) return
+  event.preventDefault()
+  if (!$("filters").hidden) {
+    $("filter-toggle").click()
+    $("filter-toggle").focus()
+  } else clearFilters()
+})
+
+function credit(ref) {
+  const line = el("div", "reference-credit")
+  line.append(creatorLink(ref.handle, "credit"), " · ", destination(social.sourceLink(ref), ref.board_title + " ↗", "original-item"))
+  if (ref.source) line.append(" · Via @" + ref.source.handle.replace(/^@/, "") + " / " + ref.source.board_slug)
+  if (http(ref.source_url)) line.append(" · ", destination(ref.source_url, "Original source ↗", "original-source"))
+  return line
+}
+
+const lightbox = $("lightbox")
+let pictures = [], position = 0
+function inspect(index) {
+  position = (index + pictures.length) % pictures.length
+  const {ref, caption} = pictures[position]
+  const info = el("div", "picture-info")
+  const name = el("h2", "", ref.title)
+  name.id = "picture-name"
+  const row = el("div", "row")
+  const save = social.saveButton(ref.handle, ref.board_slug, ref.item_id, ref)
+  save.dataset.key = "save-preview"
+  row.append(name, save)
+  info.append(row, credit(ref))
+  if (caption) info.append(el("p", "", caption))
+  $("picture").replaceChildren(social.preview(ref, true), info)
+  $("position").textContent = (position + 1) + " / " + pictures.length
+  $("previous").disabled = $("next").disabled = pictures.length < 2
+  if (!lightbox.open) lightbox.showModal()
+  lightbox.scrollTop = 0
+}
+$("previous").onclick = () => inspect(position - 1)
+$("next").onclick = () => inspect(position + 1)
+$("dismiss").onclick = () => lightbox.close()
+lightbox.onclose = () => $("picture").replaceChildren()
+lightbox.onkeydown = event => {
+  if (event.target.matches("video")) return
+  if (event.key === "ArrowLeft") $("previous").click()
+  if (event.key === "ArrowRight") $("next").click()
+}
+
+function referenceCard({ref}, index, group, moved) {
+  const key = ref.handle + "-" + ref.board_slug + (ref.item_id ? "-" + ref.item_id : "") + (moved ? "-" + encodeURIComponent(ref.node_url) : "")
+  const article = el("article", "reference-card")
+  const open = group ? destination(social.sourceLink(ref), "", "open-" + key, "picture-link") :
+    action("", () => inspect(index), "picture-link", "item-" + key)
+  open.setAttribute("aria-label", "Open " + ref.title)
+  if (!group) open.setAttribute("aria-haspopup", "dialog")
+  if (ref.width > 0 && ref.height > 0) open.style.setProperty("--ratio", ref.width + " / " + ref.height)
+  open.append(social.preview(ref), el("span", "", ref.title))
+  const row = el("div", "row")
+  if (group) {
+    const label = "@" + ref.handle + " · " + (moved ? new URL(ref.node_url).host : ref.item_id ? ref.board_title : "Board")
+    row.append(destination(social.sourceLink(ref), label + " ↗", "source-" + key, "muted"))
+    const remove = action("Remove", () => social.remove(group.id, ref), "muted", "remove-" + key)
+    remove.setAttribute("aria-label", "Remove " + ref.title + " from " + group.title)
+    row.append(remove)
+  } else {
+    const save = social.saveButton(ref.handle, ref.board_slug, ref.item_id, ref)
+    row.append(el("span", "muted", ref.kind === "save" ? "@" + ref.handle : ref.kind), save)
+  }
+  article.append(open, row)
+  return article
+}
+
+function arrangeReferences() {
+  const wall = $("collection")
+  if (!wall.classList.contains("reference-grid") || !wall.children.length) return
+  const style = getComputedStyle(wall)
+  const columns = style.gridTemplateColumns.split(" ").length
+  const gap = parseFloat(style.columnGap)
+  const width = (wall.clientWidth - (columns-1)*gap) / columns
+  const heights = Array(columns).fill(0)
+  wall.style.setProperty("--column", width + "px")
+  const sizes = Array.from(wall.children, card => card.offsetHeight)
+  sizes.forEach((height, index) => {
+    const card = wall.children[index]
+    const column = heights.indexOf(Math.min(...heights))
+    card.style.left = column * (width + gap) + "px"
+    card.style.top = heights[column] + "px"
+    heights[column] += height + 24
+  })
+  wall.style.height = Math.max(...heights) + "px"
+}
+new ResizeObserver(arrangeReferences).observe($("collection"))
+document.fonts.ready.then(arrangeReferences)
+function showReferences(entries, group) {
+  pictures = entries
+  $("collection").className = "reference-grid"
+  $("collection").style.height = ""
+  const sites = new Map()
+  if (group) for (const {ref} of entries) {
+    if (!sites.has(ref.handle)) sites.set(ref.handle, new Set())
+    sites.get(ref.handle).add(ref.node_url)
+  }
+  $("collection").replaceChildren(...entries.map((entry, index) => referenceCard(entry, index, group, sites.get(entry.ref.handle)?.size > 1)))
+  arrangeReferences()
+  $("state").textContent = entries.length ? "" : "This board is empty."
+}
+
+async function openBoard() {
+  const handle = params.get("handle")
+  const slug = params.get("board")
+  const goBack = destination(current.href, "← " + current.textContent, "back", "back")
+  $("context").replaceChildren(goBack)
+  $("state").textContent = "Opening board…"
+  const board = await social.manifest(handle, slug)
+  document.title = board.title + " · @" + handle + " · Pour"
+  const row = el("div", "row board-intro")
+  const text = el("div")
+  text.append(el("h2", "", board.title), el("p", "muted", board.description))
+  const actions = el("div", "actions")
+  const save = social.saveButton(handle, slug, undefined, board)
+  actions.append(creatorLink(handle, handle), social.followButton(handle, board.node_url), save)
+  row.append(text, actions)
+  const origin = destination(board.node_url + "/b/" + slug + "/", "Original board ↗", "original-board", "muted")
+  const paths = el("div", "row")
+  paths.append(goBack, origin)
+  $("context").replaceChildren(paths, row)
+  showReferences(board.items.map(item => ({ref:social.reference(board, item), caption:item.caption})))
+}
+
+function savedCard(group) {
+  const anchor = destination("/discover?view=saved#" + group.id, "", "collection-" + group.id, "private-board")
+  const first = group.references.slice(0, 3)
+  const cover = el("div", "board-cover images-" + first.length)
+  if (first.length) cover.append(...first.map(ref => social.preview(ref)))
+  else cover.append(el("span", "blank-cover", "Empty board"))
+  anchor.append(cover, el("h2", "", group.title), el("span", "muted", count(group.references.length, "reference")))
+  return anchor
+}
+function referenceFiles(data) {
+  const maxBytes = 4_000_000
+  const encoder = new TextEncoder()
+  const size = value => encoder.encode(JSON.stringify(value)).length
+  const parts = []
+  let part, bytes, references
+  function start() {
+    part = {...data, following:[], boards:[]}
+    bytes = size(part)
+    references = 0
+    parts.push(part)
+  }
+  start()
+  for (const person of data.following) {
+    const length = size(person)
+    if (bytes + length + (part.following.length ? 1 : 0) > maxBytes) start()
+    bytes += length + (part.following.length ? 1 : 0)
+    part.following.push(person)
+  }
+  for (const board of data.boards) {
+    const header = size({...board, references:[]})
+    let group
+    for (const ref of board.references.length ? board.references : [null]) {
+      const length = ref ? size(ref) : 0
+      const overhead = group ? 1 : header + (part.boards.length ? 1 : 0)
+      if (bytes + overhead + length > maxBytes || (ref && references === 512) || (!group && part.boards.length === 128)) {
+        start()
+        group = null
+      }
+      if (!group) {
+        group = {...board, references:[]}
+        bytes += header + (part.boards.length ? 1 : 0)
+        part.boards.push(group)
+      }
+      if (ref) {
+        bytes += length + (group.references.length ? 1 : 0)
+        group.references.push(ref)
+        references++
+      }
+    }
+  }
+  const files = parts.map(part => {
+    const file = jsonBlob(JSON.stringify(part, null, 2))
+    return file.size <= maxBytes ? file : jsonBlob(JSON.stringify(part))
+  })
+  return files.some(file => file.size > maxBytes) ? null : files
+}
+function showExports(data) {
+  if (!data.following.length && !data.boards.length) return 0
+  const files = referenceFiles(data)
+  if (!files) return null
+  if (files.length === 1) {
+    $("export").href = URL.createObjectURL(files[0])
+    $("export").hidden = false
+    return 1
+  }
+  const links = el("div", "export-parts")
+  links.append(el("span", "", "Export JSON"))
+  links.setAttribute("role", "group")
+  links.setAttribute("aria-label", "Export JSON")
+  const number = n => String(n).padStart(Math.max(2, String(files.length).length), "0")
+  files.forEach((file, index) => {
+    const n = index + 1
+    const part = destination(URL.createObjectURL(file), "Part " + n + " ↓", "export-references-" + n)
+    part.download = "pour-references-" + number(n) + "-of-" + number(files.length) + ".json"
+    part.setAttribute("aria-label", "Download JSON part " + n + " of " + files.length)
+    links.append(part)
+  })
+  $("saved-tools").prepend(links)
+  return files.length
+}
+function savedView() {
+  const data = social.snapshot()
+  const id = location.hash === "#main" ? "" : location.hash.slice(1)
+  const group = data?.boards.find(board => board.id === id)
+  for (const file of $("saved-tools").querySelectorAll("a[download][href]")) URL.revokeObjectURL(file.href)
+  $("saved-tools").querySelector(".export-parts")?.remove()
+  $("context").replaceChildren()
+  $("saved-tools").hidden = !!id
+  $("export").removeAttribute("href")
+  $("export").hidden = true
+  if (id) $("context").append(destination("/discover?view=saved", "← All boards", "back", "back"))
+  if (!data || id && !group) {
+    $("collection").replaceChildren()
+    $("collection").style.height = ""
+    $("state").textContent = data ? "This board is unavailable in this browser." : "Couldn’t read your boards. Check this browser’s site storage."
+    return
+  }
+  if (group) {
+    const row = el("div", "row board-intro")
+    row.append(el("h2", "", group.title), el("span", "muted", count(group.references.length, "reference") + " · Private to this browser"))
+    $("context").append(row)
+    showReferences(group.references.map(ref => ({ref})), group)
+  } else {
+    const parts = showExports(data)
+    const scope = el("p", "muted feed-info", "Private to this browser.")
+    if (parts === null) {
+      const error = el("span", "board-error", "One entry is too large for a 4 MB file. Nothing was exported.")
+      error.setAttribute("role", "alert")
+      scope.append(" ", error)
+    } else if (parts > 1) {
+      scope.append(" Download " + (parts === 2 ? "both" : "all " + parts) + " parts.")
+    } else scope.append(" Export your links and credits before clearing site data.")
+    if (parts && data.boards.some(board => board.references.length)) {
+      const guide = parts > 1 ? "Import one at a time on Mac ↗" : "Bring your boards to Mac ↗"
+      scope.append(" ", destination("https://pour.sh/docs/#from-web", guide, "import-on-mac"))
+    }
+    $("context").append(scope)
+    $("collection").style.height = ""
+    $("collection").className = "private-grid"
+    $("collection").replaceChildren(...data.boards.map(savedCard))
+    $("state").textContent = ""
+  }
+  if (!$("collection").childElementCount) {
+    $("state").textContent = group ? "This board is empty. " : "Save a board or a single picture from Discover. "
+    $("state").append(destination("/discover", "Browse boards →", "find-boards"))
+  }
+}
+$("new").onclick = social.newBoard
+function jsonBlob(json) {
+  return new Blob([json], {type:"application/json"})
+}
+function downloadJSON(json, name) {
+  const url = URL.createObjectURL(jsonBlob(json))
+  const download = link(url, "")
+  download.download = name
+  download.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+async function discover() {
+  const data = await request("/api/discover", {cache:"no-store"})
+  const seen = new Set()
+  boards = []
+  for (const entry of data.boards || []) {
+    const board = social.listing(entry)
+    if (!board) continue
+    const key = board.handle + "/" + board.slug
+    if (seen.has(key)) continue
+    seen.add(key)
+    const tags = Array.isArray(board.tags) ? board.tags : []
+    const keywords = ["@" + board.handle, board.bio, board.title, board.description, ...tags].join(" ").toLowerCase()
+    boards.push({...board, tags, keywords})
+  }
+  const selected = $("tag").value
+  $("tag").options.length = 1
+  for (const tag of [...new Set(boards.flatMap(board => board.tags))].sort()) $("tag").add(new Option(tag, tag, false, tag === selected))
+  hues = selection(boards.flatMap(board => board.palette || []))
+  loaded = true
+  render()
+}
+
+function load() {
+  const start = detail ? openBoard : discover
+  start().catch(error => {
+    $("state").replaceChildren(error.message, " ", action("Try again", load, "", "retry"))
+    if (error.boardURL) $("state").append(destination(error.boardURL, "Original board ↗", "original-board"))
+  })
+}
+let followed = social.snapshot()?.following || []
+window.addEventListener("pour-social-change", () => {
+  if (detail) return arrangeReferences()
+  if (view === "saved") return savedView()
+  const next = social.snapshot()?.following || []
+  const added = next.filter(person => !followed.some(prev => prev.handle === person.handle && prev.node_url === person.node_url))
+  const changed = added.length || next.length !== followed.length
+  followed = next
+  if (added.some(person => !boards.some(board => board.handle === person.handle && board.node_url === person.node_url))) load()
+  else if (view === "following" && changed) render()
+})
+if (!detail && view === "saved") {
+  savedView()
+  window.addEventListener("hashchange", () => {
+    savedView()
+    $("main").focus({preventScroll:true})
+    window.scrollTo(0, 0)
+  })
+} else load()
+if (["follow", "save"].includes(params.get("action"))) {
+  history.replaceState(null, "", current.href)
+  social.confirmAction(params.get("action"), params.get("handle"), params.get("board"), params.get("item"))
+}
+
 const pack = $("pack")
 const displayNames = new Map()
 function packChoice({node, count}) {
@@ -148,46 +554,31 @@ pack.onkeydown = event => {
 }
 $("pack-preview").onclick = () => previewPack($("pack-json").hidden)
 $("pack-copy").onclick = () => copy($("pack-json").textContent, "Starter pack copied")
-$("pack-follow").onclick = () => copy($("pack-command").textContent, "Follow command copied")
-$("pack-download").onclick = () => {
-  const file = new Blob([$("pack-json").textContent], {type:"application/json"})
-  const url = URL.createObjectURL(file)
-  const download = link(url, "")
-  download.download = "starter-pack.json"
-  download.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
-document.addEventListener("keydown", event => {
-  if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || document.querySelector("dialog[open]")) return
-  event.preventDefault()
-  const focus = document.activeElement
-  clearFilters()
-  if (focus === $("reset") || !focus.isConnected) $("search").focus()
-})
-request("/api/discover").then(data => {
-  boards = (data.boards || []).filter(board => http(board.node_url) && typeof board.handle === "string" &&
-    /^@?[a-z0-9_][a-z0-9_-]{1,22}[a-z0-9_]$/.test(board.handle) && /^[a-z0-9_-]+$/.test(board.slug)).map(board => {
-    const handle = board.handle.replace(/^@/, "")
-    const tags = Array.isArray(board.tags) ? board.tags : []
-    const keywords = ["@" + handle, board.bio, board.title, board.description, ...tags].join(" ").toLowerCase()
-    return {...board, handle, tags, keywords}
-  })
-  hues = selection(boards.flatMap(board => board.palette || []))
-  render()
-}).catch(error => $("state").textContent = error.message)
+$("pack-download").onclick = () => downloadJSON($("pack-json").textContent, "starter-pack.json")
 
 quickJump(add => {
-  if (!$("starter-pack").disabled) add("Action", "Starter pack", "starter-pack", () => $("starter-pack").click())
+  for (const anchor of $("views").querySelectorAll("a")) {
+    add("Page", anchor.textContent, anchor.dataset.key, () => anchor.click())
+  }
+  if (!$("starter-pack").disabled) add("Action", "Starter pack", "starter-pack", () => openPack(shown))
   const handles = new Set()
   for (const board of boards) {
     const handle = board.handle
-    const url = http(board.node_url).replace(/\/$/, "") + "/b/" + board.slug + "/"
-    add("Board", board.title + " · @" + handle, "board-" + handle + "-" + board.slug, () => location.assign(url), board.keywords)
+    add("Board", board.title + " · @" + handle, "board-" + handle + "-" + board.slug, () => location.assign(boardPath(handle, board.slug)), board.keywords)
     handles.add(handle)
   }
   for (const handle of handles) {
-    add("Action", "Follow @" + handle, "follow-" + handle, () => copy("pour follow @" + handle, "Pour command copied"))
+    add("Creator", "@" + handle, "profile-" + handle, () => location.assign("/@" + handle))
+    add("Action", "Follow @" + handle, "follow-" + handle, () => social.confirmAction("follow", handle))
   }
-  for (const button of $("tags").children) add("Tag", button.textContent, button.dataset.key, () => button.click())
-  add("Action", "Clear filters", "reset", () => $("reset").click())
-}, $("search"))
+  if (feed) {
+    for (const option of $("tag").options) if (option.value) add("Tag", option.text, "tag-" + option.value, () => {
+      $("tag").value = option.value
+      render()
+    })
+    add("Action", "Clear filters", "reset", clearFilters)
+  }
+  for (const board of social.snapshot()?.boards || []) {
+    add("Private board", board.title, "collection-" + board.id, () => location.assign("/discover?view=saved#" + board.id))
+  }
+}, feed ? $("search") : null, feed)

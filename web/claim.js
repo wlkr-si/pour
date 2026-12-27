@@ -1,52 +1,80 @@
-const profileName = location.pathname.match(/^\/(?:u\/|@)([a-z0-9_-]{3,24})\/?$/)?.[1]
-const valid = name => /^(?!-)[a-z0-9_-]{3,24}(?<!-)$/.test(name)
-let handle = "", timer, available = "", clerkPromise, devId
-const profilePath = () => location.hostname === "pour.sh" ? "/@" + handle : "/u/" + handle
-const share = () => copy(location.origin + profilePath(), "Profile link copied")
+const profileName = location.pathname.match(/^\/(?:u\/|@)([a-z0-9_-]{3,24})\/?$/i)?.[1].toLowerCase()
+const valid = name => typeof name === "string" && /^(?!-)[a-z0-9_-]{3,24}(?<!-)$/.test(name)
+const loopback = host => ["127.0.0.1", "localhost", "[::1]"].includes(host)
+const local = loopback(location.hostname)
+const profilePath = name => "/@" + name
+const claimPath = name => "/claim?handle=" + name
+const profileURL = name => location.origin + profilePath(name)
+const share = () => copy(profileURL(handle), "Profile link copied")
+let handle, timer, checked, clerkPromise, devId, challenge
+
 function view(id) {
-  for (const name of ["claim", "connect", "profile"]) $(name).hidden = name !== id
+  for (const name of ["claim", "reserved", "connect", "profile"]) $(name).hidden = name !== id
+  $("print").hidden = id === "connect" || id === "profile"
+  $("download").hidden = id === "claim"
+  $("main").className = id === "connect" ? "setup" : "landing"
+  $("main").focus({preventScroll:true})
+  window.scrollTo(0, 0)
 }
+
 function printCard(name) {
-  const label = name || "yourname"
-  $("printed").textContent = "@" + label
-  $("permalink").textContent = "pour.sh/@" + label
-  const context = $("art").getContext("2d")
-  const seed = Array.from(label).reduce((n, c) => (n * 31 + c.charCodeAt()) >>> 0, 0)
+  const label = location.host + "/@" + (name || "you")
+  const canvas = $("art")
+  canvas.setAttribute("aria-label", "Profile card for " + label)
+  const ctx = canvas.getContext("2d")
+  const seed = Array.from(name || "you").reduce((n, c) => (n * 31 + c.charCodeAt()) >>> 0, 0)
   const inks = [
-    ["#f25e33", "#2f191e", "#ffc87e"],
-    ["#bcb7ed", "#252457", "#f8d3ba"],
-    ["#c9d99a", "#163533", "#f5f6d9"],
-    ["#1747c1", "#101b4c", "#a7d8fc"],
-    ["#faafc5", "#8a2747", "#ffdb9a"]
+    ["#f25e33", "#421820"], ["#bcb7ed", "#252457"], ["#c9d99a", "#163533"],
+    ["#1747c1", "#a7d8fc"], ["#faafc5", "#8a2747"]
   ]
-  const [ground, shadow, light] = inks[name ? seed % inks.length : 0]
-  context.fillStyle = ground
-  context.fillRect(0, 0, 880, 980)
-  context.save()
-  context.translate(440, 490)
-  context.rotate((seed % 51 - 25) / 45)
-  const ink = context.createLinearGradient(-420, -360, 370, 430)
-  ink.addColorStop(0, light)
-  ink.addColorStop(.6, shadow)
-  ink.addColorStop(1, light)
-  context.strokeStyle = ink
-  context.lineWidth = 4
-  for (let i = 0; i < 110; i++) {
-    const a = i / 109
-    context.beginPath()
-    context.ellipse(130 * Math.sin(a * 4.7), 540 * a - 270, 314 + 75 * Math.cos(a * 6), 75 + 58 * Math.sin(a * 3.1), a * (2.2 + seed % 8 / 5) - 1.1, 0, Math.PI * 2)
-    context.stroke()
+  const [ground, ink] = inks[seed % inks.length]
+  ctx.fillStyle = ground
+  ctx.fillRect(0, 0, 960, 960)
+  ctx.save()
+  ctx.translate(480, 480)
+  ctx.rotate((seed % 51 - 25) / 40)
+  ctx.strokeStyle = ink
+  ctx.lineWidth = 4
+  for (let i = 0; i < 96; i++) {
+    const a = i / 95
+    ctx.beginPath()
+    ctx.ellipse(110 * Math.sin(a * 4.7), 500 * a - 250, 315 + 64 * Math.cos(a * 6), 75 + 58 * Math.sin(a * 3.1), a * (2.2 + seed % 8 / 5) - 1.1, 0, Math.PI * 2)
+    ctx.stroke()
   }
-  context.restore()
+  ctx.restore()
+  ctx.fillStyle = "#f7f6f3"
+  ctx.fillRect(0, 960, 960, 120)
+  ctx.fillStyle = "#161513"
+  ctx.font = "500 48px Geist, system-ui, sans-serif"
+  ctx.letterSpacing = "-1.6px"
+  ctx.fillText(label, 36, 1036, 888)
 }
+
+$("download").onclick = () => {
+  const file = link($("art").toDataURL("image/png"), "")
+  file.download = "pour-" + handle + ".png"
+  file.click()
+}
+
 function loadScript(src, key) {
   return new Promise((resolve, reject) => {
     const script = el("script")
+    const timeout = setTimeout(() => {
+      script.remove()
+      reject(new Error("Sign-in timed out."))
+    }, 15000)
     script.crossOrigin = "anonymous"
     if (key) script.dataset.clerkPublishableKey = key
     script.src = src
-    script.onload = resolve
-    script.onerror = () => reject(new Error("Sign-in couldn’t load. Try again."))
+    script.onload = () => {
+      clearTimeout(timeout)
+      resolve()
+    }
+    script.onerror = () => {
+      clearTimeout(timeout)
+      script.remove()
+      reject(new Error("Sign-in couldn’t load. Try again."))
+    }
     document.head.append(script)
   })
 }
@@ -63,74 +91,103 @@ async function loadClerk(key) {
   await window.Clerk.load(window.__internal_ClerkUICtor ? { ui: { ClerkUI: window.__internal_ClerkUICtor } } : undefined)
   return window.Clerk
 }
+
+class SignInError extends Error {}
+
 async function session() {
   const key = window.POUR_CLERK_KEY || (await request("/api/config")).clerk_publishable_key
   if (!key) {
-    if (!["127.0.0.1", "localhost", "[::1]"].includes(location.hostname)) throw new Error("This registry needs Clerk sign-in configured.")
+    if (!local) throw new SignInError("Sign-in is unavailable. Try again later.")
     try { devId ||= localStorage.getItem("pour-dev-id") } catch {}
-    devId ||= crypto.randomUUID?.() || "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, type => {
-      const n = crypto.getRandomValues(new Uint8Array(1))[0] & 15
-      return (type === "x" ? n : (n & 3) | 8).toString(16)
-    })
+    devId ||= crypto.randomUUID()
     try { localStorage.setItem("pour-dev-id", devId) } catch {}
     return "dev-" + devId
   }
-  clerkPromise ||= loadClerk(key).catch(error => {
+  clerkPromise ||= loadClerk(key).catch(() => {
     clerkPromise = null
-    throw error
+    throw new SignInError("Sign-in couldn’t load. Check your connection and retry.")
   })
   const clerk = await clerkPromise
   if (!clerk.session) {
-    try { sessionStorage.setItem("pour-pending", handle) } catch {}
-    clerk.openSignIn()
-    throw new Error("Finish signing in, then try again.")
+    const back = location.origin + claimPath(handle)
+    clerk.openSignIn({forceRedirectUrl:back, signUpForceRedirectUrl:back})
+    return null
   }
   const token = await clerk.session.getToken()
-  if (!token) throw new Error("Sign in again to continue.")
+  if (!token) throw new SignInError("Sign in again to continue.")
   return token
 }
+
 async function submit(path, fields) {
-  const token = await session()
+  const token = await session().catch(error => {
+    if (error.status === 429 || error instanceof SignInError) throw error
+    throw new SignInError("Couldn’t sign in. Check your connection and retry.")
+  })
+  if (!token) return null
   return request("/api/handles/" + path, {
-    method: "POST",
-    headers: {"Content-Type":"application/json", Authorization:"Bearer " + token},
-    body: JSON.stringify(fields)
+    method:"POST",
+    headers:{"Content-Type":"application/json", Authorization:"Bearer " + token},
+    body:JSON.stringify(fields)
   })
 }
+
+function fitAddress() {
+  const row = $("prefix").parentElement
+  const width = row.clientWidth
+  if (!width) return
+  const input = $("handle")
+  const ctx = $("art").getContext("2d")
+  row.style.fontSize = ""
+  const size = parseFloat(getComputedStyle(row).fontSize)
+  ctx.font = "500 " + size + "px " + getComputedStyle(row).fontFamily
+  ctx.letterSpacing = -size * .04 + "px"
+  const name = "@" + (input.value || input.placeholder)
+  const fit = text => Math.floor(size * (width - 6) / ctx.measureText(text).width)
+  const full = fit($("prefix").textContent + name)
+  row.classList.toggle("stacked", full < 16)
+  row.style.fontSize = Math.max(14, Math.min(size, full < 16 ? fit(name) : full)) + "px"
+}
+
 function check() {
   clearTimeout(timer)
-  const name = $("handle").value.toLowerCase().replace(/^@/, "")
-  $("handle").value = name
-  available = ""
+  const input = $("handle")
+  const name = input.value.trim().toLowerCase().replace(/^@/, "")
+  if (input.value !== name) input.value = name
+  checked = null
+  $("claim-title").textContent = "Claim your handle"
   $("submit").disabled = true
-  printCard(name)
-  $("availability").textContent = !name ? "" : valid(name) ? "Checking…" : "Use 3–24 letters, numbers, underscores or internal hyphens."
+  $("submit").textContent = "Claim handle"
+  $("visit").hidden = true
+  $("claim-note").textContent = "Get a public profile now. Connect a site whenever you’re ready."
+  fitAddress()
+  printCard(/^[a-z0-9_-]{1,24}$/.test(name) ? name : "")
+  const status = $("availability")
+  status.textContent = !name ? "" : valid(name) ? "Checking…" : "Use 3–24 letters, numbers, underscores or internal hyphens."
   if (!valid(name)) return
   timer = setTimeout(async () => {
     try {
-      const result = await request("/api/handles/check?name=" + encodeURIComponent(name))
-      if (name !== $("handle").value) return
-      if (result.available) available = name
-      $("submit").disabled = !result.available
-      $("availability").textContent = result.available ? "@" + name + " is available." : result.reason || "That handle is taken."
+      const result = await request("/api/handles/check?name=" + name)
+      if (name !== input.value) return
+      const taken = result.taken === true || result.reason === "That handle is taken."
+      if (taken) {
+        $("claim-title").textContent = "Already claimed"
+        $("visit").href = profilePath(name)
+        $("visit").hidden = false
+        $("claim-note").textContent = "To connect your site, sign in with the account that claimed this handle."
+      }
+      if (result.available || taken) checked = result
+      $("submit").disabled = !checked
+      $("submit").textContent = taken ? "Manage handle" : "Claim handle"
+      status.textContent = result.available ? "@" + name + " is available." : taken ? "Manage this handle or try another name." : result.reason
     } catch (error) {
-      if (name === $("handle").value) $("availability").textContent = error.message
+      if (name !== input.value) return
+      status.textContent = error.status === 429 ? "Too many checks. Wait a minute and retry." : "Couldn’t check this handle. Try again."
+      $("submit").textContent = "Check again"
+      $("submit").disabled = false
     }
   }, 220)
 }
-function setupCommand() {
-  const url = http($("node-url").value) || "https://pour.yourdomain.com"
-  const token = $("token").textContent
-  $("setup-command").textContent = "pour init --handle " + handle + " --node-url " + url + " --claim-token " + token
-}
-function connect(data) {
-  handle = data.handle
-  $("reserved").textContent = "@" + handle
-  $("token").textContent = data.claim_token
-  setupCommand()
-  printCard(handle)
-  view("connect")
-}
+
 $("handle").oninput = check
 document.addEventListener("keydown", event => {
   const input = $("handle")
@@ -144,129 +201,246 @@ document.addEventListener("keydown", event => {
     check()
   }
 })
+
 $("reserve").onsubmit = async event => {
   event.preventDefault()
-  if (!available || available !== $("handle").value) return
-  handle = available
+  if ($("submit").disabled) return
+  if (!checked || checked.handle !== $("handle").value) return check()
+  handle = checked.handle
   $("submit").disabled = $("handle").disabled = true
-  $("availability").textContent = "Reserving @" + handle + "…"
+  $("availability").textContent = "Checking your sign-in…"
   try {
     const data = await submit("claim", {handle})
-    connect(data)
-    try {
-      sessionStorage.removeItem("pour-pending")
-      sessionStorage.setItem("pour-reservation", JSON.stringify({handle, claim_token:data.claim_token}))
-    } catch {}
+    if (!data) {
+      $("availability").textContent = "Finish signing in, then continue here."
+      $("submit").textContent = "Continue"
+      return
+    }
+    if (data.handle !== handle || !/^[a-f0-9]{64}$/.test(data.claim_token)) throw new Error("Couldn’t confirm your reservation. Try again.")
+    challenge = data.claim_token
+    try { localStorage.setItem("pour-last-handle", handle) } catch {}
+    history.replaceState(null, "", claimPath(handle))
+    if (!data.changed) return connect(data.verified)
+    document.title = "@" + handle + " is yours · Pour"
+    $("reserved-name").textContent = "@" + handle
+    $("public-link").href = profilePath(handle)
+    view("reserved")
   } catch (error) {
-    if (error.status === 409) available = ""
-    $("availability").textContent = error.message
+    if (error.status === 409 && checked.available) return check()
+    $("submit").textContent = error instanceof SignInError ? "Retry sign-in" : checked.available ? "Claim handle" : "Manage handle"
+    $("availability").textContent = error.status === 409 ? "This account doesn’t own @" + handle + "." : failure(error)
+    if (error.status === 409 && window.Clerk?.session) {
+      $("availability").append(" ", action("Sign out", switchAccount, "", "switch-account"))
+    }
   } finally {
     $("handle").disabled = false
-    $("submit").disabled = !available
+    $("submit").disabled = !checked
   }
 }
-$("node-url").oninput = () => { if ($("token").textContent) setupCommand() }
-$("copy-command").onclick = () => copy($("setup-command").textContent, "Command copied")
-$("copy-token").onclick = () => copy($("token").textContent, "Token copied")
+
+async function switchAccount() {
+  try {
+    await window.Clerk.signOut({sessionId:window.Clerk.session.id, redirectUrl:claimPath(handle)})
+  } catch {
+    $("availability").textContent = "Couldn’t sign out. Check your connection and try again."
+  }
+}
+
+function failure(error) {
+  if (error instanceof SignInError) return error.message
+  if (error.status === 429) return "Too many attempts. Wait a minute and try again."
+  if (error.status === 401 || /authentication|Clerk session/.test(error.message)) return "Sign in again with the account that claimed this handle."
+  if (error.status || error.name !== "Error") return "Couldn’t reach Pour. Check your connection and try again."
+  return error.message
+}
+
+function connect(verified) {
+  view("connect")
+  document.title = "Connect @" + handle + " · Pour"
+  $("back-profile").textContent = "← @" + handle
+  $("back-profile").href = $("later").href = profilePath(handle)
+  $("connection").textContent = verified
+    ? "Your current site stays verified until you verify a replacement."
+    : "Your handle is reserved. Site verification is pending."
+  try { $("node-url").value = sessionStorage.getItem("pour-site-" + handle) || "" } catch {}
+  setupCommand()
+}
+
+function siteOrigin(value) {
+  if (!value || /[\s\\@?#]/.test(value)) return ""
+  const address = http(value.includes("://") ? value : "https://" + value)
+  if (!address) return ""
+  const url = new URL(address)
+  if (url.pathname !== "/" || !/^[a-z0-9.-]+$/.test(url.hostname)) return ""
+  if (local && ["localhost", "127.0.0.1"].includes(url.hostname)) return url.origin
+  return url.protocol === "https:" && !url.port && url.hostname.includes(".") && !loopback(url.hostname) ? url.origin : ""
+}
+
+function setupCommand() {
+  const input = $("node-url")
+  const url = siteOrigin(input.value.trim())
+  $("publish").hidden = !url
+  if (!url) $("command").open = false
+  $("url-error").textContent = input.value && !url ? "Use the site’s HTTPS address without a page path, like https://art.example.com." : ""
+  $("result").textContent = ""
+  $("verify-node").textContent = "Verify site"
+  $("setup-command").textContent = url ? "pour init --handle " + handle + " --node-url " + url + " --claim-token " + challenge : ""
+  $("manifest").href = url + "/.well-known/pour.json"
+  try {
+    if (url) sessionStorage.setItem("pour-site-" + handle, url)
+    else sessionStorage.removeItem("pour-site-" + handle)
+  } catch {}
+  return url
+}
+
+$("connect-site").onclick = () => connect(false)
 $("share").onclick = share
+$("node-url").oninput = setupCommand
+$("node-url").onchange = () => {
+  const url = siteOrigin($("node-url").value.trim())
+  if (url) $("node-url").value = url
+}
+$("copy-command").onclick = () => copy($("setup-command").textContent, "Command copied")
 $("verify").onsubmit = async event => {
   event.preventDefault()
-  const node_url = http($("node-url").value)
+  if ($("verify-node").disabled) return
+  const node_url = setupCommand()
   if (!node_url) {
-    $("result").textContent = "Enter an HTTP or HTTPS address."
+    $("node-url").focus()
     return
   }
-  $("verify-node").disabled = true
-  $("result").textContent = "Checking your node…"
+  $("verify-node").disabled = $("node-url").disabled = true
+  $("result").textContent = "Checking your site…"
+  $("result").classList.remove("failed")
   try {
     const profile = await submit("verify", {handle, node_url})
-    if (!profile.verified) throw new Error("The published token didn’t match. Check the manifest and try again.")
-    try { sessionStorage.removeItem("pour-reservation") } catch {}
-    location.assign(profilePath())
+    if (!profile) {
+      $("result").textContent = "Finish signing in, then verify again."
+      return
+    }
+    if (!profile.verified || profile.handle !== handle) throw new Error("Verification failed. Check the published manifest.")
+    try { sessionStorage.removeItem("pour-site-" + handle) } catch {}
+    location.replace(profilePath(handle))
   } catch (error) {
-    $("result").textContent = error.message
-    $("verify-node").disabled = false
+    $("result").classList.add("failed")
+    const message = error.status === 404 && /Claim this handle first/.test(error.message) ? "Claim this handle before verifying your site."
+      : error.status === 404 || /No Pour manifest/.test(error.message) ? "Open the public manifest above. If it’s missing, publish .well-known/pour.json at your site’s root. If it opens, check that every listed board is online. Then retry."
+      : /ownership token/.test(error.message) ? "The manifest didn’t match. Run the command above, publish again and retry."
+      : error.status === 409 ? "Use the account that claimed @" + handle + "."
+      : error.status === 403 && !/authentication|Clerk session/.test(error.message) ? "Check that your site and public boards are online, then retry."
+      : failure(error)
+    $("result").textContent = message
+    $("verify-node").textContent = error instanceof SignInError ? "Retry sign-in" : "Retry verification"
+  } finally {
+    $("verify-node").disabled = $("node-url").disabled = false
+    $("result").scrollIntoView({block:"nearest"})
   }
 }
-function profileBoard(board, node, single) {
+
+function profileBoard(board, base, single) {
   const article = el("article", "community")
-  const anchor = listingLink(board, node, board.slug, single ? 5 : 3)
+  const anchor = listingLink(board, base, board.slug, single ? 5 : 3)
   const info = el("div", "credit")
-  const command = "pour repour @" + handle + "/" + board.slug + " --into inbox"
-  const repour = action("Repour", () => copy(command, "Repour command copied"), "", "repour-" + board.slug)
-  repour.title = "Copy " + command
-  info.append(boardCredit(board.featured, board.item_count, board.flow_count), repour)
+  info.append(boardCredit(board.featured, board.item_count, board.flow_count))
+  if (window.PourSocial) info.append(PourSocial.saveButton(handle, board.slug, undefined, {node_url:base, title:board.title}))
   article.append(anchor, info)
   return article
 }
-async function showTasteCard(profile, origin) {
+
+async function showTasteCard(profile, base) {
   const manifest = profile.sheets == null
-    ? await request(origin + "/.well-known/pour.json", {credentials:"omit", referrerPolicy:"no-referrer"}).catch(() => null)
+    ? await request(base + "/.well-known/pour.json", {credentials:"omit", referrerPolicy:"no-referrer"}).catch(() => null)
     : profile
   if (manifest?.sheets === true && publicSlugs(manifest.boards).length) {
-    $("profile-actions").append(sheetLink(origin + "/taste.png", "Taste Card PNG", "profile-taste-png"))
+    $("profile-actions").append(sheetLink(base + "/taste.png", "Taste card", "profile-taste-png"))
   }
 }
+
 async function showProfile() {
   handle = profileName
   view("profile")
-  $("print").hidden = true
-  $("name").append(el("span", "muted", "pour.sh/"), el("span", "", "@" + handle))
   document.title = "@" + handle + " · Pour"
+  const canonical = el("link")
+  canonical.rel = "canonical"
+  canonical.href = profileURL(handle)
+  document.head.append(canonical)
+  $("name").append(el("span", "muted", location.host + "/"), el("span", "", "@" + handle))
   const actions = $("profile-actions")
+  const status = $("verified")
+  status.textContent = "Loading profile…"
+  let data
   try {
-    const data = await request("/api/handles/" + encodeURIComponent(handle))
-    const address = http(data.node_url)
-    const node = data.verified && address ? new URL(address) : null
-    $("verified").textContent = data.verified ? "Verified node" : "Handle reserved"
+    data = await request("/api/handles/" + handle, {redirect:"error", cache:"no-store"})
+  } catch (error) {
+    if (error.status === 404 || error.status === 403 || error.status === 400) {
+      status.textContent = "No profile at this address"
+      actions.append(link(claimPath(handle), "Check availability", "primary"))
+    } else {
+      status.textContent = "Couldn’t load this profile."
+      actions.append(action("Try again", () => location.reload(), "primary", "reload-profile"))
+    }
+    actions.append(link("/discover", "Discover boards"))
+    return
+  }
+  const address = data.handle === handle && data.verified === true && http(data.node_url)
+  const site = address && new URL(address)
+  if (site) {
+    const base = site.href.replace(/\/$/, "")
+    const home = link(site.href, data.domain_alias || site.host)
+    home.dataset.key = "profile-node"
+    status.replaceChildren("Verified site · ", home)
+    if (data.display_name) $("name").after(el("h2", "", data.display_name))
     $("bio").textContent = data.bio || ""
     const website = profileWebsite(data.website)
     if (website) $("bio").after(website)
-    if (node) {
-      const home = link(node.href, "Self-hosted at " + (data.domain_alias || node.host))
-      home.dataset.key = "profile-node"
-      $("verified").replaceChildren("Verified · ", home)
-      if (data.display_name) $("name").after(el("h2", "", data.display_name))
-      const command = "pour follow @" + handle
-      const follow = action("Follow in Pour", () => copy(command, "Follow command copied"), "primary", "follow")
-      follow.title = "Copy " + command
-      follow.setAttribute("aria-description", follow.title)
+    if (window.PourSocial) {
+      const follow = PourSocial.followButton(handle, base)
+      follow.classList.add("primary")
       actions.append(follow)
-      const listings = Array.isArray(data.boards) ? data.boards.filter(publicListing) : []
-      const boards = profileBoards(listings, data.pinned_boards)
-      if (boards.length) {
-        $("profile").parentElement.className = "portfolio"
-        $("profile-boards").replaceChildren(...boards.map(board => profileBoard(board, node.origin, boards.length === 1)))
-        $("profile-boards").hidden = false
-      }
     }
-    const digest = action("Copy weekly digest command", () => {
-      const theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
-      return copy("pour digest --days 7 --out digest.png --theme " + theme)
-    }, "", "copy-digest-command")
-    digest.setAttribute("aria-description", "Creates a PNG summary of the last seven days in your local library, including private saves.")
-    actions.append(action("Copy profile link", share, "", "share-profile"), portfolioAction(), digest)
-    if (node) showTasteCard(data, node.origin)
-  } catch (error) {
-    $("bio").textContent = error.message
-    actions.append(link("/", "Claim a handle", "primary"))
+    const listings = Array.isArray(data.boards) ? data.boards.filter(board =>
+      publicListing(board) && board.handle === handle && http(board.node_url) === address) : []
+    const boards = profileBoards(listings, data.pinned_boards)
+    if (boards.length) {
+      $("main").className = "portfolio"
+      $("profile-boards").replaceChildren(...boards.map(board => profileBoard(board, base, boards.length === 1)))
+      $("profile-boards").hidden = false
+    } else if (!data.bio) $("bio").textContent = "No public boards yet."
+  } else {
+    status.textContent = "Handle reserved"
+    $("bio").textContent = "No public boards yet."
+    actions.append(link("/discover", "Discover boards", "primary"))
   }
+  actions.append(action("Copy profile link", share, "", "share-profile"))
+  if (!$("profile-boards").hidden) showTasteCard(data, site.href.replace(/\/$/, ""))
+  const manage = link(claimPath(handle), "Manage handle", "manage")
+  manage.dataset.key = "manage-handle"
   if ($("profile-boards").hidden) {
     printCard(handle)
     $("print").hidden = false
-  }
+    $("profile").append(manage)
+  } else $("main").append(manage)
 }
-if (profileName) showProfile()
+
+try { sessionStorage.removeItem("pour-reservation") } catch {}
+if (valid(profileName)) showProfile()
 else {
-  let saved
-  try {
-    saved = JSON.parse(sessionStorage.getItem("pour-reservation"))
-    $("handle").value = sessionStorage.getItem("pour-pending") || ""
-  } catch {}
+  view("claim")
+  $("prefix").textContent = location.host + "/"
   const requested = new URLSearchParams(location.search).get("handle")?.toLowerCase().replace(/^@/, "")
-  if (saved?.claim_token && valid(saved.handle)) connect(saved)
-  else {
-    if (requested && valid(requested)) $("handle").value = requested
-    check()
-  }
+  if (valid(requested)) $("handle").value = requested
+  try {
+    const last = localStorage.getItem("pour-last-handle")
+    if (valid(last) && last !== requested) {
+      $("resume").href = claimPath(last)
+      $("resume").textContent = "Manage @" + last
+      $("resume").hidden = false
+    }
+  } catch {}
+  check()
+  new ResizeObserver(fitAddress).observe($("claim"))
 }
+document.fonts.ready.then(() => {
+  if (!$("claim").hidden) fitAddress()
+  if (!$("print").hidden) printCard(handle || $("handle").value)
+})

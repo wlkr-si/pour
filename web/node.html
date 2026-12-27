@@ -10,7 +10,7 @@
   <script defer src="/pour.js"></script>
   <script defer src="/node.js"></script>
 </head>
-<body>
+<body class="node-page">
 <a class="skip-link" href="#main">Skip to content</a>
 <header>
   <a class="logo" href="/">Pour</a>
@@ -21,6 +21,7 @@
   <noscript><a href="/.well-known/pour.json">View the public library manifest</a></noscript>
   <section id="intro" class="intro"></section>
   <div id="filters" class="row" hidden>
+    <div id="node-view" class="actions" hidden></div>
     <div class="actions" id="summary">
       <span class="meta" id="count"></span>
       <div class="actions" id="sections" role="group" aria-label="Sections" hidden></div>
@@ -51,7 +52,7 @@
     </div>
   </div>
 </dialog>
-<dialog id="inspector" aria-label="Save details">
+<dialog id="inspector" aria-label="Save details" aria-labelledby="save-title">
   <div class="inspector-controls">
     <div id="save-nav" hidden>
       <button id="previous-save" data-key="previous-save" aria-keyshortcuts="ArrowLeft" aria-label="Previous save">←</button>
@@ -61,6 +62,27 @@
     <button id="close" data-key="close-inspector" aria-label="Close inspector" aria-keyshortcuts="Escape" autofocus>Close</button>
   </div>
   <div id="detail"></div>
+</dialog>
+<dialog id="node-share" aria-labelledby="node-share-title">
+  <div class="row">
+    <h2 id="node-share-title">Share</h2>
+    <form method="dialog"><button type="submit" data-key="close-share" autofocus>Close</button></form>
+  </div>
+  <div class="node-share-link">
+    <label for="node-share-url">Direct link</label>
+    <input id="node-share-url" data-key="share-url" readonly>
+    <button id="node-copy-link" type="button" data-key="copy-link">Copy link</button>
+  </div>
+  <div id="node-brief">
+    <label for="node-brief-text">Visual brief for an agent</label>
+    <textarea id="node-brief-text" data-key="agent-brief" readonly spellcheck="false"></textarea>
+  </div>
+  <div class="node-share-actions">
+    <button id="node-copy-brief" class="primary" type="button" data-key="copy-agent-brief">Copy brief</button>
+    <button id="node-export" type="button" data-key="export" aria-haspopup="dialog" aria-controls="exporter">More formats</button>
+    <button id="node-cli" type="button" data-key="copy-local-command" hidden></button>
+  </div>
+  <p id="node-share-status" role="status"></p>
 </dialog>
 <dialog id="exporter" aria-labelledby="export-title">
   <div class="row">

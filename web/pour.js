@@ -87,13 +87,13 @@ async function request(path, options = {}) {
   return data
 }
 let noticeTimer
-function notice(message) {
+function notice(message, duration = 2800) {
   const toast = $("notice")
-  const parent = document.querySelector("dialog[open]") || document.body
+  const parent = document.querySelector(".social-dialog[open]") || document.querySelector("dialog[open]") || document.body
   if (toast.parentElement !== parent) parent.append(toast)
   toast.textContent = message
   clearTimeout(noticeTimer)
-  noticeTimer = setTimeout(() => toast.textContent = "", 2800)
+  noticeTimer = setTimeout(() => toast.textContent = "", duration)
 }
 async function copy(text, done = "Copied") {
   try {
@@ -219,7 +219,7 @@ function listingLink(board, node, key, limit = 3) {
 }
 const root = document.documentElement
 try { root.dataset.theme = localStorage.getItem("pour-theme") || "" } catch {}
-$("theme").onclick = () => {
+if ($("theme")) $("theme").onclick = () => {
   const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches
   root.dataset.theme = dark ? "light" : "dark"
   try { localStorage.setItem("pour-theme", root.dataset.theme) } catch {}
@@ -281,7 +281,7 @@ function masonry(items, cx, cy, size, labelHeight, compact) {
   return cards
 }
 
-function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, startInGrid = false} = {}) {
+function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, startInGrid = false, finite = false, toggleHost} = {}) {
   const field = stage.parentElement
   const plane = el("div", "plane")
   const motion = matchMedia("(prefers-reduced-motion: reduce)")
@@ -313,10 +313,22 @@ function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, star
   const viewport = el("span")
   map.append(drawing, viewport)
   if (!canvasOnly) field.prepend(hud, map)
+  if (toggleHost) {
+    toggle.hidden = true
+    toggleHost.append(toggle)
+  }
   const narrow = matchMedia("(max-width: 639px)")
   const dark = matchMedia("(prefers-color-scheme: dark)")
-  const offsetY = cx => (cx * 487) % size - (compact ? 0 : 1.5 * labelHeight)
-  let atlas, tracking
+  const offsetY = cx => finite ? 0 : (cx * 487) % size - (compact ? 0 : 1.5 * labelHeight)
+  let atlas, tracking, columns, rows
+  function layout(cx, cy) {
+    if (!finite) return masonry(items, cx, cy, size, labelHeight, compact)
+    const col = cx + Math.floor(columns/2)
+    const row = cy + Math.floor(rows/2)
+    const index = row * columns + col
+    if (col < 0 || col >= columns || row < 0 || index >= items.length) return []
+    return [{index, width:size-24, height:size-24, x:12, y:12}]
+  }
 
   function paintMap(halfW, halfH) {
     if (canvasOnly || narrow.matches) return
@@ -333,7 +345,7 @@ function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, star
       const rows = Math.ceil(44 / (size*scale) + 1.5)
       for (let i = cx-cols; i <= cx+cols; i++) {
         for (let j = cy-rows; j <= cy+rows; j++) {
-          const cards = chunks.get(i + "," + j) || masonry(items, i, j, size, labelHeight, compact)
+          const cards = chunks.get(i + "," + j) || layout(i, j)
           for (const card of cards) {
             const left = ((i-cx-.5)*size + card.x)*scale
             const top = ((j-cy-.5)*size + offsetY(i) + card.y)*scale
@@ -369,6 +381,11 @@ function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, star
   })
 
   function paint() {
+    if (finite) {
+      const clamp = (value, count) => Math.max(-(Math.floor(count/2)+.25)*size, Math.min((Math.floor((count-1)/2)+.25)*size, value))
+      camera.x = clamp(camera.x, columns)
+      camera.y = clamp(camera.y, rows)
+    }
     const {x, y, zoom} = camera
     const halfW = width / (2 * zoom)
     const halfH = height / (2 * zoom)
@@ -385,7 +402,7 @@ function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, star
       for (let cy = chunkAt(top-pad-offset); cy <= chunkAt(bottom+pad-offset); cy++) {
         const key = cx + "," + cy
         activeChunks.add(key)
-        if (!chunks.has(key)) chunks.set(key, masonry(items, cx, cy, size, labelHeight, compact))
+        if (!chunks.has(key)) chunks.set(key, layout(cx, cy))
         for (const card of chunks.get(key)) {
           const px = (cx - .5) * size + card.x
           const py = (cy - .5) * size + offset + card.y
@@ -489,9 +506,17 @@ function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, star
     if (grid || field.hidden) return
     width = stage.clientWidth
     height = stage.clientHeight
-    if (compact !== (width < 600)) {
+    if (compact !== (width < 600) || finite && !size) {
       compact = width < 600
       size = compact ? (labelHeight ? 1040 : 800) : 1408
+      if (finite) {
+        size = compact ? Math.max(288, Math.min(336, width)) : 400
+        columns = Math.ceil(Math.sqrt(items.length))
+        rows = Math.ceil(items.length / columns)
+        origin.x = columns % 2 ? 0 : -size/2
+        origin.y = rows % 2 ? 0 : -size/2
+        Object.assign(camera, origin)
+      }
       stage.dataset.chunkSize = size
       plane.replaceChildren()
       mounted.clear()
@@ -508,6 +533,10 @@ function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, star
     grid = enabled
     atlas = tracking = null
     field.hidden = !items.length
+    if (toggleHost) {
+      toggle.hidden = field.hidden
+      hud.hidden = grid
+    }
     field.classList.toggle("grid", grid)
     stage.classList.toggle("spatial", !grid)
     toggle.textContent = grid ? "Canvas" : "Grid"
@@ -647,6 +676,7 @@ function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, star
   return next => {
     const refresh = items.length && next.length
     items = next
+    if (finite) size = 0
     Object.assign(camera, origin)
     setGrid(grid)
     if (refresh && !motion.matches) stage.animate({opacity:[.4, 1]}, {duration:160, easing:"ease-out"})
@@ -658,7 +688,7 @@ function isSearchShortcut(event) {
     !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
     !event.target.closest("input,textarea,select,[contenteditable]") && !document.querySelector("dialog[open]")
 }
-function quickJump(entries, searchField) {
+function quickJump(entries, searchField, moods = true) {
   const dialog = el("dialog")
   dialog.id = "quick-jump"
   dialog.setAttribute("aria-label", "Quick jump")
@@ -740,10 +770,10 @@ function quickJump(entries, searchField) {
     if (!wall.hidden) {
       const grid = wall.classList.contains("grid")
       if (!grid) add("Action", "Center", "center", () => wall.querySelector('[data-key="center"]').click())
-      add("Action", grid ? "Canvas" : "Grid", "grid", () => wall.querySelector('[data-key="grid"]').click(), "Grid Canvas")
+      add("Action", grid ? "Canvas" : "Grid", "grid", () => document.querySelector('[data-key="grid"]').click(), "Grid Canvas")
     }
     entries(add)
-    for (const option of $("mood").options) {
+    if (moods) for (const option of $("mood").options) {
       add("Mood", option.text, "mood-" + (option.value || "all"), () => {
         $("mood").value = option.value
         $("mood").dispatchEvent(new Event("change"))
@@ -776,10 +806,467 @@ function quickJump(entries, searchField) {
     if (event.defaultPrevented || event.isComposing || event.altKey) return
     const chord = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k"
     const slash = isSearchShortcut(event)
-    if (!chord && !slash) return
+    if (!chord && !slash || document.querySelector(".social-dialog[open], #lightbox[open]")) return
     event.preventDefault()
-    if (slash && searchField?.isConnected) searchField.focus()
+    if (slash && searchField?.getClientRects().length) searchField.focus()
     else if (!dialog.open) open()
     else field.focus()
   })
 }
+
+window.PourSocial = (() => {
+  const key = "pour-social-v1"
+  const resolving = new Map()
+  const validHandle = value => typeof value === "string" && /^[a-z0-9_][a-z0-9_-]{1,22}[a-z0-9_]$/.test(value)
+  const validItem = value => typeof value === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(value)
+  const validHash = value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value)
+  const base = value => {
+    const url = http(value)
+    return url && !/[?#]/.test(url) ? url.replace(/\/$/, "") : ""
+  }
+  const same = (a, b) => a.handle === b.handle && a.board_slug === b.board_slug && a.item_id === b.item_id && a.node_url === b.node_url
+  const followedSite = (state, handle) => state?.following.find(item => item.handle === handle)?.node_url
+  const contains = (board, ref) => board.references.some(item => same(item, ref) && (!ref.hash || ref.hash === item.hash))
+  const storageError = "Couldn’t access your boards. Check this browser’s site storage and try again."
+  let state
+
+  function sourceLink(ref) {
+    return ref.item_id ? ref.board_url + "?item=" + encodeURIComponent(ref.item_id) : ref.board_url
+  }
+  function validReference(ref) {
+    return validHandle(ref?.handle) && validSlug(ref.board_slug) && ref.node_url && base(ref.node_url) === ref.node_url &&
+      ref.board_url === ref.node_url + "/b/" + ref.board_slug + "/" &&
+      (ref.item_id == null || validItem(ref.item_id) && validHash(ref.hash))
+  }
+  function read() {
+    const raw = localStorage.getItem(key)
+    if (raw === null) return {format:"pour-references", version:1, following:[], boards:[]}
+    const saved = JSON.parse(raw)
+    if (saved?.format !== "pour-references" || saved.version !== 1 ||
+        !Array.isArray(saved.following) || !saved.following.every(item => validHandle(item?.handle) && base(item.node_url)) ||
+        !Array.isArray(saved.boards) || !saved.boards.every(board => validItem(board?.id) && typeof board.title === "string" &&
+          Array.isArray(board.references) && board.references.every(validReference))) throw Error(storageError)
+    return saved
+  }
+  function snapshot() {
+    if (state === undefined) {
+      try { state = read() } catch { state = null }
+    }
+    return state
+  }
+  function refresh() {
+    state = undefined
+    for (const button of document.querySelectorAll("[data-social]")) update(button)
+    window.dispatchEvent(new Event("pour-social-change"))
+  }
+  window.addEventListener("storage", event => {
+    if (event.key === key || event.key === null) refresh()
+  })
+  window.addEventListener("pageshow", event => {
+    if (event.persisted && state !== undefined) refresh()
+  })
+  async function write(change) {
+    if (!navigator.locks) {
+      notice("Open Pour over HTTPS in a browser that supports Web Locks to make changes.")
+      return false
+    }
+    try {
+      const committed = await navigator.locks.request(key, () => {
+        const next = read()
+        if (change(next) === false) return false
+        localStorage.setItem(key, JSON.stringify(next))
+        return true
+      })
+      refresh()
+      return committed
+    } catch {
+      notice(storageError)
+      return false
+    }
+  }
+  function toast(message, destination, title) {
+    notice(message, 5000)
+    const go = link(destination, title)
+    go.dataset.key = "notice-open"
+    $("notice").append(" ", go)
+  }
+  function validThumbnail(node, url) {
+    const prefix = node + "/thumbs/"
+    return typeof url === "string" && url.startsWith(prefix) && validHash(url.slice(prefix.length))
+  }
+  function listing(board) {
+    const node_url = base(board?.node_url)
+    const handle = board?.handle?.replace?.(/^@/, "")
+    if (!node_url || !validHandle(handle) || !publicListing(board)) return
+    const thumbnails = [...new Set((Array.isArray(board.thumbnails) ? board.thumbnails : [])
+      .filter(url => validThumbnail(node_url, url)))]
+    return {...board, handle, node_url, thumbnails}
+  }
+  async function fetchProfile(handle) {
+    if (!validHandle(handle)) throw Error("This creator link is incomplete.")
+    try {
+      const data = await request("/api/handles/" + handle, {redirect:"error", cache:"no-store"})
+      const node_url = base(data.node_url)
+      if (data.verified !== true || data.handle !== handle || !node_url) throw Error()
+      const boards = (data.boards || []).map(listing).filter(board => board?.handle === handle && board.node_url === node_url)
+      return {handle, node_url, boards, display_name:data.display_name, bio:data.bio}
+    } catch {
+      throw Error("Couldn’t verify @" + handle + " with the registry.")
+    }
+  }
+  async function profile(handle, expectedSite) {
+    const creator = await fetchProfile(handle)
+    if (expectedSite && expectedSite !== creator.node_url) throw Error("@" + handle + " moved sites. Reload to see their current boards.")
+    return creator
+  }
+  async function manifest(handle, slug, expectedSite) {
+    const creator = await profile(handle, expectedSite)
+    const board = creator.boards.find(board => board.slug === slug)
+    if (!board) throw Error("This board isn’t listed by @" + handle + ".")
+    const url = board.node_url + "/boards/" + slug + "/board.json"
+    try {
+      const data = await request(url, {credentials:"omit", redirect:"error", referrerPolicy:"no-referrer", cache:"no-store"})
+      if (data.slug !== slug || data.visibility !== "public" || !Array.isArray(data.items)) throw Error()
+      const items = data.items.filter(item => validItem(item?.id) && validHash(item.hash))
+      return {...board, title:data.title || board.title, description:data.description || "", items}
+    } catch {
+      throw Object.assign(Error("Couldn’t open this board."), {boardURL:board.node_url + "/b/" + board.slug + "/"})
+    }
+  }
+  async function resolveReference(handle, slug, id, expected) {
+    const board = await manifest(handle, slug, expected?.node_url)
+    const item = id == null ? null : board.items.find(item => item.id === id)
+    if (id != null && !item) throw Error("This save is no longer on the board.")
+    if (expected?.hash && item?.hash !== expected.hash) throw Error("This save changed. Reload to see the new version.")
+    return reference(board, item)
+  }
+  function reference(board, item) {
+    const {handle, node_url, slug, title} = board
+    const ref = {handle, node_url, board_slug:slug, board_title:title, board_url:node_url + "/b/" + slug + "/"}
+    if (!item) return {...ref, kind:"board", title, thumbnails:board.thumbnails.slice(0, 3)}
+    const {id, hash, kind, width, height} = item
+    const credit = source => {
+      const node = base(source?.node_url)
+      if (typeof source?.handle !== "string" || !validSlug(source.board_slug) || !validItem(source.item_id) || !node) return
+      return {handle:source.handle, node_url:node, board_slug:source.board_slug, item_id:source.item_id}
+    }
+    const original = credit(item.original_source)
+    ref.item_id = id
+    return {...ref, kind, title:item.title || id, item_url:sourceLink(ref), hash, width, height, source:credit(item.source),
+      ...(original ? {original_source:original} : {}),
+      source_url:http(item.source_url) || undefined, mime:item.mime, colors:item.styleguide ? colors(Object.values(item.styleguide.colors || {})).slice(0, 8) : undefined}
+  }
+  function preview(ref, large = false) {
+    if (ref.kind === "styleguide") {
+      const specimen = el("span", "social-specimen")
+      specimen.append(el("span", "", "Aa"))
+      const band = el("span", "band")
+      for (const hex of colors(ref.colors)) {
+        const color = el("span")
+        color.style.background = hex
+        band.append(color)
+      }
+      specimen.append(band)
+      return specimen
+    }
+    if (validHash(ref.hash)) {
+      const blob = ref.node_url + "/blobs/" + ref.hash
+      if (large && ref.mime?.startsWith("video/")) {
+        const video = el("video")
+        video.src = blob
+        video.controls = true
+        video.dataset.key = "play-save"
+        return video
+      }
+      return large ? pic(blob, ref.title) : pic(ref.node_url + "/thumbs/" + ref.hash, "", blob)
+    }
+    const thumb = ref.thumbnails?.[0]
+    if (validThumbnail(ref.node_url, thumb)) return pic(thumb, "")
+    return el("span", "unavailable", "Board")
+  }
+  function update(button) {
+    const {social, handle, board, item, site, hash} = button.dataset
+    const saved = snapshot()
+    const follow = social === "follow"
+    const previous = followedSite(saved, handle)
+    const active = follow ? !!site && site === previous :
+      saved?.boards.some(group => contains(group, {handle, node_url:site, board_slug:board, item_id:item, hash}))
+    const moved = follow && site && previous && !active
+    button.textContent = follow ? (active ? "Following" : "Follow") : (active ? "Saved" : "Save")
+    button.setAttribute("aria-label", follow ? (active ? "Unfollow @" : "Follow @") + handle + (moved ? " at their new site" : "") :
+      (active ? "Manage saved " : "Save ") + (button.dataset.title || (item ? "item" : "board " + board.replaceAll("-", " "))) + " by @" + handle)
+    button.setAttribute("aria-pressed", !!active)
+    button.title = follow ? (active ? "Unfollow @" : "Follow @") + handle + " in this browser" : "Choose a private board"
+    if (moved) button.setAttribute("aria-haspopup", "dialog")
+    else if (follow) button.removeAttribute("aria-haspopup")
+  }
+  function bind(button, site) {
+    if (site) button.dataset.site = site
+    else {
+      const handle = button.dataset.handle
+      if (!resolving.has(handle)) resolving.set(handle, profile(handle).finally(() => resolving.delete(handle)))
+      resolving.get(handle).then(creator => {
+        button.dataset.site = creator.node_url
+        update(button)
+      }).catch(() => {})
+    }
+    update(button)
+    return button
+  }
+  async function follow(handle, site, dialog) {
+    const approved = dialog?.dataset.previous
+    const creator = await profile(handle, site)
+    const current = creator.node_url
+    const committed = await write(next => {
+      if (dialog && !dialog.open) return false
+      const previous = followedSite(next, handle)
+      if (previous === current) return false
+      if (previous && previous !== approved) {
+        notice("The followed site changed. Review the creator again.")
+        return false
+      }
+      next.following = next.following.filter(entry => entry.handle !== handle)
+      next.following.unshift({handle, node_url:current, followed_at:Date.now()})
+    })
+    if (!committed) return
+    dialog?.close()
+    toast("Following @" + handle + " in this browser.", "/discover?view=following", "View feed")
+  }
+  async function unfollow(handle, site) {
+    if (await write(next => {
+      if (followedSite(next, handle) !== site) return false
+      next.following = next.following.filter(entry => entry.handle !== handle)
+    })) notice("Unfollowed @" + handle)
+  }
+  function followButton(handle, node = "") {
+    const button = action("", async () => {
+      if (button.ariaBusy === "true") return
+      button.ariaBusy = "true"
+      try {
+        const site = button.dataset.site
+        if (button.getAttribute("aria-pressed") === "true") await unfollow(handle, site)
+        else if (followedSite(snapshot(), handle) || !site) await confirmAction("follow", handle, undefined, undefined, {node_url:site})
+        else await follow(handle, site)
+      } catch (error) { notice(error.message) }
+      finally { button.ariaBusy = "false" }
+    }, "social-follow", "follow-" + handle)
+    Object.assign(button.dataset, {social:"follow", handle})
+    return bind(button, node)
+  }
+  function saveButton(handle, board, item, expected = {}) {
+    const hash = item && expected.hash
+    const button = action("", () => confirmAction("save", handle, board, item, {node_url:button.dataset.site, hash}), "social-save",
+      "save-" + handle + "-" + board + (item ? "-" + item : ""))
+    Object.assign(button.dataset, {social:"save", handle, board})
+    if (item) button.dataset.item = item
+    if (hash) button.dataset.hash = hash
+    if (expected.title) button.dataset.title = expected.title
+    button.setAttribute("aria-haspopup", "dialog")
+    return bind(button, expected.node_url)
+  }
+  function panel(title) {
+    const dialog = el("dialog", "social-dialog")
+    dialog.setAttribute("aria-labelledby", "social-heading")
+    const row = el("div", "row")
+    const heading = el("h2", "", title)
+    heading.id = "social-heading"
+    const close = action("Close", () => dialog.close(), "", "social-close")
+    row.append(heading, close)
+    dialog.append(row)
+    dialog.onclose = () => {
+      if (dialog.contains($("notice"))) document.body.append($("notice"))
+      dialog.remove()
+    }
+    dialog.setAttribute("closedby", "any")
+    document.body.append(dialog)
+    dialog.showModal()
+    return dialog
+  }
+  function syncDialog(dialog, render) {
+    render()
+    window.addEventListener("pour-social-change", render)
+    dialog.addEventListener("close", () => window.removeEventListener("pour-social-change", render), {once:true})
+  }
+  function dialogError(dialog, message) {
+    if (!dialog.open) return
+    const alert = dialog.querySelector(".board-error")
+    alert.textContent = message
+    alert.scrollIntoView({block:"nearest"})
+  }
+  async function saveInto(dialog, ref, change) {
+    if (!dialog.open || dialog.ariaBusy === "true") return false
+    dialog.ariaBusy = "true"
+    try {
+      const fresh = ref && await resolveReference(ref.handle, ref.board_slug, ref.item_id, ref)
+      return await write(next => dialog.open && change(next, fresh))
+    } catch (error) {
+      dialogError(dialog, error.message)
+      return false
+    } finally {
+      dialog.ariaBusy = "false"
+    }
+  }
+  function boardForm(dialog, ref) {
+    const form = el("form", "board-form")
+    const input = el("input")
+    input.placeholder = "New board name"
+    input.setAttribute("aria-label", "New board name")
+    input.dataset.key = "board-name"
+    input.maxLength = 80
+    input.autocomplete = "off"
+    input.required = true
+    const create = action(ref ? "Create and save" : "Create board", null, "primary", "create-board")
+    create.type = "submit"
+    const error = el("p", "board-error")
+    error.setAttribute("role", "alert")
+    form.append(input, create, error)
+    form.onsubmit = async event => {
+      event.preventDefault()
+      const title = input.value.trim()
+      const id = crypto.getRandomValues(new Uint32Array(3)).join("-")
+      if (!title) error.textContent = "Give your board a name."
+      else if (await saveInto(dialog, ref, (next, fresh) => {
+        if (next.boards.some(board => board.title.toLowerCase() === title.toLowerCase())) {
+          error.textContent = "You already have a board with this name."
+          return false
+        }
+        next.boards.unshift({id, title, created_at:Date.now(), references:fresh ? [{...fresh, saved_at:Date.now()}] : []})
+      })) {
+        dialog.close()
+        toast(ref ? "Saved to " + title : "Created " + title, "/discover?view=saved#" + id, "Open board")
+        return
+      }
+      input.focus()
+    }
+    input.oninput = () => error.textContent = ""
+    dialog.append(form)
+  }
+  function newBoard() {
+    const dialog = panel("New board")
+    dialog.append(el("p", "muted", "Private to this browser. Only links and credits are saved."))
+    boardForm(dialog)
+    dialog.querySelector("input").focus()
+  }
+  function chooseBoard(dialog, ref) {
+    const choices = el("div", "board-choices")
+    dialog.append(choices)
+    function choice(board) {
+      const saved = contains(board, ref)
+      const button = action("", async () => {
+        let open = false
+        const committed = await saveInto(dialog, saved ? null : ref, (next, fresh) => {
+          const target = next.boards.find(item => item.id === board.id)
+          if (!target) {
+            dialogError(dialog, "This board is no longer available. Choose another board.")
+            return false
+          }
+          open = contains(target, ref)
+          if (open) return false
+          if (saved) {
+            dialogError(dialog, "Removed in another tab. Choose Save to add it again.")
+            return false
+          }
+          target.references = target.references.filter(item => !same(item, fresh))
+          target.references.unshift({...fresh, saved_at:Date.now()})
+        })
+        if (!open && !committed) return
+        dialog.close()
+        if (open) location.assign("/discover?view=saved#" + board.id)
+        else toast("Saved to " + board.title, "/discover?view=saved#" + board.id, "Open board")
+      }, "", "choose-" + board.id)
+      const info = el("span")
+      info.append(el("span", "", board.title), el("span", "meta", board.references.length === 1 ? "1 reference" : board.references.length + " references"))
+      const first = board.references[0]
+      button.append(first ? preview(first) : el("span", "blank-cover"), info, el("span", "", saved ? "Saved ↗" : "Save"))
+      return button
+    }
+    syncDialog(dialog, () => {
+      const focused = choices.contains(document.activeElement) && document.activeElement.dataset.key
+      choices.replaceChildren(...(snapshot()?.boards || []).map(choice))
+      if (focused) choices.querySelector('[data-key="' + focused + '"]')?.focus({preventScroll:true})
+    })
+    boardForm(dialog, ref)
+  }
+  function confirmFollow(dialog, creator) {
+    const {handle, node_url} = creator
+    const info = el("p", "muted")
+    const feed = link("/discover?view=following", "Already following · View feed", "primary")
+    feed.dataset.key = "open-following"
+    const submit = action("Follow", async () => {
+      if (submit.ariaBusy === "true") return
+      submit.ariaBusy = "true"
+      try { await follow(handle, node_url, dialog) }
+      catch (error) { dialogError(dialog, error.message) }
+      finally { submit.ariaBusy = "false" }
+    }, "primary", (document.querySelector('[data-key="follow-' + handle + '"]') ? "confirm-follow-" : "follow-") + handle)
+    const error = el("p", "board-error")
+    error.setAttribute("role", "alert")
+    dialog.append(info, submit, feed, error)
+    syncDialog(dialog, () => {
+      const previous = followedSite(snapshot(), handle)
+      const moved = previous && previous !== node_url
+      dialog.dataset.previous = previous || ""
+      info.textContent = moved ? "Switch from " + previous + " to " + node_url + "? Saved links stay unchanged." : "Your follows stay in this browser."
+      submit.textContent = moved ? "Follow new site" : "Follow"
+      submit.hidden = previous === node_url
+      feed.hidden = !submit.hidden
+    })
+  }
+  async function confirmAction(type, handle, slug, id, expected) {
+    const save = type === "save"
+    const dialog = panel(save ? "Save to board" : "Follow creator")
+    const status = el("p", "muted", "Loading preview…")
+    status.setAttribute("role", "status")
+    dialog.append(status)
+    try {
+      const creator = save ? null : await profile(handle, expected?.node_url)
+      const ref = save ? await resolveReference(handle, slug, id, expected) :
+        creator.boards.length ? reference(creator.boards[0]) : null
+      if (!dialog.open) return
+      const source = el("div", "social-source")
+      const info = el("div")
+      info.append(el("h3", "", save ? ref.title : creator.display_name || "@" + handle))
+      const credit = save && id ? ref.board_title : new URL((creator || ref).node_url).host
+      const origin = link(save ? sourceLink(ref) : "/@" + handle, "@" + handle + " · " + credit, "muted")
+      origin.dataset.key = "social-source"
+      origin.rel = "noreferrer"
+      info.append(origin)
+      if (!save && creator.bio) info.append(el("p", "muted", creator.bio))
+      if (ref) source.append(preview(ref))
+      source.append(info)
+      status.replaceWith(source)
+      if (save) {
+        dialog.append(el("p", "muted", "Private to this browser. Only links and credits are saved."))
+        chooseBoard(dialog, ref)
+      } else confirmFollow(dialog, creator)
+    } catch (error) {
+      status.textContent = error.message
+      if (error.boardURL) {
+        const original = link(error.boardURL, "Visit the creator’s site ↗")
+        original.dataset.key = "original-board"
+        original.rel = "noreferrer"
+        dialog.append(original)
+      }
+    }
+  }
+  async function remove(id, ref) {
+    const committed = await write(next => {
+      const group = next.boards.find(group => group.id === id)
+      if (!group || !contains(group, ref)) return false
+      group.references = group.references.filter(item => !same(item, ref))
+    })
+    if (!committed) return
+    notice("Removed from board", 10000)
+    const undo = action("Undo", async () => {
+      if (await write(next => {
+        const group = next.boards.find(group => group.id === id)
+        if (!group || group.references.some(item => same(item, ref))) return false
+        group.references.push(ref)
+        group.references.sort((a,b) => b.saved_at - a.saved_at)
+      })) notice("Restored to board")
+    }, "", "undo-remove")
+    $("notice").append(undo)
+    undo.focus({preventScroll:true})
+  }
+  return {followButton, saveButton, snapshot, listing, manifest, reference, sourceLink, preview, confirmAction, newBoard, remove, unfollow}
+})()
