@@ -599,12 +599,13 @@ pub fn image(item: &Item, w: f32, h: f32, k: Theme) -> El {
             strip = strip.child(el().size(w / count as f32, h * 0.36).fill(rgb(&swatch.hex)));
         }
         let pad = (w * 0.08).min(24.);
-        let specimen = rune::TextStyle { size: w * 0.24, line_height: w * 0.28, tracking: -w * 0.01, ..font("heading") };
-        return tile
-            .fill(k.raised)
-            .child(strip)
-            .child(text("Aa").font(specimen).color(k.ink).absolute(pad, h * 0.42).a11y_hidden())
-            .child(label(&item.title, "caption", k.soft).truncate().max_w(w - pad * 2.).absolute(pad, h - pad - 16.));
+        let scale = w.min(h * 1.5);
+        let specimen = rune::TextStyle { size: scale * 0.24, line_height: scale * 0.28, tracking: -scale * 0.01, ..font("heading") };
+        let mut tile = tile.fill(k.raised).child(strip).child(text("Aa").font(specimen).color(k.ink).absolute(pad, h * 0.42).a11y_hidden());
+        if h * 0.42 + specimen.line_height + pad + 16. <= h {
+            tile = tile.child(label(&item.title, "caption", k.soft).truncate().max_w(w - pad * 2.).absolute(pad, h - pad - 16.));
+        }
+        return tile;
     }
     let Some(pixels) = &item.pixels else {
         return tile.fill(k.tint).child(label(&item.title, "caption", k.soft).truncate().max_w((w - 24.).max(0.)).absolute(12., (h - 28.).max(0.)));
@@ -809,6 +810,14 @@ fn brief(s: &Pour, p: Pick) -> String {
         }
     }
     lines.join("\n")
+}
+
+pub fn outside_canvas([width, height]: [f32; 2], x: f32, y: f32, w: f32, h: f32) -> bool {
+    width <= 0. || x >= width || y >= height || x + w <= 0. || y + h <= 0.
+}
+
+pub fn canvas_width(s: &Pour, w: f32) -> f32 {
+    if s.selection.is_some() { w - inspector_width(w) } else { w }
 }
 
 pub fn inspector_width(w: f32) -> f32 {
@@ -1019,7 +1028,10 @@ fn lightbox(s: &Pour, k: Theme, p: Pick, width: f32, height: f32) -> El {
     } else {
         image(item, w, h, k)
     };
-    let mut content = col().center().gap(16.).child(action("dismiss-preview", "Return to inspector", |s, _| s.close_preview()).child(pic));
+    let mut content = col()
+        .center()
+        .gap(16.)
+        .child(action("dismiss-preview", format!("Return to inspector · {}", picture_name(item)), |s, _| s.close_preview()).child(pic));
     if !item.caption.is_empty() {
         let line = (width - 96.).min(w.clamp(360., 680.));
         content = content.child(
@@ -1084,13 +1096,23 @@ fn workspace(s: &Pour, k: Theme, cx: &Cx<Pour>) -> El {
     let page = match s.page {
         0 => wall(s, k, w, h, g, reduced),
         1 => screens::pinboard(s, k, w, h),
-        2 => flows::view(s, k, w, h),
+        2 => {
+            let width = canvas_width(s, w);
+            if width > 0. { flows::view(s, k, width, h) } else { flows::view(s, k, w, h).inert() }
+        }
         _ => screens::discover(s, k, w, h, reduced),
     };
     let mut body = row().w_full().h(h).child(page);
     if let Some(p) = s.selection {
         let dw = inspector_width(w);
-        let top = if s.page == 1 { screens::PIN_BAR } else { 0. };
+        let top = match s.page {
+            0 if s.searching => 144.,
+            0 => 48.,
+            1 => screens::PIN_BAR,
+            3 if s.following && !s.peers.is_empty() => 64. + crate::peers::HEIGHT,
+            3 => 64.,
+            _ => 0.,
+        };
         body = body.child(drawer(s, k, p, dw, h - top, cx.unix_ms()).absolute(w - dw, top));
     }
     root = root.child(bar(s, k, cx, g)).child(body);

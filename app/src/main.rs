@@ -884,7 +884,7 @@ fn keys(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Escape if s.searching => s.close_search(tx),
         Key::Escape if s.page == 3 && s.feed_color.is_some() => s.filter_feed(None, tx),
         Key::Text(ref ch) if ch == "/" && !tx.text_focused() && !s.lightbox => s.open_search(tx, true),
-        Key::Command(n @ '1'..='4') => s.go(n as usize - '1' as usize),
+        Key::Command(n @ '1'..='4') if !tx.text_focused() => s.go(n as usize - '1' as usize),
         Key::Command('f') if !tx.text_focused() && !s.lightbox => s.open_search(tx, true),
         Key::Escape if s.page == 0 => s.reset(),
         _ if matches!(s.page, 0 | 3) && !tx.text_focused() => return gallery::key(s, &e.key, tx),

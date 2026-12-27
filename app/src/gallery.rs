@@ -3,7 +3,7 @@ use crate::{
     brand::*,
     library::Swatch,
     spatial::{Camera, Card},
-    view::{action, image, link, picture_name},
+    view::{action, canvas_width, image, link, outside_canvas, picture_name},
 };
 use rune::{Cursor, Drag, El, GrowthSpec, Key, Phase, ScrollSpec, Tx, col, el, row};
 use std::collections::HashSet;
@@ -417,21 +417,25 @@ pub fn explore(s: &Pour, k: Theme, w: f32, h: f32, reduced: bool) -> El {
     let community = s.page == 3;
     let key = if community { "discover-stream" } else { "wall-scroll" };
     let outer = el().size(w, h);
+    let visible = canvas_width(s, w);
+    let outer = if visible <= 0. { outer.inert() } else { outer };
+    let available = if visible <= 0. { w } else { visible };
+    let controls = hud(s, k, available, h);
+    let viewport = [visible, h];
     if explorer.list {
         let entries = col().key("spatial-list").w_full().growth(GrowthSpec::default()).virtual_rows(
             s.length(),
             104.,
             |_: &Pour, i| format!("entry-{i}").into(),
-            move |s: &Pour, i| list_row(s, k, i, w),
+            move |s: &Pour, i| list_row(s, k, i, available),
         );
         let list = col()
             .key(key)
-            .size(w, h)
-            .pb(80.)
+            .size(available, (h - 80.).max(0.))
             .scroll(ScrollSpec::default())
             .on_scroll_offset_state(|s: &mut Pour, pos, _| s.scrolled = pos.offset[1] > 0.)
             .child(entries);
-        return outer.child(list).child(hud(s, k, w, h));
+        return outer.child(list).child(controls);
     }
     let cam = explorer.camera;
     let aspect = |i| {
@@ -475,10 +479,12 @@ pub fn explore(s: &Pour, k: Theme, w: f32, h: f32, reduced: bool) -> El {
     for card in cards {
         let (x, y, i) = card.location;
         let suffix = if seen.insert(card.item) { String::new() } else { format!("-at-{x}-{y}-{i}") };
-        let tile = if community { collage(s, k, card, &suffix) } else { save(s, k, card, &suffix, caption) };
+        let tile = if community { collage(s, k, card, &suffix, viewport) } else { save(s, k, card, &suffix, caption) };
+        let outside = outside_canvas(viewport, card.x, card.y, card.w, card.h);
+        let tile = if outside { tile.inert() } else { tile };
         canvas = canvas.child(tile.absolute(card.x, card.y));
     }
-    let mut outer = outer.key(key).child(canvas).child(hud(s, k, w, h));
+    let mut outer = outer.key(key).child(canvas).child(controls);
     if s.minimap && s.bulk.is_none() {
         outer = outer.child(minimap(s, k, [w, h], aspect, reduced));
     }
@@ -576,7 +582,11 @@ fn social(s: &Pour, k: Theme, cover: &Cover, copy: &str, w: f32) -> El {
     col().size(w, 64.).child(head).child(by)
 }
 
-fn collage(s: &Pour, k: Theme, card: Card, copy: &str) -> El {
+fn collage(s: &Pour, k: Theme, card: Card, copy: &str, viewport: [f32; 2]) -> El {
+    let place = |child: El, x, y, w, h| {
+        let child = child.absolute(x, y);
+        if outside_canvas(viewport, card.x + x, card.y + y, w, h) { child.inert() } else { child }
+    };
     let Card { item: index, w, h, .. } = card;
     let cover = &s.covers()[index];
     let b = cover.board;
@@ -600,7 +610,7 @@ fn collage(s: &Pour, k: Theme, card: Card, copy: &str) -> El {
             let p = Pick { b, i: 0, remote: true };
             target(swatches, format!("remote-{}-{}{copy}", board.owner, s.key(p)), board.title.clone(), p)
         };
-        tile = tile.child(frame);
+        tile = tile.child(place(frame, 0., 0., w, high));
     }
     for (n, &i) in cover.pictures.iter().enumerate() {
         let p = Pick { b, i, remote: true };
@@ -615,7 +625,7 @@ fn collage(s: &Pour, k: Theme, card: Card, copy: &str) -> El {
             _ => (large + gap, (n - 1) as f32 * (band + gap), small, band),
         };
         let key = format!("remote-{}-{}{copy}", board.owner, s.key(p));
-        tile = tile.child(target(image(item, iw, ih, k), key, picture_name(item), p).absolute(x, y));
+        tile = tile.child(place(target(image(item, iw, ih, k), key, picture_name(item), p), x, y, iw, ih));
     }
     if !colors.is_empty() {
         let pixels = cover.strip.get_or_init(|| {
@@ -632,7 +642,7 @@ fn collage(s: &Pour, k: Theme, card: Card, copy: &str) -> El {
         );
     }
     if captions {
-        tile = tile.child(social(s, k, cover, copy, w).absolute(0., h - 64.));
+        tile = tile.child(place(social(s, k, cover, copy, w), 0., h - 64., w, 64.));
     }
     tile
 }

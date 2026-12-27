@@ -258,17 +258,23 @@ pub fn pinboard(s: &Pour, k: Theme, w: f32, h: f32) -> El {
             s.pan[1] += w.dy;
             true
         });
+    let viewport = [canvas_width(s, w), height];
     for Pin { pick: p, origin: anchor, width, height } in s.pins() {
         let item = s.item(p);
         let (width, height) = (width * scale, height * scale);
+        let x = s.pan[0] + anchor[0] * scale;
+        let y = s.pan[1] + anchor[1] * scale;
         let mut card = action(format!("pin-{}", s.key(p)), picture_name(item), move |s, tx| s.inspect(p, format!("pin-{}", s.key(p)), tx))
-            .absolute(s.pan[0] + anchor[0] * scale, s.pan[1] + anchor[1] * scale)
+            .absolute(x, y)
             .size(width, height)
             .on_drag(move |s: &mut Pour, d, tx| {
                 tx.instant();
                 move_pin(s, p, d, tx, anchor, scale)
             })
             .child(image(item, width, height, k));
+        if outside_canvas(viewport, x, y, width, height) {
+            card = card.tab_index(-1);
+        }
         if s.selection == Some(p) {
             card = card.outline(2., 3., k.focus);
         }
