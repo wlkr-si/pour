@@ -118,12 +118,9 @@ priv struct Ranked { index: u64, score: u64, order: f64 }
 
 pub fn search(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     let similar = a.word(0) == "similar"
-    let spec = query_spec(a,"")
+    let spec = query_spec(a,"")?
     let text = if similar { "" } else if a.words.len() > 1 { std.text.join(a.words.slice(1,a.words.len())," ") } else { a.get("query") }
     let terms = std.text.split_whitespace(std.text.lower(text))
-    let camera = std.text.split_whitespace(std.text.lower(a.get("camera")))
-    let orientation = a.get("orientation")
-    if !["","portrait","landscape","square"].any({ value => value == orientation }) { fail usage("Choose portrait, landscape or square") }
     let limit = std.num.parse_u64(a.get("limit")) ?? 0
     if a.opts.contains("--limit") && limit == 0 { fail usage("Use a positive --limit") }
     if similar {
@@ -131,7 +128,8 @@ pub fn search(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, s
         spec.color = ""
     }
     let filter = compile_filter(spec)?
-    let list = if !similar && !camera.is_empty() && a.get("board").is_empty() { rows(root,spec.kind,camera[0])? }
+    filter.camera = std.text.split_whitespace(std.text.lower(spec.camera))
+    let list = if !similar && !filter.camera.is_empty() && a.get("board").is_empty() { rows(root,spec.kind,filter.camera[0])? }
         else { scoped_rows(root,if similar { "" } else { a.get("board") },spec.kind)? }
     let order = a.get("sort")
     if !["","recent","lightness","hue"].any({ k => k == order }) { fail usage("Sort by recent, lightness or hue") }
@@ -146,11 +144,6 @@ pub fn search(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, s
     for i in 0..scope.len() {
         let h = scope[i]
         let it = h.item
-        if !pour.oriented(it,orientation) { continue }
-        if !camera.is_empty() {
-            let lens = pour.camera_text(it)
-            if camera.any({ term => !lens.contains(term) }) { continue }
-        }
         let .Some(distance) = matches(filter,h.board,it) else { continue }
         let .Some(score) = pour.search_rank(terms,h.board,it) else { continue }
         let metric = distance

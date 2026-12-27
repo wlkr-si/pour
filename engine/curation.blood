@@ -27,7 +27,7 @@ priv fn update_step(mut f: pour.Flow, a: Args) -> bool fails { Problem } {
     before != std.json.encode(f.steps)
 }
 
-priv fn tag_items(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+priv fn tag_items(root: str, a: Args) -> str needs { std.sys.Fs, std.sys.Clock } fails { Problem, std.sys.IoError } {
     let op = a.word(1)
     let tags = a.tags()
     if (op != "add" && op != "remove") || tags.is_empty() || a.words.len() != 4 { fail usage("Use tag add|remove BOARD ID,... --tags TAG,...") }
@@ -47,7 +47,10 @@ priv fn tag_items(root: str, a: Args) -> str needs { std.sys.Fs } fails { Proble
         if before != it.tags.len() { changed.push(it.id.clone()) }
     }
     if ids.len() > 0 { fail missing("One or more items are missing from this board") }
-    if !a.dry && !changed.is_empty() { persist(root,b)? }
+    if !a.dry && !changed.is_empty() {
+        persist(root,b)?
+        activity(root,Activity { action:"tag",board:b.slug.clone(),target:if changed.len() == 1 { changed[0].clone() } else { "${changed.len()} items" },detail:op.clone() })
+    }
     reply(!changed.is_empty(),a.dry,"ids",std.json.encode(changed))
 }
 
@@ -107,7 +110,7 @@ priv fn recover_move(root: str) needs { std.sys.Fs } fails { Problem, std.sys.Io
     write_board_files("$root/boards/${src.slug}",src)?
 }
 
-priv fn move_item(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+priv fn move_item(root: str, a: Args) -> str needs { std.sys.Fs, std.sys.Clock } fails { Problem, std.sys.IoError } {
     let id = valid(a.word(1))?
     let src = editable(root,a.get("from"))?
     let into = valid(a.get("to"))?
@@ -120,6 +123,7 @@ priv fn move_item(root: str, a: Args) -> str needs { std.sys.Fs } fails { Proble
         if changed && !a.dry {
             src.items[index].section = a.get("section")
             persist(root,src)?
+            activity(root,Activity { action:"move",board:src.slug.clone(),target:id.clone(),detail:into.clone() })
         }
         return reply(changed,a.dry,"id",std.json.encode(id))
     }
@@ -148,6 +152,7 @@ priv fn move_item(root: str, a: Args) -> str needs { std.sys.Fs } fails { Proble
         write_board_files("$root/boards/${src.slug}",src)?
         index_data("$root/index.sqlite",[src,dst],true) ?? { fail failed("Move recorded. Run pour reindex to refresh SQLite.") }
         std.sys.Fs.remove("$root/.dirty")?
+        activity(root,Activity { action:"move",board:a.get("from"),target:id.clone(),detail:into.clone() })
     }
     "{\"changed\":true,\"dry_run\":${a.dry},\"id\":\"$id\",\"cleared_cover\":$cover,\"removed_steps\":$steps}"
 }
@@ -254,7 +259,7 @@ priv fn commit_terms(root: str, updates: Vec<pour.Board>) needs { std.sys.Fs, st
     std.sys.Fs.remove("$root/.dirty")?
 }
 
-priv fn taxonomy(root: str, a: Args) -> str needs { std.sys.Fs, std.sys.Random } fails { Problem, std.sys.IoError } {
+priv fn taxonomy(root: str, a: Args) -> str needs { std.sys.Fs, std.sys.Random, std.sys.Clock } fails { Problem, std.sys.IoError } {
     let field = a.word(0)
     if !a.steps.is_empty() || a.opts.keys_view().any({ k => k != "--board" && k != "--old" && k != "--new" }) {
         fail usage("Scope $field list or rename with --board SLUG")
@@ -275,6 +280,9 @@ priv fn taxonomy(root: str, a: Args) -> str needs { std.sys.Fs, std.sys.Random }
         }
         if count != before { updates.push(b.clone()) }
     }
-    if count > 0 && !a.dry { commit_terms(root,updates)? }
+    if count > 0 && !a.dry {
+        commit_terms(root,updates)?
+        for b in updates { activity(root,Activity { action:field.clone(),board:b.slug.clone(),target:"",detail:"rename" }) }
+    }
     "{\"changed\":${count > 0},\"dry_run\":${a.dry},\"boards_updated\":${updates.len()},\"items_updated\":$count}"
 }

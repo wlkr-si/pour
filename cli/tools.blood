@@ -9,8 +9,9 @@ priv struct Tool {
 
 priv fn tools() -> Vec<Tool> {
     [
+        Tool { name:"library_history",description:"Read recent local changes, newest first. Filter by board slug or action. Limit 1–500, default 50.",optional:["board","action","limit"] },
         Tool { name:"list_boards",description:"List counts and smart filters, or supply board for the resolved contents.",optional:["board"] },
-        Tool { name:"create_smart_board",description:"Save a private live search across regular boards.",required:["board"],optional:["query","color","mood","tag","kind","section","title","description","dry_run"] },
+        Tool { name:"create_smart_board",description:"Save a private live search across regular boards.",required:["board"],optional:["query","color","mood","tag","kind","section","orientation","camera","min_width","title","description","dry_run"] },
         Tool { name:"dedupe",description:"Group visual duplicates by dHash (0–64, default 6) and palette.",optional:["board","threshold"] },
         Tool { name:"doctor",description:"Check media, trash and index. Set fix to restore previews and index.",optional:["fix","dry_run"] },
         Tool { name:"list_tags",description:"Count item tags across regular boards or one board.",optional:["board"] },
@@ -20,7 +21,7 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"extract_palette",description:"Get 5–8 OkLab swatches, mood, contrast and ink for a board slug or image path. Optionally render a light or dark 1600×900 PNG.",required:["source"],optional:["count","theme","out","replace","dry_run"] },
         Tool { name:"tag_items",description:"Apply action add or remove to comma-separated ids and tags.",required:["action","board","ids","tags"],optional:["dry_run"] },
         Tool { name:"move_item",description:"Move an item, clearing source cover and flow links. Preview first.",required:["item_id","from","to"],optional:["section","dry_run"] },
-        Tool { name:"search_saves",description:"Rank references by all query terms, including typos. Filter by camera, portrait, landscape or square orientation, and limit the result count.",optional:["query","color","board","tag","kind","section","mood","sort","orientation","camera","limit"] },
+        Tool { name:"search_saves",description:"Rank references by all query terms, including typos. Filter by camera, portrait, landscape or square orientation, and limit the result count.",optional:["query","color","board","tag","kind","section","mood","sort","orientation","camera","min_width","limit"] },
         Tool { name:"export_sheet",description:"Render a 2400px board PNG. Choose light or dark, 3–5 columns and optional palette. Preview with dry_run.",required:["board","out"],optional:["theme","cols","palette","replace","dry_run"] },
         Tool { name:"export_flow_sheet",description:"Render a 2400px storyboard PNG with numbered screens and palette. Use a flow slug and 3–5 columns.",required:["board","flow","out"],optional:["theme","cols","replace","dry_run"] },
         Tool { name:"create_snapshot",description:"Save a board snapshot under a unique slug of up to 64 characters.",required:["board","name"],optional:["note","replace","dry_run"] },
@@ -34,7 +35,7 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"get_flow",description:"Read a board's ordered screen IDs, names, captions and interactions.",required:["board","slug"] },
         Tool { name:"save_item",description:"Save a trusted file path or HTTP(S) URL into a board. Use comma-separated tags and optional kind styleguide.",required:["source","board"],optional:["title","source_url","tags","kind","section","dry_run"] },
         Tool { name:"crawl_flow",description:"Capture up to 12 same-origin screens and a merged style guide. Use comma-separated paths for routes.",required:["url","board","flow"],optional:["routes","pages","mobile","dry_run"] },
-        Tool { name:"diff_boards",description:"Compare two local or cached @handle/board references.",required:["board_a","board_b"] },
+        Tool { name:"diff_boards",description:"Compare local or cached @handle/board references. Supply out for a 2400px PNG poster in light or dark.",required:["board_a","board_b"],optional:["out","theme","replace","dry_run"] },
         Tool { name:"clip_url",description:"Capture a public page with isolated headless Chromium. Optionally extract computed styles or append a flow step.",required:["url","board"],optional:["title","tags","section","flow","styleguide","headless","dry_run"] },
         Tool { name:"save_note",description:"Save a quote or typography note on a board.",required:["text","board"],optional:["author","source_url","tags","section","dry_run"] },
         Tool { name:"board_cover",description:"Select a picture or note as a board cover.",required:["board","item_id"],optional:["dry_run"] },
@@ -43,17 +44,17 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"following_status",description:"Read peer sync times, errors and offline media counts." },
         Tool { name:"verify_node",description:"Audit a live node or @handle including public boards, feed, PNG and sampled media.",required:["node"] },
         Tool { name:"repour",description:"Copy a public @handle/board[/item] or board URL into a local board with attribution.",required:["ref","into"],optional:["dry_run"] },
-        Tool { name:"compile_design_md",description:"Compile a local board into DESIGN.md, tokens and a reference manifest. Use dry_run for a preview.",required:["board"],optional:["dry_run"] },
+        Tool { name:"compile_design_md",description:"Compile DESIGN.md, tokens and references. Pass board as a slug or comma-separated slugs, or set all for non-empty regular boards. Use dry_run to preview.",optional:["board","all","out","replace","dry_run"] },
         Tool { name:"status",description:"Inspect this library, item counts, daemon and window state." },
     ]
 }
 
 priv fn boolean_arg(key: str) -> bool {
-    ["dry_run","styleguide","headless","mobile","fix","palette","replace","mirror"].any({ k => k == key })
+    ["dry_run","all","styleguide","headless","mobile","fix","palette","replace","mirror"].any({ k => k == key })
 }
 
 priv fn integer_arg(key: str) -> bool {
-    ["pages","threshold","limit","cols","count"].any({ k => k == key })
+    ["min_width","pages","threshold","limit","cols","count"].any({ k => k == key })
 }
 
 priv fn tool_list() -> str {
@@ -92,7 +93,7 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
             else if enabled { a.opts.insert("--$key","true") }
         } else if integer_arg(key) {
             if !values[i].is_number() { fail pour.engine.usage("$key must be an integer") }
-            a.opts.insert("--$key",values[i].encode())
+            a.opts.insert("--${key.replace("_","-")}",values[i].encode())
         } else {
             let value = values[i].as_str() ?? { fail pour.engine.usage("$key must be a string") }
             if value.contains("\0") { fail pour.engine.usage("Unexpected NUL character") }
@@ -100,6 +101,7 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
         }
     }
     a.words = match tool.name {
+        "library_history" => ["history"],
         "list_boards" => if a.get("board").is_empty() { ["board","list"] } else { ["board","show",a.get("board")] },
         "create_smart_board" => {
             a.opts.insert("--smart","true")
@@ -150,7 +152,12 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
         "verify_node" => ["verify-node",a.get("node")],
         "follow_node" => ["follow",a.get("node")],
         "repour" => ["repour",a.get("ref")],
-        "compile_design_md" => ["pack",a.get("board")],
+        "compile_design_md" => {
+            if a.opts.contains("--all") == a.opts.contains("--board") || (a.opts.contains("--board") && a.get("board").trim().is_empty()) {
+                fail pour.engine.usage("Supply board or set all to true")
+            }
+            if a.opts.contains("--all") { ["pack"] } else { ["pack",a.get("board")] }
+        },
         "status" => ["status"],
         _ => { fail pour.engine.usage("Unknown tool") },
     }

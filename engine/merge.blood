@@ -172,6 +172,7 @@ priv fn bundle_command(root: str, a: Args) -> str needs { World } fails { Proble
     let data = unpack(a.word(2))?
     let slug = valid(a.opt("into",data.board.slug))?
     let info = apply_board(root,data,slug,false,a.dry)?
+    if info.changed && !a.dry { activity(root,Activity { action:"import",board:slug.clone(),target:slug.clone(),detail:"bundle" }) }
     reply(info.changed,a.dry,"board",std.json.encode(info))
 }
 
@@ -202,7 +203,9 @@ priv fn merge_library(root: str, a: Args) -> str needs { World } fails { Problem
     }
     for slug in names {
         let data = collect_board(other,slug,zip.Archive.new())?
-        results.push(apply_board(root,data,slug,true,a.dry)?)
+        let applied = apply_board(root,data,slug,true,a.dry)?
+        if applied.changed && !a.dry { activity(root,Activity { action:"merge",board:slug.clone(),target:slug.clone(),detail:"${applied.added_items} items" }) }
+        results.push(applied)
     }
     reply(results.any({ r => r.changed }),a.dry,"boards",std.json.encode(results))
 }

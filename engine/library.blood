@@ -34,6 +34,7 @@ priv fn profile_command(root: str, a: Args) -> str needs { std.sys.Fs, std.sys.C
     if changed && !a.dry {
         m.updated_at = now()
         put("$root/pour.json",std.json.encode(m))?
+        activity(root,Activity { action:"profile",board:"",target:"",detail:"update" })
     }
     m.claim_token = ""
     reply(changed,a.dry,"profile",std.json.encode(m))
@@ -55,14 +56,20 @@ pub fn board_command(root: str, a: Args) -> str needs { World } fails { Problem,
         if std.sys.Fs.exists(trash)? { fail refused("Restore or purge the old board first") }
         let b = pour.Board { slug: slug.clone(), title: a.opt("title", slug), tags: a.tags(), description: a.get("description"), visibility: visibility(a.opt("visibility","private"))? }
         if a.opts.contains("--smart") {
-            b.smart = .Some(query_spec(a,a.get("query")))
+            b.smart = .Some(query_spec(a,a.get("query"))?)
             validate_smart(b)?
             let view = b.clone()
             resolve_board(mut view,boards(root)?)?
-            if !a.dry { persist(root,b)? }
+            if !a.dry {
+                persist(root,b)?
+                activity(root,Activity { action:"board",board:slug.clone(),target:slug.clone(),detail:"smart" })
+            }
             return reply(true,a.dry,"board",std.json.encode(view))
         }
-        if !a.dry { persist(root, b)? }
+        if !a.dry {
+            persist(root,b)?
+            activity(root,Activity { action:"board",board:slug.clone(),target:slug.clone(),detail:"create" })
+        }
         return reply(true, a.dry, "board", std.json.encode(b))
     }
     if op == "delete" || op == "restore" || op == "purge" {
@@ -80,13 +87,14 @@ pub fn board_command(root: str, a: Args) -> str needs { World } fails { Problem,
                 _ => std.sys.Fs.remove_tree(trash)?,
             }
             refresh(root, slug)?
+            activity(root,Activity { action:op.clone(),board:slug.clone(),target:slug.clone(),detail:"board" })
         }
         return reply(changed, a.dry, "slug", std.json.encode(slug))
     }
     if op != "show" && op != "create" && op != "publish" && op != "cover" { fail usage("Unknown board command") }
     if op == "show" || op == "create" {
         let b = view_board(root,slug)?
-        if op == "create" && a.opts.contains("--smart") && std.json.encode(b.smart) != std.json.encode(query_spec(a,a.get("query"))) {
+        if op == "create" && a.opts.contains("--smart") && std.json.encode(b.smart) != std.json.encode(query_spec(a,a.get("query"))?) {
             fail refused("Board already exists with a different definition")
         }
         return reply(false,a.dry,"board",std.json.encode(b))
@@ -101,7 +109,10 @@ pub fn board_command(root: str, a: Args) -> str needs { World } fails { Problem,
     }
     if op == "publish" { b.visibility = visibility(a.opt("visibility","public"))? }
     let changed = before != b.visibility || cover != b.cover_item_id
-    if changed && !a.dry { persist(root, b)? }
+    if changed && !a.dry {
+        persist(root,b)?
+        activity(root,Activity { action:"board",board:slug.clone(),target:if op == "cover" { b.cover_item_id.clone() } else { b.visibility.clone() },detail:op.clone() })
+    }
     reply(changed, a.dry, "board", std.json.encode(b))
 }
 
@@ -134,7 +145,10 @@ pub fn flow_command(root: str, a: Args) -> str needs { World } fails { Problem, 
     } else if op == "edit-step" || op == "move-step" {
         changed = update_step(mut b.flows[index],a)?
     } else if op != "show" && op != "create" { fail usage("Use flow create, add-step, edit-step, move-step, sheet or show") }
-    if changed && !a.dry { persist(root, b)? }
+    if changed && !a.dry {
+        persist(root,b)?
+        activity(root,Activity { action:"flow",board:b.slug.clone(),target:slug.clone(),detail:op.clone() })
+    }
     reply(changed, a.dry, "flow", std.json.encode(b.flows[index]))
 }
 
@@ -199,6 +213,7 @@ pub fn item_command(root: str, a: Args) -> str needs { World } fails { Problem, 
         if !a.dry { std.sys.Fs.remove(path)? }
         changed = true
     } else if op != "delete" && op != "restore" && op != "purge" { fail usage("Use item delete, restore or purge") }
+    if changed && !a.dry { activity(root,Activity { action:op.clone(),board:slug.clone(),target:id.clone(),detail:"item" }) }
     reply(changed, a.dry, "id", std.json.encode(id))
 }
 
@@ -223,6 +238,7 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
     if cmd == "init" { return initialize(root, a)? }
     if cmd == "status" { return status(root)? }
     if !std.sys.Fs.exists("$root/pour.json")? { fail missing("Run pour init first") }
+    if cmd == "history" { return history(root,a)? }
     if cmd == "gc" { return gc(root,a)? }
     if cmd == "doctor" { return doctor(root,a)? }
     if cmd == "snapshot" { return snapshot_command(root,a)? }
@@ -266,7 +282,7 @@ priv fn read_only(a: Args) -> bool {
     if cmd == "tag" || cmd == "section" { return a.word(1) == "list" }
     if cmd == "snapshot" { return a.word(1) == "list" || a.word(1) == "diff" }
     if cmd == "flow" { return a.word(1) == "show" || a.word(1) == "sheet" }
-    cmd == "palette" || cmd == "following" || cmd == "sheet" || cmd == "search" || cmd == "similar" || cmd == "dedupe" || (cmd == "board" && (a.word(1) == "list" || a.word(1) == "show"))
+    cmd == "history" || cmd == "palette" || cmd == "following" || cmd == "sheet" || cmd == "search" || cmd == "similar" || cmd == "dedupe" || (cmd == "board" && (a.word(1) == "list" || a.word(1) == "show"))
 }
 
 pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
@@ -290,7 +306,7 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
     if cmd == "export" && a.opts.contains("--tokens") { return token_export(root,a)? }
     if cmd == "export" { return export_site(root,a)? }
     if cmd == "version" { return "{\"version\":\"${pour.VERSION}\"}" }
-    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status profile snapshot create|list|diff|restore board create|list|show|cover|publish|delete|restore|purge save import bundle create|import merge watch clip-url crawl diff note styleguide flow create|add-step|edit-step|move-step|show|sheet tag add|remove|list|rename section list|rename move dedupe doctor gc item delete|restore|purge search similar reindex serve export sheet palette follow following sync verify-node repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
+    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status history profile snapshot create|list|diff|restore board create|list|show|cover|publish|delete|restore|purge save import bundle create|import merge watch clip-url crawl diff note styleguide flow create|add-step|edit-step|move-step|show|sheet tag add|remove|list|rename section list|rename move dedupe doctor gc item delete|restore|purge search similar reindex serve export sheet palette follow following sync verify-node repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
     if cmd == "status" || (a.dry && cmd == "init") { return dispatch(root, a)? }
     if cmd == "init" && !std.sys.Fs.exists(root)? {
         std.sys.Fs.make_dir_all(std.path.parent(root) ?? ".")?

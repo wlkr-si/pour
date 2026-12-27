@@ -129,3 +129,81 @@ pub fn design(b: Board, t: Tokens) -> str {
     }
     text
 }
+
+@derive(std.Json)
+pub struct ReferenceOrigin {
+    pub id: str
+    pub section: str
+    @std.Json(omit_empty: true)
+    pub source_url: str = ""
+    @std.Json(omit_empty: true)
+    pub source: Option<Source> = .None
+}
+
+@derive(std.Json)
+pub struct PackSource {
+    pub slug: str
+    pub title: str
+    pub items: Vec<ReferenceOrigin> = []
+    pub flows: Vec<str> = []
+}
+
+@derive(std.Json)
+pub struct CombinedPack {
+    @std.Json(flatten: true)
+    pub board: Board
+    pub sources: Vec<PackSource> = []
+}
+
+pub fn combined_pack(boards: Vec<Board>) -> CombinedPack {
+    let names = [if b.title.trim().is_empty() { b.slug.clone() } else { b.title.trim() } for b in boards]
+    let out = CombinedPack { board:Board { slug:"combined",title:std.text.join(names," + ") } }
+    let seen: Map<str,u64> = Map.new()
+    let flows: Set<str> = Set.new()
+    for b in boards {
+        let src = PackSource { slug:b.slug.clone(),title:b.title.clone() }
+        for tag in b.tags { if !out.board.tags.contains(tag) { out.board.tags.push(tag.clone()) } }
+        for it in b.items {
+            src.items.push(ReferenceOrigin { id:it.id.clone(),section:it.section.clone(),source_url:it.source_url.clone(),source:it.source.clone() })
+            if seen.lookup(it.hash) is .Some(i) {
+                for tag in it.tags {
+                    if !out.board.items[i].tags.contains(tag) { out.board.items[i].tags.push(tag.clone()) }
+                }
+                continue
+            }
+            seen.insert(it.hash.clone(),out.board.items.len())
+            out.board.items.push(it.clone())
+        }
+        for f in b.flows {
+            let flow = f.clone()
+            let slug = "${b.slug}-${f.slug}"
+            let n = flows.len()
+            while slug.len() > 80 || flows.contains(slug) {
+                n += 1
+                slug = "flow-$n"
+            }
+            let _ = flows.insert(slug.clone())
+            flow.slug = slug.clone()
+            flow.id = "${out.board.slug}-$slug"
+            flow.title = "${b.slug} · ${f.title}"
+            src.flows.push(slug)
+            out.board.flows.push(flow)
+        }
+        out.sources.push(src)
+    }
+    out
+}
+
+pub fn pack_sources(sources: Vec<PackSource>) -> str {
+    let text = "\n## Source boards\n"
+    for src in sources {
+        let sections: Vec<str> = []
+        for it in src.items {
+            if !it.section.is_empty() && !sections.contains(it.section) { sections.push(it.section.clone()) }
+        }
+        text.push("\n- ${label(src.title)} (${src.slug})")
+        if !sections.is_empty() { text.push(" — ${label(std.text.join(sections,", "))}") }
+    }
+    text.push("\n")
+    text
+}

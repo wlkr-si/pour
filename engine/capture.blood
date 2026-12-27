@@ -6,9 +6,18 @@ priv struct CaptureInput { url: str, styleguide: bool, pages: u64 = 0, routes: s
 @derive(std.Json)
 priv struct Capture { url: str = "", title: str, data: str, styleguide: Option<pour.StyleGuide> = .None }
 
+priv fn persist_capture(root: str, b: pour.Board, before: u64, flow: str) needs { std.sys.Fs, std.sys.Clock } fails { Problem, std.sys.IoError } {
+    persist(root,b)?
+    for i in before..b.items.len() {
+        activity(root,Activity { action:b.items[i].kind.clone(),board:b.slug.clone(),target:b.items[i].id.clone(),detail:"capture" })
+    }
+    if !flow.is_empty() { activity(root,Activity { action:"flow",board:b.slug.clone(),target:flow.clone(),detail:"capture" }) }
+}
+
 priv fn store_capture(root: str, a: Args, shot: Capture, png: [u8]) -> str needs { World } fails { Problem, std.sys.IoError } {
     if !a.dry && std.sys.Fs.exists("$root/.dirty")? { rebuild(root)? }
     let b = board(root,a.get("board"))?
+    let before = b.items.len()
     let slug = a.get("flow")
     let opts = Args { words:["save",a.word(1)],dry:a.dry }
     let title = a.opt("title",if shot.title.trim().is_empty() { a.word(1) } else { shot.title.clone() })
@@ -25,13 +34,15 @@ priv fn store_capture(root: str, a: Args, shot: Capture, png: [u8]) -> str needs
         changed = changed || style.changed
         guide = std.json.encode(style.item)
     }
+    let flow_changed = false
     if !slug.is_empty() {
         let clipper = Clip { board:b.slug.clone(),title:slug.clone(),slug:slug.clone(),screen_name:title,item_id:saved.item.id.clone(),dry_run:true }
         let result = clip_flow(root,mut b,clipper)?
         let update = std.json.Value.parse(result) ?? { fail failed("Cannot read flow result") }
-        changed = changed || ((update.get("changed") ?? std.json.Value.Null).as_bool() ?? false)
+        flow_changed = (update.get("changed") ?? std.json.Value.Null).as_bool() ?? false
+        changed = changed || flow_changed
     }
-    if changed && !a.dry { persist(root,b)? }
+    if changed && !a.dry { persist_capture(root,b,before,if flow_changed { slug } else { "" })? }
     "{\"changed\":$changed,\"dry_run\":${a.dry},\"item\":${std.json.encode(saved.item)},\"styleguide\":$guide,\"flow\":${std.json.encode(slug)}}"
 }
 
@@ -41,6 +52,7 @@ priv struct Crawl { screens: Vec<Capture>, styleguide: pour.StyleGuide }
 priv fn store_crawl(root: str, a: Args, result: Crawl) -> str needs { World } fails { Problem, std.sys.IoError } {
     if !a.dry && std.sys.Fs.exists("$root/.dirty")? { rebuild(root)? }
     let b = board(root,a.get("board"))?
+    let before = b.items.len()
     let slug = valid(a.get("flow"))?
     let steps: Vec<pour.FlowStep> = []
     let images: Vec<Vec<u8>> = []
@@ -71,7 +83,7 @@ priv fn store_crawl(root: str, a: Args, result: Crawl) -> str needs { World } fa
     let guide = stage_item(root,mut b,opts,std.json.encode(result.styleguide),.None)?
     changed = changed || guide.changed
     if !existing { b.flows.push(flow.clone()) }
-    if changed && !a.dry { persist(root,b)? }
+    if changed && !a.dry { persist_capture(root,b,before,if existing { "" } else { slug })? }
     "{\"changed\":$changed,\"dry_run\":${a.dry},\"flow\":${std.json.encode(flow)},\"styleguide\":${std.json.encode(guide.item)}}"
 }
 

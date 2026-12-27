@@ -3,16 +3,28 @@ namespace pour.engine
 priv struct Filter {
     spec: pour.SmartQuery
     colors: Vec<pour.Swatch> = []
+    camera: Vec<str>
 }
 
-priv fn query_spec(a: Args, text: str) -> pour.SmartQuery {
-    pour.SmartQuery { query:text.clone(),section:a.get("section"),color:a.get("color"),mood:a.get("mood"),tag:a.get("tag"),kind:a.get("kind") }
+priv fn validate_dimensions(spec: pour.SmartQuery) fails { Problem } {
+    if !["","portrait","landscape","square"].any({ value => value == spec.orientation }) { fail usage("Choose portrait, landscape or square") }
+    if spec.min_width > 40_000_000 { fail usage("Minimum width exceeds the 40 million pixel image limit") }
+}
+
+priv fn query_spec(a: Args, text: str) -> pour.SmartQuery fails { Problem } {
+    let width = std.num.parse_u64(a.get("min-width")) ?? 0
+    if a.opts.contains("--min-width") && width == 0 { fail usage("Use a positive integer for --min-width") }
+    let spec = pour.SmartQuery { orientation:a.get("orientation"),camera:a.get("camera"),min_width:width,query:text.clone(),section:a.get("section"),color:a.get("color"),mood:a.get("mood"),tag:a.get("tag"),kind:a.get("kind") }
+    validate_dimensions(spec)?
+    spec
 }
 
 priv fn compile_filter(spec: pour.SmartQuery) -> Filter fails { Problem } {
     if !["","save","note","flow","styleguide"].any({ k => k == spec.kind }) { fail usage("Use save, note, flow or styleguide") }
     if !["","warm","cool","dark","light","vivid","muted"].any({ k => k == spec.mood }) { fail usage("Choose warm, cool, dark, light, vivid or muted") }
-    let filter = Filter { spec:spec.clone() }
+    validate_dimensions(spec)?
+    let camera = std.text.lower(spec.camera.trim())
+    let filter = Filter { spec:spec.clone(),camera:if camera.is_empty() { [] } else { [camera] } }
     filter.spec.query = std.text.ascii_lower_str(spec.query)
     if !spec.color.is_empty() {
         for value in spec.color.split(",") {
@@ -35,6 +47,11 @@ priv fn validate_smart(b: pour.Board) fails { Problem } {
 priv fn matches(filter: Filter, slug: str, it: pour.Item) -> Option<f64> {
     let s = filter.spec
     if !s.kind.is_empty() && s.kind != it.kind { return .None }
+    if it.width < s.min_width || !pour.oriented(it,s.orientation) { return .None }
+    if !filter.camera.is_empty() {
+        let lens = pour.camera_text(it)
+        if filter.camera.any({ term => !lens.contains(term) }) { return .None }
+    }
     if !s.section.is_empty() && s.section != it.section { return .None }
     if !s.tag.is_empty() && !it.tags.contains(s.tag) { return .None }
     if !s.mood.is_empty() && !pour.matches_mood(it.palette,s.mood) { return .None }

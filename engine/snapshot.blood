@@ -92,6 +92,7 @@ priv fn restore_snapshot(root: str, dir: str, current: pour.Board, s: Snapshot, 
         let _ = save_snapshot(dir,current,backup,"Before restoring ${s.name}",false,dry)?
         if !dry {
             persist(root,s.board)?
+            activity(root,Activity { action:"snapshot",board:current.slug.clone(),target:s.name.clone(),detail:"restore" })
             for f in current.flows {
                 if s.board.flows.any({ saved => saved.slug == f.slug }) { continue }
                 let file = "$base/flows/${f.slug}.json"
@@ -124,6 +125,7 @@ priv fn snapshot_command(root: str, a: Args) -> str needs { World } fails { Prob
     let name = a.word(3)
     if op == "create" {
         let info = save_snapshot(dir,b,name,a.get("note"),a.opts.contains("--replace"),a.dry)?
+        if !a.dry { activity(root,Activity { action:"snapshot",board:slug.clone(),target:name.clone(),detail:"create" }) }
         return reply(true,a.dry,"snapshot",std.json.encode(info))
     }
     let path = snapshot_path(dir,name)?

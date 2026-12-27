@@ -111,7 +111,10 @@ priv fn write_preview(root: str, hash: str, src: image.Image, size: u64) -> str 
 
 pub fn ingest(root: str, mut b: pour.Board, a: Args, bytes: [u8], source: Option<pour.Source>) -> str needs { World } fails { Problem, std.sys.IoError } {
     let saved = stage_item(root,mut b,a,bytes,source)?
-    if saved.changed && !a.dry { persist(root,b)? }
+    if saved.changed && !a.dry {
+        persist(root,b)?
+        if source.is_none() { activity(root,Activity { action:saved.item.kind.clone(),board:b.slug.clone(),target:saved.item.id.clone(),detail:"" }) }
+    }
     reply(saved.changed,a.dry,"item",std.json.encode(saved.item))
 }
 

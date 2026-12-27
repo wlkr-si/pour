@@ -1,0 +1,95 @@
+namespace pour.engine
+
+priv const HISTORY_BYTES: u64 = 2_000_000
+priv const HISTORY_EVENTS: u64 = 2_000
+
+@derive(std.Json)
+priv struct Activity {
+    ts: u64 = 0
+    action: str
+    board: str
+    target: str
+    detail: str
+}
+
+priv struct Journal {
+    text: str = ""
+    size: u64 = 0
+    starts: Vec<u64> = []
+}
+
+priv fn journal(path: str) -> Journal needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if !present(path,false)? { return Journal {} }
+    let fd = std.sys.Fs.open(path,.ReadNonBlockNoFollow)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let st = std.sys.Fs.stat_fd(fd)?
+    if !(st.kind is .File) { fail refused("History must be a regular file") }
+    let offset = st.len.saturating_sub(HISTORY_BYTES)
+    let bytes = std.sys.Fs.read_exact_at(fd,offset,st.len-offset)?
+    let start: u64 = 0
+    if offset > 0 {
+        while start < bytes.len() && bytes[start] != '\n' { start += 1 }
+        if start < bytes.len() { start += 1 }
+    }
+    let text = std.text.from_utf8_slice(bytes[start..bytes.len()]) ?? { fail refused("Invalid history text") }
+    let starts: Vec<u64> = []
+    let end = text.len()
+    if end > 0 && text.ends_with("\n") { end -= 1 }
+    while end > 0 && starts.len() < HISTORY_EVENTS {
+        let line: Option<u64> = try std.text.rfind(text[0..end],"\n")
+        let pos = line ?? { starts.push(0); break }
+        starts.push(pos+1)
+        end = pos
+    }
+    Journal { text,size:st.len,starts }
+}
+
+priv fn append_activity(path: str, event: Activity) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let log = journal(path)?
+    let line = "${std.json.encode(event)}\n"
+    let gap = if log.text.is_empty() || log.text.ends_with("\n") { "" } else { "\n" }
+    let entry = "$gap$line"
+    if entry.len() > HISTORY_BYTES { fail refused("Activity too large") }
+    if log.starts.len() >= HISTORY_EVENTS || log.size > HISTORY_BYTES-entry.len() {
+        let keep = log.starts.len()/2
+        while keep > 0 && log.text.len()-log.starts[keep-1] > HISTORY_BYTES-entry.len() { keep -= 1 }
+        let tail = if keep == 0 { "" } else { log.text[log.starts[keep-1]..log.text.len()].clone() }
+        put(path,"$tail$entry")?
+        return
+    }
+    let fd = std.sys.Fs.open(path,.ReadWriteCreateNoFollow)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let st = std.sys.Fs.stat_fd(fd)?
+    if !(st.kind is .File) || st.len != log.size { fail refused("History file changed") }
+    if std.sys.Fs.write_at(fd,st.len,entry)? != entry.len() { fail failed("Short history write") }
+}
+
+priv fn activity(root: str, move event: Activity) needs { std.sys.Fs, std.sys.Clock } {
+    event.ts = now()
+    append_activity("$root/history.ndjson",event) ?? ()
+}
+
+priv fn history(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if a.words.len() != 1 || !a.steps.is_empty() || a.opts.keys_view().any({ k => k != "--board" && k != "--action" && k != "--limit" }) {
+        fail usage("Use history [--board SLUG] [--action KIND] [--limit N]")
+    }
+    let board = a.get("board")
+    let action = a.get("action")
+    if a.opts.contains("--board") { let _ = valid(board)? }
+    if a.opts.contains("--action") { let _ = valid(action)? }
+    let limit = std.num.parse_u64(a.opt("limit","50")) ?? 0
+    if limit == 0 || limit > 500 { fail usage("Use a history limit from 1 to 500") }
+    let log = journal("$root/history.ndjson")?
+    let events: Vec<Activity> = []
+    let end = log.text.len()
+    for start in log.starts {
+        let row = log.text[start..end]
+        end = start
+        let event = std.json.decode<Activity>(row) ?? { continue }
+        if !board.is_empty() && event.board != board && !(event.action == "move" && event.detail == board) { continue }
+        if !action.is_empty() && event.action != action { continue }
+        events.push(event)
+        if events.len() == limit { break }
+    }
+    "{\"events\":${std.json.encode(events)}}"
+}

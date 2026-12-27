@@ -36,19 +36,44 @@ priv struct Pack {
     flows: u64
 }
 
+priv fn pack_input(root: str, a: Args) -> pour.CombinedPack needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let all = a.opts.contains("--all")
+    let names = a.word(1)
+    if a.words.len() != (if all { 1u64 } else { 2u64 }) { fail usage("Use pack BOARD, pack BOARD,BOARD or pack --all") }
+    if !all && !names.contains(",") { return pour.CombinedPack { board:view_board(root,names)? } }
+    if a.opts.contains("--publish") { fail refused("Publish a single board only") }
+    let selected: Vec<pour.Board> = []
+    if all {
+        for b in boards(root)? {
+            if b.smart.is_none() && !b.items.is_empty() { selected.push(b.clone()) }
+        }
+    } else {
+        let seen: Set<str> = Set.new()
+        for name in names.split(",") {
+            let slug = valid(name.trim())?
+            if seen.insert(slug.clone()) { selected.push(view_board(root,slug)?) }
+        }
+    }
+    pour.combined_pack(selected)
+}
+
 pub fn pack(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
-    let b = view_board(root,a.word(1))?
+    let input = pack_input(root,a)?
+    let b = input.board
     if b.items.is_empty() { fail refused("Save a reference before compiling this board") }
-    let base = "$root/boards/${b.slug}"
+    let single = input.sources.is_empty()
+    let base = if single { "$root/boards/${b.slug}" } else { root.clone() }
     let dir = a.opt("out","$base/pack")
     if dir.is_empty() { fail usage("Choose a pack directory") }
     if (try std.sys.Fs.lstat(dir)) is .Ok(st) && !(st.kind is .Dir) { fail refused("Choose a directory for the pack") }
     let t = pour.tokens(b)
     let brief = pour.design(b,t)
+    if !single { brief.push(pour.pack_sources(input.sources)) }
+    let manifest = if single { std.json.encode(b) } else { std.json.encode(input) }
     let docs: Vec<Document> = [
         Document { path:"$dir/DESIGN.md",contents:brief.clone() },
         Document { path:"$dir/tokens.json",contents:"${std.json.encode(t)}\n" },
-        Document { path:"$dir/references.json",contents:"${std.json.encode(b)}\n" },
+        Document { path:"$dir/references.json",contents:"$manifest\n" },
     ]
     if a.opts.contains("--publish") { docs.push(Document { path:"$base/design.md",contents:brief.clone() }) }
     let changed = documents(docs,a)?

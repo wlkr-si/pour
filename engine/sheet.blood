@@ -349,3 +349,146 @@ priv fn palette_command(root: str, a: Args, from_file: bool) -> str needs { std.
     let target = if output { ",\"file\":${std.json.encode(path)},\"width\":1600,\"height\":900" } else { "" }
     "{\"changed\":$output,\"dry_run\":${a.dry},\"title\":${std.json.encode(title)},\"swatches\":${std.json.encode(colors)}$target}"
 }
+
+priv struct Strip {
+    title: str
+    count: u64
+    owner: str
+    items: Vec<pour.Item> = []
+    boxes: Vec<Frame> = []
+    area: Frame
+}
+
+priv fn strip(b: pour.Board, hashes: Vec<str>, title: str, area: Frame) -> Strip {
+    let out = Strip { title:title.clone(),count:hashes.len(),owner:b.owner.clone(),area }
+    let wanted: Set<str> = Set.new()
+    for hash in hashes { let _ = wanted.insert(hash.clone()) }
+    for it in b.items {
+        if it.kind == "save" && wanted.remove(it.hash) { out.items.push(it.clone()) }
+        if out.items.len() >= area.w/270 { break }
+    }
+    if out.items.is_empty() { return out }
+    let widths: Vec<f64> = []
+    let total = 0.0
+    for it in out.items {
+        let ratio = it.width.to_f64()/std.num.max(1u64,it.height).to_f64()
+        let width = std.num.clamp(ratio,0.35,2.0)
+        widths.push(width)
+        total += width
+    }
+    let span = area.w-24*(widths.len()-1)
+    let height = std.num.min(580.0,span.to_f64()/total)
+    out.area.h = height.to_u64()
+    let pos = 0.0
+    for i in 0..widths.len() {
+        let x = pos.to_u64()
+        pos += widths[i]*height
+        out.boxes.push(Frame { x:area.x+x+i*24,y:area.y,w:pos.to_u64()-x,h:out.area.h })
+    }
+    out
+}
+
+priv fn strip_heading(font: Map<u32,Glyph>, row: Strip, theme: Paper) -> str {
+    let f = row.area
+    let shown = row.items.len()
+    let total = if row.count == 1 { "1 save" } else { "${row.count} saves" }
+    let caption = if shown < row.count { "$shown of $total" } else { total }
+    let width = measure(font,caption,30)
+    let art = label(font,row.title,f.x,f.y-36,46,f.w-width-40,theme.ink)
+    art.push(label(font,caption,f.x+f.w-width,f.y-36,30,width,theme.muted))
+    art
+}
+
+priv fn strip_thumb(root: str, owner: str, item: pour.Item) -> image.Image needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let hash = item.hash.clone()
+    check_hash(hash)?
+    if !owner.is_empty() {
+        let dir = "$root/following/${follow_name(owner)?}/thumbs"
+        require_dir(dir)?
+        let data = disk_bytes("$dir/$hash.png",8_000_000) ?? { fail refused("Missing cached preview. Run pour sync.") }
+        if !item.thumb_sha256.is_empty() && pour.digest(data) != item.thumb_sha256 { fail refused("Cached preview changed. Run pour sync.") }
+        return image.decode(data,image.Caps { max_pixels:8_000_000 }) ?? { fail refused("Invalid cached preview. Run pour sync.") }
+    }
+    let path = "$root/thumbs/${hash}_960.png"
+    let data = disk_bytes(if present(path,false)? { path } else { "$root/thumbs/${hash}_400.png" },PART_LIMIT)?
+    image.decode(data,image.Caps { max_pixels:16_000_000 }) ?? { fail refused("Invalid preview. Run pour doctor.") }
+}
+
+priv fn render_strip(root: str, mut canvas: image.Image, row: Strip) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    for i in 0..row.items.len() {
+        let pic = strip_thumb(root,row.owner,row.items[i])?
+        fit_screen(mut canvas,pic,row.boxes[i])?
+    }
+}
+
+priv fn diff_palette(font: Map<u32,Glyph>, b: pour.Board, x: u64, theme: Paper) -> str {
+    let colors = pour.unified_palette(b.items,8)
+    let side = if x == 96 { "A" } else { "B" }
+    let title = if b.title.trim().is_empty() { b.slug.clone() } else { b.title.trim() }
+    let art = label(font,"$side   ·   $title",x,372,42,900,theme.ink)
+    let unit = "OkLab"
+    art.push(label(font,unit,x+1080-measure(font,unit,30),372,30,160,theme.muted))
+    if colors.is_empty() {
+        art.push(label(font,"No swatches",x,497,32,1080,theme.muted))
+        return art
+    }
+    colors.sort_by { a,b => if a.l < b.l { .Less } else if a.l > b.l { .Greater } else { .Equal } }
+    for i in 0..colors.len() {
+        let left = x+135*i
+        let hex = colors[i].hex.clone()
+        art.push("<rect x=\"$left\" y=\"410\" width=\"135\" height=\"138\" fill=\"$hex\"/>")
+        art.push(label(font,hex[1..7],left,593,28,130,theme.muted))
+    }
+    art
+}
+
+priv fn comparison_png(root: str, left: pour.Board, right: pour.Board, rows: [Strip; 3], theme: Paper, height: u64) -> Vec<u8> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let font = lettering()?
+    let edge = if theme.page == "#0B0B0C" { "#3D3D40" } else { "#C9C5BB" }
+    let art = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"2400\" height=\"$height\"><rect width=\"2400\" height=\"$height\" fill=\"${theme.page}\"/>"
+    let a = if left.title.trim().is_empty() { left.slug.clone() } else { left.title.trim() }
+    let b = if right.title.trim().is_empty() { right.slug.clone() } else { right.title.trim() }
+    let title = "$a vs $b"
+    let size = title_size(font,title,1860)
+    let name_width = std.num.min(864u64,measure(font,a,size))
+    let divider_width = measure(font," vs ",size)
+    art.push(label(font,a,96,156,size,name_width,theme.ink))
+    art.push(label(font," vs ",96+name_width,156,size,divider_width,theme.muted))
+    art.push(label(font,b,96+name_width+divider_width,156,size,1860-name_width-divider_width,theme.ink))
+    let meta = "${rows[2].count} shared   ·   ${rows[0].count} only in A   ·   ${rows[1].count} only in B"
+    art.push(label(font,meta,96,234,40,2208,theme.muted))
+    art.push("<g transform=\"translate(2084 86) scale(1.25)\"><path fill=\"${theme.ink}\" d=\"M16 0h24v32H15V1h1z\"/><path fill=\"#98904A\" d=\"M16 0v56H0V16A16 16 0 0 1 16 0z\"/></g>")
+    art.push(label(font,"Pour",2154,156,68,150,theme.ink))
+    art.push("<rect x=\"96\" y=\"294\" width=\"2208\" height=\"2\" fill=\"$edge\"/>")
+    art.push(diff_palette(font,left,96,theme))
+    art.push(diff_palette(font,right,1224,theme))
+    for row in rows { art.push(strip_heading(font,row,theme)) }
+    art.push("</svg>")
+    let canvas = rendered(art)?
+    for row in rows { render_strip(root,mut canvas,row)? }
+    image.png_encode(canvas) ?? { fail failed("Cannot encode comparison poster") }
+}
+
+priv fn diff_poster(root: str, a: Args, left: pour.Board, right: pour.Board, diff: pour.BoardDiff) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let path = a.get("out")
+    if !std.text.ascii_lower_str(path).ends_with(".png") { fail usage("Supply --out FILE.png") }
+    let theme = match a.opt("theme","light") {
+        "light" => Paper { ink:"#161513",muted:"#625F58" },
+        "dark" => Paper { page:"#0B0B0C",ink:"#EDECE8",muted:"#9C9A95" },
+        _ => fail usage("Choose light or dark"),
+    }
+    let exists = present(path,false)?
+    if exists && !a.opts.contains("--replace") { fail refused("Use --replace to overwrite the poster") }
+    let saves = diff.saves
+    let only_a = strip(left,saves.removed,"Only in A",Frame { x:96,y:740,w:1080,h:0 })
+    let only_b = strip(right,saves.added,"Only in B",Frame { x:1224,y:740,w:1080,h:0 })
+    let top = std.num.max(only_a.area.h,only_b.area.h)
+    let shared = strip(if left.owner.is_empty() { left } else { right },saves.shared,"Shared",Frame { x:96,y:864+top,w:2208,h:0 })
+    let height = 960+top+shared.area.h
+    if !a.dry {
+        let rows = [only_a,only_b,shared]
+        let png = comparison_png(root,left,right,rows,theme,height)?
+        write_png(path,png,exists)?
+    }
+    "{\"changed\":true,\"dry_run\":${a.dry},\"file\":${std.json.encode(path)},\"width\":2400,\"height\":$height,\"diff\":${std.json.encode(diff)}}"
+}

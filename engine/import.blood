@@ -325,6 +325,9 @@ priv fn import_board(root: str, a: Args) -> str needs { World } fails { Problem,
         if !row.note.is_empty() { b.items[pos].note = row.note.clone() }
         count += 1
     }
-    if count > 0 && !a.dry { persist(root,b)? }
+    if count > 0 && !a.dry {
+        persist(root,b)?
+        activity(root,Activity { action:"import",board:slug.clone(),target:"$count items",detail:a.get("from") })
+    }
     "{\"changed\":${count>0},\"dry_run\":${a.dry},\"board\":${std.json.encode(b.slug)},\"imported\":$count,\"duplicates\":${rows.len()-count}}"
 }

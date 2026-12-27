@@ -68,7 +68,10 @@ priv fn clip_flow(root: str, mut b: pour.Board, c: Clip) -> str needs { World } 
     else if std.json.encode(b.flows[pos]) == std.json.encode(f) { return reply(false,c.dry_run,"flow",std.json.encode(f)) }
     else if c.item_id.is_empty() { fail refused("This flow slug is in use") }
     else { b.flows[pos] = f.clone() }
-    if !c.dry_run { persist(root,b)? }
+    if !c.dry_run {
+        persist(root,b)?
+        activity(root,Activity { action:"flow",board:b.slug.clone(),target:slug.clone(),detail:"clip" })
+    }
     reply(true,c.dry_run,"flow",std.json.encode(f))
 }
 
