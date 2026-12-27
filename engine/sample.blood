@@ -1,0 +1,49 @@
+namespace pour.engine
+
+priv struct ImageFeatures { palette: Vec<pour.Swatch>, dhash: u64 }
+
+priv fn image_features(src: image.Image, count: u64) -> ImageFeatures fails { Problem } {
+    if src.w == 0 || src.h == 0 { fail refused("Empty image") }
+    let small = image.resample(src,64,64,.Box) ?? { fail failed("Cannot sample colors") }
+    let gray = image.resample(src,9,8,.Bilinear) ?? { fail failed("Cannot sample luminance") }
+    ImageFeatures { palette:pour.image_palette(small.pixels,count),dhash:pour.dhash(gray.pixels) }
+}
+
+@derive(std.Json)
+priv struct ImageSample {
+    changed: bool = false
+    file: str
+    format: str
+    bytes: u64
+    width: u64
+    height: u64
+    aspect_ratio: f64
+    orientation: str
+    dhash: u64
+    swatches: Vec<pour.Specimen>
+    exif: Option<pour.Exif>
+}
+
+priv fn sample_image(a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let path = a.word(1)
+    let count = std.num.parse_u64(a.opt("count","5")) ?? 0
+    if a.words.len() != 2 || path.is_empty() || a.yes || !a.steps.is_empty() || a.opts.keys_view().any({ k => k != "--count" }) || count == 0 || count > 8 {
+        fail usage("Use sample FILE [--count 1..8]")
+    }
+    let bytes = disk_bytes(path,32_000_000)?
+    let caps = image.Caps { max_pixels:40_000_000 }
+    let .Some(header) = image.probe(bytes,caps) else { fail refused("Choose a valid PNG, JPEG, WebP or GIF up to 40 million pixels.") }
+    let format = raster_format(header.format)?
+    let name = std.text.ascii_lower_str(path)
+    if !name.ends_with(".$format") && !(format == "jpeg" && name.ends_with(".jpg")) { fail refused("Use the correct file extension for this $format image.") }
+    let src = image.decode(bytes,caps) ?? { fail refused("Damaged image") }
+    let features = image_features(src,count)?
+    let width = src.w.to_u64()
+    let height = src.h.to_u64()
+    std.json.encode(ImageSample {
+        file:path,bytes:bytes.len(),width,height,aspect_ratio:width.to_f64()/height.to_f64(),
+        orientation:if width > height { "landscape" } else if width < height { "portrait" } else { "square" },
+        dhash:features.dhash,swatches:pour.aa_specimens(features.palette),
+        exif:if format == "jpeg" { pour.photo_metadata(bytes) } else { .None },format,
+    })
+}

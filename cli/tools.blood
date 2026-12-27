@@ -15,6 +15,7 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"export_board_pdf",description:"Export a light or dark US Letter lookbook with private previews, quotes and flow storyboards. Preview pages and bytes with dry_run. Limited to 12 pages and 32 MB.",required:["board","out"],optional:["theme","replace","dry_run"] },
         Tool { name:"export_single_file_board",description:"Export a private offline HTML board with embedded previews, notes and flows up to 32 MB. Preview before replacing a file.",required:["board","out"],optional:["theme","replace","dry_run"] },
         Tool { name:"inspect_font",description:"Read names, license, style flags, glyph count and table tags from a local TrueType or OpenType font up to 16 MB. No library required.",required:["path"] },
+        Tool { name:"sample_image",description:"Read a local PNG, JPEG, WebP or GIF up to 32 MB and 40 million pixels without a library. Returns dimensions, dHash, 1–8 color swatches (default 5), contrast, ink and JPEG camera metadata without GPS.",required:["path"],optional:["count"] },
         Tool { name:"list_trash",description:"Inspect deleted boards and items, restore eligibility and conflicts. Optionally filter both lists by board slug.",optional:["board"] },
         Tool { name:"library_history",description:"Read recent local changes, newest first. Filter by board slug or action. Limit 1–500, default 50.",optional:["board","action","limit"] },
         Tool { name:"list_boards",description:"List counts and smart filters, or supply board for the resolved contents.",optional:["board"] },
@@ -34,6 +35,7 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"cluster_board",description:"Group visual saves deterministically by color or visual hash. Choose 3–6 groups (default 4). Preview apply_sections with dry_run. Replace includes previously named sections.",required:["board"],optional:["groups","by","apply_sections","replace","dry_run"] },
         Tool { name:"related_boards",description:"Rank local boards by palette, tags and visual similarity. Optionally include cached followed boards and limit the result count.",required:["board"],optional:["include_following","limit"] },
         Tool { name:"library_facets",description:"Count kinds, sections, tags, domains, cameras, orientations and moods across the library or one local or smart board. Includes library-wide board visibility counts. Sorted by count then value.",optional:["board","dry_run"] },
+        Tool { name:"library_digest",description:"Summarize local saves, boards, flows, tags, domains, colors and highlights over the last 1–365 days (default 7). Optionally write a 1600×900 PNG in light or dark. Includes private saves. Preview with dry_run.",optional:["days","out","theme","replace","dry_run"] },
         Tool { name:"library_stats",description:"Summarize regular boards or one board. Set public to preview only published data without storage or snapshots. Optionally export a light or dark 1600×900 taste card PNG with creator, top tags and source domains.",optional:["board","public","out","theme","replace","dry_run"] },
         Tool { name:"color_harmony",description:"Build an OkLCh harmony from a #rrggbb source or board slug and find three close visual saves per color. Choose complementary (default), analogous, triadic, split or ramp. Limit matches with board.",required:["source"],optional:["scheme","board"] },
         Tool { name:"simulate_palette_cvd",description:"Simulate protanopia, deuteranopia and tritanopia on a local or smart board. Inspect collapsed color pairs or export a 1600×900 four-row PNG.",required:["board"],optional:["count","theme","out","replace","dry_run"] },
@@ -80,7 +82,7 @@ priv fn boolean_arg(key: str) -> bool {
 }
 
 priv fn integer_arg(key: str) -> bool {
-    ["groups","min_width","pages","threshold","limit","cols","count"].any({ k => k == key })
+    ["groups","min_width","pages","threshold","limit","cols","count","days"].any({ k => k == key })
 }
 
 priv fn tool_list() -> str {
@@ -132,10 +134,12 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
             [if tool.name == "cluster_board" { "cluster" } else { "related" },slug]
         },
         "library_stats" => ["stats"],
+        "library_digest" => ["digest"],
         "library_facets" => if a.opts.remove("--board") is .Some(slug) { ["facets",slug] } else { ["facets"] },
         "export_board_deck" => ["deck",a.opts.remove("--board") ?? ""],
         "audit_board" => ["audit",a.opts.remove("--board") ?? ""],
         "inspect_font" => ["font",a.opts.remove("--path") ?? ""],
+        "sample_image" => ["sample",a.opts.remove("--path") ?? ""],
         "contrast_matrix" => ["contrast",a.opts.remove("--board") ?? ""],
         "export_single_file_board" | "export_board_pdf" => {
             a.opts.insert(if tool.name == "export_board_pdf" { "--pdf" } else { "--single-file" },"true")

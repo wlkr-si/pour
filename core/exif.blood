@@ -13,6 +13,8 @@ pub struct Exif {
     @std.Json(omit_empty: true)
     pub aperture: Option<f64> = .None
     @std.Json(omit_empty: true)
+    pub shutter_seconds: Option<f64> = .None
+    @std.Json(omit_empty: true)
     pub iso: Option<u64> = .None
     @std.Json(omit_empty: true)
     pub taken_at: str = ""
@@ -54,14 +56,18 @@ priv fn directory(data: [u8], at: u64, little: bool, mut photo: Exif) -> u64 {
                 0x9003 => photo.taken_at = text,
                 _ => { if photo.taken_at.is_empty() { photo.taken_at = text } },
             }
-        } else if format == 5 && n == 1 && (tag == 0x920a || tag == 0x829d) {
+        } else if format == 5 && n == 1 && (tag == 0x920a || tag == 0x829d || tag == 0x829a) {
             let pos = long_value(data,value,little)
             if pos < 8 || pos+8 > data.len { continue }
             let num = long_value(data,pos,little)
             let den = long_value(data,pos+4,little)
             if num == 0 || den == 0 { continue }
             let ratio = num.to_f64()/den.to_f64()
-            if tag == 0x920a { photo.focal_mm = .Some(ratio) } else { photo.aperture = .Some(ratio) }
+            match tag {
+                0x920a => photo.focal_mm = .Some(ratio),
+                0x829a => photo.shutter_seconds = .Some(ratio),
+                _ => photo.aperture = .Some(ratio),
+            }
         } else if (tag == 0x8827 || tag == 0x8833) && n == 1 && (format == 3 || format == 4) {
             let iso = if format == 3 { short_value(data,value,little) } else { long_value(data,value,little) }
             if iso > 0 { photo.iso = .Some(iso) }
@@ -78,7 +84,7 @@ priv fn tiff_metadata(data: [u8]) -> Option<Exif> {
     let first = long_value(data,4,little)
     let sub = directory(data,first,little,mut photo)
     if sub != 0 && sub != first { let _ = directory(data,sub,little,mut photo) }
-    if photo.make.is_empty() && photo.model.is_empty() && photo.lens.is_empty() && photo.taken_at.is_empty() && photo.iso.is_none() && photo.aperture.is_none() && photo.focal_mm.is_none() { return .None }
+    if photo.make.is_empty() && photo.model.is_empty() && photo.lens.is_empty() && photo.taken_at.is_empty() && photo.iso.is_none() && photo.aperture.is_none() && photo.focal_mm.is_none() && photo.shutter_seconds.is_none() { return .None }
     .Some(photo)
 }
 

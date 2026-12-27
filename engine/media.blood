@@ -56,13 +56,17 @@ priv fn svg_prefix(prefix: str) -> bool {
     prefix.trim().starts_with("<svg") || (prefix.trim().starts_with("<?xml") && prefix.contains("<svg"))
 }
 
+priv fn raster_format(format: image.Format) -> str fails { Problem } {
+    match format {
+        .Png => "png", .Gif => "gif", .Jpeg => "jpeg", .Webp => "webp",
+        _ => fail refused("Use PNG, JPEG, GIF or WebP"),
+    }
+}
+
 priv fn visual(root: str, bytes: [u8], mut item: pour.Item, dry: bool) -> image.Image needs { World } fails { Problem, std.sys.IoError } {
     let caps = image.Caps { max_pixels: 40_000_000 }
     if image.probe(bytes, caps) is .Some(h) {
-        item.mime = match h.format {
-            .Png => "image/png", .Gif => "image/gif", .Jpeg => "image/jpeg", .Webp => "image/webp",
-            _ => fail refused("Use PNG, JPEG, GIF or WebP"),
-        }
+        item.mime = "image/${raster_format(h.format)?}"
         return image.decode(bytes, caps) ?? { fail refused("Damaged image") }
     }
     let prefix = std.text.from_utf8_slice(bytes[0..std.num.min(bytes.len, 1024)]) ?? ""
@@ -89,11 +93,9 @@ priv fn analyze(root: str, bytes: [u8], mut it: pour.Item, dry: bool) needs { Wo
     if it.mime == "image/jpeg" || it.mime == "image/png" { it.exif = pour.photo_metadata(bytes) }
     it.width = src.w.to_u64()
     it.height = src.h.to_u64()
-    if src.w == 0 || src.h == 0 { fail refused("Empty image") }
-    let small = image.resample(src, 64, 64, .Box) ?? { fail failed("Cannot sample colors") }
-    it.palette = pour.palette(small.pixels)
-    let gray = image.resample(src, 9, 8, .Bilinear) ?? { fail failed("Cannot sample luminance") }
-    it.phash = pour.dhash(gray.pixels)
+    let features = image_features(src,5)?
+    it.palette = move features.palette
+    it.phash = features.dhash
     if dry { return }
     it.thumb_sha256 = write_preview(root,it.hash,src,400)?
     let _ = write_preview(root,it.hash,src,960)?

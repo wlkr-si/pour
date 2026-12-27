@@ -83,7 +83,7 @@ pub fn unified_palette(items: Vec<Item>, count: u64) -> Vec<Swatch> {
 }
 
 priv fn clusters(samples: Vec<Sample>, count: u64) -> Vec<Swatch> {
-    if samples.is_empty() || count < 5 || count > 8 { return [] }
+    if samples.is_empty() || count == 0 || count > 8 { return [] }
     let total: u64 = 0
     for p in samples { total += p.mass }
     let centers: Vec<Swatch> = [samples[0].lab.clone()]

@@ -1,0 +1,91 @@
+namespace pour.engine
+
+@derive(std.Json)
+priv struct Highlight { board: str, id: str, title: str, kind: str, created_at: u64 }
+
+@derive(std.Json)
+priv struct Digest {
+    changed: bool
+    dry_run: bool
+    days: u64
+    saves: u64 = 0
+    boards_touched: u64 = 0
+    flows: u64 = 0
+    top_tags: Vec<Facet> = []
+    top_domains: Vec<Facet> = []
+    swatches: Vec<pour.Specimen> = []
+    highlights: Vec<Highlight> = []
+    @std.Json(omit_empty: true)
+    file: str = ""
+}
+
+priv struct DigestEntry { board: str, index: u64 }
+
+priv fn digest_window(list: Vec<pour.Board>, end: u64, mut data: Digest, mut pictures: Vec<pour.Item>) {
+    let span = data.days*86_400_000
+    let items: Vec<pour.Item> = []
+    let recent: Vec<DigestEntry> = []
+    let tags: Map<str,u64> = Map.new()
+    let domains: Map<str,u64> = Map.new()
+    for b in list {
+        if b.smart.is_some() { continue }
+        let ids: Set<str> = Set.new()
+        for it in b.items {
+            if it.created_at == 0 || it.created_at > end || end-it.created_at > span { continue }
+            let _ = ids.insert(it.id.clone())
+            pour.tally_tags(mut tags,it.tags)
+            tally(mut domains,source_domain(it.source_url))
+            recent.push(DigestEntry { board:b.slug.clone(),index:items.len() })
+            items.push(it.clone())
+        }
+        if ids.len() == 0 { continue }
+        data.boards_touched += 1
+        for flow in b.flows {
+            if flow.steps.any({ step => ids.contains(step.item_id) }) { data.flows += 1 }
+        }
+    }
+    data.saves = items.len()
+    data.top_tags = ranked_facets(tags)
+    data.top_tags.truncate(8)
+    data.top_domains = ranked_facets(domains)
+    data.top_domains.truncate(5)
+    data.swatches = pour.aa_specimens(pour.visible_swatches(pour.unified_palette(items,6)))
+    recent.sort_by { a,b =>
+        let x = items[a.index]
+        let y = items[b.index]
+        if x.created_at != y.created_at { y.created_at.cmp(x.created_at) }
+        else if a.board != b.board { a.board.cmp(b.board) }
+        else { x.id.cmp(y.id) }
+    }
+    for entry in recent {
+        let it = items[entry.index]
+        if data.highlights.len() < 6 {
+            data.highlights.push(Highlight { board:entry.board.clone(),id:it.id.clone(),title:it.title.clone(),kind:it.kind.clone(),created_at:it.created_at })
+        }
+        if pictures.len() < 4 && it.kind == "save" && it.mime.starts_with("image/") { pictures.push(it.clone()) }
+        if data.highlights.len() == 6 && pictures.len() == 4 { break }
+    }
+}
+
+priv fn library_digest(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    if a.words.len() != 1 || a.yes || !a.steps.is_empty() || a.opts.keys_view().any({ k => k != "--days" && k != "--theme" && k != "--out" && k != "--replace" }) {
+        fail usage("Use digest [--days 1..365] [--out FILE.png] [--theme dark|light] [--replace] [--dry-run]")
+    }
+    let days = std.num.parse_u64(a.opt("days","7")) ?? 0
+    if days == 0 || days > 365 { fail usage("Choose a period from 1 to 365 days") }
+    let theme = poster_theme(a)?
+    let output = a.opts.contains("--out")
+    let path = a.get("out")
+    let replace = a.opts.contains("--replace")
+    if output && !std.text.ascii_lower_str(path).ends_with(".png") { fail usage("Choose a PNG destination") }
+    if !output && replace { fail usage("Use --replace with --out") }
+    if output && present(path,false)? && !replace { fail refused("Use --replace to overwrite the PNG") }
+    let data = Digest { changed:output,dry_run:a.dry,days,file:path.clone() }
+    let pictures: Vec<pour.Item> = []
+    digest_window(boards(root)?,now(),mut data,mut pictures)
+    if output && !a.dry {
+        let png = digest_card(root,data,pictures,config(root)?.handle,theme)?
+        backup_write(path,png,replace)?
+    }
+    std.json.encode(data)
+}

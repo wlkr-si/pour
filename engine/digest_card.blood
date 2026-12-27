@@ -1,0 +1,84 @@
+namespace pour.engine
+
+priv fn digest_column(font: Map<u32,Glyph>, title: str, values: Vec<Facet>, x: u64, w: u64, theme: Paper) -> str {
+    let art = label(font,title,x,178,25,w,theme.muted)
+    if values.is_empty() { art.push(label(font,"—",x,230,28,w,theme.ink)) }
+    for i in 0..std.num.min(4u64,values.len()) {
+        let y = 230+i*44
+        art.push(label(font,values[i].value,x,y,28,w-58,theme.ink))
+        art.push(card_number(font,values[i].count,x+w,y,theme.muted))
+    }
+    art
+}
+
+priv fn digest_header(font: Map<u32,Glyph>, data: Digest, handle: str, theme: Paper) -> str {
+    let square = if theme.page == "#0B0B0C" { "#F7F6F3" } else { "#0B0B0C" }
+    let art = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1600\" height=\"900\"><rect width=\"1600\" height=\"900\" fill=\"${theme.page}\"/>"
+    art.push("<g transform=\"translate(64 50) scale(0.9)\"><path fill=\"$square\" d=\"M16 0h24v32H15V1h1z\"/><path fill=\"#98904A\" d=\"M16 0v56H0V16A16 16 0 0 1 16 0z\"/></g>")
+    art.push(label(font,"Pour Digest",120,100,68,390,theme.ink))
+    if !handle.is_empty() { art.push(label(font,"@$handle",148+measure(font,"Pour Digest",68),99,30,364,theme.muted)) }
+    let period = if data.days == 1 { "Last 1 day" } else { "Last ${data.days} days" }
+    let boards = if data.boards_touched == 1 { "1 board" } else { "${data.boards_touched} boards" }
+    let summary = "${saves_label(data.saves)}   ·   $boards"
+    let width = std.num.min(380u64,measure(font,summary,30))
+    art.push(label(font,period,944,99,30,580-width,theme.muted))
+    art.push(label(font,summary,1536-width,99,30,width,theme.ink))
+    art
+}
+
+priv fn digest_card(root: str, data: Digest, pictures: Vec<pour.Item>, handle: str, theme: Paper) -> Vec<u8> needs { std.sys.Fs } fails { Problem } {
+    let font = lettering()?
+    let art = digest_header(font,data,handle,theme)
+    let dark = theme.page == "#0B0B0C"
+    let line = if dark { "#3D3D40" } else { "#C9C5BB" }
+    let mat = if dark { "#141415" } else { "#EFEDE8" }
+    let area = Frame { x:64,y:152,w:824,h:544 }
+    let boxes = if pictures.len() == 4 {
+        [Frame { x:area.x+(i%2)*416,y:area.y+(i/2)*276,w:408,h:268 } for i in 0..4u64]
+    } else { triptych(area,pictures) }
+    if boxes.is_empty() { boxes.push(area) }
+    art.push(digest_column(font,"Top tags",data.top_tags,944,252,theme))
+    art.push(digest_column(font,"Top domains",data.top_domains,1236,300,theme))
+    art.push("<rect x=\"944\" y=\"394\" width=\"592\" height=\"1\" fill=\"$line\"/>")
+    art.push(label(font,"Recent highlights",944,448,25,592,theme.muted))
+    if data.highlights.is_empty() { art.push(label(font,"—",944,500,28,592,theme.ink)) }
+    for i in 0..data.highlights.len() {
+        let it = data.highlights[i]
+        let title = if it.title.trim().is_empty() { it.id.clone() } else { it.title.trim() }
+        art.push(label(font,title,944,498+i*38,28,592,theme.ink))
+    }
+    let n = data.swatches.len()
+    if n == 0 {
+        art.push("<rect x=\"64\" y=\"744\" width=\"1472\" height=\"100\" fill=\"$mat\"/>")
+        art.push(label(font,"No swatches",88,802,24,500,theme.muted))
+    }
+    for i in 0..n {
+        let x = 64+i*1472/n
+        let w = 64+(i+1)*1472/n-x
+        let c = data.swatches[i]
+        art.push("<rect x=\"$x\" y=\"744\" width=\"$w\" height=\"100\" fill=\"${c.hex}\"/>")
+        art.push(label(font,c.hex[1..7],x+24,802,24,w-48,c.ink))
+    }
+    art.push("</svg>")
+    let canvas = rendered(art)?
+    for i in 0..boxes.len() {
+        let f = boxes[i]
+        if i < pictures.len() {
+            let preview: Option<image.Image> = try strip_thumb(root,"",pictures[i])
+            if preview is .Some(pic) {
+                place(mut canvas,pic,f)?
+                continue
+            }
+        }
+        let caption = if data.saves == 0 { "No saves in this period" }
+            else if pictures.is_empty() { "No image saves" }
+            else if pictures[i].title.trim().is_empty() { "Preview unavailable" }
+            else { pictures[i].title.trim() }
+        let size = if f.w >= 600 { 36u64 } else { 26u64 }
+        let width = std.num.min(f.w-48,measure(font,caption,size))
+        let title = label(font,caption,(f.w-width)/2,f.h/2+size/3,size,width,theme.muted)
+        let tile = rendered("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${f.w}\" height=\"${f.h}\"><rect width=\"${f.w}\" height=\"${f.h}\" fill=\"$mat\"/>$title</svg>")?
+        composite(mut canvas,tile,f)
+    }
+    image.png_encode(canvas) ?? { fail failed("Cannot encode digest card") }
+}
