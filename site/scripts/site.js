@@ -70,7 +70,7 @@ function start() {
 
   if (byId("gallery")) {
     claim()
-    demo()
+    demo(copy)
   }
 }
 
@@ -169,11 +169,15 @@ function claim() {
   input.oninput()
 }
 
-function oklab(hex) {
-  const [r, g, b] = hex.slice(1).match(/../g).map(pair => {
+function linearRGB(hex) {
+  return hex.slice(1).match(/../g).map(pair => {
     const c = parseInt(pair, 16) / 255
     return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4
   })
+}
+
+function oklab(hex) {
+  const [r, g, b] = linearRGB(hex)
   const l = Math.cbrt(.4122214708 * r + .5363325363 * g + .0514459929 * b)
   const m = Math.cbrt(.2119034982 * r + .6806995451 * g + .1073969566 * b)
   const s = Math.cbrt(.0883024619 * r + .2817188376 * g + .6299787005 * b)
@@ -186,6 +190,15 @@ function oklab(hex) {
 
 function distance(a, b) {
   return Math.hypot(...a.map((value, i) => value - b[i]))
+}
+
+function nearestColors(items, hex) {
+  const target = oklab(hex)
+  return items.map(item => {
+    const scores = item.labs.map(lab => distance(target, lab))
+    const score = Math.min(...scores)
+    return {item, score, hex:item.colors[scores.indexOf(score)]}
+  }).sort((a,b) => a.score - b.score)
 }
 
 const repeat = (count, draw) => Array.from({ length: count }, (_, i) => draw(i)).join("")
@@ -285,31 +298,126 @@ function swatch(id, hex, action) {
   return node
 }
 
-function flow(gallery, items) {
-  const names = ["Explore", "Exhibition", "Choose a date", "Admission", "Your visit"]
-  const screens = [
-    '<h3>What’s on</h3><img alt="" src="' + items[0].src + '"><b>In bloom</b><small>Gallery 02 · Through July 30</small>',
-    '<img alt="" src="' + items[0].src + '"><h3>In bloom</h3><p>A collection of botanical prints from the permanent archive.</p><b class="next">Plan a visit</b>',
-    '<h3>July</h3><div class="month">' + repeat(31, i => '<span>' + (i + 1) + '</span>') + '</div><p>Saturday 18<br>10 am – 6 pm</p><b class="next">Continue</b>',
-    '<h3>Admission</h3><p>In bloom<br>Saturday, July 18</p><div class="row">Adult <b>−　2　+</b></div><div class="row">Student <b>−　0　+</b></div><div class="row">Total <b>$24</b></div><b class="next">Confirm</b>',
-    '<h3>See you<br>on the 18th.</h3><img alt="" src="' + items[0].src + '"><b>In bloom</b><p>Two adults · Gallery 02</p>'
-  ]
+function flow(items) {
+  const strip = byId("flow-strip")
   const steps = byId("steps")
-  steps.replaceChildren()
-  screens.forEach((content, i) => {
-    const frame = document.createElement("figure")
-    frame.className = "step"
-    frame.innerHTML = '<div class="screen"><div class="museum">Museo <span>☰</span></div>' + content + '</div><figcaption>0' + (i + 1) + '　' + names[i] + '</figcaption>'
-    const jump = button("step-" + i, names[i], () => {
-      gallery.scrollTo({left: frame.offsetLeft - gallery.offsetLeft})
-      for (const child of steps.children) child.setAttribute("aria-pressed", child === jump)
-      for (const child of gallery.children) child.classList.toggle("selected", child === frame)
-    })
-    jump.textContent = i + 1
+  const art = i => `<img alt="" src="${items[i].src}">`
+  const screens = [
+    ["Welcome", "Tap", "Start with a print from the permanent collection.", `
+      ${art(0)}<span class="headline">Art for<br>every day.</span>
+      <span class="next">Get started</span>`],
+    ["Interests", "Select", "Choose a subject to shape the first selection.", `
+      <span class="headline">What catches<br>your eye?</span>
+      <span class="subject">${art(1)}Landscapes</span>
+      <span class="subject chosen">${art(4)}Botanicals</span>
+      <span class="subject">${art(2)}Typography</span>
+      <span class="next">Continue</span>`],
+    ["Discovery", "Swipe", "Browse the botanical prints one work at a time.", `
+      <span class="headline">For you</span>
+      ${art(4)}<span>Orbit in bloom<br><small>Botanical prints · 01 / 12</small></span>
+      <span class="next">View print</span>`],
+    ["First save", "Tap", "Save a favorite without leaving the print.", `
+      ${art(8)}<span class="headline">Peeling<br>citrus</span>
+      <span>From the botanical collection</span>
+      <span class="next">Save to my gallery</span>`],
+    ["Your gallery", "Open", "Return to the saved work beside related prints.", `
+      <span class="headline">My gallery</span>
+      ${art(8)}<span>More like this</span>
+      <span class="related">${art(0)}${art(4)}${art(1)}</span>
+      <span class="next">Explore collection</span>`]
+  ]
+  let current = 0
+  function select(index) {
+    current = Math.max(0, Math.min(screens.length - 1, index))
+    const [title, interaction, caption] = screens[current]
+    byId("step-title").textContent = title
+    byId("step-interaction").textContent = interaction
+    byId("step-caption").textContent = caption
+    for (const group of [steps, strip]) {
+      Array.from(group.children).forEach((node, i) => {
+        node.setAttribute("aria-pressed", i === current)
+        node.tabIndex = i === current ? 0 : -1
+      })
+      if (group.contains(document.activeElement)) group.children[current].focus({preventScroll:true})
+    }
+    const frame = strip.children[current]
+    if (frame.offsetLeft < strip.scrollLeft || frame.offsetLeft + frame.offsetWidth > strip.scrollLeft + strip.clientWidth) {
+      strip.scrollLeft = frame.offsetLeft
+    }
+  }
+  screens.forEach(([title, , , content], i) => {
+    const label = (i + 1) + ". " + title
+    const jump = button("step-" + i, label, () => select(i))
+    jump.textContent = "0" + (i + 1)
+    jump.setAttribute("aria-controls", "screen-" + i)
     steps.append(jump)
-    gallery.append(frame)
+    const frame = button("screen-" + i, label, () => select(i))
+    frame.className = "step"
+    frame.innerHTML = `<span class="screen"><span class="museum">Museo</span>${content}</span>
+      <span class="step-label">0${i + 1}　${title}</span>`
+    strip.append(frame)
   })
-  steps.firstChild.click()
+  byId("discover").addEventListener("keydown", event => {
+    if (byId("flow-demo").hidden || event.altKey || event.ctrlKey || event.metaKey) return
+    const offset = {ArrowLeft:-1, ArrowRight:1}[event.key]
+    if (!offset) return
+    event.preventDefault()
+    select(current + offset)
+  })
+  new ResizeObserver(() => { if (strip.clientWidth) select(current) }).observe(strip)
+  select(0)
+}
+
+function luminance(hex) {
+  const [r,g,b] = linearRGB(hex)
+  return .2126 * r + .7152 * g + .0722 * b
+}
+
+function contrast(hex, background) {
+  const a = luminance(hex), b = luminance(background)
+  const ratio = (Math.max(a,b) + .05) / (Math.min(a,b) + .05)
+  const grade = ratio >= 7 ? "AAA" : ratio >= 4.5 ? "AA" : ratio >= 3 ? "AA large" : "Low"
+  return `<dd>${ratio.toFixed(2)}:1 <span>${grade}</span></dd>`
+}
+
+function specimen(item, selected, copy, filter) {
+  const column = document.createElement("figure")
+  const pick = document.createElement("figcaption")
+  const title = document.createElement("span")
+  title.textContent = item.title
+  pick.append(title)
+  const chip = button("copy-" + item.index, "", () => copy(chip.querySelector("code")))
+  chip.className = "sample"
+  const metrics = document.createElement("dl")
+  const apply = button("filter-" + item.index, "", () => filter(selected))
+  apply.textContent = "Filter canvas"
+  apply.className = "filter-canvas"
+  function choose(hex) {
+    selected = hex
+    const [l,a,b] = oklab(hex)
+    const c = Math.hypot(a,b)
+    const h = (Math.round(Math.atan2(b,a) * 180 / Math.PI) + 360) % 360
+    chip.style.setProperty("--color", hex)
+    chip.setAttribute("aria-label", "Copy " + hex)
+    chip.innerHTML = `<code><span class="sr-only">#</span>${hex.slice(1)}</code><span>Copy</span>`
+    apply.setAttribute("aria-label", "Filter canvas by " + hex)
+    metrics.innerHTML = `
+      <dt>L</dt><dd>${(l * 100).toFixed(1)}%</dd>
+      <dt>C</dt><dd>${c.toFixed(3)}</dd>
+      <dt>H</dt><dd>${h}°</dd>
+      <dt>Paper</dt>${contrast(hex, "#f7f6f3")}
+      <dt>Obsidian</dt>${contrast(hex, "#0b0b0c")}`
+    for (const dot of pick.querySelectorAll("button")) dot.setAttribute("aria-pressed", dot.value === hex)
+  }
+  for (const hex of item.colors) {
+    const dot = button("pick-" + item.index + "-" + hex.slice(1), "Inspect " + hex, () => choose(hex))
+    dot.style.setProperty("--color", hex)
+    dot.value = hex
+    pick.append(dot)
+  }
+  choose(selected)
+  column.append(picture(item), chip, pick, metrics, apply)
+  return column
 }
 
 function movePin(node, item) {
@@ -519,7 +627,7 @@ function spatialWall(gallery, items, tileFor) {
   plus.onclick = () => zoomTo(target.zoom * 1.2)
   zoom.onclick = reset
   new ResizeObserver(() => {
-    if (stage.parentNode !== gallery || gallery.clientWidth === width && gallery.clientHeight === height) return
+    if (stage.parentNode !== gallery || !gallery.clientWidth || gallery.clientWidth === width && gallery.clientHeight === height) return
     const atHome = Math.abs(target.x - home().x) < .01 && Math.abs(target.y - home().y) < .01 && target.zoom === home().zoom
     measure()
     if (atHome) {
@@ -611,22 +719,49 @@ function linearGrid(gallery, items, tileFor) {
   }
 }
 
-function demo() {
+function demo(copy) {
   const items = collection()
   const gallery = byId("gallery")
   const colors = byId("colors")
   const dialog = byId("inspector")
   const showWall = spatialWall(gallery, items, item => tileFor(item, false))
   let view = "wall", filter = ""
+  const modes = byId("modes")
+  const sheet = byId("specimens")
+  function switchMode(active) {
+    for (const mode of modes.children) {
+      byId(mode.getAttribute("aria-controls")).hidden = mode !== active
+      mode.setAttribute("aria-pressed", mode === active)
+    }
+    if (active === byId("tab-flows") && !byId("steps").children.length) flow(items)
+    if (active === byId("tab-specimen") && sheet.dataset.filter !== filter) {
+      const samples = filter ? nearestColors(items, filter).slice(0,6) :
+        [[0,0], [8,0], [4,1], [7,0], [2,0], [9,1]].map(([i,j]) => ({item:items[i], hex:items[i].colors[j]}))
+      sheet.replaceChildren(...samples.map(({item, hex}) => specimen(item, hex, copy, filterCanvas)))
+      sheet.dataset.filter = filter
+    }
+    if (active === byId("tab-canvas") && view === "grid") render()
+  }
+  for (const mode of modes.children) mode.onclick = () => switchMode(mode)
+  function filterCanvas(hex) {
+    filter = hex
+    view = "wall"
+    switchMode(byId("tab-canvas"))
+    render()
+    byId("discover").scrollIntoView()
+    gallery.focus({preventScroll:true})
+  }
   const filters = ["", "#ec4219", "#f8b32e", "#94a347", "#1841ce", "#af91cf", "#f4a8bc", "#231f1d", "#eae4d7"]
-  for (const hex of filters) {
+  function colorFilter(hex) {
     const node = swatch("color-" + (hex.slice(1) || "all"), hex, () => {
       filter = filter === hex ? "" : hex
       render()
     })
     node.dataset.color = hex
-    colors.append(node)
+    return node
   }
+  colors.append(...filters.map(colorFilter))
+  let customColor
   byId("close").onclick = () => dialog.close()
   dialog.onclick = event => { if (event.target === dialog) dialog.close() }
   function inspect(item) {
@@ -667,22 +802,20 @@ function demo() {
     gallery.style.removeProperty("height")
     gallery.className = view
     gallery.tabIndex = view === "wall" ? 0 : -1
-    gallery.setAttribute("aria-label", {wall:"Example wall", grid:"Example grid", pinboard:"Example pinboard", flows:"Example flow"}[view])
+    gallery.setAttribute("aria-label", {wall:"Example wall", grid:"Example grid", pinboard:"Example pinboard"}[view])
     if (view === "wall") gallery.setAttribute("aria-describedby", "gallery-help")
     else gallery.removeAttribute("aria-describedby")
-    colors.hidden = view === "flows"
-    byId("steps").hidden = view !== "flows"
+    customColor?.remove()
+    if (!filters.includes(filter)) {
+      customColor = colorFilter(filter)
+      byId("color-all").after(customColor)
+      colors.scrollLeft = 0
+    }
     byId("zoom").hidden = byId("gallery-help").hidden = view !== "wall"
     for (const node of byId("views").children) node.setAttribute("aria-pressed", node.dataset.view === view)
     for (const node of colors.children) node.setAttribute("aria-pressed", node.dataset.color === filter)
     if (view !== "wall") gallery.replaceChildren()
-    if (view === "flows") {
-      byId("gallery-feedback").textContent = ""
-      return flow(gallery, items)
-    }
-    const target = filter && oklab(filter)
-    const visible = target ? items.map(item => ({item, score: Math.min(...item.labs.map(lab => distance(target, lab)))}))
-      .filter(match => match.score <= .14).sort((a,b) => a.score - b.score).map(match => match.item) : items
+    const visible = filter ? nearestColors(items, filter).filter(match => match.score <= .14).map(match => match.item) : items
     byId("gallery-feedback").textContent = filter ? `${visible.length} of ${items.length} pictures near ${filter}` : ""
     if (view === "wall") return showWall(visible, filter)
     if (view === "grid") return linearGrid(gallery, visible, item => tileFor(item, false))
@@ -701,7 +834,7 @@ function demo() {
     render()
   }
   for (const width of [600, 1200, 1680]) {
-    matchMedia(`(min-width: ${width}px)`).addEventListener("change", () => { if (view === "grid") render() })
+    matchMedia(`(min-width: ${width}px)`).addEventListener("change", () => { if (view === "grid" && !byId("canvas-demo").hidden) render() })
   }
   render()
 }

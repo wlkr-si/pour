@@ -85,6 +85,8 @@ pour palette poster.png --count 8 --theme dark --out poster-colors.png</code></p
       <pre id="smart-prints"><code>pour board create prints --smart --tag print --kind save
 pour board show prints --json</code></pre>
       <p>Combine <code>--query</code>, <code>--color</code>, <code>--mood</code>, <code>--tag</code> and <code>--kind</code> to narrow the results. Smart boards are private and read-only. <a href="/docs/agents.html#curate">Tag or move items</a> on their source boards.</p>
+      <p>In v0.8, filter by orientation (<code>portrait</code>, <code>landscape</code> or <code>square</code>), camera details and minimum width in pixels. This board collects wide Leica photographs for print.</p>
+      <pre id="smart-photos"><code>pour board create wide --smart --orientation landscape --camera Leica --min-width 1600</code></pre>
       <h3>Work in the desktop app</h3>
       <p>Press <kbd>⌘K</kbd> on Mac to find a command. Use <strong>+ Save</strong> for a file or URL. On the Wall, use the minimap to jump across the canvas and <strong>Compare</strong> to see two saves side by side.</p>
       <p>Choose <strong>Select</strong> to tag or move several saves together, or turn selected screens into a flow. In <strong>Flows</strong>, reorder screens and edit their names and captions. Open <strong>Share</strong> to export a bundle or <a href="/docs/agents.html#tokens">copy design tokens</a>.</p>
@@ -112,6 +114,7 @@ pour watch pour-inbox --board studio</code></pre>
       <p>In v0.6, turn the <code>first-visit</code> flow into one PNG. Pour numbers the screens in order and sets the names, captions and interactions beneath them.</p>
       <pre id="flow-sheet"><code>pour flow sheet studio first-visit --out flow.png --cols 5</code></pre>
       <h2 id="snapshots">Keep a version of a board</h2>
+      <p>Run <a href="/docs/agents.html#history"><code>pour history</code></a> to see recent changes in your local library, newest first.</p>
       <p>Take a snapshot before rearranging a regular board. It keeps the cover, saves and flows together and reuses the originals in your library.</p>
       <pre id="snapshot-create"><code>pour snapshot create studio first-cut --note "Before the edit"
 pour snapshot list studio</code></pre>
@@ -123,10 +126,10 @@ pour snapshot restore studio first-cut --dry-run</code></pre>
       <p>Download the <a href="https://github.com/wlkr-si/pour/tree/main/clipper">Manifest V3 clipper</a> from the Pour source. In Chrome or Chromium, open <code>chrome://extensions</code>, turn on Developer mode and load the unpacked <code>clipper</code> folder.</p>
       <pre id="start-clipper"><code>pour serve --port 4190</code></pre>
       <p>Open the extension popup, enter port <code>4190</code> and the token from <code>$POUR_HOME/clipper.token</code>, then select a board in <strong>Save to</strong>. With the default library the token is at <code>~/.pour/clipper.token</code>. Keep the token private and this server on loopback.</p>
-      <p>Highlight text and right-click <strong>Save selection as Pour quote</strong> to keep its source. For pictures, choose <strong>Harvest page images</strong> in the popup, select the ones you want and save them together.</p>
+      <p>Highlight text and right-click <strong>Save selection as Pour quote</strong> to keep its source. Open <strong>Harvest page</strong> and choose <strong>Images</strong> or <strong>SVGs</strong>. Select the artwork you want and choose <strong>Save selected</strong>. The clipper strips scripts, event handlers and external links from inline SVGs.</p>
       <p>Choose <strong>Pick element / region</strong> and click a highlighted element, or drag a rectangle around the area you want. Press <kbd>Escape</kbd> to cancel. For a long page, choose <strong>Capture full page</strong> and leave the tab still while the Clipper scrolls, joins the screenshots and returns to your place.</p>
       <h3>Record a Mobbin-style flow</h3>
-      <p>In <strong>Flow recorder</strong>, enter a flow name and an app, then select <strong>Start flow</strong>. Navigate through the site and use <strong>Capture step</strong> or the default <kbd>Alt+Shift+P</kbd> shortcut on each screen. Add a screen name or caption in the popup when needed. Each capture saves an image. Select <strong>Finish flow</strong> to save the ordered sequence.</p>
+      <p>In <strong>Flow recorder</strong>, name the flow and app, then select <strong>Start flow</strong>. Choose <strong>Capture step</strong> or press <kbd>Alt+Shift+F</kbd> on each screen. Edit each step’s <strong>Screen name</strong>, <strong>Caption</strong> and <strong>Interaction</strong> in the popup. Choose <strong>Finish flow</strong> to save the annotated sequence.</p>
       <h2 id="profile">Introduce your library</h2>
       <p>Choose a display name, add a short bio and link to your website. List board slugs in the order you want them to appear under <strong>Featured</strong>. Only public boards appear on your profile.</p>
       <pre id="edit-profile"><code>pour profile --display-name "Studio" --bio "Studies in paper and ink." --website https://art.example --pin-boards studio</code></pre>

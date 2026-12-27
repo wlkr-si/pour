@@ -909,6 +909,51 @@ exportFormat.onchange = showExport
 embedFlow.onchange = showExport
 $("export-copy").onclick = () => copyExport(exportPreview)
 exporter.onkeydown = event => event.stopPropagation()
+function setupPrint(board) {
+  const print = matchMedia("print")
+  const sheet = el("section", "contact-sheet")
+  root.dataset.board = board.slug
+  let scrollTop
+  function prepare() {
+    if (sheet.isConnected) return
+    const heading = el("div", "sheet-heading")
+    const title = el("div")
+    title.append(el("h1", "", board.title || board.slug), el("p", "muted", handle || location.host))
+    const band = el("div", "band")
+    band.setAttribute("aria-label", "OkLab board palette")
+    for (const hex of embedded ? unifiedPalette(board.items).map(sample => sample.hex) : hues) {
+      const swatch = el("span")
+      swatch.style.backgroundColor = hex
+      band.append(swatch)
+    }
+    heading.append(title, band)
+    const grid = el("div", "sheet-grid")
+    for (const item of board.items) {
+      const card = el("figure")
+      const preview = media(item)
+      if (preview instanceof HTMLImageElement) {
+        preview.loading = "eager"
+        preview.decoding = "sync"
+      }
+      card.append(preview)
+      if (itemKind(item) === "save" && item.title) card.append(el("figcaption", "", item.title))
+      grid.append(card)
+    }
+    sheet.replaceChildren(heading, grid)
+    scrollTop = scrollY
+    document.querySelector("main").before(sheet)
+  }
+  function restore() {
+    if (print.matches || !sheet.isConnected) return
+    sheet.remove()
+    sheet.replaceChildren()
+    scrollTo(0, scrollTop)
+  }
+  addEventListener("beforeprint", prepare)
+  addEventListener("afterprint", restore)
+  print.addEventListener("change", () => print.matches ? prepare() : restore())
+  if (print.matches) prepare()
+}
 function showEmbed(board) {
   const watermark = link(slug ? boardLink(board) : "/", "Pour", "watermark")
   watermark.dataset.key = "open-full-board"
@@ -950,7 +995,11 @@ async function loadNode() {
   const title = slug ? board.title : manifest.display_name || handle || location.host
   document.title = title + " · Pour"
   $("fallback")?.remove()
-  if (embedded) return showEmbed(board)
+  if (embedded) {
+    showEmbed(board)
+    if (slug) setupPrint(board)
+    return
+  }
   $("owner").textContent = handle || location.host
   const text = el("div", slug ? "" : "identity")
   const heading = el("h1", "", title)
@@ -976,6 +1025,7 @@ async function loadNode() {
   controls.append(exportButton, action("Copy link", () => copy(location.href), "", slug ? "copy-board" : "copy-profile"))
   $("intro").append(text, controls)
   render()
+  if (slug) setupPrint(board)
 }
 loadNode().catch(error => $("state").textContent = error.message)
 

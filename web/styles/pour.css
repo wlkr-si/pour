@@ -1039,3 +1039,47 @@ footer > a { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacin
   #detail.compare .swatch { font-size: 0; line-height: 0 }
   #detail.compare .swatch::before { margin: 0 }
 }
+
+.contact-sheet { display: none }
+
+@media print {
+  @page { margin: 12mm }
+  :root[data-board] {
+    color-scheme: light;
+    --surface-page: #fff;
+    --surface-raised: #F7F6F3;
+    --text-primary: #161513;
+    --text-secondary: #625F58;
+    --line-hairline: #E3E0D9;
+    --over-picture-edge: #1615131A;
+    --control-hover: #EFEDE8;
+    overflow: visible;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  [data-board] body { padding: 0 }
+  .contact-sheet { display: block }
+  [data-board] body > :not(.contact-sheet, footer),
+  [data-board] body dialog::backdrop { display: none !important }
+  @media (min-width: 1100px) {
+    .contact-sheet { padding: 32px 48px 0 }
+  }
+  @media (max-width: 599px) {
+    .contact-sheet { padding: 16px 16px 0 }
+  }
+  .sheet-heading { display: flex; align-items: center; justify-content: space-between; gap: 6mm; margin-bottom: 7mm; break-inside: avoid }
+  .sheet-heading p { margin-top: 1mm; font-size: 10pt }
+  .sheet-heading .band { flex: 0 0 32%; min-height: 6mm }
+  .sheet-heading .band:empty { display: none }
+  .sheet-heading .band span { outline: 1px solid var(--over-picture-edge); outline-offset: -1px }
+  .sheet-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(39mm, 18%)), 1fr)); gap: 6mm }
+  .sheet-grid figure { break-inside: avoid; overflow-wrap: anywhere }
+  .sheet-grid img { display: block; width: 100%; max-height: 112mm; object-fit: contain }
+  .sheet-grid figcaption { margin-top: 2mm; font: 400 9pt/1.35 var(--sans) }
+  .sheet-grid .note { gap: 3mm; padding: 5mm }
+  .sheet-grid .note-text { font-size: 13pt }
+  .sheet-grid .author { font: 400 9pt/1.35 var(--sans) }
+  .sheet-grid .specimen { min-height: 0 }
+  .sheet-grid .specimen :is(.meta, .families) { white-space: normal }
+  [data-board] body footer { break-inside: avoid; padding: 6mm 0 0 }
+}

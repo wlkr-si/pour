@@ -45,7 +45,10 @@ pour save poster.png --board studio --dry-run --json</code></pre>
         <dt>4 · Refused or busy</dt><dd>Resolve the refusal or wait for the current operation.</dd>
         <dt>5 · Service stopped</dt><dd>Start the required service before retrying.</dd>
       </dl>
-      <h2 id="ranked-search">Find references in v0.5</h2>
+      <h2 id="history">Read recent activity</h2>
+      <p>In v0.8, <code>pour history</code> and the MCP tool <code>library_history</code> return local changes newest first. Filter by <code>board</code> or <code>action</code>. The default <code>limit</code> is 50 events, with a maximum of 500.</p>
+      <pre id="recent-saves"><code>pour history --board studio --action save --limit 10 --json</code></pre>
+      <h2 id="ranked-search">Find references</h2>
       <p>Use <code>search_saves</code> over MCP for ranked fuzzy matches. All query words must match somewhere on a save. Titles and tags carry more weight than notes and source URLs. Use <code>orientation</code>, <code>kind</code>, <code>camera</code> and <code>limit</code> to narrow the result.</p>
       <pre id="ranked-photos"><code>pour search "morning light" --orientation landscape --kind save --camera Leica --limit 8 --json
 pour search Inter --kind styleguide --json</code></pre>
@@ -76,7 +79,7 @@ pour profile --pin-boards studio,sketches --dry-run --json</code></pre>
 pour tag remove studio "$IDS" --tags draft --dry-run --json</code></pre>
       <p>To move one save, set <code>ITEM_ID</code> to its ID and choose an existing destination board. Check <code>removed_steps</code> and <code>cleared_cover</code> in the preview. Moving a screen removes its links from flows and can clear the source board’s cover.</p>
       <pre id="move-save"><code>pour move "$ITEM_ID" --from studio --to archive --dry-run --json</code></pre>
-      <p>For a collection that follows a tag across boards, use a <a href="/docs/#smart-boards">smart board</a>. Over MCP, use <code>create_smart_board</code>, <code>tag_items</code> and <code>move_item</code>.</p>
+      <p>For a collection that follows a tag across boards, use a <a href="/docs/#smart-boards">smart board</a>. Over MCP, <code>create_smart_board</code> also accepts <code>orientation</code>, <code>camera</code> and <code>min_width</code>. Edit the originals with <code>tag_items</code> and <code>move_item</code>.</p>
       <h3 id="taxonomy">Preview a rename</h3>
       <p>List the names in use and check the scope first. Each count is the number of saves with that name. Omit <code>--board</code> only when the operation should cover every regular board.</p>
       <pre id="taxonomy-preview"><code>pour tag list --board studio --json
@@ -95,7 +98,8 @@ pour doctor --fix --dry-run --json</code></pre>
       <h2 id="diff">Compare two boards</h2>
       <p>Use two local slugs or a cached <a href="/docs/protocol.html#follow">followed board</a>. Run <code>pour sync</code> first if you need the latest public version. The comparison itself works offline.</p>
       <pre id="compare-boards"><code>pour diff studio @gallery/studio --json</code></pre>
-      <p>Compare nearest swatches in both directions in OkLab, then check fonts, type sizes, flow and step counts, and which image hashes appeared or disappeared. The MCP tool is <code>diff_boards</code>.</p>
+      <p>Compare nearest swatches in both directions in OkLab, then check fonts, type sizes, flow and step counts, and which image hashes appeared or disappeared. For a 2400px comparison poster, give <code>diff_boards</code> an <code>out</code> path or run this command.</p>
+      <pre id="diff-poster"><code>pour diff studio @gallery/studio --out diff.png</code></pre>
       <h3 id="peers">Check an offline copy</h3>
       <p>Inspect <code>ok</code> and <code>issues</code> from <a href="/docs/protocol.html#verify-node"><code>pour verify-node</code></a> before fetching the originals. Use <code>follow_node</code> with <code>mirror</code> enabled to mirror one peer. Read <code>following_status</code> to check bytes, sync time and errors.</p>
       <pre id="peer-status"><code>pour verify-node @gallery --json
@@ -119,7 +123,11 @@ pour export --tokens rune studio --out palette.rs</code></pre>
       <p><code>pour pack</code> compiles a board’s OkLab palette, captured styles and ordered flow annotations into <code>DESIGN.md</code> for a coding agent. It also writes <code>tokens.json</code> and the full board manifest as <code>references.json</code>. The pack goes in the board’s local <code>pack</code> directory unless you provide <code>--out</code>.</p>
       <pre id="compile-pack"><code>pour pack studio --dry-run --json
 pour pack studio --out studio-kit</code></pre>
-      <p>Review the source URLs, notes and colors before sharing. <code>--publish</code> also copies the brief to the board as <code>design.md</code>. Only public boards serve it. The MCP tool <code>compile_design_md</code> writes a local pack and accepts <code>dry_run</code>.</p>
+      <p>To combine boards in one brief, separate their slugs with commas. Use <code>--all</code> for every nonempty regular board, including private boards.</p>
+      <pre id="combine-packs"><code>pour pack studio,sketches --out studio-kit-combined
+pour pack --all --out library-kit</code></pre>
+      <p>Over MCP, give <code>compile_design_md</code> one slug or a comma-separated list in <code>board</code>, or set <code>all</code> to <code>true</code>. Use <code>dry_run</code> to preview. Combined packs stay local. Review source URLs and notes before sharing.</p>
+      <p>For a single board, <code>--publish</code> also copies the brief to the board as <code>design.md</code>. Only public boards serve it.</p>
       <h2 id="recipes">Run a confined Psychoscript recipe</h2>
       <p>Pour v0.7 ships ten <a href="https://github.com/wlkr-si/pour/tree/main/recipes">Psychoscript recipes</a>. Pass the board slug and a script path. These examples use the command-line installer. From a source checkout, set <code>recipes=./recipes</code> instead.</p>
       <pre id="run-recipe"><code>recipes=~/.local/pour/current/recipes

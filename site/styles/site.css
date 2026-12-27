@@ -71,13 +71,13 @@
   :root { --margin: 24px; --gutter: 20px; --grid-cols: 3; --height: 64px; --screens: 2; --gap: 24px }
 }
 @media (min-width: 900px) {
-  :root { --margin: 32px; --gutter: 32px; --screens: 4 }
+  :root { --margin: 32px; --gutter: 32px; --screens: 3 }
 }
 @media (min-width: 1200px) {
-  :root { --margin: 48px; --gutter: 48px; --grid-cols: 4; --display: 64px; --leading: 68px; --screens: 5 }
+  :root { --margin: 48px; --gutter: 48px; --grid-cols: 4; --display: 64px; --leading: 68px }
 }
 @media (min-width: 1680px) {
-  :root { --margin: 64px; --grid-cols: 5; --screens: 6 }
+  :root { --margin: 64px; --grid-cols: 5 }
 }
 @media (max-width: 599px), (pointer: coarse) {
   :root { --button: 44px }
@@ -103,8 +103,8 @@ button:hover { background: var(--control-hover) }
 button:active { background: var(--control-pressed) }
 .skip { position: fixed; z-index: 10; padding: 12px; top: -100px; background: var(--surface-raised) }
 .skip:focus { top: 8px }
-header, nav, .tools, .row, .museum, .caption, #colors, #views, #steps, #palette { display: flex; align-items: center }
-header, .tools, .row, .museum, .caption { justify-content: space-between }
+header, nav, .tools, .caption, #colors, #modes, #views, #steps, #palette { display: flex; align-items: center }
+header, .tools, .caption { justify-content: space-between }
 header { position: sticky; top: 0; height: var(--height); margin-inline: calc(-1 * var(--margin)); padding-inline: var(--margin); background: var(--surface-page); z-index: 5 }
 header.scrolled { border-bottom: 1px solid var(--line-hairline) }
 .logo, .primary, h3, .contents strong { color: var(--text-primary); font: 500 16px/24px Geist, sans-serif; letter-spacing: -.16px }
@@ -159,10 +159,15 @@ code, pre { font: 400 12px/16px "Geist Mono", monospace }
 .install:is(:hover,:active) { background: transparent }
 .install span { color: var(--text-primary); font-size: 12px }
 .install:hover span { text-decoration: underline; text-underline-offset: 3px }
-.intro { margin: 48px 0 24px }
+#modes { gap: 24px; margin-top: 48px; padding-bottom: 8px; border-bottom: 1px solid var(--line-hairline) }
+#modes button { padding: 0; color: var(--text-secondary); background: transparent }
+#modes button:is(:hover,[aria-pressed=true]) { color: var(--text-primary) }
+#modes [aria-pressed=true] { text-decoration: underline; text-underline-offset: 19px; text-decoration-thickness: 2px }
+.intro { margin: 32px 0 24px }
 .intro p { margin-top: 8px }
 .tools { gap: 12px 16px; flex-wrap: wrap; padding-bottom: 12px }
-#views, #steps { gap: 24px }
+#views { gap: 24px }
+#steps button { width: var(--button); font-variant-numeric: tabular-nums }
 #views button, #steps button { padding: 0; background: transparent }
 #views [aria-pressed=true], #steps [aria-pressed=true] { text-decoration: underline; text-underline-offset: 6px }
 .swatch { width: var(--button); padding: 0 }
@@ -213,19 +218,71 @@ code, pre { font: 400 12px/16px "Geist Mono", monospace }
 .pinboard .tile:active { cursor: grabbing }
 .pinboard .tile.front { z-index: 1 }
 .pinboard .tile:focus-visible { z-index: 2 }
-.flows { display: flex; gap: var(--gap); overflow-x: auto; margin-right: calc(-1 * var(--margin)); position: relative; scroll-snap-type: x proximity; scrollbar-width: none; padding-block: 8px }
-.step { flex: none; width: calc((100% - var(--screens) * var(--gap)) / (var(--screens) + .5)); scroll-snap-align: start; container-type: inline-size }
-.step figcaption { margin-top: 12px }
-.screen { padding: 7cqw; height: 181cqw; background: #ece8d9; color: #161513; font: 400 5.6cqw/1.35 Geist,sans-serif; display: flex; flex-direction: column; gap: 6cqw; outline: 1px solid var(--over-picture-edge); outline-offset: -1px }
-.selected .screen { outline: 2px solid var(--focus); outline-offset: -2px }
+#flow-demo .intro { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px }
+#flow-demo h2 span, .step-label, #step-caption { color: var(--text-secondary) }
+.flows { display: flex; gap: var(--gap); overflow-x: auto; position: relative; scroll-snap-type: x proximity; scrollbar-width: none; padding: 5px; margin: -5px }
+.step { display: block; flex: none; width: calc((100% - var(--screens) * var(--gap)) / (var(--screens) + .5)); scroll-snap-align: start; container-type: inline-size; padding: 0; text-align: left; border-radius: 0 }
+@media (min-width: 1200px) {
+  .step { width: calc((100% - 4 * var(--gap)) / 5) }
+}
+.step:is(:hover,:active) { background: transparent }
+.step:focus-visible { outline: none }
+.step-label { display: block; margin-top: 12px; font: 400 12px/16px Geist, sans-serif }
+.step:is(:hover,:focus-visible,[aria-pressed=true]) .step-label { color: var(--text-primary) }
+.screen { display: flex; flex-direction: column; gap: 5cqw; height: 172cqw; padding: 7cqw; background: #ece8d9; color: #161513; font: 400 5.6cqw/1.35 Geist,sans-serif; outline: 1px solid var(--over-picture-edge); outline-offset: -1px }
+.step:is([aria-pressed=true],:focus-visible) .screen { outline: 2px solid var(--focus); outline-offset: 3px }
 .museum { font-weight: 500; font-size: 7cqw; letter-spacing: -.06em }
-.screen h3 { font: 400 12cqw/.95 Georgia,serif; letter-spacing: -.06em; color: inherit }
-.screen img { height: 80cqw; object-fit: cover; mix-blend-mode: multiply }
+.screen .headline { font: 400 12cqw/.95 Georgia,serif; letter-spacing: -.06em }
+.screen img { min-height: 0; object-fit: cover; outline: none }
+.screen > img { flex: 1 }
 .screen .next { margin-top: auto; padding: 5cqw; font-weight: 500; background: #171813; color: #ece8d9; text-align: center }
-.month { display: grid; grid-template-columns: repeat(7,1fr); text-align: center }
-.month span { padding-block: 2cqw }
-.month span:nth-child(18) { background: #ef4415; border-radius: 50% }
-.row { padding-block: 4cqw; border-bottom: 1px solid }
+.subject { display: flex; align-items: center; gap: 4cqw; text-align: left; border-bottom: 1px solid #c9c5bb; padding-bottom: 4cqw }
+.subject img { width: 20cqw; height: 20cqw }
+.subject::after { content: ""; width: 5cqw; height: 5cqw; border: 1px solid; border-radius: 50%; margin-left: auto }
+.subject.chosen::after { background: currentColor }
+.related { display: flex; gap: 2cqw }
+.related img { width: 0; flex: 1; height: 28cqw }
+#flow-detail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 32px }
+#step-interaction { font-size: 12px; line-height: 20px; background: var(--control-hover); padding: 0 8px; border-radius: 4px }
+#step-caption { width: 100% }
+#specimens { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); row-gap: 32px }
+#specimens figure { --inset: clamp(8px, 1.2vw, 24px); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums }
+#specimens img { height: clamp(112px, 11vw, 200px); object-fit: cover }
+.sample { display: flex; padding: 0; border-radius: 0; flex-wrap: wrap; justify-content: space-between; width: 100%; row-gap: 12px }
+.sample::before { content: ""; width: 100%; height: clamp(72px, 7vw, 128px); background: var(--color); outline: 1px solid var(--over-picture-edge); outline-offset: -1px }
+.sample code { margin-left: var(--inset) }
+.sample > span { margin-right: var(--inset); color: var(--text-secondary) }
+.sample:is(:hover,:active) { background: transparent }
+.sample:hover > span, .filter-canvas:hover { color: var(--text-primary); text-decoration: underline; text-underline-offset: 3px }
+.sample:focus-visible { position: relative; z-index: 1 }
+#specimens figcaption { display: flex; align-items: center; flex-wrap: wrap; margin: 4px var(--inset) 12px }
+#specimens figcaption button { padding: 0; width: 24px; min-height: 32px; background: transparent }
+#specimens figcaption span { margin-right: auto }
+#specimens figcaption button::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--color); border: 1px solid var(--over-picture-edge) }
+#specimens figcaption button:is(:hover,[aria-pressed=true])::before { outline: 1px solid var(--focus); outline-offset: 2px }
+#specimens dl { display: grid; grid-template-columns: auto 1fr; gap: 8px; margin-inline: var(--inset) }
+#specimens :is(dt, dd) { margin: 0; line-height: inherit }
+#specimens dt, #specimens dd span { color: var(--text-secondary) }
+#specimens dd { color: var(--text-primary); text-align: right }
+#specimens dd span { display: inline-block; min-width: 48px }
+#specimens dt:nth-of-type(4), #specimens dd:nth-of-type(4) { margin-top: 8px }
+.filter-canvas { padding: 0; margin: 8px var(--inset) 0; color: var(--text-secondary) }
+.filter-canvas:is(:hover,:active) { background: transparent }
+@media (max-width: 1199px) {
+  #specimens { grid-template-columns: repeat(3, minmax(0,1fr)) }
+  .flows { margin-right: calc(-1 * var(--margin)); scroll-padding-inline: 5px }
+}
+@media (min-width: 1200px) and (max-width: 1359px), (max-width: 699px), (pointer: coarse) {
+  #specimens figcaption { margin-top: 12px }
+  #specimens figcaption span { width: 100% }
+  #specimens figcaption button { min-height: 44px; width: min(25%, 36px) }
+}
+@media (max-width: 699px) {
+  #specimens { grid-template-columns: repeat(2, minmax(0,1fr)) }
+  #specimens dd span { min-width: 0; margin-left: 4px }
+  #modes { justify-content: space-between; gap: 8px; padding-bottom: 4px }
+  #modes button { font-size: clamp(12px, 3.6vw, 14px) }
+}
 .benchmarks { margin-top: 64px; padding-block: 32px; border-block: 1px solid var(--line-hairline) }
 .benchmarks dl { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 24px var(--gutter) }
 .benchmarks dl > div { display: flex; flex-direction: column }
@@ -285,8 +342,7 @@ article:only-child { grid-column: 1/-1; justify-self: center; width: min(100%,68
 }
 @media (max-width: 599px) {
   .tools { gap: 4px }
-  #steps { width: 100%; gap: 0 }
-  #steps button { width: 44px }
+  #steps { margin-left: -12px }
   #views { gap: 12px }
   .wall { height: clamp(320px, 55svh, 440px) }
   .contents { font-size: 13px; gap: 12px }

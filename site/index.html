@@ -47,32 +47,56 @@
       </div>
     </section>
     <section id="discover" aria-label="Interactive example library">
-      <div class="intro">
-        <h2>A visual library of your own.</h2>
-        <p>Collect images and UI flows locally. Share a board from your own domain.</p>
+      <div id="modes" role="group" aria-label="Explore Pour">
+        <button id="tab-canvas" aria-controls="canvas-demo" aria-pressed="true">Spatial Canvas</button>
+        <button id="tab-flows" aria-controls="flow-demo" aria-pressed="false">UI Flow</button>
+        <button id="tab-specimen" aria-controls="specimen-demo" aria-pressed="false">Palette Specimen</button>
       </div>
-      <div class="tools">
-        <div id="views" role="group" aria-label="Library view">
-          <button id="tab-wall" aria-controls="gallery" aria-pressed="true" data-view="wall">Wall</button>
-          <button id="tab-grid" aria-controls="gallery" aria-pressed="false" data-view="grid">Grid</button>
-          <button id="tab-pinboard" aria-controls="gallery" data-view="pinboard" aria-pressed="false">Pinboard</button>
-          <button id="tab-flows" aria-controls="gallery" data-view="flows" aria-pressed="false">Flows</button>
+      <div id="canvas-demo">
+        <div class="intro">
+          <h2>A visual library of your own.</h2>
+          <p>Collect images and UI flows locally. Share a board from your own domain.</p>
         </div>
-        <div id="colors" role="group" aria-label="Filter by color in OkLab" hidden></div>
-        <div id="steps" role="group" aria-label="Flow steps" hidden></div>
-        <div id="zoom" role="group" aria-label="Wall zoom" hidden>
-          <button type="button" id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
-          <button type="button" id="zoom-reset" aria-label="Reset view, 100%" title="Reset view">100%</button>
-          <button type="button" id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
+        <div class="tools">
+          <div id="views" role="group" aria-label="Library view">
+            <button id="tab-wall" aria-controls="gallery" aria-pressed="true" data-view="wall">Wall</button>
+            <button id="tab-grid" aria-controls="gallery" aria-pressed="false" data-view="grid">Grid</button>
+            <button id="tab-pinboard" aria-controls="gallery" data-view="pinboard" aria-pressed="false">Pinboard</button>
+          </div>
+          <div id="colors" role="group" aria-label="Filter by color in OkLab"></div>
+          <div id="zoom" role="group" aria-label="Wall zoom">
+            <button type="button" id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
+            <button type="button" id="zoom-reset" aria-label="Reset view, 100%" title="Reset view">100%</button>
+            <button type="button" id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
+          </div>
+        </div>
+        <div id="gallery" role="region" aria-label="Example wall"></div>
+        <p class="gallery-help" id="gallery-help">
+          <span class="pointer-help">Drag to pan · Scroll to zoom</span>
+          <span class="touch-help">Drag to pan · Use + and − to zoom</span>
+          <span class="sr-only">Use arrow keys to pan, plus or minus to zoom, and 0 to reset the view.</span>
+        </p>
+        <p id="gallery-feedback" class="sr-only" role="status"></p>
+      </div>
+      <div id="flow-demo" hidden>
+        <div class="intro">
+          <h2>Museo <span>· Onboarding</span></h2>
+          <div id="steps" role="group" aria-label="Flow steps"></div>
+        </div>
+        <div class="flows" id="flow-strip" role="group" aria-label="Museo onboarding screens" aria-keyshortcuts="ArrowLeft ArrowRight"></div>
+        <div id="flow-detail" aria-live="polite" aria-atomic="true">
+          <h3 id="step-title"></h3>
+          <span id="step-interaction"></span>
+          <p id="step-caption"></p>
         </div>
       </div>
-      <div id="gallery" role="region" aria-label="Example wall"></div>
-      <p class="gallery-help" id="gallery-help" hidden>
-        <span class="pointer-help">Drag to pan · Scroll to zoom</span>
-        <span class="touch-help">Drag to pan · Use + and − to zoom</span>
-        <span class="sr-only">Use arrow keys to pan, plus or minus to zoom, and 0 to reset the view.</span>
-      </p>
-      <p id="gallery-feedback" class="sr-only" role="status"></p>
+      <div id="specimen-demo" hidden>
+        <div class="intro">
+          <h2>Colors from the collection</h2>
+          <p>OkLab lightness, chroma and hue · WCAG 2.1 contrast</p>
+        </div>
+        <div id="specimens"></div>
+      </div>
       <noscript>Enable JavaScript to explore the interactive library.</noscript>
     </section>
     <section class="benchmarks" aria-label="Performance measurements">

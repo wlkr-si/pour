@@ -53,13 +53,14 @@
       <p>Use <code>pour profile</code> to set a bio, an HTTP or HTTPS website and a pin order. Pinned boards appear first with a <strong>Featured</strong> caption. A pin never publishes a private board.</p>
       <pre id="public-profile"><code>pour profile --bio "Studies in paper and ink." --website https://art.example --pin-boards studio,sketches</code></pre>
       <p>After a <a href="#refresh">registry refresh</a>, <code>/api/handles/&lt;handle&gt;</code> carries the public profile. Discover searches creator handles and bios alongside board titles and tags. Choose a mood to filter by the first OkLab swatch. Press <kbd>Escape</kbd> to clear the filters and center the canvas.</p>
-      <p><a href="/docs/#snapshots">Board snapshots</a> stay in the local library. Restoring a public board changes what a live node serves. Export and upload a static site again to update it.</p>
+      <p><a href="/docs/#snapshots">Board snapshots</a>, <a href="/docs/agents.html#history">activity history</a> and <a href="/docs/agents.html#pack">multi-board packs</a> stay in the local library. Restoring a public board changes what a live node serves. Export and upload a static site again to update it.</p>
       <h2 id="exif">Camera details and location privacy</h2>
       <p>Pour v0.5 reads JPEG and PNG EXIF locally in Blood. The optional <code>exif</code> object on a save can include <code>make</code>, <code>model</code>, <code>lens</code>, <code>focal_mm</code>, <code>aperture</code>, <code>iso</code> and <code>taken_at</code>. Clients should skip missing fields. The reader ignores GPS coordinates.</p>
       <p><strong>Original files can still contain GPS data.</strong> The live node serves originals, as does a default static export. To remove camera details from exported manifests and strip EXIF and GPS metadata from JPEG copies, use a new directory.</p>
       <pre id="export-private"><code>pour export --static public-site --strip-exif</code></pre>
       <p>Pour keeps local originals intact and updates hashes and references for changed JPEGs without re-encoding pixels. Other files, including PNGs, keep their embedded metadata. Check them separately before publishing. The flag applies only to the static export.</p>
       <h2 id="sharing">Preview a link or share a poster</h2>
+      <p>In v0.8, use the browser’s <strong>Print</strong> or <strong>Save as PDF</strong> on a public board for a contact sheet. It includes the board palette and every save and note, even when the canvas is zoomed or filtered.</p>
       <p>Choose <strong>Export</strong> on the node or board to see its social card when one is available. Choose <strong>Links and commands</strong> to copy a URL or subscribe to the feed. On a board, copy the contact sheet command and run it in a library with that board.</p>
       <pre id="share-poster"><code>pour sheet studio --out poster.png
 pour flow sheet studio first-visit --out flow.png</code></pre>
