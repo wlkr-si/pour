@@ -128,6 +128,11 @@ pour board show prints --json</code></pre>
 pour stats --board studio --out studio-taste.png</code></pre>
       <p>The first card covers all regular boards. The second covers just <code>studio</code>. Leave off <code>--out</code> to read the counts without writing a file.</p>
       <p>Use <code>pour stats --public</code> to preview what visitors can see. The profile card at <code>/taste.png</code> covers public boards only. Each <code>/b/&lt;slug&gt;/taste.png</code> covers one public board. Private and unlisted boards, snapshots and storage totals stay out of both.</p>
+      <h3 id="portfolio">Make a creator portfolio poster</h3>
+      <p>Pour v1.4 turns your profile, featured boards and OkLab palette into one PNG, 2400 pixels wide. Try the <a href="/#discover">Portfolio tab</a> to see the same collection on Paper and Obsidian.</p>
+      <pre id="portfolio-poster"><code>pour portfolio --out portfolio.png</code></pre>
+      <p>Paper is the default. Add <code>--theme dark</code> for Obsidian or <code>--theme light</code> for Paper. Pour starts with your pins and fills the remaining spaces with non-empty regular boards. Use <code>--boards studio,prints</code> to choose up to six boards in order.</p>
+      <p><strong>Check for private boards before sharing.</strong> Pour can feature them by default. Even with a board selection, the totals and library palette cover your whole library. Add <code>--dry-run --json</code> to <a href="/docs/agents.html#portfolio">review the selection</a> before writing the file.</p>
       <h3 id="related">Find related boards</h3>
       <p>For a starting point on your next board, look for collections with similar palettes, tags and images. Add <code>--include-following</code> to include boards you’ve already synced.</p>
       <pre id="related-boards"><code>pour related studio --limit 4</code></pre>
@@ -167,6 +172,13 @@ pour snapshot list studio</code></pre>
       <pre id="snapshot-review"><code>pour snapshot diff studio first-cut
 pour snapshot restore studio first-cut --dry-run</code></pre>
       <p>Remove <code>--dry-run</code> to restore the snapshot. Pour checks the originals and saves the current version before changing the board.</p>
+      <h2 id="trash">Recover a deleted board or save</h2>
+      <p>The v1.4 Trash Inspector lists deleted boards and individual items without changing them. Run <code>pour trash list</code> for the whole library or filter both lists by board slug.</p>
+      <pre id="inspect-trash"><code>pour trash list --board studio</code></pre>
+      <p>Choose an entry marked <code>restorable</code> with no <code>conflict</code>. If the board is missing, restore it first. For a single item, replace <code>ITEM_ID</code> with its ID from the list.</p>
+      <pre id="preview-restore"><code>pour board restore studio --dry-run
+pour item restore ITEM_ID --board studio --dry-run</code></pre>
+      <p>Run the command you need again without <code>--dry-run</code>. A restored public board can appear on a live node immediately.</p>
       <h2 id="backup">Back up the whole library</h2>
       <p>Keep the archive private. It contains your boards, their originals, snapshots and history. Pour leaves out credentials, trash and followed libraries.</p>
       <pre id="create-backup"><code>pour backup create --out library.pourbackup
@@ -211,6 +223,9 @@ pour serve --port 4190</code></pre>
       <p>The <a href="https://github.com/wlkr-si/pour/blob/main/docs/self-hosting.md">self-hosting guide</a> covers release installation, a Linux service, GitHub Pages and Cloudflare Pages.</p>
       <p>Once the files are live, <a href="/docs/protocol.html#verify-node">check the public node</a>. To keep a copy of another creator’s originals, <a href="/docs/protocol.html#mirror">mirror their node</a>.</p>
       <p>For an offline handoff, <a href="/docs/protocol.html#bundle">create a .pourpack file</a> instead.</p>
+      <h2 id="agents">Work with a coding agent</h2>
+      <p>Pour v1.4 includes <a href="/docs/agents.html#mcp">54 MCP tools</a>. Ask an agent to inspect deleted saves with <code>list_trash</code> or preview a poster with <code>export_portfolio_sheet</code>.</p>
+      <p>For a custom export, choose from <a href="/docs/agents.html#recipes">14 bundled Psychoscript recipes</a>. Try <code>svg-palette.js</code> for a swatch sheet, <code>css-theme.js</code> for light and dark colors, or <code>design-brief.js</code> and <code>taste-report.js</code> for Markdown reports.</p>
       <p><a href="/docs/protocol.html">Connect your domain and handle →</a></p>
     </article>
   </main>

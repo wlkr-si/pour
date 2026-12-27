@@ -360,8 +360,8 @@ function flow(items) {
       <span class="step-label">0${i + 1}　${title}</span>`
     strip.append(frame)
   })
-  byId("discover").addEventListener("keydown", event => {
-    if (byId("flow-demo").hidden || event.altKey || event.ctrlKey || event.metaKey) return
+  byId("flow-demo").addEventListener("keydown", event => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return
     const offset = {ArrowLeft:-1, ArrowRight:1}[event.key]
     if (!offset) return
     event.preventDefault()
@@ -423,16 +423,51 @@ function specimen(item, selected, copy, filter) {
   return column
 }
 
-function tasteCard(copy) {
-  const card = byId("taste-card")
-  const surfaces = byId("taste-surface").children
+function showcaseSurfaces() {
+  const surfaces = document.querySelectorAll("#discover .surface button")
+  let selected
   function setSurface(theme) {
-    card.dataset.theme = theme
+    for (const card of [byId("taste-card"), byId("portfolio-card")]) card.dataset.theme = theme
     for (const surface of surfaces) surface.setAttribute("aria-pressed", surface.value === theme)
   }
-  for (const surface of surfaces) surface.onclick = () => setSurface(surface.value)
+  for (const surface of surfaces) surface.onclick = () => {
+    selected = surface.value
+    setSurface(selected)
+  }
+  dark.addEventListener("change", () => { if (!selected) setSurface(dark.matches ? "dark" : "light") })
   setSurface(document.documentElement.dataset.theme)
+}
 
+function portfolio(copy) {
+  const boards = [
+    ["Material studies", 3, ["kiln-signal.webp", "reed-panel.svg", "silver-gel.svg"], ["862519", "5a6864", "e14c2f", "899883", "bac3c6"]],
+    ["Objects in color", 4, ["blue-hour.webp", "clay-study.webp", "paper-weight.webp"], ["284ad3", "974331", "cc593f", "809cf8", "e1c5a0"]],
+    ["Design systems", 4, ["masonry-card.webp", "command-bar.webp", "typography-scale.webp"], ["202224", "777f79", "d1d3cc", "d6ee6d", "f2f1ef"]],
+    ["First impressions", 5, ["welcome.webp", "handle-claim.webp", "theme-pick.webp", "import-saves.webp", "ready.webp"], ["253b32", "57665c", "908b77", "c8c7b7", "f3f1e7"]]
+  ]
+  for (const [title, saves, files, palette] of boards) {
+    const board = document.createElement("figure")
+    board.innerHTML = `
+      <div class="portfolio-mosaic">${files.map(file => `<img alt="" src="/portfolio/${file}">`).join("")}</div>
+      <figcaption>
+        <div class="portfolio-caption"><h3>${title}</h3><span>${saves} saves</span></div>
+        <div class="portfolio-bar" role="img" aria-label="OkLab palette of ${palette.join(", ")}">
+          ${palette.map(hex => `<i style="background-color:#${hex}"></i>`).join("")}
+        </div>
+      </figcaption>`
+    byId("portfolio-boards").append(board)
+  }
+  for (const hex of ["1d2325", "284cd7", "6d6159", "d25439", "8e927d", "e8e5db"]) {
+    const code = document.createElement("code")
+    code.innerHTML = `<span class="sr-only">#</span>${hex}`
+    const chip = button("portfolio-copy-" + hex, "Copy #" + hex, () => copy(code))
+    chip.style.setProperty("--color", "#" + hex)
+    chip.append(code)
+    byId("portfolio-palette").append(chip)
+  }
+}
+
+function tasteCard(copy) {
   const palette = ["#1F2527", "#284CD7", "#CC5F45", "#898C7D", "#D2CAB2", "#F2F0E9"]
   for (const [index, hex] of palette.entries()) {
     const code = document.createElement("code")
@@ -779,13 +814,16 @@ function demo(copy) {
   let view = "wall", filter = ""
   const modes = byId("modes")
   const sheet = byId("specimens")
+  showcaseSurfaces()
   function switchMode(active) {
     for (const mode of modes.children) {
       byId(mode.getAttribute("aria-controls")).hidden = mode !== active
-      mode.setAttribute("aria-pressed", mode === active)
+      mode.setAttribute("aria-selected", mode === active)
+      mode.tabIndex = mode === active ? 0 : -1
     }
     if (active === byId("tab-flows") && !byId("steps").children.length) flow(items)
     if (active === byId("tab-taste") && !byId("taste-palette").children.length) tasteCard(copy)
+    if (active === byId("tab-portfolio") && !byId("portfolio-boards").children.length) portfolio(copy)
     if (active === byId("tab-specimen") && sheet.dataset.filter !== filter) {
       const samples = filter ? nearestColors(items, filter).slice(0,6) :
         [[0,0], [8,0], [4,1], [7,0], [2,0], [9,1]].map(([i,j]) => ({item:items[i], hex:items[i].colors[j]}))
@@ -795,6 +833,17 @@ function demo(copy) {
     if (active === byId("tab-canvas") && view === "grid") render()
   }
   for (const mode of modes.children) mode.onclick = () => switchMode(mode)
+  modes.onkeydown = event => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return
+    const tabs = Array.from(modes.children)
+    const index = tabs.indexOf(event.target)
+    const next = {Home:0, End:tabs.length - 1, ArrowRight:index + 1, ArrowLeft:index - 1}[event.key]
+    if (next == null) return
+    event.preventDefault()
+    const active = tabs[(next + tabs.length) % tabs.length]
+    switchMode(active)
+    active.focus()
+  }
   function filterCanvas(hex) {
     filter = hex
     view = "wall"

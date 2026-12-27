@@ -103,6 +103,13 @@ async function copy(text, done = "Copied") {
     window.prompt("Copy this text", text)
   }
 }
+function portfolioAction() {
+  const command = "pour portfolio --out portfolio.png"
+  const button = action("Copy portfolio command", () => copy(command), "", "copy-portfolio-command")
+  button.title = command
+  button.setAttribute("aria-description", "Creates a poster from your local library, including private boards.")
+  return button
+}
 const colors = list => [...new Set((list || []).map(s => (s?.hex || s || "").toString().toUpperCase()).filter(c => /^#[\dA-F]{6}$/.test(c)))]
 function lab(hex) {
   const [r, g, b] = hex.slice(1).match(/../g).map(v => {

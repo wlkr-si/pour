@@ -1112,6 +1112,7 @@ const exportFormat = $("export-format")
 const embedFlow = $("embed-flow")
 const exportPreview = $("export-preview")
 const exportStatus = $("export-status")
+exportStatus.before(portfolioAction())
 let exportsForBoard
 
 async function copyExport(field) {
@@ -1187,6 +1188,8 @@ function feedExports(board) {
   if (board && hasPublicSheets(board)) {
     $("export-feed").prepend(sheetLink(boardLink(board) + "sheet.png", "Open moodboard PNG", "open-sheet"),
       tasteLink(board, "export-taste-png"))
+  } else if (!board && manifest.sheets === true && boards.length) {
+    $("export-feed").prepend(sheetLink("/taste.png", "Open Taste Card PNG", "export-taste-png"))
   }
   if (board && slug) {
     $("export-feed").prepend(action("Print contact sheet", () => {
@@ -1216,7 +1219,7 @@ async function openExporter(board) {
   } : {}
   exportsForBoard = outputs
   exportCard.hidden = true
-  exportCard.src = (board ? boardLink(board) : "/") + "og.png"
+  if (document.querySelector('meta[property="og:image"]')) exportCard.src = (board ? boardLink(board) : "/") + "og.png"
   $("export-scope").hidden = !!slug || !boards.length
   if (!slug && !exportBoard.length) {
     exportBoard.add(exportOption("Profile", ""))

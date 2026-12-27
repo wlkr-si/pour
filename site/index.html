@@ -47,13 +47,14 @@
       </div>
     </section>
     <section id="discover" aria-label="Interactive example library">
-      <div id="modes" role="group" aria-label="Explore Pour">
-        <button id="tab-canvas" aria-controls="canvas-demo" aria-pressed="true">Spatial Canvas</button>
-        <button id="tab-flows" aria-controls="flow-demo" aria-pressed="false">UI Flow</button>
-        <button id="tab-specimen" aria-controls="specimen-demo" aria-pressed="false">Palette Specimen</button>
-        <button id="tab-taste" aria-controls="taste-demo" aria-pressed="false">Taste Card</button>
+      <div id="modes" role="tablist" aria-label="Explore Pour">
+        <button id="tab-canvas" role="tab" aria-controls="canvas-demo" aria-selected="true">Spatial Canvas</button>
+        <button id="tab-flows" role="tab" aria-controls="flow-demo" aria-selected="false" tabindex="-1">UI Flow</button>
+        <button id="tab-specimen" role="tab" aria-controls="specimen-demo" aria-selected="false" tabindex="-1">Palette Specimen</button>
+        <button id="tab-taste" role="tab" aria-controls="taste-demo" aria-selected="false" tabindex="-1">Taste Card</button>
+        <button id="tab-portfolio" role="tab" aria-controls="portfolio-demo" aria-selected="false" tabindex="-1">Portfolio</button>
       </div>
-      <div id="canvas-demo">
+      <div id="canvas-demo" role="tabpanel" aria-labelledby="tab-canvas">
         <div class="intro">
           <h2>A visual library of your own.</h2>
           <p>Collect images and UI flows locally. Share a board from your own domain.</p>
@@ -79,7 +80,7 @@
         </p>
         <p id="gallery-feedback" class="sr-only" role="status"></p>
       </div>
-      <div id="flow-demo" hidden>
+      <div id="flow-demo" role="tabpanel" aria-labelledby="tab-flows" hidden>
         <div class="intro">
           <h2>Museo <span>· Onboarding</span></h2>
           <div id="steps" role="group" aria-label="Flow steps"></div>
@@ -91,18 +92,18 @@
           <p id="step-caption"></p>
         </div>
       </div>
-      <div id="specimen-demo" hidden>
+      <div id="specimen-demo" role="tabpanel" aria-labelledby="tab-specimen" hidden>
         <div class="intro">
           <h2>Colors from the collection</h2>
           <p>OkLab lightness, chroma and hue · WCAG 2.1 contrast</p>
         </div>
         <div id="specimens"></div>
       </div>
-      <div id="taste-demo" hidden>
+      <div id="taste-demo" role="tabpanel" aria-labelledby="tab-taste" hidden>
         <section id="taste-card" aria-label="Studio Taste Card">
           <div class="taste-heading">
             <h2>@studio</h2>
-            <div id="taste-surface" role="group" aria-label="Taste Card surface">
+            <div id="taste-surface" class="surface" role="group" aria-label="Taste Card surface">
               <button id="taste-paper" value="light">Paper</button>
               <button id="taste-obsidian" value="dark">Obsidian</button>
             </div>
@@ -111,6 +112,27 @@
           <div id="taste-palette" role="group" aria-label="Master OkLab palette"></div>
           <div id="taste-stats"></div>
         </section>
+      </div>
+      <div id="portfolio-demo" role="tabpanel" aria-labelledby="tab-portfolio" hidden>
+        <section id="portfolio-card" aria-label="Atelier Forma portfolio">
+          <div class="portfolio-heading">
+            <h2>Atelier Forma</h2>
+            <span class="portfolio-address">pour.sh/<strong>@atelier</strong></span>
+            <span class="logo"><span class="mark" aria-hidden="true"></span>Pour</span>
+            <p>Studies in color, material and interface design.</p>
+            <span class="portfolio-count">22 saves · 6 boards</span>
+          </div>
+          <div id="portfolio-boards"></div>
+          <div class="portfolio-caption"><h3>Library palette</h3><span>OkLab</span></div>
+          <div id="portfolio-palette" role="group" aria-label="Copy a library color"></div>
+        </section>
+        <div class="portfolio-tools">
+          <div id="portfolio-surface" class="surface" role="group" aria-label="Portfolio surface">
+            <button id="portfolio-paper" value="light">Paper</button>
+            <button id="portfolio-obsidian" value="dark">Obsidian</button>
+          </div>
+          <button id="copy-portfolio-command" data-copy aria-label="Copy portfolio command"><code>pour portfolio --out portfolio.png</code><span>Copy</span></button>
+        </div>
       </div>
       <noscript>Enable JavaScript to explore the interactive library.</noscript>
     </section>

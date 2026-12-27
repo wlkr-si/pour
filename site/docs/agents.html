@@ -59,6 +59,10 @@ pour save poster.png --board studio --dry-run --json</code></pre>
       <h2 id="history">Read recent activity</h2>
       <p>In v0.8, <code>pour history</code> and the MCP tool <code>library_history</code> return local changes newest first. Filter by <code>board</code> or <code>action</code>. The default <code>limit</code> is 50 events, with a maximum of 500.</p>
       <pre id="recent-saves"><code>pour history --board studio --action save --limit 10 --json</code></pre>
+      <h3 id="trash">Inspect trash before a restore</h3>
+      <p>Call <code>list_trash</code> or run <code>pour trash list [--board SLUG]</code>. The optional <code>board</code> filters both <code>boards</code> and <code>items</code>. Each list starts with the most recent deletion.</p>
+      <pre id="read-trash"><code>pour trash list --board studio --json</code></pre>
+      <p>Check <code>restorable</code> and <code>conflict</code> before attempting a restore. If the containing board was deleted, <a href="/docs/#trash">restore the board</a> and inspect the item again. Listing trash is read-only.</p>
       <h2 id="ranked-search">Find references</h2>
       <p>Use <code>search_saves</code> over MCP for ranked fuzzy matches. All query words must match somewhere on a save. Titles and tags carry more weight than notes and source URLs. Use <code>orientation</code>, <code>kind</code>, <code>camera</code> and <code>limit</code> to narrow the result.</p>
       <pre id="ranked-photos"><code>pour search "morning light" --orientation landscape --kind save --camera Leica --limit 8 --json
@@ -148,6 +152,11 @@ pour palette studio --count 8 --out card.png --theme dark --json</code></pre>
 pour stats --out taste.png --json</code></pre>
       <p>With <code>--out</code>, check <code>file</code>, <code>width</code> and <code>height</code> in the response. Rune’s Taste studio opens with <code>cmd-taste</code> in the command menu and shows the whole library.</p>
       <p>To reproduce the public card, run <code>pour stats --public --json</code> or set <code>public</code> to <code>true</code> in <code>library_stats</code>. Add <code>--board studio</code> to limit the result to one public board. Both public views exclude private and unlisted boards, local snapshots and storage totals.</p>
+      <h3 id="portfolio">Preview a creator portfolio poster</h3>
+      <p>Call <code>export_portfolio_sheet</code> with <code>out</code> set to a PNG filename and <code>dry_run</code> set to <code>true</code>. The CLI equivalent is <code>pour portfolio --out portfolio.png [--theme dark|light]</code>. The default theme is <code>light</code>.</p>
+      <pre id="preview-portfolio"><code>pour portfolio --out portfolio.png --theme dark --dry-run --json</code></pre>
+      <p>Review the ordered <code>boards</code> array. To override the pins, pass up to six non-empty regular board slugs as a comma-separated <code>boards</code> string. Private boards can appear. The <code>total_boards</code>, <code>saves</code> and <code>palette</code> fields describe the whole library even when you select boards.</p>
+      <p>Remove <code>--dry-run</code> to write the 2400-pixel-wide poster. Check <code>file</code>, <code>width</code> and <code>height</code>. Choose a new filename or use <code>--replace</code> to overwrite an existing file.</p>
       <h3 id="related">Choose boards to compare</h3>
       <p>Use <code>related_boards</code> to rank boards by palette, tags and visual similarity. Read <code>score</code>, <code>shared_tags</code> and <code>palette_distance</code> before choosing a pair for <a href="#diff">a detailed comparison</a>. Include cached follows only when you want them in the results.</p>
       <pre id="rank-boards"><code>pour related studio --include-following --limit 4 --json</code></pre>
@@ -175,10 +184,11 @@ pour pack --all --out library-kit</code></pre>
       <p>Over MCP, give <code>compile_design_md</code> one slug or a comma-separated list in <code>board</code>, or set <code>all</code> to <code>true</code>. Use <code>dry_run</code> to preview. Combined packs stay local. Review source URLs and notes before sharing.</p>
       <p>For a single board, <code>--publish</code> also copies the brief to the board as <code>design.md</code>. Only public boards serve it.</p>
       <h2 id="recipes">Run a confined Psychoscript recipe</h2>
-      <p>Pour v0.7 ships ten <a href="https://github.com/wlkr-si/pour/tree/main/recipes">Psychoscript recipes</a>. Pass the board slug and a script path. These examples use the command-line installer. From a source checkout, set <code>recipes=./recipes</code> instead.</p>
+      <p>Pour v1.4 bundles 14 confined <a href="https://github.com/wlkr-si/pour/tree/main/recipes">Psychoscript recipes</a>. Pass the board slug and a script path. These examples use the command-line installer. From a source checkout, set <code>recipes=./recipes</code> instead.</p>
       <pre id="run-recipe"><code>recipes=~/.local/pour/current/recipes
 pour recipe studio "$recipes/contrast-audit.js" --json
-pour recipe studio "$recipes/css.js" --out studio.css</code></pre>
+pour recipe studio "$recipes/svg-palette.js" --out palette.svg
+pour recipe studio "$recipes/css-theme.js" --out studio.css</code></pre>
       <dl>
         <dt><code>css.js</code></dt><dd>CSS custom properties for the board palette.</dd>
         <dt><code>tailwind.js</code></dt><dd>Tailwind v4 <code>@theme</code> declarations.</dd>
@@ -190,6 +200,10 @@ pour recipe studio "$recipes/css.js" --out studio.css</code></pre>
         <dt><code>screens.js</code></dt><dd>A JSON list of saves used as flow screens.</dd>
         <dt><code>contrast-audit.js</code></dt><dd>Every distinct swatch pair, its contrast ratio and its WCAG rating as JSON. Ratios below 3:1 receive <code>Fail</code>.</dd>
         <dt><code>flow-audit.js</code></dt><dd>A Markdown review of each multi-screen flow, with the app name and steps in order.</dd>
+        <dt><code>svg-palette.js</code></dt><dd>A standalone SVG with the board title, palette and text contrast ratings.</dd>
+        <dt><code>design-brief.js</code></dt><dd>A Markdown brief with typography, colors, flows, annotated references and quotes.</dd>
+        <dt><code>css-theme.js</code></dt><dd>Light and dark CSS custom properties with a board accent, contrasting text and numbered swatches.</dd>
+        <dt><code>taste-report.js</code></dt><dd>A Markdown summary of saves, flows, sections, tags, sources, orientations and palette balance.</dd>
       </dl>
       <p>To <a href="https://github.com/wlkr-si/pour/blob/main/docs/recipes.md">write a recipe</a>, define <code>function recipe(board, tokens)</code> and return text or a JSON value. Psychoscript has no host functions, filesystem access, network, clock or randomness. Pour reads the script and writes the output. Without <code>--out</code>, read <code>result</code> in the JSON response. Use <code>--dry-run</code> to preview a file and <code>--replace</code> to overwrite different contents.</p>
       <h2 id="ingest">Capture references from a script</h2>
@@ -209,6 +223,7 @@ pour recipe studio "$recipes/css.js" --out studio.css</code></pre>
 pour window press tab-flows
 pour window tree --json</code></pre>
       <h2 id="mcp">Connect over MCP</h2>
+      <p>Pour v1.4 exposes 54 MCP tools, including <a href="#trash"><code>list_trash</code></a> and <a href="#portfolio"><code>export_portfolio_sheet</code></a>. Use <code>tools/list</code> to inspect the names and input schemas in your installed version.</p>
       <p>The client starts <code>pour mcp</code> over standard input and output. It needs access to the Pour executable and your library. Use a separate <code>POUR_HOME</code> if you want to share only a subset of references.</p>
       <h3>Codex</h3>
       <pre id="codex"><code>codex mcp add pour -- pour mcp</code></pre>

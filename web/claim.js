@@ -229,7 +229,7 @@ async function showProfile() {
         $("profile-boards").hidden = false
       }
     }
-    actions.append(action("Copy profile link", share, "", "share-profile"))
+    actions.append(action("Copy profile link", share, "", "share-profile"), portfolioAction())
     if (node) showTasteCard(data, node.origin)
   } catch (error) {
     $("bio").textContent = error.message
