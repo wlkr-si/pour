@@ -2,6 +2,7 @@ namespace pour.engine
 
 priv struct Incoming {
     file: str = ""
+    expected_hash: str = ""
     name: str = ""
     author: str = ""
     tags: Vec<str> = []
@@ -222,15 +223,38 @@ priv fn quote_row(lines: Vec<str>, section: str, byline: str, mut rows: Vec<Inco
     if !text.is_empty() { add_source(mut rows,Incoming { name:text.clone(),note:text,section:section.clone(),author })? }
 }
 
+priv fn markdown_image(dir: str, name: str, move row: Incoming) -> Incoming needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if name.starts_with("../assets/") && (std.path.file_name(dir) ?? "") == "boards" {
+        let parts = name.split("/")
+        if parts.len() != 3 { fail refused("Expected a vault image filename") }
+        let file = parts[2].split(".")
+        if file.len() != 2 || !["png","jpg","webp","gif","svg"].any({ ext => ext == file[1] }) { fail refused("Expected a vault image") }
+        check_hash(file[0])?
+        let base = backup_parent(dir)
+        if !present("$base/index.md",false)? { fail refused("Missing vault index") }
+        row.file = local_asset(base,"assets/${parts[2]}")?
+        row.expected_hash = file[0].clone()
+    } else { row.file = local_asset(dir,name)? }
+    if row.name.is_empty() { row.name = std.path.file_name(row.file) ?? "Image" }
+    row
+}
+
 priv fn markdown(raw: str, dir: str, mut rows: Vec<Incoming>) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     let section: str = ""
     let quote: Vec<str> = []
     let gap = false
+    let vault = raw.starts_with("---\ntitle: ") && raw.contains("\n---\n\n# ")
+    let frontmatter = vault
     for part in std.text.lines_views(raw) {
         let line = part.trim()
+        if frontmatter {
+            if part.starts_with("# ") { frontmatter = false }
+            continue
+        }
         if line.is_empty() { gap = true; continue }
         let quoted = line.starts_with(">")
         let body = if quoted { line[1..line.len()].trim() } else { line.clone() }
+        if vault && quoted { body = xml.decode(body) }
         if !quote.is_empty() {
             let author = attribution(body)
             if !quoted || gap || !author.is_empty() {
@@ -243,6 +267,7 @@ priv fn markdown(raw: str, dir: str, mut rows: Vec<Incoming>) needs { std.sys.Fs
         if quoted { quote.push(body); continue }
         if line.starts_with("## ") {
             section = line[3..line.len()].trim()
+            if vault { section = xml.decode(section) }
             if section.len() > 4096 { fail refused("Section title too long") }
             continue
         }
@@ -260,11 +285,10 @@ priv fn markdown(raw: str, dir: str, mut rows: Vec<Incoming>) needs { std.sys.Fs
             }
             if depth != 0 { fail refused("Unclosed Markdown image path") }
             let alt = line[start+2..end].trim()
+            if vault { alt = xml.decode(alt) }
             let name = line[end+2..close].trim()
             if name.starts_with("<") && name.ends_with(">") { name = name[1..name.len()-1].clone() }
-            let file = local_asset(dir,name)?
-            let title = if alt.is_empty() { std.path.file_name(file) ?? "Image" } else { alt }
-            add_source(mut rows,Incoming { file,name:title,section:section.clone() })?
+            add_source(mut rows,markdown_image(dir,name,Incoming { name:alt,section:section.clone() })?)?
             pos = close+1
         }
     }
@@ -315,6 +339,7 @@ priv fn import_board(root: str, a: Args) -> str needs { World } fails { Problem,
             bytes = std.slice.to_vec(art)
         } else {
             bytes = disk_bytes(row.file,PART_LIMIT)?
+            if !row.expected_hash.is_empty() && pour.digest(bytes) != row.expected_hash { fail refused("Damaged vault image") }
             if offline && image.probe(bytes,image.Caps { max_pixels:40_000_000 }).is_none() {
                 let prefix = std.text.from_utf8_slice(bytes[0..std.num.min(bytes.len(),1024u64)]) ?? ""
                 if !svg_prefix(prefix) {
@@ -486,4 +511,55 @@ priv fn import_feed(raw: str, dir: str, mut rows: Vec<Incoming>) needs { std.sys
             add_source(mut rows,row)?
         }
     }
+}
+
+@derive(std.Json)
+priv struct ListEntry { path: str, id: str, changed: bool }
+
+@derive(std.Json)
+priv struct ListError { path: str, code: str, message: str }
+
+priv fn save_list(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let file = a.get("from-list")
+    if a.words.len() != 1 || file.trim().is_empty() || a.yes || !a.steps.is_empty() || a.opts.keys_view().any({ k => k != "--from-list" && k != "--board" && k != "--tags" && k != "--section" }) {
+        fail usage("Use save --from-list FILE --board SLUG [--tags CSV] [--section NAME]")
+    }
+    let b = editable(root,a.get("board"))?
+    if !present(file,false)? { fail missing("No file list at $file") }
+    let raw = source_text(file,4_000_000) ?? { fail refused("Use a UTF-8 file list up to 4 MB") }
+    let paths: Vec<str> = []
+    for line in std.text.lines_views(raw) {
+        let path = line.trim()
+        if path.is_empty() { continue }
+        if paths.len() == 500 { fail refused("Supply at most 500 paths per batch") }
+        paths.push(path)
+    }
+    let saved: u64 = 0
+    let errors: Vec<ListError> = []
+    let items: Vec<ListEntry> = []
+    let opts = Args { dry:a.dry,opts:a.opts.clone() }
+    for path in paths {
+        let entry = try {
+            if http_url(path) || path.contains("\0") { fail usage("Choose a local file") }
+            let bytes = disk_bytes(path,PART_LIMIT)?
+            opts.words = ["save",path.clone()]
+            stage_item(root,mut b,opts,bytes,.None)?
+        } catch {
+            Problem { code,message,.. } => {
+                errors.push(ListError { path:path.clone(),code,message })
+                continue
+            },
+            std.sys.IoError { .. } => {
+                errors.push(ListError { path:path.clone(),code:"failed",message:"Cannot read or save file" })
+                continue
+            },
+        }
+        if entry.changed { saved += 1 }
+        items.push(ListEntry { path:path.clone(),id:entry.item.id.clone(),changed:entry.changed })
+    }
+    if saved > 0 && !a.dry {
+        persist(root,b)?
+        activity(root,Activity { action:"save",board:b.slug.clone(),target:"$saved items",detail:"list" })
+    }
+    "{\"changed\":${saved > 0},\"dry_run\":${a.dry},\"saved\":$saved,\"unchanged\":${items.len()-saved},\"failed\":${errors.len()},\"errors\":${std.json.encode(errors)},\"items\":${std.json.encode(items)}}"
 }

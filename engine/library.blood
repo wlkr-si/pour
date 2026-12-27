@@ -244,6 +244,8 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
     if cmd == "doctor" { return doctor(root,a)? }
     if cmd == "snapshot" { return snapshot_command(root,a)? }
     if cmd == "profile" { return profile_command(root,a)? }
+    if cmd == "board" && a.word(1) == "edit" { return edit_board(root,a)? }
+    if cmd == "export" { return export_markdown(root,a)? }
     if std.sys.Fs.exists("$root/.dirty")? {
         if a.dry || read_only(a) {
             if read("$root/.dirty")?.starts_with("{") { fail refused("Interrupted move. Run pour reindex to finish it.") }
@@ -268,6 +270,7 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
         "board" => board_command(root, a)?,
         "annotate" => annotate(root,a)?,
         "styleguide" if a.word(1) == "sheet" => styleguide_sheet(root,a)?,
+        "save" if a.opts.contains("--from-list") => save_list(root,a)?,
         "save" | "note" | "styleguide" => save(root, a)?,
         "flow" => flow_command(root, a)?,
         "item" | "delete" | "restore" | "purge" => item_command(root, a)?,
@@ -288,7 +291,7 @@ priv fn read_only(a: Args) -> bool {
     let cmd = a.word(0)
     if cmd == "styleguide" { return a.word(1) == "sheet" }
     if cmd == "cluster" { return !a.opts.contains("--apply-sections") }
-    if cmd == "backup" || cmd == "harmony" || cmd == "related" || cmd == "stats" { return true }
+    if cmd == "export" || cmd == "backup" || cmd == "harmony" || cmd == "related" || cmd == "stats" { return true }
     if cmd == "tag" || cmd == "section" { return a.word(1) == "list" }
     if cmd == "snapshot" { return a.word(1) == "list" || a.word(1) == "diff" }
     if cmd == "flow" { return a.word(1) == "show" || a.word(1) == "sheet" }
@@ -314,10 +317,12 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
         return claim_command(root,a)?
     }
     if cmd == "discover" { return discover_command(root,a)? }
-    if cmd == "export" && a.opts.contains("--tokens") { return token_export(root,a)? }
-    if cmd == "export" { return export_site(root,a)? }
+    if cmd == "export" && !a.opts.contains("--markdown") {
+        if a.opts.contains("--tokens") { return token_export(root,a)? }
+        return export_site(root,a)?
+    }
     if cmd == "version" { return "{\"version\":\"${pour.VERSION}\"}" }
-    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status history profile snapshot create|list|diff|restore board create|list|show|cover|publish|delete|restore|purge save annotate import backup create|verify|restore bundle create|import merge watch clip-url crawl diff note styleguide FILE|sheet flow create|add-step|edit-step|move-step|show|sheet tag add|remove|list|rename section list|rename move dedupe doctor gc item delete|restore|purge search similar reindex serve export sheet palette harmony cluster related stats follow following sync verify-node repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
+    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status history profile snapshot create|list|diff|restore board create|edit|list|show|cover|publish|delete|restore|purge save [--from-list FILE] annotate import backup create|verify|restore bundle create|import merge watch clip-url crawl diff note styleguide FILE|sheet flow create|add-step|edit-step|move-step|show|sheet tag add|remove|list|rename section list|rename move dedupe doctor gc item delete|restore|purge search similar reindex serve export --static|--tokens|--markdown sheet palette harmony cluster related stats follow following sync verify-node repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
     if cmd == "status" || (a.dry && cmd == "init") { return dispatch(root, a)? }
     if cmd == "init" && !std.sys.Fs.exists(root)? {
         std.sys.Fs.make_dir_all(std.path.parent(root) ?? ".")?

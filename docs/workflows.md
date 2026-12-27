@@ -1,0 +1,201 @@
+# Pour workflows
+
+Run the examples from a Pour checkout with `pour` and `jq` on your `PATH`. Use the same shell for the examples so they can share a disposable library. The sample inputs live in the checkout and the outputs go into a temporary directory.
+
+```sh
+work=$(mktemp -d)
+export POUR_HOME="$work/library"
+pour init
+pour status --json
+```
+
+## 1. Migrate an existing library
+
+Choose a regular board for each source so you can review the results separately. The examples cover a folder of images, an Eagle `.library`, an Are.na channel JSON export, a Markdown moodboard, an Atom or RSS XML file and a Netscape bookmarks HTML export. Substitute your files for the samples and keep any bundled media beside its export at the original relative paths.
+
+```sh
+demo=examples/demo
+pour board create references --title "Visual references"
+pour board create eagle-library
+pour board create arena-channel
+pour board create moodboard
+pour board create feed-archive
+pour board create bookmarks
+
+pour import "$demo/assets/editorial-objects" --from folder --board references --dry-run --json
+pour import "$demo/migrations/sample.library" --from eagle --board eagle-library --dry-run --json
+pour import "$demo/migrations/arena-channel.json" --from arena --board arena-channel --dry-run --json
+pour import "$demo/migrations/moodboard.md" --from markdown --board moodboard --dry-run --json
+pour import "$demo/migrations/feed.xml" --from feed --board feed-archive --dry-run --json
+pour import "$demo/migrations/bookmarks.html" --from bookmarks --board bookmarks --dry-run --json
+```
+
+Review `imported` and `duplicates` in each preview. Folder and Eagle imports can populate sections and tags. The Are.na, Markdown and feed importers read local files and bundled media offline. Feed imports require a private or local board. Bookmarks become notes with source URLs and folder tags.
+
+```sh
+pour import "$demo/assets/editorial-objects" --from folder --board references --json
+pour import "$demo/migrations/sample.library" --from eagle --board eagle-library --json
+pour import "$demo/migrations/arena-channel.json" --from arena --board arena-channel --json
+pour import "$demo/migrations/moodboard.md" --from markdown --board moodboard --json
+pour import "$demo/migrations/feed.xml" --from feed --board feed-archive --json
+pour import "$demo/migrations/bookmarks.html" --from bookmarks --board bookmarks --json
+pour board list --json
+```
+
+Compare the board counts with the import receipts. Repeating an import keeps the metadata already stored for duplicates.
+
+## 2. Capture and polish a UI flow
+
+Use the [Clipper](clipper.md) for screens that require clicks or sign-in. Create a board in your library, then start the server in a second shell with `POUR_HOME` set to the same library path reported by `pour status --json` above.
+
+```sh
+pour board create ui-studies --title "UI studies"
+```
+
+```sh
+pour serve --port 4190
+```
+
+In the Clipper, select **UI studies**, open **Flow recorder**, and start a flow named **Signup walkthrough**. Capture each screen in order, add a screen name, caption and interaction, then choose **Finish flow**. Return to the first shell to capture public routes.
+
+For public routes, use headless capture with Node.js 22 or newer and Chrome or Chromium. Set `site` and the route list to your site's HTTPS origin and paths. This captures the routes in order at mobile viewport size and saves a combined style guide. Use a fresh slug for a changed crawl.
+
+```sh
+site=https://design.example.org
+pour crawl "$site" --board ui-studies --flow signup-mobile --routes /,/signup,/welcome --mobile --json
+
+first_step=$(pour flow show ui-studies signup-mobile --json | jq -er '.flow.steps[0].item_id')
+pour flow edit-step ui-studies signup-mobile --index 0 --item "$first_step" \
+  --screen-name "Start" --caption "The first screen introduces the service."
+pour flow sheet ui-studies signup-mobile --out "$work/signup-storyboard.png" --cols 3 --theme light --json
+```
+
+Flow indices start at zero. The item ID guards against editing a different step if the order changed. Open `signup-storyboard.png` and check the order, captions and crops on the 2400-pixel-wide poster. To render the Clipper recording, use its saved flow slug in the sheet command.
+
+## 3. Curate a growing library
+
+Use the `references` board from the migration. Search ranks matches across the query terms and tolerates misspellings. The example searches for **Clay Study** with a typo and uses the top result's ID for an annotation.
+
+```sh
+pour search 'clya study' --board references --kind save --limit 5 --json
+item_id=$(pour search 'clya study' --board references --kind save --limit 1 --json | jq -er '.results[0].item.id')
+pour snapshot create references before-curation --note "Before captions and color groups"
+pour annotate references "$item_id" "The warm clay sits against a neutral ground."
+pour cluster references --by color --groups 4 --apply-sections --dry-run --json
+```
+
+Check the proposed section names and counts. Apply the grouping to fill empty sections, then create a private smart board that stays current as the library changes. Review dedupe clusters before deciding which saves to keep.
+
+```sh
+pour cluster references --by color --groups 4 --apply-sections --json
+pour board create warm-studies --smart --kind save --mood warm --title "Warm studies"
+pour board show warm-studies --json
+pour dedupe --board references --threshold 6 --json
+pour snapshot diff references before-curation --json
+pour backup create --out "$work/studio.pourbackup" --json
+pour backup verify "$work/studio.pourbackup" --json
+```
+
+Use the snapshot diff to review changes on the board. Keep the verified backup somewhere private outside the library. It includes private boards and their referenced originals.
+
+## 4. Publish a node and claim `pour.sh/@handle`
+
+Use a separate library for material you intend to publish. Replace `origin` with the site's root HTTPS origin and `handle` with the name you want to claim. Review originals, captions and source URLs before publishing. Pins appear on your public profile when the pinned boards are public.
+
+```sh
+export POUR_HOME="$work/publisher"
+origin=https://gallery.example.org
+handle=gallery
+pour init --handle "$handle" --node-url "$origin"
+pour board create public-studies --title "Public studies"
+pour import examples/demo/assets/editorial-objects --from folder --board public-studies
+pour board show public-studies --json
+```
+
+```sh
+pour board publish public-studies --visibility public
+pour profile --display-name "Gallery" --bio "Studies in color and texture." --pin-boards public-studies
+```
+
+**Static GitHub Pages.** Export into a new or empty directory. `--strip-exif` removes camera fields and strips JPEG APP1 and APP13 metadata from the exported copies. `--with-sheets` includes `/taste.png` and the board posters. Use the [GitHub Pages workflow](../deploy/github-pages/pour-publish.yml) and the [self-hosting steps](self-hosting.md) to deploy at a domain root with `/.well-known/pour.json` intact.
+
+```sh
+pour export --static "$work/public" --strip-exif --with-sheets
+```
+
+**Live node.** Run the server with the publishing library selected and put it behind HTTPS at `origin` as described in [self-hosting](self-hosting.md). Share `/taste.png` as a summary of your public boards. For embeds, pass a full public board URL, such as `/b/public-studies/` on your origin, as the URL-encoded `url` parameter to `/oembed.json`. oEmbed requires a live node.
+
+```sh
+pour serve --port 4190
+```
+
+**Claim the handle.** With your node reachable, sign in to the registry. For the CLI, supply your valid Clerk session token through `POUR_SESSION` in the shell and keep it out of logs and source control. Store the returned ownership challenge in the publishing library.
+
+```sh
+export POUR_REGISTRY=https://pour.sh
+claim_token=$(pour claim "@$handle" --node-url "$origin" --json | jq -er '.claim_token')
+pour init --handle "$handle" --node-url "$origin" --claim-token "$claim_token"
+```
+
+Make the updated `/.well-known/pour.json` available at your origin before verifying. For GitHub Pages, re-export into a fresh directory and redeploy from the updated publishing library. For a live server, update the library it serves through your deployment setup. The ownership challenge is published in the manifest. The Clerk session token is private.
+
+```sh
+pour verify "@$handle" --node-url "$origin" --json
+POUR_HOME="$work/viewer" pour init
+POUR_HOME="$work/viewer" pour follow "@$handle" --mirror --json
+POUR_HOME="$work/viewer" pour following --status --json
+```
+
+Open `https://pour.sh/@gallery` with your claimed handle in place of `gallery`. Follow from the separate viewer library to confirm the public boards resolve. Mirroring keeps verified originals available offline as well as board records and previews. A direct follow by the site's HTTPS origin also works before you claim a handle.
+
+## 5. Generate design tokens and posters
+
+Use a board with image references and a saved style guide. This example compares `design-system` with `references` from the migration. The `jq` step turns the demo tokens into the string arrays Pour accepts. Use the palette card and the harmony's contrast ratios and nearest saved colors to choose colors to try.
+
+```sh
+export POUR_HOME="$work/library"
+pour board create design-system --title "Design system"
+pour import examples/demo/assets/mono-design-system --from folder --board design-system
+jq '{colors: [.colors[]], fonts: [.fonts[]],
+     type_scale: [.type_scale | to_entries[] | "\(.key): \(.value.size)px/\(.value.line_height)px, \(.value.weight), \(.value.family)"],
+     radii: [.radii | to_entries[] | "\(.key): \(.value)px"],
+     spacing: [.spacing | to_entries[] | "\(.key): \(.value)px"]}' \
+  examples/demo/styleguides/mono.json > "$work/mono-styleguide.json"
+pour styleguide "$work/mono-styleguide.json" --board design-system
+pour palette design-system --count 6 --out "$work/palette.png" --json
+pour harmony design-system --scheme analogous --board design-system --json
+pour styleguide sheet design-system --out "$work/specimens.png" --theme light --json
+pour diff references design-system --out "$work/comparison.png" --theme light --json
+```
+
+Open the specimen sheet to check the captured type and styles. Use the comparison poster to review palette, typography and image changes side by side.
+
+Run the shipped [Figma tokens recipe](../recipes/figma-tokens.js) to write Tokens Studio JSON. Pour runs [recipes](recipes.md) in confined Psychoscript with access to board data and tokens. The script returns a value and Pour writes the file. Filesystem and network access are unavailable to the script itself.
+
+```sh
+pour recipe design-system recipes/figma-tokens.js --out "$work/figma-tokens.json" --json
+```
+
+## 6. Connect Pour to a coding agent
+
+Point the agent's stdio MCP configuration at the absolute path to the `pour` executable with `mcp` as its only argument. Set `POUR_HOME` in that server entry to the absolute path of the library the agent should use. Start with a disposable library. The server can read private boards and perform writes.
+
+From the shell, you can check the connection with an initialization request and a `status` tool call. The second response contains `structuredContent` with the library's state. In the agent, likewise ask for `status` before asking it to search or change anything.
+
+```sh
+export POUR_HOME="$work/library"
+pour mcp <<'JSON'
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"pour-workflow","version":"1"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"status","arguments":{}}}
+JSON
+```
+
+For an agent that works from files, export all non-empty regular boards into a design pack and save the installed CLI's agent guide alongside it.
+
+```sh
+pour pack --all --out "$work/design-pack" --json
+pour skill > "$work/pour-skill.md"
+```
+
+Give the agent the guide, `DESIGN.md` for the brief, `tokens.json` for implementation values and `references.json` for source material. Review the files before sharing them because a pack can include private references. See the [CLI and MCP reference](cli.md) for tool arguments and response fields.

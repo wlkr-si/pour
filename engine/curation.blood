@@ -117,6 +117,10 @@ priv fn recover_move(root: str) needs { std.sys.Fs } fails { Problem, std.sys.Io
     if !present("$root/.dirty",false)? { return }
     let raw = read("$root/.dirty")?
     if !raw.starts_with("{") { return }
+    if (try std.json.decode<PendingRename>(raw)) is .Ok(edit) {
+        rollback_rename(root,edit)?
+        return
+    }
     let plan = std.json.decode<PendingMove>(raw) ?? { fail refused("Damaged move record. Inspect .dirty before continuing.") }
     let src = editable(root,plan.source)?
     let dst = editable(root,plan.target)?
@@ -309,4 +313,179 @@ priv fn taxonomy(root: str, a: Args) -> str needs { std.sys.Fs, std.sys.Random, 
         for b in updates { activity(root,Activity { action:field.clone(),board:b.slug.clone(),target:"",detail:"rename" }) }
     }
     "{\"changed\":${count > 0},\"dry_run\":${a.dry},\"boards_updated\":${updates.len()},\"items_updated\":$count}"
+}
+
+priv fn retarget_flows(mut flows: Vec<pour.Flow>, slug: str) {
+    for flow in mut flows { flow.id = "$slug-${flow.slug}" }
+}
+
+priv fn retarget_snapshots(dir: str, old: str, slug: str, dry: bool) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    for path in snapshot_paths(dir)? {
+        let s = load_snapshot(path,old)?
+        s.board.slug = slug.clone()
+        retarget_flows(mut s.board.flows,slug)
+        s.sha256 = fingerprint(s.board)
+        let raw = std.json.encode(s)
+        if raw.len() > PART_LIMIT { fail refused("Renamed snapshot exceeds 128 MB") }
+        if !dry { std.sys.Fs.write_durable(path,raw,.Ordered)? }
+    }
+}
+
+priv fn retarget_trash(dir: str, slug: str, dry: bool) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    for entry in std.sys.Fs.list(dir)? {
+        if !entry.name.ends_with(".json") { continue }
+        let path = "$dir/${entry.name}"
+        let removed = std.json.decode<Removed>(source_text(path,PART_LIMIT)?) ?? { fail refused("Damaged item trash") }
+        if entry.name != "${removed.item.id}.json" { fail refused("Mismatched item trash") }
+        retarget_flows(mut removed.flows,slug)
+        retarget_flows(mut removed.after,slug)
+        let raw = std.json.encode(removed)
+        if raw.len() > PART_LIMIT { fail refused("Renamed trash record exceeds 128 MB") }
+        if !dry { std.sys.Fs.write_durable(path,raw,.Ordered)? }
+    }
+}
+
+@derive(std.Json)
+priv struct RenameSwap { path: str, before: u64, after: u64 }
+
+@derive(std.Json)
+priv struct PendingRename { edit_id: str, swaps: Vec<RenameSwap> = [] }
+
+priv fn rollback_rename(root: str, plan: PendingRename) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    check_hash(plan.edit_id)?
+    let stage = "$root/.rename-${plan.edit_id}"
+    require_dir(stage)?
+    for swap in plan.swaps {
+        let name = swap.path.clone()
+        if name == "trash/items" {
+            require_dir("$root/trash")?
+            require_dir("$stage/trash")?
+        } else if name != "boards" && name != "pour.json" { fail refused("Invalid board rename record") }
+        let live = std.sys.Fs.lstat("$root/$name")?.inode
+        let copy = std.sys.Fs.lstat("$stage/$name")?.inode
+        if live == swap.before && copy == swap.after { continue }
+        if live != swap.after || copy != swap.before { fail refused("Files changed during board rename. Inspect .dirty and $stage.") }
+        std.sys.Fs.exchange("$stage/$name","$root/$name")?
+        std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(backup_parent("$root/$name")))?
+    }
+    std.sys.Fs.write_durable("$root/.dirty","rebuild",.Ordered)?
+    std.sys.Fs.remove_tree(stage)?
+}
+
+priv fn install_rename(root: str, plan: PendingRename, old: str, b: pour.Board) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let stage = "$root/.rename-${plan.edit_id}"
+    errdefer { rollback_rename(root,plan) ?? () }
+    for swap in plan.swaps {
+        let path = swap.path.clone()
+        std.sys.Fs.exchange("$stage/$path","$root/$path")?
+        std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(backup_parent("$root/$path")))?
+    }
+    let path = "$root/index.sqlite"
+    if present(path,false)? {
+        let empty = pour.Board { slug:old.clone(),title:"" }
+        index_data(path,[empty,b.clone()],true) ?? { fail failed("Could not index the board rename. Run pour reindex.") }
+    } else {
+        index_data(path,boards(root)?,false) ?? { fail failed("Could not rebuild the board index. Run pour reindex.") }
+    }
+    std.sys.Fs.remove("$root/.dirty")?
+    std.sys.Fs.remove_tree(stage) ?? ()
+}
+
+priv fn check_rename(root: str, slug: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    require_dir("$root/trash")?
+    let _ = present("$root/trash/items",true)?
+    if present("$root/boards/$slug",true)? || present("$root/trash/board-$slug",true)? || present("$root/trash/items/$slug",true)? {
+        fail refused("Choose a slug unused by boards and trash")
+    }
+}
+
+priv fn rename_board(root: str, old: str, b: pour.Board, dry: bool) needs { World } fails { Problem, std.sys.IoError } {
+    let slug = b.slug.clone()
+    check_rename(root,slug)?
+    let _ = present("$root/index.sqlite",false)?
+    if !present("$root/pour.json",false)? { fail missing("Missing library profile") }
+    let m = config(root)?
+    let pinned = m.pinned_boards.contains(old)
+    let trash = present("$root/trash/items/$old",true)?
+    if dry {
+        retarget_snapshots("$root/boards/$old/snapshots",old,slug,true)?
+        if trash { retarget_trash("$root/trash/items/$old",slug,true)? }
+        return
+    }
+    let plan = PendingRename { edit_id:random_id()? }
+    let stage = "$root/.rename-${plan.edit_id}"
+    std.sys.Fs.create_dir_mode(stage,448)?
+    errdefer {
+        if !(std.sys.Fs.exists("$root/.dirty") ?? true) { std.sys.Fs.remove_tree(stage) ?? () }
+    }
+    let paths: Vec<str> = ["boards"]
+    if trash {
+        std.sys.Fs.create_dir_mode("$stage/trash",448)?
+        paths.push("trash/items")
+    }
+    if pinned { paths.push("pour.json") }
+    for name in paths {
+        let src = "$root/$name"
+        let dest = "$stage/$name"
+        let before = std.sys.Fs.lstat(src)?
+        if name == "pour.json" {
+            let pins: Vec<str> = []
+            for pin in m.pinned_boards {
+                let value = if pin == old { slug.clone() } else { pin.clone() }
+                if !pins.contains(value) { pins.push(value) }
+            }
+            m.pinned_boards = pins
+            m.updated_at = now()
+            std.sys.Fs.write_durable(dest,std.json.encode(m),.Ordered)?
+        } else {
+            std.sys.Fs.create_dir_mode(dest,before.mode.to_u32() & 511)?
+            stage_boards(src,dest,0)?
+            std.sys.Fs.rename("$dest/$old","$dest/$slug")?
+            if name == "boards" {
+                write_board_files("$dest/$slug",b)?
+                retarget_snapshots("$dest/$slug/snapshots",old,slug,false)?
+            } else { retarget_trash("$dest/$slug",slug,false)? }
+            std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(dest))?
+        }
+        plan.swaps.push(RenameSwap { path:name.clone(),before:before.inode,after:std.sys.Fs.lstat(dest)?.inode })
+    }
+    check_rename(root,slug)?
+    std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(stage))?
+    std.sys.Fs.write_durable("$root/.dirty",std.json.encode(plan),.Ordered)?
+    install_rename(root,plan,old,b)?
+}
+
+priv fn edit_board(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let keys: Vec<str> = ["--title","--description","--tags","--rename"]
+    if a.words.len() != 3 || a.opts.is_empty() || a.yes || !a.steps.is_empty() || a.opts.keys_view().any({ k => !keys.contains(k) }) {
+        fail usage("Use board edit SLUG with --title, --description, --tags or --rename")
+    }
+    for key in keys {
+        let value = a.opts.lookup(key) ?? { continue }
+        if value.trim().starts_with("--") || (key == "--title" && value.trim().is_empty()) { fail usage("Invalid value for $key") }
+    }
+    let old = valid(a.word(2))?
+    let slug = valid(a.opt("rename",old))?
+    let dir = "$root/boards/$old"
+    if present("$root/.dirty",false)? { fail refused("Run pour reindex before editing boards") }
+    require_dir("$root/boards")?
+    if !present(dir,true)? || !present("$dir/board.json",false)? { fail missing("Unknown board $old") }
+    let b = read_manifest(dir,old)?
+    let title = a.opt("title",b.title)
+    let description = a.opt("description",b.description)
+    let tags = if a.opts.contains("--tags") { a.tags() } else { b.tags.clone() }
+    let changed = old != slug || title != b.title || description != b.description || tags != b.tags
+    b.title = title
+    b.description = description
+    b.tags = tags
+    b.slug = slug.clone()
+    retarget_flows(mut b.flows,slug)
+    let raw = std.json.encode(b)
+    if raw.len() > PART_LIMIT { fail refused("Board exceeds 128 MB") }
+    if old != slug { rename_board(root,old,b,a.dry)? }
+    else if changed && !a.dry { std.sys.Fs.write_durable("$dir/board.json",raw,.Ordered)? }
+    if changed && !a.dry {
+        activity(root,Activity { action:"board",board:slug.clone(),target:old.clone(),detail:if old == slug { "edit" } else { "rename" } })
+    }
+    reply(changed,a.dry,"board",raw)
 }

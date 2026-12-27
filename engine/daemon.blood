@@ -51,6 +51,10 @@ priv fn answer(root: str, body: str) -> str needs { World } fails { Problem, std
         a.words[0] = if alias.contains("tag") { "tag" } else { "section" }
         a.words.insert(1,if alias.starts_with("list") { "list" } else { "rename" }) ?? { fail usage("Invalid taxonomy command") }
     }
+    if alias == "edit_board" {
+        a.words[0] = "board"
+        a.words.insert(1,"edit") ?? { fail usage("Use board edit SLUG") }
+    }
     if a.word(0) == "move_item" { a.words[0] = "move" }
     if a.word(0) == "bundle" && a.word(1) != "create" { fail usage("Only bundle create is available over the socket") }
     if a.word(0) == "export" && !a.opts.contains("--tokens") { fail usage("Only token exports are available over the socket") }

@@ -1,0 +1,146 @@
+namespace pour.engine
+
+priv fn md_text(raw: str) -> str {
+    raw.replace("\r"," ").replace("\n"," ").replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\\","&#92;").replace("[","&#91;").replace("]","&#93;").replace("|","&#124;").replace("`","&#96;").trim()
+}
+
+priv fn md_tokens(mut text: str, name: str, values: Vec<str>) {
+    if !values.is_empty() { text.push("- **$name** · ${md_text(std.text.join(values,", "))}\n") }
+}
+
+priv fn md_item(mut text: str, it: pour.Item) fails { Problem } {
+    let title = md_text(it.title)
+    if it.kind == "note" {
+        for line in std.text.lines_views(it.note) { text.push("> ${md_text(line)}\n") }
+        if !it.author.is_empty() { text.push("> — ${md_text(it.author)}\n") }
+    } else if it.styleguide is .Some(style) {
+        text.push("### $title\n\n")
+        md_tokens(mut text,"Colors",style.colors)
+        md_tokens(mut text,"Fonts",style.fonts)
+        md_tokens(mut text,"Type scale",style.type_scale)
+        md_tokens(mut text,"Radii",style.radii)
+        md_tokens(mut text,"Spacing",style.spacing)
+        md_tokens(mut text,"Shadows",style.shadows)
+    } else {
+        if it.mime.starts_with("image/") { text.push("!") }
+        text.push("[$title](../assets/${it.hash}.${extension(it.mime)?})\n")
+    }
+    if !it.caption.is_empty() { text.push("\n**Design rationale** · ${md_text(it.caption)}\n") }
+    text.push("\n")
+}
+
+priv fn md_flows(mut text: str, b: pour.Board) fails { Problem } {
+    if b.flows.is_empty() { return }
+    let images: Map<str,u64> = Map.new()
+    for i in 0..b.items.len() { images.insert(b.items[i].id.clone(),i) }
+    text.push("## Flows\n\n")
+    for f in b.flows {
+        text.push("### ${md_text(f.title)}")
+        if !f.app_name.is_empty() { text.push(" · ${md_text(f.app_name)}") }
+        text.push("\n\n| Step | Screen | Caption | Interaction |\n| --- | --- | --- | --- |\n")
+        for i in 0..f.steps.len() {
+            let step = f.steps[i]
+            let index = images.lookup(step.item_id) ?? { fail refused("Missing flow image") }
+            let it = b.items[index]
+            let name = if step.screen_name.is_empty() { md_text(it.title) } else { md_text(step.screen_name) }
+            let link = "[$name](../assets/${it.hash}.${extension(it.mime)?})"
+            text.push("| ${i+1} | $link | ${md_text(step.caption)} | ${md_text(step.interaction)} |\n")
+        }
+        text.push("\n")
+    }
+}
+
+priv struct MdSection { name: str, indices: Vec<u64> = [] }
+
+priv fn md_board(b: pour.Board) -> str needs { std.sys.Random } fails { Problem, std.sys.IoError } {
+    let palette = [c.hex.clone() for c in pour.unified_palette(b.items,5)]
+    let text = "---\ntitle: ${std.json.encode(b.title)}\nslug: ${std.json.encode(b.slug)}\nvisibility: ${std.json.encode(b.visibility)}\ntags: ${std.json.encode(b.tags)}\npalette: ${std.json.encode(palette)}\n---\n\n# ${md_text(b.title)}\n\n"
+    if !b.description.trim().is_empty() { text.push("${md_text(b.description)}\n\n") }
+    let sections: Vec<MdSection> = [MdSection { name:"" }]
+    let ids = std.SecureMap.new<str,u64>()?
+    ids.insert("",0)
+    for i in 0..b.items.len() {
+        let name = b.items[i].section.clone()
+        let id = ids.get_cloned(name) ?? {
+            let n = sections.len()
+            sections.push(MdSection { name:name.clone() })
+            ids.insert(name,n)
+            n
+        }
+        sections[id].indices.push(i)
+    }
+    for section in sections {
+        if !section.name.is_empty() { text.push("## ${md_text(section.name)}\n\n") }
+        for i in section.indices { md_item(mut text,b.items[i])? }
+    }
+    md_flows(mut text,b)?
+    text
+}
+
+priv fn vault_path(dir: str, dry: bool) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let name = std.path.file_name(dir) ?? ""
+    if name.is_empty() || name == "." || name == ".." || dir.contains("\0") || dir.starts_with("--") { fail usage("Choose a vault directory") }
+    let parent = backup_parent(dir)
+    if !dry { std.sys.Fs.make_dir_all(parent)? }
+    let dest = if dry && !std.sys.Fs.exists(parent)? { dir.clone() } else { std.path.join(std.sys.Fs.resolve(parent)?,name) }
+    if present(dest,true)? && !std.sys.Fs.list(dest)?.is_empty() { fail refused("Choose a new or empty vault directory") }
+    dest
+}
+
+priv fn vault_files(root: str, stage: str, list: Vec<pour.Board>) -> u64 needs { std.sys.Fs, std.sys.Random } fails { Problem, std.sys.IoError } {
+    let dry = stage.is_empty()
+    if !dry {
+        std.sys.Fs.create_dir_mode("$stage/boards",448)?
+        std.sys.Fs.create_dir_mode("$stage/assets",448)?
+    }
+    let index: str = "# Pour\n\n"
+    let assets: Map<str,str> = Map.new()
+    for b in list {
+        index.push("- [${md_text(b.title)}](boards/${b.slug}.md) — ${b.items.len()} saves\n")
+        let text = md_board(b)?
+        if !dry { put("$stage/boards/${b.slug}.md",text)? }
+        for it in b.items {
+            if it.kind != "save" { continue }
+            if assets.get_view(it.hash) is .Some(mime) {
+                if mime != it.mime { fail refused("Conflicting media types for ${it.hash}") }
+                continue
+            }
+            require_dir("$root/blobs")?
+            require_dir("$root/blobs/${it.hash[0..2]}")?
+            let bytes = original_bytes(blob(root,it)?,it.hash)
+            if bytes.is_empty() { fail refused("Missing or damaged original ${it.hash}") }
+            if !dry {
+                let path = "$stage/assets/${it.hash}.${extension(it.mime)?}"
+                put_bytes(path,bytes)?
+                if original_bytes(path,it.hash).is_empty() { fail failed("SHA-256 mismatch copying ${it.hash}") }
+            }
+            assets.insert(it.hash.clone(),it.mime.clone())
+        }
+    }
+    if !dry { put("$stage/index.md",index)? }
+    assets.len()
+}
+
+priv fn export_markdown(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    if a.words.len() != 1 || a.yes || !a.steps.is_empty() || a.opts.keys_view().any({ k => k != "--board" && k != "--markdown" }) {
+        fail usage("Use export --markdown DIRECTORY [--board SLUG]")
+    }
+    if present("$root/.dirty",false)? { fail refused("Run pour reindex before exporting") }
+    let dir = a.get("markdown")
+    while dir.ends_with("/") { dir = dir[0..dir.len()-1].clone() }
+    let list = taxonomy_boards(root,a)?
+    if list.is_empty() && a.opts.contains("--board") { fail refused("Choose a regular board to export") }
+    let dest = vault_path(dir,a.dry)?
+    let count = if a.dry { vault_files(root,"",list)? } else {
+        let base = backup_parent(dest)
+        let stage = "$base/.pour-vault-${random_id()?}"
+        std.sys.Fs.create_dir_mode(stage,448)?
+        errdefer { std.sys.Fs.remove_tree(stage) ?? () }
+        let copied = vault_files(root,stage,list)?
+        let _ = vault_path(dest,true)?
+        std.sys.Fs.rename(stage,dest)?
+        copied
+    }
+    let slugs = [b.slug.clone() for b in list]
+    "{\"changed\":true,\"dry_run\":${a.dry},\"directory\":${std.json.encode(dir)},\"boards\":${std.json.encode(slugs)},\"assets\":$count}"
+}

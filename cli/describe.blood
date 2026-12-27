@@ -27,12 +27,14 @@ priv fn describe() -> str {
         command("snapshot restore","BOARD NAME","",true),
         command("board list","","",false),
         command("board create","SLUG","[--smart] [--query TEXT] [--orientation portrait|landscape|square] [--camera TEXT] [--min-width N] [--section NAME] [--color HEX] [--mood warm|cool|dark|light|vivid|muted] [--tag TAG] [--kind save|note|flow|styleguide] [--title TEXT] [--description TEXT] [--visibility private|unlisted|public] [--tags CSV]",true),
+        command("board edit","SLUG","[--title TEXT] [--description TEXT] [--tags CSV] [--rename NEW-SLUG]",true),
         command("board show","SLUG","",false),
         command("board cover","SLUG ITEM_ID","",true),
         command("board publish","SLUG","[--visibility private|unlisted|public]",true),
         command("board delete","SLUG","",true),
         command("board restore","SLUG","",true),
         command("board purge","SLUG","--yes",true),
+        command("save","","--from-list FILE --board SLUG [--tags CSV] [--section NAME]",true),
         command("save","FILE_OR_URL","--board SLUG [--caption TEXT] [--title TEXT] [--tags CSV] [--source-url URL] [--kind styleguide] [--section NAME]",true),
         command("annotate","BOARD ITEM_ID","[TEXT | --clear]",true),
         command("watch","DIR","--board SLUG [--tags CSV] [--section NAME] [--once] [--timeout SEC]",true),
@@ -69,6 +71,7 @@ priv fn describe() -> str {
         command("bundle import","FILE.pourpack","[--into SLUG]",true),
         command("merge","DIRECTORY","[--board SLUG]",true),
         command("import","PATH","--from folder|eagle|bookmarks|arena|markdown|feed --board SLUG",true),
+        command("export","","--markdown DIRECTORY [--board SLUG]",true),
         command("export","","--static DIRECTORY [--strip-exif] [--with-sheets]",true),
         command("sheet","BOARD","--out FILE.png [--theme dark|light] [--cols 3|4|5] [--palette] [--replace]",true),
         command("export","","--tokens css|tailwind|dtcg|swiftui|rune BOARD [--out FILE] [--replace]",true),
@@ -117,5 +120,5 @@ priv fn describe() -> str {
     let errors = """
 {"failed":1,"usage":2,"not-found":3,"refused":4,"busy":4,"rate-limited":4,"not-running":5}
 """
-    "{\"name\":\"pour\",\"version\":\"${pour.VERSION}\",\"commands\":${std.json.encode(list)},\"pages\":[\"wall\",\"pinboard\",\"flows\",\"discover\"],\"socket_aliases\":{\"tag_items\":\"tag\",\"list_tags\":\"tag list\",\"rename_tag\":\"tag rename\",\"list_sections\":\"section list\",\"rename_section\":\"section rename\",\"move_item\":\"move\"},\"request\":{\"args\":[\"board\",\"show\",\"SLUG\"]},\"error\":{\"code\":\"string\",\"message\":\"string\",\"changed\":false},\"error_codes\":${errors.trim()},\"exit_codes\":{\"0\":\"ok\",\"1\":\"failed\",\"2\":\"usage\",\"3\":\"not-found\",\"4\":\"refused or busy\",\"5\":\"not-running\"},\"mcp\":${tool_list()}}"
+    "{\"name\":\"pour\",\"version\":\"${pour.VERSION}\",\"commands\":${std.json.encode(list)},\"pages\":[\"wall\",\"pinboard\",\"flows\",\"discover\"],\"socket_aliases\":{\"tag_items\":\"tag\",\"list_tags\":\"tag list\",\"rename_tag\":\"tag rename\",\"list_sections\":\"section list\",\"rename_section\":\"section rename\",\"edit_board\":\"board edit\",\"move_item\":\"move\"},\"request\":{\"args\":[\"board\",\"show\",\"SLUG\"]},\"error\":{\"code\":\"string\",\"message\":\"string\",\"changed\":false},\"error_codes\":${errors.trim()},\"exit_codes\":{\"0\":\"ok\",\"1\":\"failed\",\"2\":\"usage\",\"3\":\"not-found\",\"4\":\"refused or busy\",\"5\":\"not-running\"},\"mcp\":${tool_list()}}"
 }

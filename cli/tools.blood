@@ -11,6 +11,9 @@ priv fn tools() -> Vec<Tool> {
     [
         Tool { name:"library_history",description:"Read recent local changes, newest first. Filter by board slug or action. Limit 1–500, default 50.",optional:["board","action","limit"] },
         Tool { name:"list_boards",description:"List counts and smart filters, or supply board for the resolved contents.",optional:["board"] },
+        Tool { name:"edit_board",description:"Edit a regular or smart board. Rename its slug with snapshots, item trash and profile pins. Empty description or comma-separated tags clear those fields.",required:["board"],optional:["title","description","tags","rename","dry_run"] },
+        Tool { name:"export_markdown_vault",description:"Export one regular board or all regular boards including private originals into a new or empty directory. Preview with dry_run.",required:["out"],optional:["board","dry_run"] },
+        Tool { name:"save_from_list",description:"Ingest up to 500 local file paths from a UTF-8 text file. Report duplicates and errors per file.",required:["path","board"],optional:["tags","section","dry_run"] },
         Tool { name:"create_smart_board",description:"Save a private live search across regular boards.",required:["board"],optional:["query","color","mood","tag","kind","section","orientation","camera","min_width","title","description","dry_run"] },
         Tool { name:"dedupe",description:"Group visual duplicates by dHash (0–64, default 6) and palette.",optional:["board","threshold"] },
         Tool { name:"create_backup",description:"Write a private .pourbackup archive of the library, including history and snapshots. Preview before replacing a file.",required:["out"],optional:["replace","dry_run"] },
@@ -117,6 +120,17 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
         "library_stats" => ["stats"],
         "library_history" => ["history"],
         "list_boards" => if a.get("board").is_empty() { ["board","list"] } else { ["board","show",a.get("board")] },
+        "edit_board" => ["board","edit",a.opts.remove("--board") ?? ""],
+        "export_markdown_vault" => {
+            let dir = a.opts.remove("--out") ?? ""
+            a.opts.insert("--markdown",dir)
+            ["export"]
+        },
+        "save_from_list" => {
+            let path = a.opts.remove("--path") ?? ""
+            a.opts.insert("--from-list",path)
+            ["save"]
+        },
         "create_smart_board" => {
             a.opts.insert("--smart","true")
             ["board","create",a.get("board")]
