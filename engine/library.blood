@@ -404,6 +404,7 @@ priv fn read_only(a: Args) -> bool {
     if cmd == "digest" || cmd == "deck" || cmd == "facets" || cmd == "portfolio" || cmd == "audit" || cmd == "contrast" || cmd == "theme" || cmd == "palette-diff" { return true }
     if cmd == "styleguide" { return a.word(1) == "sheet" }
     if cmd == "search" { return !a.opts.contains("--save-smart") }
+    if cmd == "pack" { return a.opts.contains("--selection") }
     if cmd == "cluster" { return !a.opts.contains("--apply-sections") }
     if cmd == "starter-pack" || cmd == "export" || cmd == "backup" || cmd == "harmony" || cmd == "related" || cmd == "stats" { return true }
     if cmd == "tag" || cmd == "section" { return a.word(1) == "list" }
@@ -422,6 +423,9 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
     if a.word(0) == "font" { return font_command(a)? }
     if root.is_empty() || root == "/" { fail refused("Choose a private library directory") }
     let cmd = a.word(0)
+    if cmd == "pack" && !a.opts.contains("--selection") && (a.opts.contains("--if-revision") || a.opts.contains("--require-private")) {
+        fail usage("Use --selection with --if-revision or --require-private")
+    }
     if cmd == "import" && a.get("from") == "pour" { return import_board(root,a)? }
     if cmd == "backup" && a.word(1) != "create" { return backup_read(a)? }
     if cmd == "palette" && !a.opts.contains("--all") && !a.opts.contains("--cvd") && (!pour.slug(a.word(1)) || (!std.sys.Fs.exists("$root/boards/${a.word(1)}/board.json")? && std.sys.Fs.exists(a.word(1))?)) {
@@ -471,9 +475,14 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
     }
     let shared = a.dry || read_only(a)
     let mode: std.os.FlockMode = if shared { .SharedNonBlocking } else { .ExclusiveNonBlocking }
-    if (cmd == "search" && shared) || (cmd == "palette" && a.opts.contains("--all")) || (cmd == "trash" && read_only(a)) || cmd == "digest" || cmd == "deck" || cmd == "facets" || cmd == "audit" || cmd == "contrast" || cmd == "theme" || cmd == "palette-diff" || cmd == "export" && offline_export(a) {
-        if !present("$root/.lock",false)? { return dispatch(root,a)? }
-        let fd = std.sys.Fs.open("$root/.lock",.ReadNonBlockNoFollow)?
+    if (cmd == "search" && shared) || (cmd == "pack" && read_only(a)) || (cmd == "palette" && a.opts.contains("--all")) || (cmd == "trash" && read_only(a)) || cmd == "digest" || cmd == "deck" || cmd == "facets" || cmd == "audit" || cmd == "contrast" || cmd == "theme" || cmd == "palette-diff" || cmd == "export" && offline_export(a) {
+        let lock_path = "$root/.lock"
+        let lock_exists = present(lock_path,false)?
+        if !lock_exists {
+            if cmd != "pack" { return dispatch(root,a)? }
+            if !std.sys.Fs.exists("$root/pour.json")? { fail missing("Run pour init first") }
+        }
+        let fd = std.sys.Fs.open(lock_path,if lock_exists { .ReadNonBlockNoFollow } else { .ReadWriteCreateNoFollow })?
         defer std.sys.Fs.close_quiet(move fd)
         if !(std.sys.Fs.stat_fd(fd)?.kind is .File) { fail refused("Expected a regular library lock") }
         std.sys.Fs.lock(fd,mode)?

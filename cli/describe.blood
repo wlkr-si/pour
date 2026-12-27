@@ -140,6 +140,7 @@ priv fn describe() -> str {
         command("describe","","",false),
         command("skill","","",false),
         command("pack","[BOARD_OR_CSV]","[--all] [--out DIRECTORY] [--publish] [--replace]",true),
+        command("pack","BOARD","--selection JSON [--if-revision REVISION] [--require-private] [--out DIRECTORY] [--replace]",true),
         command("recipe","BOARD SCRIPT.js","[--out FILE] [--replace]",true),
         command("mcp","","",false),
     ]

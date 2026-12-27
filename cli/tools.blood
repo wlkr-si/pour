@@ -83,7 +83,7 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"discover_public",description:"Search descriptive metadata on the configured public registry for visual saves. Read boards[].items for matches and their creator handle, board slug, item ID and hash. To keep one save, use repour with @handle/board/ID, its hash and require_private.",required:["query"] },
         Tool { name:"public_flows",description:"List the flows on a public @handle/board or direct board URL with handle. Returns ordered steps, media hashes and a revision for each flow.",required:["reference"],optional:["registry","handle"] },
         Tool { name:"repour",description:"Copy a public @handle/board[/item] or board URL into a local board with attribution. Use handle to verify a direct URL. Omit into for private Inbox. For one save, pass hash to verify its identity and return source. For one flow, pass flow and require_private. Pin the revision from public_flows with flow_revision and preview with dry_run. Use flow.local_slug with get_flow after saving.",required:["ref"],optional:["into","registry","handle","hash","flow","flow_revision","require_private","dry_run"] },
-        Tool { name:"compile_design_md",description:"Compile DESIGN.md, tokens and references. Pass board as a slug or comma-separated slugs, or set all for non-empty regular boards. Use dry_run to preview.",optional:["board","all","out","replace","dry_run"] },
+        Tool { name:"compile_design_md",description:"Compile DESIGN.md, tokens and references. Pass board as a slug or comma-separated slugs, or set all for non-empty regular boards. For one regular board, pass selection as a JSON string with 1–32 ordered objects, each with one item_id or flow_slug and optional use_for text up to 512 UTF-8 bytes. Preview with dry_run, then use pack.revision as if_revision to guard the save. Set require_private to require a private board. Supply out unless dry_run is true.",optional:["board","all","selection","if_revision","require_private","out","replace","dry_run"] },
         Tool { name:"status",description:"Inspect this library, item counts, daemon and window state." },
     ]
 }
@@ -281,10 +281,11 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
         "public_flows" => ["public-flows",a.opts.remove("--reference") ?? ""],
         "repour" => ["repour",a.opts.remove("--ref") ?? ""],
         "compile_design_md" => {
-            if a.opts.contains("--all") == a.opts.contains("--board") || (a.opts.contains("--board") && a.get("board").trim().is_empty()) {
+            let has_board = a.opts.contains("--board")
+            if !a.opts.contains("--selection") && (a.opts.contains("--all") == has_board || (has_board && a.get("board").trim().is_empty())) {
                 fail pour.engine.usage("Supply board or set all to true")
             }
-            if a.opts.contains("--all") { ["pack"] } else { ["pack",a.get("board")] }
+            if a.opts.remove("--board") is .Some(slug) { ["pack",slug] } else { ["pack"] }
         },
         "status" => ["status"],
         _ => { fail pour.engine.usage("Unknown tool") },

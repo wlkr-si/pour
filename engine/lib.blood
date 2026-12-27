@@ -71,6 +71,7 @@ pub struct Args {
 
 pub fn parse(argv: Vec<str>) -> Args fails { Problem } {
     let a = Args {}
+    let repeated_out = false
     let i: u64 = 0
     while i < argv.len() {
         let v = if argv[i] == "-o" && a.word(0) == "bundle" { "--out" } else { argv[i].clone() }
@@ -86,7 +87,9 @@ pub fn parse(argv: Vec<str>) -> Args fails { Problem } {
             "--dry-run" => a.dry = true,
             "--yes" => a.yes = true,
             "--if-revision" => {
-                if a.word(0) != "board" || a.word(1) != "publish" || a.opts.contains(v) || i == argv.len() || argv[i].is_empty() || argv[i].starts_with("--") {
+                let pack = a.word(0) == "pack"
+                if (!pack && (a.word(0) != "board" || a.word(1) != "publish")) || a.opts.contains(v) || i == argv.len() || argv[i].is_empty() || argv[i].starts_with("--") {
+                    if pack { fail usage("Use --if-revision REVISION once with --selection") }
                     fail usage("Use board publish SLUG --if-revision REVISION with the revision from --dry-run")
                 }
                 a.opts.insert(v.clone(),argv[i].clone())
@@ -94,7 +97,7 @@ pub fn parse(argv: Vec<str>) -> Args fails { Problem } {
             },
             "--require-private" => {
                 let flow_write = a.word(0) == "flow" && (a.word(1) == "create" || a.word(1) == "add-step")
-                if !flow_write && !["save","note","styleguide","import","repour","clip-url","copy","move","copy_save","move_item"].any({ cmd => cmd == a.word(0) }) { fail usage("Unknown option $v") }
+                if !flow_write && !["save","note","styleguide","import","repour","clip-url","copy","move","copy_save","move_item","pack"].any({ cmd => cmd == a.word(0) }) { fail usage("Unknown option $v") }
                 a.opts.insert(v.clone(),"true")
             },
             "--public" => a.opts.insert("--public","true"),
@@ -109,6 +112,11 @@ pub fn parse(argv: Vec<str>) -> Args fails { Problem } {
             },
             "--screens" if a.word(0) == "flow" && a.word(1) == "create" => {
                 if a.opts.contains(v) || i == argv.len() || argv[i].starts_with("--") { fail usage("Use --screens ID,ID once") }
+                a.opts.insert(v.clone(),argv[i].clone())
+                i += 1
+            },
+            "--selection" if a.word(0) == "pack" => {
+                if a.opts.contains(v) || i == argv.len() || argv[i].starts_with("--") { fail usage("Use --selection JSON once") }
                 a.opts.insert(v.clone(),argv[i].clone())
                 i += 1
             },
@@ -128,12 +136,14 @@ pub fn parse(argv: Vec<str>) -> Args fails { Problem } {
                     if !(v == "--slideshow" && a.word(0) == "export") && !(v == "--save-smart" && a.word(0) == "search") && !(v == "--css" && a.word(0) == "import") && !(v == "--format" && a.word(0) == "deck") && !(v == "--days" && a.word(0) == "digest") && !["--markdown","--rename","--from-list","--groups","--by","--action","--scheme","--min-width","--count","--orientation","--camera","--limit","--cols","--query","--index","--to","--threshold","--from","--tokens","--pages","--routes","--timeout","--flow","--author","--section","--mood","--out","--x","--y","--page","--size","--theme","--step","--registry","--sort","--port","--static","--into","--handle","--handles","--display-name","--bio","--website","--pin-boards","--note","--node-url","--claim-token","--title","--description","--visibility","--tags","--board","--boards","--source-url","--app","--app-name","--caption","--screen-name","--interaction","--color","--tag","--kind","--item","--name"].any({ k => k == v }) { fail usage("Unknown option $v") }
                     if (a.word(0) == "repour" || a.word(0) == "public-flows" || a.word(0) == "following") && a.opts.contains(v) { fail usage("Use $v once") }
                     if i == argv.len() || argv[i].starts_with("--") { fail usage("Missing value for $v") }
+                    if v == "--out" && a.opts.contains(v) { repeated_out = true }
                     if v == "--step" { a.steps.push(argv[i].clone()) } else { a.opts.insert(v.clone(), argv[i].clone()) }
                     i += 1
                 }
             }
         }
     }
+    if a.word(0) == "pack" && a.opts.contains("--selection") && repeated_out { fail usage("Use --out once") }
     if a.word(0) == "board" && a.word(1) == "publish" {
         let targets = [flag.clone() for flag in argv if flag == "--visibility"]
         if a.words.len() != 3 || targets.len() > 1 || a.yes || !a.steps.is_empty() || a.opts.keys_view().any({ k => k != "--visibility" && k != "--if-revision" }) {

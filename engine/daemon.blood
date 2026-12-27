@@ -43,6 +43,7 @@ priv fn answer(root: str, body: str) -> str needs { World } fails { Problem, std
     let a = parse(env.args)?
     a.json = true
     if a.word(0) == "version" { return run(root,a)? }
+    if a.word(0) == "pack" && (a.opts.contains("--selection") || a.opts.contains("--if-revision") || a.opts.contains("--require-private")) { return run(root,a)? }
     if a.word(0) == "tag_items" {
         if a.word(1) != "add" && a.word(1) != "remove" { fail usage("Use tag_items add or remove") }
         a.words[0] = "tag"

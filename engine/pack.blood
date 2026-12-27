@@ -57,7 +57,8 @@ priv fn pack_input(root: str, a: Args) -> pour.CombinedPack needs { std.sys.Fs }
     pour.combined_pack(selected)
 }
 
-pub fn pack(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+pub fn pack(root: str, a: Args) -> str needs { std.sys.Fs, std.sys.Random } fails { Problem, std.sys.IoError } {
+    if a.opts.contains("--selection") { return selected_pack(root,a)? }
     let input = pack_input(root,a)?
     let b = input.board
     if b.items.is_empty() { fail refused("Save a reference before compiling this board") }
@@ -70,16 +71,21 @@ pub fn pack(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std
     let brief = pour.design(b,t)
     if !single { brief.push(pour.pack_sources(input.sources)) }
     let manifest = if single { std.json.encode(b) } else { std.json.encode(input) }
-    let docs: Vec<Document> = [
-        Document { path:"$dir/DESIGN.md",contents:brief.clone() },
-        Document { path:"$dir/tokens.json",contents:"${std.json.encode(t)}\n" },
-        Document { path:"$dir/references.json",contents:"$manifest\n" },
-    ]
+    let docs = pack_documents(brief,t,manifest)
+    for doc in mut docs { doc.path = "$dir/${doc.path}" }
     if a.opts.contains("--publish") { docs.push(Document { path:"$base/design.md",contents:brief.clone() }) }
     let changed = documents(docs,a)?
     let files = [doc.path.clone() for doc in docs]
     let payload = Pack { directory:dir,files,design_md:brief,tokens:t,references:b.items.len(),flows:b.flows.len() }
     reply(changed,a.dry,"pack",std.json.encode(payload))
+}
+
+priv fn pack_documents(brief: str, t: pour.Tokens, manifest: str) -> Vec<Document> {
+    [
+        Document { path:"DESIGN.md",contents:brief.clone() },
+        Document { path:"tokens.json",contents:"${std.json.encode(t)}\n" },
+        Document { path:"references.json",contents:"$manifest\n" },
+    ]
 }
 
 priv fn execute(code: str, b: pour.Board) -> str needs { std.sys.Clock } fails { Problem } {
