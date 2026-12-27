@@ -784,7 +784,11 @@ prove_sheets() {
 }
 
 require_sheet_png() {
-  python3 - "$1" "${2:-}" <<'PY' || die "Invalid 2400px PNG: $1"
+  require_png "$1" 2400 "${2:-}"
+}
+
+require_png() {
+  python3 - "$1" "$2" "${3:-}" <<'PY' || die "Invalid ${2}px PNG: $1"
 from pathlib import Path
 from struct import unpack_from
 import sys
@@ -792,8 +796,8 @@ import zlib
 
 raw = Path(sys.argv[1]).read_bytes()
 signature, size, kind, width, height = unpack_from(">8sI4sII", raw)
-assert (signature, size, kind, width) == (b"\x89PNG\r\n\x1a\n", 13, b"IHDR", 2400)
-assert height > 0 and (not sys.argv[2] or height == int(sys.argv[2]))
+assert (signature, size, kind, width) == (b"\x89PNG\r\n\x1a\n", 13, b"IHDR", int(sys.argv[2]))
+assert height > 0 and (not sys.argv[3] or height == int(sys.argv[3]))
 pos, image_data = 8, bytearray()
 while pos + 12 <= len(raw):
     size, kind = unpack_from(">I4s", raw, pos)
@@ -1019,6 +1023,113 @@ prove_harmony() {
       "Harmony $scheme produced invalid swatches or incorrect local save matches" "$run/harmony-$scheme.json" \
       --arg scheme "$scheme" --argjson count "$count" --slurpfile seed "$run/harmony-source.json"
   done
+}
+
+prove_clusters() {
+  local library=taste board=mobile-onboarding-flow mode source manifest saved keep
+  source="$run/cluster-before.json"
+  manifest="$run/$library/boards/$board/board.json"
+  pour mono bundle create "$board" --out "$run/cluster-source.pourpack" >/dev/null
+  pour "$library" init --handle taste --display-name 'Taste Studies' >/dev/null
+  pour "$library" bundle import "$run/cluster-source.pourpack" >/dev/null
+  saved=$(pour "$library" save "$demo/assets/editorial-objects/blue-hour.png" --board "$board" \
+    --title 'Blue Hour' --tags cobalt,glass --source-url 'https://example.com/materials' --section 'Selected References')
+  keep=$(jq -er '.item.id' <<< "$saved")
+  pour "$library" board show "$board" > "$source"
+  cp "$manifest" "$run/cluster-before-manifest.json"
+
+  for mode in color visual; do
+    pour "$library" cluster "$board" --groups 3 --by "$mode" > "$run/cluster-$mode.json"
+    require_json '(.changed == false and .dry_run == false and .assigned == 0) and
+      (.clusters | length == 3 and (map(.label) | unique | length == 3)) and
+      all(.clusters[]; (.label | length > 0) and (.hex | test("^#[0-9a-fA-F]{6}$")) and
+        (.mood | IN("warm", "cool", "dark", "light", "vivid", "muted")) and
+        (.tags | length > 0 and length <= 3) and .count == (.items | length) and .count > 0) and
+      ([.clusters[].items[]] | sort) == ([$before[0].board.items[] | select(.kind == "save") | .id] | sort)' \
+      "$mode clusters did not partition the cloned board's saves" "$run/cluster-$mode.json" --slurpfile before "$source"
+    pour "$library" cluster "$board" --groups 3 --by "$mode" > "$run/cluster-$mode-repeat.json"
+    cmp -s "$run/cluster-$mode.json" "$run/cluster-$mode-repeat.json" || die "$mode clusters changed on repeat."
+  done
+
+  pour "$library" cluster "$board" --groups 3 --by color --apply-sections --dry-run > "$run/cluster-preview.json"
+  require_json '.changed and .dry_run and .assigned == ([$before[0].board.items[] | select(.kind == "save" and (.section // "") == "")] | length) and
+    .assigned > 0 and .clusters == $color[0].clusters' 'Cluster preview did not propose sections for the unsectioned saves' \
+    "$run/cluster-preview.json" --slurpfile before "$source" --slurpfile color "$run/cluster-color.json"
+  cmp -s "$manifest" "$run/cluster-before-manifest.json" || die 'Cluster preview changed the board manifest.'
+  pour "$library" history --board "$board" --action cluster > "$run/cluster-preview-history.json"
+  require_json '.events == []' 'Cluster preview wrote to history' "$run/cluster-preview-history.json"
+
+  pour "$library" cluster "$board" --groups 3 --by color --apply-sections > "$run/cluster-applied.json"
+  require_json '. == ($preview[0] | .dry_run = false)' 'Live clustering differed from the preview' \
+    "$run/cluster-applied.json" --slurpfile preview "$run/cluster-preview.json"
+  pour "$library" board show "$board" > "$run/cluster-after.json"
+  require_json '($plan[0].clusters | map(.label as $label | .items[] | {key: ., value: $label}) | from_entries) as $names |
+    .board == ($before[0].board | .items |= map(if .kind == "save" and (.section // "") == ""
+      then .section = $names[.id] else . end)) and any(.board.items[]; .id == $keep and .section == "Selected References")' \
+    'Cluster apply failed to persist the planned sections or changed other board data' "$run/cluster-after.json" \
+    --slurpfile plan "$run/cluster-applied.json" --slurpfile before "$source" --arg keep "$keep"
+  [ ! -e "$run/$library/.dirty" ] || die 'Cluster apply left the index dirty.'
+  pour "$library" search --board "$board" --kind save > "$run/cluster-index.json"
+  require_json 'def sections: map({id, section}) | sort_by(.id);
+    ([.results[].item] | sections) == ([$after[0].board.items[] | select(.kind == "save")] | sections)' \
+    'The index did not persist the new section assignments' "$run/cluster-index.json" --slurpfile after "$run/cluster-after.json"
+  pour "$library" cluster "$board" --groups 3 --by color --apply-sections > "$run/cluster-repeat-apply.json"
+  require_json '(.changed == false) and .assigned == 0' 'Repeated cluster apply assigned more sections' "$run/cluster-repeat-apply.json"
+  pour "$library" history --board "$board" --action cluster > "$run/cluster-history.json"
+  require_json '(.events | length == 1) and (.events[0] | .action == "cluster" and .board == $board and
+    .detail == "color" and .target == ($applied[0].assigned | tostring))' 'Cluster apply did not record one history event' \
+    "$run/cluster-history.json" --arg board "$board" --slurpfile applied "$run/cluster-applied.json"
+}
+
+prove_related() {
+  local board=material-references
+  pour mono related "$board" > "$run/related-local.json"
+  pour mono related "$board" --include-following > "$run/related-following.json"
+  require_json 'first(.related[] | select(.owner == "atelier" and .board == "editorial-objects")) as $followed |
+    (.changed == false) and ($followed.shared_tags | index("cobalt") != null) and
+    any(.related[]; .owner == "" and .board == "mobile-onboarding-flow" and .score < $followed.score) and
+    ([.related[] | select(.owner == "")] | length > 0 and . == $local[0].related) and
+    (.related == (.related | sort_by(-.score, .owner, .board))) and
+    all(.related[]; (.owner != "" or .board != $source) and (.score | type == "number" and . >= 0 and . <= 1) and
+      (.palette_distance | type == "number" and . >= 0) and (.shared_tags | type == "array") and (.items | type == "number"))' \
+    'Related boards did not rank the offline followed board and the local boards together' "$run/related-following.json" \
+    --arg source "$board" --slurpfile local "$run/related-local.json"
+  pour mono related "$board" --include-following --limit 1 > "$run/related-top.json"
+  require_json '.related == $ranked[0].related[:1]' 'Related board limit changed the ranking' "$run/related-top.json" \
+    --slurpfile ranked "$run/related-following.json"
+}
+
+prove_taste_cards() {
+  local board=mobile-onboarding-flow theme card
+  pour mono stats > "$run/stats-library.json"
+  require_json '.counts.boards >= 3 and .counts.saves >= 10 and .counts.notes > 0 and .counts.styleguides > 0 and
+    .counts.flows > 0 and (.bytes | .blobs > 0 and .thumbs > 0 and .mirrored > 0) and
+    (.changed == false) and (.dry_run == false) and (has("file") | not)' \
+    'Library stats did not include the seeded boards and offline mirror' "$run/stats-library.json"
+  pour taste stats --board "$board" > "$run/stats-board.json"
+  require_json '.counts == {boards:1, saves:6, notes:0, styleguides:0, flows:1, snapshots:0} and
+    (.bytes | .blobs > 0 and .thumbs > 0 and .mirrored == 0) and (.palette | length == 6) and
+    all(.palette[]; (.hex | test("^#[0-9a-fA-F]{6}$")) and .weight > 0) and
+    ([.moods[].mood] | sort) == ["cool", "dark", "light", "muted", "vivid", "warm"] and
+    ([.moods[].count] | add) == .counts.saves and (([.moods[].share] | add) - 1 | fabs) < 1e-9 and
+    .orientations == {portrait:6, landscape:0, square:0} and any(.top_tags[]; .tag == "mobile" and .count == 5) and
+    .top_cameras == [] and .top_domains == [{domain:"example.com", count:1}]' \
+    'Board stats did not match the cloned flow and added reference' "$run/stats-board.json"
+  card="$run/taste-preview.png"
+  pour taste stats --board "$board" --out "$card" --dry-run > "$run/taste-preview.json"
+  require_json '. == ($stats[0] + {changed:true, dry_run:true, width:1600, height:900, file:$file})' \
+    'Taste Card preview did not report the board stats and planned PNG' "$run/taste-preview.json" \
+    --arg file "$card" --slurpfile stats "$run/stats-board.json"
+  [ ! -e "$card" ] || die 'Taste Card preview wrote a PNG.'
+  for theme in dark light; do
+    card="$run/taste-$theme.png"
+    pour mono stats --out "$card" --theme "$theme" > "$run/taste-$theme.json"
+    require_json '. == ($stats[0] + {changed:true, width:1600, height:900, file:$file})' \
+      "The $theme Taste Card did not report the library stats and PNG dimensions" "$run/taste-$theme.json" \
+      --arg file "$card" --slurpfile stats "$run/stats-library.json"
+    require_png "$card" 1600 900
+  done
+  if cmp -s "$run/taste-dark.png" "$run/taste-light.png"; then die 'Dark and light Taste Cards are identical.'; fi
 }
 
 prove_recipes() {
@@ -1351,12 +1462,18 @@ else
   prove_harmony
   prove_feed_import
   printf '{"status":"passed"}\n' > "$run/issue-42.json"
+  printf 'demo-network: verifying #46 clusters, related boards, and Taste Cards\n' >&2
+  prove_clusters
+  prove_related
+  prove_taste_cards
+  printf '{"status":"passed"}\n' > "$run/issue-46.json"
   jq -n --slurpfile diff "$run/issue-13.json" --slurpfile migration "$run/issue-14.json" \
     --slurpfile portability "$run/issue-15.json" --slurpfile curation "$run/issue-18.json" \
     --slurpfile v05 "$run/issue-24.json" --slurpfile v06 "$run/issue-28.json" --slurpfile recipes "$run/issue-32.json" \
     --slurpfile v07 "$run/issue-33.json" --slurpfile v08 "$run/issue-38.json" --slurpfile v09 "$run/issue-42.json" \
+    --slurpfile v10 "$run/issue-46.json" \
     '{"13": $diff[0], "14": $migration[0], "15": $portability[0], "18": $curation[0], "24": $v05[0],
-      "28": $v06[0], "32": $recipes[0], "33": $v07[0], "38": $v08[0], "42": $v09[0]}' > "$run/milestones.json"
+      "28": $v06[0], "32": $recipes[0], "33": $v07[0], "38": $v08[0], "42": $v09[0], "46": $v10[0]}' > "$run/milestones.json"
 fi
 pour atelier status > "$run/atelier-status.json"
 pour mono status > "$run/mono-status.json"

@@ -68,18 +68,47 @@ pour flow show BOARD SLUG
 
 Flow commands return `flow` with ordered `steps`. Use `--item` to select an item explicitly and `--index` to select a step for editing or moving. For a PNG of the steps, see [Posters and packs](#posters-and-packs).
 
-## Searching and color
+## Searching and visual intelligence
 
 ```text
 pour search [QUERY] [--board SLUG] [--color HEX_CSV] [--tag TAG] [--kind save|note|flow|styleguide] [--section NAME] [--mood warm|cool|dark|light|vivid|muted] [--orientation portrait|landscape|square] [--camera TEXT] [--min-width N] [--limit N] [--sort recent|lightness|hue]
 pour similar ITEM_ID [--board SLUG] [--tag TAG]
 pour harmony HEX_OR_BOARD [--scheme complementary|analogous|triadic|split|ramp] [--board SLUG]
 pour palette BOARD_OR_IMAGE [--count 5..8] [--out FILE.png] [--theme light|dark] [--replace]
+pour cluster BOARD [--groups 3..6] [--by color|visual] [--apply-sections] [--replace] [--dry-run]
+pour related BOARD [--include-following] [--limit N]
 ```
 
 `search` and `similar` return `results` with `board`, `item`, `distance` and `hamming` per hit. Search ranks all query terms, tolerates typos and compares requested `#rrggbb` colors in OkLab. `similar` uses visual hashes with palette distance and excludes the source ID. Quote color arguments in a shell.
 
-`harmony` returns `base`, `scheme` and `swatches`. Each swatch includes `hex`, `l`, `c`, `h`, `contrast_paper`, `contrast_obsidian` and `matches`. Each match identifies a local save with `board`, `id`, `title`, `hex` and `distance`. `palette` extracts 5–8 swatches from a board or image and can render a 1600 × 900 PNG.
+`harmony` uses a `#rrggbb` color or the leading swatch of a board. The default `complementary` scheme returns two swatches. `analogous`, `triadic` and `split` return three, and `ramp` returns nine. The response contains `changed: false`, `base` (hex), `scheme` and `swatches`. Each swatch has `hex`, OkLCh values `l`, `c`, `h`, contrast ratios `contrast_paper` and `contrast_obsidian`, and up to three `matches` ranked by increasing distance. Each match has `board`, `id`, `title`, the closest saved `hex` and its OkLab `distance`. Use `--board` to scope the matches to a local board.
+
+`palette` extracts 5–8 swatches from a board or image and can render a 1600 × 900 PNG.
+
+`cluster` groups saves deterministically by OkLab color or visual dHash. It defaults to four groups by color and caps the number of groups at the number of saves. The response contains `changed`, `dry_run`, `assigned` (the number of section assignments) and `clusters`. Each cluster has `label`, `mood`, a lead swatch `hex`, up to three top `tags`, `count` and `items` (save IDs). Use `--apply-sections --dry-run` to preview section names and counts. Applying requires a regular board and fills empty sections. Add `--replace` with `--apply-sections` to include saves that already have sections.
+
+`related` returns `changed: false`, `dry_run` and `related`, an array with `board` (slug), `owner` (handle, or an empty string for a local board), `title`, `score` (0–1), `palette_distance`, `shared_tags` and `items` (item count). It ranks other regular local boards by decreasing score, breaking ties by owner and slug. The score uses OkLab palette similarity, tag overlap and visual dHash similarity, with twice the weight on palette similarity. `--include-following` adds cached boards and works offline. `--limit` takes a positive integer. Without it, the command returns every ranked board.
+
+## Taste analytics
+
+```text
+pour stats [--board SLUG] [--out FILE.png] [--theme dark|light] [--replace] [--dry-run]
+```
+
+`stats` summarizes all regular boards or one regular board with `--board`. It returns these fields.
+
+| Field | Value |
+| --- | --- |
+| `counts` | Integer counts for `boards`, `saves`, `notes`, `styleguides`, `flows` and `snapshots`. |
+| `bytes` | Integer byte counts for `blobs`, `thumbs` and `mirrored`. Local media are counted once per hash. With `--board`, mirrored bytes count only originals whose hashes appear on that board. |
+| `palette` | Up to six swatches with `hex`, OkLCh values `l`, `c`, `h`, `mood` and `weight`. |
+| `moods` | Six entries for `warm`, `cool`, `dark`, `light`, `vivid` and `muted`. Each has `mood`, `count` and `share` (0–1). Shares use the dominant color of each classified save. |
+| `orientations` | Integer save counts for `portrait`, `landscape` and `square`. |
+| `top_tags`, `top_cameras`, `top_domains` | Arrays of `{tag, count}`, `{camera, count}` and `{domain, count}` respectively. The response includes up to eight tags, five EXIF camera names and five source domains. |
+| `changed`, `dry_run` | Booleans. `changed` is true when a Taste Card write is requested. |
+| `file`, `width`, `height` | Present with `--out`, including in a dry run. The dimensions are 1600 × 900. |
+
+`--out` renders a Pour Taste Card PNG. The default theme is `light`. Use `--replace` with `--out` to overwrite an existing PNG. Use `--dry-run` to return the analytics and output metadata without writing the file.
 
 ## Curation and maintenance
 
@@ -118,9 +147,9 @@ pour snapshot list BOARD
 pour snapshot diff BOARD NAME
 pour snapshot restore BOARD NAME
 pour diff BOARD_A BOARD_B [--out FILE.png] [--theme dark|light] [--replace]
-pour backup create --out FILE.pourbackup [--replace]
+pour backup create --out FILE.pourbackup [--replace] [--dry-run]
 pour backup verify FILE.pourbackup
-pour backup restore FILE.pourbackup --into DIRECTORY
+pour backup restore FILE.pourbackup --into DIRECTORY [--dry-run]
 pour bundle create BOARD --out FILE.pourpack [-o FILE.pourpack] [--replace]
 pour bundle import FILE.pourpack [--into SLUG]
 pour merge DIRECTORY [--board SLUG]
@@ -128,7 +157,13 @@ pour merge DIRECTORY [--board SLUG]
 
 Snapshots save a board's manifest, including flows and visibility. Create returns `snapshot`, list returns `snapshots`, and diff returns `diff`. Restore verifies originals and can create a backup snapshot before applying the saved state. Board diff compares local slugs or cached `@handle/board` references. `--out` adds `file`, `width` and `height` for the 2400px-wide comparison poster.
 
-A `.pourbackup` archive contains private library data including history and snapshots. Verify checks the archive and referenced originals. Restore requires a new or empty directory and rebuilds the thumbnails and index. Verify and restore report `ok`, `boards`, `snapshots`, `blobs`, `files` and `restored_to`, alongside `changed` and `dry_run`.
+A `.pourbackup` archive contains private library data including boards, referenced originals, history and snapshots. Creation strips the claim token and excludes the clipper token. Restore requires a new or empty directory and rebuilds the thumbnails and index.
+
+| Command | Success response |
+| --- | --- |
+| `backup create` | `changed: true`, `dry_run`, `file` (archive path), `bytes` (archive size) and integer counts for `boards`, `snapshots` and `blobs`. Use `--replace` to overwrite an archive. |
+| `backup verify` | `ok: true`, `changed: false`, `dry_run: false`, integer counts for `boards`, `snapshots`, `blobs` and `files`, and `restored_to: ""`. Verification checks the archive and referenced originals. |
+| `backup restore` | `ok: true`, `changed: true`, `dry_run`, the same counts as verify, and `restored_to` (destination path). A dry run verifies the archive and destination without writing files. |
 
 A `.pourpack` bundle transfers one board. Import uses a private destination board and accepts `--into` to choose its slug. In `bundle create`, `-o` is an alias for `--out`. `merge` reads another initialized library and can select one board or all regular boards.
 
@@ -204,7 +239,7 @@ Open a new connection for each request. Send one UTF-8 JSON object with a newlin
 
 The reply is one newline-terminated JSON object with the command's result, such as `{"events":[]}`, or a problem with `code`, `message` and `changed`. The daemon limits requests to 64,000,000 bytes and uses a three-second read timeout. `pour stop` sends the literal `{"args":["stop"]}` frame and receives `{"running":false,"changed":true}`.
 
-Supported command groups are `status`, `history`, `profile`, `snapshot`, `sheet`, `diff`, `board`, `dedupe`, `doctor`, `tag`, `section`, `palette`, `harmony`, `verify-node`, `move`, `bundle create`, `export --tokens`, `save`, `note`, `styleguide`, `flow`, `item`, `delete`, `restore`, `purge`, `search`, `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. Taxonomy and move aliases accept the same arguments as the following forms.
+Supported command groups are `status`, `history`, `profile`, `snapshot`, `sheet`, `diff`, `board`, `dedupe`, `doctor`, `tag`, `section`, `palette`, `harmony`, `cluster`, `related`, `stats`, `verify-node`, `move`, `bundle create`, `export --tokens`, `save`, `note`, `styleguide`, `flow`, `item`, `delete`, `restore`, `purge`, `search`, `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. Taxonomy and move aliases accept the same arguments as the following forms.
 
 | Socket alias | Command |
 | --- | --- |
@@ -229,12 +264,12 @@ Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimit
 
 Tool results carry `structuredContent`, a `content` array with the same payload as JSON text and `isError`. Engine errors set `isError: true` and put the problem object in `structuredContent`. Protocol errors use JSON-RPC `error`. These include `-32700` for parse errors, `-32600` for invalid or oversized requests, `-32601` for unknown methods and `-32602` for unknown tools or invalid tool arguments. Request frames are capped at 1,048,576 bytes.
 
-Tool arguments are objects. The integer fields are `cols`, `count`, `limit`, `min_width`, `pages` and `threshold`. The boolean fields are `all`, `dry_run`, `fix`, `headless`, `mirror`, `mobile`, `palette`, `replace` and `styleguide`. Other fields are strings. Use comma-separated strings where the corresponding CLI uses CSV. Unknown fields are rejected.
+Tool arguments are objects. The integer fields are `cols`, `count`, `groups`, `limit`, `min_width`, `pages` and `threshold`. The boolean fields are `all`, `apply_sections`, `dry_run`, `fix`, `headless`, `include_following`, `mirror`, `mobile`, `palette`, `replace` and `styleguide`. Other fields are strings. Use comma-separated strings where the corresponding CLI uses CSV. Unknown fields are rejected.
 
 | Tool | Required | Optional | Operation |
 | --- | --- | --- | --- |
 | `status` | — | — | Read library and process state. |
-| `library_history` | — | `board`, `action`, `limit` | Read recent changes. |
+| `library_history` | — | `board`, `action`, `limit` | Read recent changes using the [history](#library-and-boards) response. |
 | `profile` | — | `display_name`, `bio`, `website`, `pin_boards`, `dry_run` | Read or update the creator profile. |
 | `list_boards` | — | `board` | Get board summaries or resolve one board. |
 | `create_smart_board` | `board` | `query`, `color`, `mood`, `tag`, `kind`, `section`, `orientation`, `camera`, `min_width`, `title`, `description`, `dry_run` | Save a private live search. |
@@ -248,7 +283,10 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `limit`, `mi
 | `search_saves` | — | `query`, `color`, `board`, `tag`, `kind`, `section`, `mood`, `sort`, `orientation`, `camera`, `min_width`, `limit` | Rank local references using search filters. |
 | `search_visual` | — | `query`, `item_id`, `board`, `tag`, `kind`, `section`, `mood`, `sort` | Search text or find saves similar to `item_id`. |
 | `search_by_color` | `color` | `board`, `tag`, `kind`, `section`, `mood`, `sort` | Find saves close to the requested colors. |
-| `color_harmony` | `source` | `scheme`, `board` | Generate a harmony and find nearby saved colors. |
+| `color_harmony` | `source` | `scheme`, `board` | Generate a [harmony](#searching-and-visual-intelligence) and find nearby saved colors. |
+| `cluster_board` | `board` | `groups`, `by`, `apply_sections`, `replace`, `dry_run` | [Cluster](#searching-and-visual-intelligence) a board's saves and optionally assign sections. |
+| `related_boards` | `board` | `include_following`, `limit` | Rank [related boards](#searching-and-visual-intelligence). |
+| `library_stats` | — | `board`, `out`, `theme`, `replace`, `dry_run` | Read [taste analytics](#taste-analytics) and optionally render a Taste Card. |
 | `extract_palette` | `source` | `count`, `theme`, `out`, `replace`, `dry_run` | Extract a palette and optionally render a PNG. |
 | `list_tags` | — | `board` | Count item tags. |
 | `list_sections` | — | `board` | Count named sections. |
@@ -276,6 +314,8 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `limit`, `mi
 | `compile_design_md` | — | `board`, `all`, `out`, `replace`, `dry_run` | Compile a design pack. Supply `board` as one slug or CSV, or set `all: true`. |
 
 The search tools return `total` and `results`, with at most 20 returned hits by default. An explicit `search_saves.limit` applies before `total` is calculated. `dedupe` returns `clusters` of references with `board`, `id` and `title`. `list_boards` without `board` gives summaries with `slug`, `title`, `visibility`, `cover_item_id`, `items`, `flows` and `smart` when applicable. `repour` returns a board summary.
+
+The history, harmony, cluster, related, stats and backup tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
 
 ## Environment variables
 

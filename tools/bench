@@ -215,6 +215,29 @@ for _ in range(10):
         samples.append(seconds)
 print(f"Fuzzy search median {median(samples) * 1000:.3f} ms ({len(samples)} queries, 20 results each)")
 
+for mode in ("color", "visual"):
+    seconds, report = run("cluster", "gallery", "--by", mode, "--groups", "4", "--json", repeats=10)
+    groups = report["clusters"]
+    members = [item_id for group in groups for item_id in group["items"]]
+    require(not report["changed"] and report["assigned"] == 0 and len(groups) == 4 and
+            all(group["count"] == len(group["items"]) > 0 for group in groups) and
+            sorted(members) == sorted(item["id"] for item in items), f"Unexpected {mode} clusters")
+    print(f"Cluster {mode} median {seconds * 1000:.3f} ms ({len(groups)} groups, {len(members)} saves)")
+
+stats = run("stats", "--json")[1]
+require(stats["counts"]["boards"] == 1 and stats["counts"]["saves"] == len(items) and len(stats["palette"]) == 6,
+        "Unexpected Taste Card source analytics")
+for theme in ("dark", "light"):
+    samples = []
+    for i in range(10):
+        path = f"taste-{theme}-{i}.png"
+        seconds, report = run("stats", "--out", path, "--theme", theme, "--json")
+        expected = dict(stats, changed=True, file=path, width=1600, height=900)
+        require(report == expected, f"Unexpected {theme} Taste Card report")
+        check_png(path, 1600, 900)
+        samples.append(seconds)
+    print(f"Taste Card {theme} render median {median(samples) * 1000:.3f} ms (1600 × 900, {len(items)} saves)")
+
 run("board", "create", "sample")
 run("import", "subset", "--from", "folder", "--board", "sample")
 sample = check_library("library", "sample", 50)
