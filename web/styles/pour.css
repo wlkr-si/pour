@@ -655,6 +655,61 @@ footer > a { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacin
 .discover .intro { display: grid; grid-template-columns: auto 1fr minmax(240px, 300px) auto; gap: 12px 24px }
 .discover #search { width: 100%; font-size: 16px }
 .discover #hues { max-width: 100% }
+#starter-pack:disabled { background: transparent }
+:root:has(#pack[open]) { overflow: hidden }
+#pack { width: 600px; padding: 24px 32px; overscroll-behavior: contain }
+#pack h2 { font: 500 28px/32px var(--sans); letter-spacing: -.7px }
+#pack h3 { margin: 0; font: 500 16px/24px var(--sans); letter-spacing: -.16px }
+#pack-close, #pack-follow { margin-right: -12px }
+.pack-fields { display: grid; gap: 16px; margin: 24px 0 32px }
+.pack-fields label, .pack-name { font-weight: 500 }
+.pack-fields .muted { font-weight: 400 }
+.pack-fields input { display: block; width: 100%; font: 400 16px/24px var(--sans) }
+#pack-list { margin: 8px -8px 16px; max-height: min(32svh, 320px); overflow: auto }
+#pack-list label {
+  display: grid;
+  grid-template-columns: 16px 1fr auto;
+  align-items: baseline;
+  gap: 12px;
+  padding: 12px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+#pack-list label:hover { background: var(--control-hover) }
+#pack-list input { margin: 0; width: 16px; height: 16px; min-height: 0; align-self: start; margin-top: 2px; accent-color: var(--action-rest); cursor: pointer }
+#pack-list input:focus-visible { outline: 2px solid var(--focus) }
+.pack-name:not(:empty) { margin-right: 4px }
+.pack-name:not(:empty) + span { color: var(--text-secondary) }
+.pack-bio { display: block; margin-top: 4px }
+#pack-error:not(:empty) { color: var(--danger); margin-bottom: 12px }
+.pack-actions { display: flex; align-items: center; gap: 8px }
+#pack-preview { margin-left: -12px; margin-right: auto }
+#pack-json {
+  padding: 12px 16px;
+  margin: 16px 0 0;
+  max-height: min(24svh, 152px);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 400 12px/16px var(--mono);
+  border-radius: 6px;
+  background: var(--surface-page);
+}
+#pack-json:empty { display: none }
+.pack-command { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line-hairline) }
+.pack-command code { overflow-wrap: anywhere }
+@media (max-width: 599px) {
+  .claim-address { display: none }
+  #pack { padding: 16px; max-height: calc(100dvh - 24px) }
+  .pack-fields { margin-block: 16px 24px }
+  #pack-list label { column-gap: 8px }
+  #pack-list label > .muted { font: 400 12px/16px var(--sans) }
+  .pack-actions { display: grid; grid-template-columns: 1fr 1fr }
+  #pack-copy { justify-self: end; margin-right: -12px }
+  #pack-download { grid-column: 1 / -1 }
+  .pack-command { margin-top: 16px; justify-content: center; text-align: center }
+  #pack-follow { margin-right: 0 }
+}
 #tag { display: none }
 #moods { display: flex; gap: 8px; margin-left: 16px }
 #moods button { color: var(--text-secondary); padding-inline: 8px }
@@ -1047,8 +1102,8 @@ footer > a { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacin
   font: 500 12px/16px var(--sans);
   letter-spacing: -.04em;
 }
-#jump { padding-inline: 8px; margin-inline: -8px }
-#jump:hover { color: var(--text-primary) }
+#jump, #starter-pack { padding-inline: 8px; margin-inline: -8px }
+#jump:hover, #starter-pack:hover:not(:disabled) { color: var(--text-primary) }
 #quick-jump { width: min(480px, 92vw); margin-top: 15svh }
 #quick-jump .row { padding: 12px 12px 8px 16px }
 #jump-search { flex: 1; font-size: 16px }

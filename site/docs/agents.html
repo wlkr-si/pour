@@ -93,12 +93,14 @@ pour snapshot restore studio before-edit --dry-run --json</code></pre>
       <pre id="profile-preview"><code>pour profile --json
 pour profile --pin-boards studio,sketches --dry-run --json</code></pre>
       <p>Only request PNG sheets when <code>sheets</code> is <code>true</code> and the manifest lists public boards. Read <code>/taste.png</code> for the public profile, <code>/b/&lt;slug&gt;/taste.png</code> for one listed board or <code>/b/&lt;slug&gt;/sheet.png</code> for its moodboard. For an interactive view, use the live node’s <a href="/docs/protocol.html#oembed"><code>/oembed.json</code> endpoint</a>.</p>
-      <h2 id="curate">Tag and move saves</h2>
+      <h2 id="curate">Tag, copy and move saves</h2>
       <p>Read the IDs from <code>pour board show studio --json</code>. Set <code>IDS</code> to one ID or several separated by commas. Preview the change, then repeat the command without <code>--dry-run</code> to apply it.</p>
       <pre id="tag-saves"><code>pour tag add studio "$IDS" --tags print,poster --dry-run --json
 pour tag remove studio "$IDS" --tags draft --dry-run --json</code></pre>
       <p>To move one save, set <code>ITEM_ID</code> to its ID and choose an existing destination board. Check <code>removed_steps</code> and <code>cleared_cover</code> in the preview. Moving a screen removes its links from flows and can clear the source board’s cover.</p>
       <pre id="move-save"><code>pour move "$ITEM_ID" --from studio --to archive --dry-run --json</code></pre>
+      <p>To keep the source intact, call <code>copy_save</code> with <code>item_id</code>, <code>from</code>, <code>to</code> and an optional <code>section</code>. Preview with <code>dry_run</code>. If the destination already contains that ID, Pour returns <code>changed: false</code>.</p>
+      <pre id="copy-save"><code>pour copy "$ITEM_ID" --from studio --to archive --dry-run --json</code></pre>
       <p>For a collection that follows a tag across boards, use a <a href="/docs/#smart-boards">smart board</a>. Over MCP, <code>create_smart_board</code> also accepts <code>orientation</code>, <code>camera</code> and <code>min_width</code>. Edit the originals with <code>tag_items</code> and <code>move_item</code>.</p>
       <h3 id="taxonomy">Preview a rename</h3>
       <p>List the names in use and check the scope first. Each count is the number of saves with that name. Omit <code>--board</code> only when the operation should cover every regular board.</p>
@@ -126,6 +128,11 @@ pour doctor --fix --dry-run --json</code></pre>
 pour follow @gallery --mirror --json
 pour following --status --json</code></pre>
       <p>Use <code>sync_peers</code> for a regular refresh. Setting <code>mirror</code> on that call is equivalent to <a href="/docs/protocol.html#mirror"><code>pour sync --mirror</code></a> and downloads originals from every followed node.</p>
+      <h3 id="starter-pack">Review a starter pack</h3>
+      <p>In v1.3, <code>create_starter_pack</code> takes <code>title</code>, <code>out</code> and an optional <code>description</code>. By default it includes everyone you follow. If you follow more than 50 creators, pass comma-separated <code>handles</code> to choose <a href="/docs/protocol.html#starter-pack">up to 50</a>. Review the list before sharing.</p>
+      <pre id="preview-starter-pack"><code>pour starter-pack create --title "Print studies" --handles @atelier,@folio --out starter-pack.json --dry-run --json</code></pre>
+      <p>Inspect the file’s node URLs before calling <code>follow_starter_pack</code> with its local <code>path</code>. Even <code>dry_run</code> contacts the nodes. Check <code>followed</code>, <code>already_following</code>, <code>failed</code> and <code>errors</code> for partial success. Set <code>mirror</code> to keep verified originals.</p>
+      <pre id="preview-follow"><code>pour starter-pack follow starter-pack.json --dry-run --json</code></pre>
       <h2 id="palette">Inspect a palette</h2>
       <p>Give <code>extract_palette</code> a board slug or local image path as <code>source</code>. Choose a <code>count</code> from 5 to 8. The JSON <code>swatches</code> run from dark to light, with hex, weight, OkLCh coordinates, mood and suggested text color.</p>
       <pre id="inspect-palette"><code>pour palette studio --count 8 --json

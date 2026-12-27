@@ -78,6 +78,10 @@ pour board show studio</code></pre>
       <p>In Pour v1.1, give <code>pour annotate</code> the board slug, the picture’s ID from <code>pour board show studio</code> and a caption. A new caption replaces the previous one.</p>
       <pre id="annotate-save"><code>pour annotate studio "$ITEM_ID" "Keep the narrow margin between the picture and its label."</code></pre>
       <p>On a public board, anyone can search for these words and read them beneath the picture’s title and camera details. To remove the caption, run <code>pour annotate studio "$ITEM_ID" --clear</code>. Flow steps keep their own captions.</p>
+      <h3 id="copy">Keep a save on two boards</h3>
+      <p>In v1.3, <code>pour copy</code> adds a save, note or style guide to another regular board. Both boards share the original file. The source keeps its cover and flow steps.</p>
+      <pre id="copy-save"><code>pour copy "$ITEM_ID" --from studio --to archive --section Print --dry-run</code></pre>
+      <p>Choose an existing destination in place of <code>archive</code>. Omit <code>--section</code> to keep the original section. Remove <code>--dry-run</code> to copy.</p>
       <h2 id="taxonomy">Organize tags and sections</h2>
       <p>A save can have several tags and one section. In v0.7, list them by the number of saves that use each name. Preview a rename before applying it.</p>
       <pre id="organize-studio"><code>pour tag list --board studio
@@ -193,6 +197,12 @@ pour serve --port 4190</code></pre>
       <p>Choose <strong>Export</strong> → <strong>Links and commands</strong> to <a href="/docs/protocol.html#sharing">print a contact sheet</a>, open the moodboard at <code>/b/studio/sheet.png</code> or copy the <a href="/docs/protocol.html#oembed">oEmbed URL</a> for a site that accepts rich previews.</p>
       <p>Open a picture and press <kbd>←</kbd> or <kbd>→</kbd> to browse the filtered board. Click a swatch to copy its hex value, then choose <strong>Filter by color</strong> to find related saves. Open a style guide to see its type scale, corner radii and spacing.</p>
       <p>Choose <strong>Flows</strong>, then <strong>Present</strong> beside a flow title. Press <kbd>→</kbd> or <kbd>Space</kbd> to advance, <kbd>←</kbd> to go back and <kbd>Escape</kbd> to return to the strip. You can also <a href="/docs/protocol.html#embed">embed a board or flow</a> on another page.</p>
+      <h2 id="starter-pack">Share a starter pack</h2>
+      <p>In v1.3, filter Discover and choose <strong>Starter pack</strong>. Select up to 50 creators, give the list a title and choose <strong>Download starter-pack.json</strong>. The file contains public profiles and node addresses. Pictures stay on each creator’s node.</p>
+      <p>To make a pack from creators you already follow, replace these handles with your own selection.</p>
+      <pre id="create-starter-pack"><code>pour starter-pack create --title "Print studies" --handles @atelier,@folio --out starter-pack.json</code></pre>
+      <p>To follow a pack someone sent you, review the <a href="/docs/protocol.html#starter-pack">node addresses</a> first. Run this command in the folder containing the file.</p>
+      <pre id="follow-starter-pack"><code>pour starter-pack follow starter-pack.json</code></pre>
       <h2>Export a static site</h2>
       <p>Choose a new or empty directory. Upload its contents to the root of your own site, including the hidden <code>.well-known</code> folder. Run the export again whenever you want to publish changes.</p>
       <pre id="export-site"><code>pour export --static public-site --strip-exif</code></pre>

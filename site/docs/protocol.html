@@ -52,6 +52,9 @@
         <dt><code>/feed.xml</code></dt>
         <dd>An Atom feed of public boards and up to 50 of their latest saves. Subscribe to the node’s feed URL from any Atom reader.</dd>
       </dl>
+      <h3 id="cors">Read public files across origins</h3>
+      <p>In v1.3, <code>pour serve</code> sends <code>Access-Control-Allow-Origin: *</code> on successful public GET requests for manifests, board data, design briefs, media, previews, feeds and oEmbed. Static hosts control their own CORS headers.</p>
+      <p>The wildcard never applies to <code>/api/*</code>. The node’s clipper API stays on loopback and requires a bearer token. Browser origins are restricted to loopback and Chromium extensions. Only an allowed extension origin receives a matching CORS header.</p>
       <h3 id="feed">Import a saved feed</h3>
       <p>Save <code>/feed.xml</code> and run <code>pour import --from feed feed.xml --board studio --dry-run</code> against a local or private board. The <a href="/docs/#feed">offline importer</a> reads Atom and RSS files up to 4 MB and 512 entries. It records source links without contacting the node.</p>
       <h2 id="board-address">Update a published board</h2>
@@ -64,7 +67,7 @@
       <h2 id="profile">Choose what visitors see first</h2>
       <p>Use <code>pour profile</code> to set a bio, an HTTP or HTTPS website and a pin order. Pinned boards appear first with a <strong>Featured</strong> caption. A pin never publishes a private board.</p>
       <pre id="public-profile"><code>pour profile --bio "Studies in paper and ink." --website https://art.example --pin-boards studio,sketches</code></pre>
-      <p>After a <a href="#refresh">registry refresh</a>, <code>/api/handles/&lt;handle&gt;</code> carries the public profile. The <strong>Taste Card PNG</strong> link appears when the verified profile advertises <code>sheets: true</code> and lists a public board. If the registry omits <code>sheets</code>, the browser checks the node manifest when the host allows cross-origin reads.</p>
+      <p>On verification and <a href="#refresh">refresh</a>, the v1.3 registry copies <code>sheets</code> from the node manifest to the profile at <code>/api/handles/&lt;handle&gt;</code> and each board in <code>/api/discover</code>. The <strong>Taste Card PNG</strong> link appears for <code>sheets: true</code> with at least one public board. If the flag is missing, the browser checks the manifest when the host <a href="#cors">allows cross-origin reads</a>.</p>
       <p>On Discover, press <kbd>/</kbd> to search creator handles, bios, board titles and tags. Choose a mood to filter by the first OkLab swatch. Press <kbd>Escape</kbd> to clear the filters and center the canvas.</p>
       <p><a href="/docs/#snapshots">Board snapshots</a>, <a href="/docs/agents.html#history">activity history</a> and <a href="/docs/agents.html#pack">multi-board packs</a> stay in the local library. Restoring a public board changes what a live node serves. Export and upload a static site again to update it.</p>
       <h2 id="related">Taste and related boards</h2>
@@ -138,6 +141,9 @@ pour verify-node @gallery --json</code></pre>
 pour sync
 pour following --json</code></pre>
       <pre id="follow-domain"><code>pour follow @art.example</code></pre>
+      <h3 id="starter-pack">Follow a list of creators</h3>
+      <p>Discover and <a href="/docs/#starter-pack"><code>pour starter-pack create</code></a> write UTF-8 JSON up to 1 MB. Version 1 uses <code>format: "pour-starter-pack"</code>, <code>version: 1</code>, a nonempty <code>title</code>, <code>description</code>, <code>curator</code>, <code>created_at</code> in Unix milliseconds and a <code>nodes</code> array.</p>
+      <p>Each of the 1–50 entries has a unique <code>handle</code> without the @ sign, a <code>node_url</code> origin, <code>display_name</code> and <code>bio</code>. Check the URLs before running <code>pour starter-pack follow starter-pack.json</code>. Pour contacts each node directly, verifies its handle and <a href="/docs/agents.html#starter-pack">reports failures individually</a>.</p>
       <h3 id="mirror">Keep originals offline</h3>
       <p>In v0.7, add <code>--mirror</code> to keep the public originals alongside cached boards and previews. Use a handle, a public HTTPS origin or an explicit loopback URL for local testing.</p>
       <pre id="mirror-peer"><code>pour follow @gallery --mirror
@@ -147,6 +153,7 @@ pour following --status --json</code></pre>
       <pre id="mirror-all"><code>pour sync --mirror</code></pre>
       <p>Read <code>peers</code> in the status report. Each entry shows whether <code>mirror</code> is enabled, the number of <code>mirrored_blobs</code>, their total <code>mirrored_bytes</code>, the last successful <code>synced_at</code> time and any <code>last_error</code>.</p>
       <h3>Copy a save into your own board</h3>
+      <p>Between two regular boards in your own library, use <a href="/docs/#copy"><code>pour copy</code></a>. A copy to a public board becomes available on a live node immediately.</p>
       <p>Use <a href="/docs/agents.html#diff"><code>pour diff</code></a> to compare a local board with a followed board before copying anything.</p>
       <p>Repour copies a board’s originals into your library and records their source. To save just one image, append its item ID to the board reference.</p>
       <pre id="repour"><code>pour board create inbox

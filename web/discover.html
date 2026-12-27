@@ -13,7 +13,12 @@
 <a class="skip-link" href="#main">Skip to content</a>
 <header>
   <a class="logo" href="/">Pour</a>
-  <nav aria-label="Main"><a href="/">Claim pour.sh/@handle</a><button id="jump" type="button" data-key="quick-jump" aria-haspopup="dialog" aria-keyshortcuts="Meta+k Control+k /" title="Quick jump (⌘K, Ctrl+K or /)">Jump</button><button id="theme" type="button" aria-label="Toggle dark mode" hidden></button></nav>
+  <nav aria-label="Main">
+    <a href="/">Claim<span class="claim-address"> pour.sh/@handle</span></a>
+    <button id="starter-pack" type="button" data-key="starter-pack" aria-haspopup="dialog" aria-controls="pack" disabled>Starter pack</button>
+    <button id="jump" type="button" data-key="quick-jump" aria-haspopup="dialog" aria-keyshortcuts="Meta+k Control+k /" title="Quick jump (⌘K, Ctrl+K or /)">Jump</button>
+    <button id="theme" type="button" aria-label="Toggle dark mode" hidden></button>
+  </nav>
 </header>
 <main id="main" tabindex="-1" class="gallery discover">
   <section class="intro" aria-label="Discover boards">
@@ -38,6 +43,32 @@
   <p id="state" role="status">Loading boards…</p>
   <button id="reset" data-key="reset" hidden>Clear filters</button>
 </main>
+<dialog id="pack" aria-labelledby="pack-heading">
+  <div class="row">
+    <h2 id="pack-heading">Starter pack</h2>
+    <button id="pack-close" data-key="pack-close" type="button" autofocus>Close</button>
+  </div>
+  <div class="pack-fields">
+    <label>Title<input id="pack-title" data-key="pack-title" required autocomplete="off"></label>
+    <label>Description <span class="muted">(optional)</span><input id="pack-description" data-key="pack-description" autocomplete="off"></label>
+  </div>
+  <div class="row">
+    <h3 id="pack-creators">Creators</h3>
+    <span class="muted" id="pack-count" role="status"></span>
+  </div>
+  <div id="pack-list" role="group" aria-labelledby="pack-creators"></div>
+  <p id="pack-error" role="status"></p>
+  <div class="pack-actions">
+    <button type="button" id="pack-preview" data-key="pack-preview" aria-expanded="false" aria-controls="pack-json">Preview JSON</button>
+    <button type="button" id="pack-copy" data-key="pack-copy">Copy JSON</button>
+    <button type="button" id="pack-download" data-key="pack-download" class="primary">Download starter-pack.json</button>
+  </div>
+  <pre id="pack-json" aria-label="Starter pack JSON" tabindex="0" hidden></pre>
+  <div class="row pack-command">
+    <code id="pack-command">pour starter-pack follow starter-pack.json</code>
+    <button type="button" id="pack-follow" data-key="pack-follow">Copy follow command</button>
+  </div>
+</dialog>
 <div id="notice" role="status"></div>
 <footer><a href="/">Pour</a><p>©2026 <a href="https://wlkr.si">WLKR.SI</a> · <a href="https://github.com/wlkr-si/pour">GitHub</a> · <a href="https://x.com/wlkrsi">X</a></p></footer>
 </body>
