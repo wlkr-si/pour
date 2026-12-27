@@ -69,9 +69,15 @@
     <form method="dialog"><button type="submit" data-key="close-saved-share" autofocus>Close</button></form>
   </div>
   <div id="saved-strip" aria-hidden="true"></div>
+  <textarea id="saved-intro" data-key="saved-intro" rows="2" maxlength="1600" aria-label="Introduction (optional)" placeholder="Add an introduction (optional)" autocomplete="off" spellcheck="false"></textarea>
+  <div class="row saved-visual">
+    <span class="muted">One offline HTML file</span>
+    <button type="button" id="download-visual-brief" class="primary" data-key="download-visual-brief">Download visual brief</button>
+  </div>
+  <p id="visual-status" role="status"></p>
   <div class="row">
-    <label for="saved-brief">Visual brief for an agent</label>
-    <button type="button" id="copy-saved-brief" class="primary" data-key="copy-saved-brief">Copy brief</button>
+    <label for="saved-brief">Text for an agent</label>
+    <button type="button" id="copy-saved-brief" data-key="copy-saved-brief">Copy brief</button>
   </div>
   <textarea id="saved-brief" data-key="saved-brief" readonly spellcheck="false"></textarea>
   <p id="saved-share-status" role="status"></p>

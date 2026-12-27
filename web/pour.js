@@ -94,6 +94,22 @@ function pic(url, description, backup) {
   image.src = url
   return image
 }
+async function boundedBytes(response, limit = 8_000_000) {
+  const reader = response.body.getReader()
+  const chunks = []
+  let bytes = 0
+  while (true) {
+    const {value, done} = await reader.read()
+    if (done) break
+    bytes += value.byteLength
+    if (bytes > limit) {
+      await reader.cancel()
+      throw Error("This file is too large.")
+    }
+    chunks.push(value)
+  }
+  return new Uint8Array(await new Blob(chunks).arrayBuffer())
+}
 async function request(path, options = {}) {
   const response = await fetch(path, {signal: AbortSignal.timeout(15000), ...options})
   const data = await response.json().catch(() => null)
@@ -866,19 +882,63 @@ window.PourSocial = (() => {
     const url = http(value)
     return url && !/[?#]/.test(url) ? url.replace(/\/$/, "") : ""
   }
-  const same = (a, b) => a.handle === b.handle && a.board_slug === b.board_slug && a.item_id === b.item_id && a.node_url === b.node_url
+  const same = (a, b) => a.handle === b.handle && a.board_slug === b.board_slug && a.item_id === b.item_id &&
+    a.flow_slug === b.flow_slug && a.node_url === b.node_url
   const followedSite = (state, handle) => state?.following.find(item => item.handle === handle)?.node_url
   const contains = (board, ref) => board.references.some(item => same(item, ref) && (!ref.hash || ref.hash === item.hash))
   const storageError = "Couldn’t access your boards. Check this browser’s site storage and try again."
   let state
 
   function sourceLink(ref) {
+    if (ref.flow_slug) return ref.board_url + "?flow=" + encodeURIComponent(ref.flow_slug)
     return ref.item_id ? ref.board_url + "?item=" + encodeURIComponent(ref.item_id) : ref.board_url
   }
+  const screenId = value => typeof value === "string" && /^[a-f0-9]{16}$/.test(value)
+  const stepCount = steps => Array.isArray(steps) && steps.length > 0 && steps.length <= 128
+  const annotations = ["screen_name", "caption", "interaction"]
+  const validAnnotations = step => annotations.every(key => step[key] === undefined ||
+    typeof step[key] === "string" && !/[\uD800-\uDFFF]/u.test(step[key]))
+  const screenTypes = new Set(["image/jpeg", "image/gif", "image/png", "image/webp", "image/svg+xml",
+    "video/mp4", "video/webm", "font/ttf", "font/otf", "text/html"])
+  function flowSteps(board, flow) {
+    if (!validSlug(flow?.slug) || !Array.isArray(board.flows) || board.flows.filter(f => f?.slug === flow.slug).length !== 1)
+      throw Error("This flow isn’t available on the board.")
+    if (!Array.isArray(flow.steps) || !flow.steps.length) throw Error("This flow has no steps.")
+    const items = new Map()
+    for (const item of board.items) {
+      if (item) items.set(item.id, items.has(item.id) ? null : item)
+    }
+    return flow.steps.map(step => {
+      const item = items.get(step?.item_id)
+      if (!screenId(item?.id) || !validHash(item.hash) || item.kind !== "save" || item.styleguide || !validAnnotations(step) ||
+          !screenTypes.has(item.mime) || item.thumb_sha256 && !validHash(item.thumb_sha256))
+        throw Error("A screen in this flow is missing or invalid.")
+      return {step, item}
+    })
+  }
+  async function stepRevision(steps) {
+    if (!stepCount(steps)) throw Error("Choose a flow with 1–128 steps.")
+    const encoder = new TextEncoder()
+    const lines = steps.map(({step, item}) => {
+      const fields = [item.id, item.hash]
+      for (const key of annotations) {
+        const value = step[key] ?? ""
+        fields.push(encoder.encode(value).length, value)
+      }
+      return fields.join(":")
+    })
+    const digest = await crypto.subtle.digest("SHA-256", encoder.encode(lines.join("\n")))
+    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("")
+  }
+  async function flowRevision(board, flow) {
+    return stepRevision(flowSteps(board, flow))
+  }
   function validReference(ref) {
-    return validHandle(ref?.handle) && validSlug(ref.board_slug) && ref.node_url && base(ref.node_url) === ref.node_url &&
-      ref.board_url === ref.node_url + "/b/" + ref.board_slug + "/" &&
-      (ref.item_id == null || validItem(ref.item_id) && validHash(ref.hash))
+    if (!validHandle(ref?.handle) || !validSlug(ref.board_slug) || !ref.node_url || base(ref.node_url) !== ref.node_url ||
+        ref.board_url !== ref.node_url + "/b/" + ref.board_slug + "/") return false
+    if (ref.kind === "flow") return ref.item_id === undefined && validSlug(ref.flow_slug) && validHash(ref.hash) &&
+      stepCount(ref.steps) && ref.steps.every(step => screenId(step?.item_id) && validHash(step.hash) && validAnnotations(step))
+    return ref.flow_slug === undefined && ref.steps === undefined && (ref.item_id == null || validItem(ref.item_id) && validHash(ref.hash))
   }
   function sourceFields(value, onItem) {
     const address = http(value)
@@ -915,7 +975,7 @@ window.PourSocial = (() => {
   window.addEventListener("pageshow", event => {
     if (event.persisted && state !== undefined) refresh()
   })
-  async function write(change) {
+  async function write(change, dialog) {
     if (!navigator.locks) {
       notice("Open Pour over HTTPS in a browser that supports Web Locks to make changes.")
       return false
@@ -929,8 +989,10 @@ window.PourSocial = (() => {
       })
       refresh()
       return committed
-    } catch {
-      notice(storageError)
+    } catch (error) {
+      const message = error.name === "QuotaExceededError" ? "This browser is out of storage. Your saved boards haven’t changed." : storageError
+      if (dialog) dialogError(dialog, message)
+      else notice(message)
       return false
     }
   }
@@ -952,10 +1014,17 @@ window.PourSocial = (() => {
       .filter(url => validThumbnail(node_url, url)))]
     return {...board, handle, node_url, thumbnails}
   }
-  async function fetchProfile(handle) {
+  async function publicJSON(path, signal) {
+    const timeout = AbortSignal.timeout(15000)
+    const response = await fetch(path, {credentials:"omit", redirect:"error", referrerPolicy:"no-referrer", cache:"no-store",
+      signal:signal ? AbortSignal.any([signal, timeout]) : timeout})
+    if (!response.ok) throw Error()
+    return JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(await boundedBytes(response)))
+  }
+  async function fetchProfile(handle, signal) {
     if (!validHandle(handle)) throw Error("This creator link is incomplete.")
     try {
-      const data = await request("/api/handles/" + handle, {redirect:"error", cache:"no-store"})
+      const data = await publicJSON("/api/handles/" + handle, signal)
       const node_url = base(data.node_url)
       if (data.verified !== true || data.handle !== handle || !node_url) throw Error()
       const boards = (data.boards || []).map(listing).filter(board => board?.handle === handle && board.node_url === node_url)
@@ -964,27 +1033,44 @@ window.PourSocial = (() => {
       throw Error("Couldn’t verify @" + handle + " with the registry.")
     }
   }
-  async function profile(handle, expectedSite) {
-    const creator = await fetchProfile(handle)
+  async function profile(handle, expectedSite, signal) {
+    const creator = await fetchProfile(handle, signal)
     if (expectedSite && expectedSite !== creator.node_url) throw Error("@" + handle + " moved sites. Reload to see their current boards.")
     return creator
   }
-  async function manifest(handle, slug, expectedSite) {
-    const creator = await profile(handle, expectedSite)
+  async function manifest(handle, slug, expectedSite, signal) {
+    const creator = await profile(handle, expectedSite, signal)
     const board = creator.boards.find(board => board.slug === slug)
     if (!board) throw Error("This board isn’t listed by @" + handle + ".")
     const url = board.node_url + "/boards/" + slug + "/board.json"
     try {
-      const data = await request(url, {credentials:"omit", redirect:"error", referrerPolicy:"no-referrer", cache:"no-store"})
-      if (data.slug !== slug || data.visibility !== "public" || !Array.isArray(data.items)) throw Error()
-      const items = data.items.filter(item => validItem(item?.id) && validHash(item.hash))
-      return {...board, title:data.title || board.title, description:data.description || "", items}
+      const data = await publicJSON(url, signal)
+      if (data.slug !== slug || data.visibility !== "public" || !Array.isArray(data.items) || data.items.length > 10000) throw Error()
+      const ids = new Set()
+      const items = data.items.filter(item => {
+        if (!validItem(item?.id)) return false
+        if (ids.has(item.id)) throw Error()
+        ids.add(item.id)
+        return validHash(item.hash) && ["save", "note", "styleguide"].includes(item.kind) &&
+          (!item.thumb_sha256 || validHash(item.thumb_sha256))
+      })
+      return {...board, title:data.title || board.title, description:data.description || "", items,
+        cover_item_id:data.cover_item_id, flows:Array.isArray(data.flows) ? data.flows : []}
     } catch {
       throw Object.assign(Error("Couldn’t open this board."), {boardURL:board.node_url + "/b/" + board.slug + "/"})
     }
   }
-  async function resolveReference(handle, slug, id, expected) {
-    const board = await manifest(handle, slug, expected?.node_url)
+  async function resolveReference(handle, slug, id, expected, signal) {
+    const board = await manifest(handle, slug, expected?.node_url, signal)
+    if (expected?.kind === "flow" || expected?.flow_slug != null) {
+      if (id != null || expected.kind !== "flow" || !validSlug(expected.flow_slug) || !validHash(expected.hash) || !expected.node_url)
+        throw Error("This flow link is incomplete.")
+      const flow = board.flows.find(entry => entry?.slug === expected.flow_slug)
+      const steps = flowSteps(board, flow)
+      const hash = await stepRevision(steps)
+      if (hash !== expected.hash) throw Error("This flow changed. Open it again to review the latest steps.")
+      return flowReference(board, flow, hash, steps)
+    }
     const item = id == null ? null : board.items.find(item => item.id === id)
     if (id != null && !item) throw Error("This save is no longer on the board.")
     if (expected?.hash && item?.hash !== expected.hash) throw Error("This save changed. Reload to see the new version.")
@@ -1006,11 +1092,41 @@ window.PourSocial = (() => {
     const caption = typeof item.caption === "string" ? item.caption.trim().slice(0, 2048) || undefined : undefined
     ref.item_id = id
     return {...ref, kind, title:item.title || id, item_url:sourceLink(ref), hash, width, height, source:credit(item.source),
+      thumb_sha256:validHash(item.thumb_sha256) ? item.thumb_sha256 : undefined,
       ...(original ? {original_source:original} : {}),
       note, author, caption, ...sourceFields(item.source_url), mime:item.mime,
       colors:item.styleguide ? colors(Object.values(item.styleguide.colors || {})).slice(0, 8) : undefined}
   }
+  function flowCredit(source) {
+    if (!source || source.node_url.length > 300) return
+    const handle = source.handle.replace(/^@/, "")
+    if (validHandle(handle)) return source
+    const site = new URL(source.node_url)
+    if (site.protocol === "https:" && site.hostname === handle && handle.length <= 253 && handle.includes(".") &&
+        /[a-z]/.test(handle.split(".").at(-1)) && handle.split(".").every(label => label.length <= 63 && validSlug(label) && !label.includes("_")))
+      return source
+  }
+  function flowReference(board, flow, hash, selection) {
+    const text = (value, limit = 256) => typeof value === "string" ? value.trim().slice(0, limit) : ""
+    const {handle, node_url, slug:board_slug} = board
+    const steps = selection.map(({step, item}) => {
+      const ref = reference(board, item)
+      const {screen_name = "", caption = "", interaction = ""} = step
+      return {item_id:item.id, hash:item.hash, mime:item.mime, thumb_sha256:ref.thumb_sha256,
+        width:Number.isSafeInteger(item.width) ? item.width : 0, height:Number.isSafeInteger(item.height) ? item.height : 0,
+        title:text(item.title) || item.id, screen_name, caption, interaction, author:text(ref.author) || undefined,
+        item_caption:ref.caption !== caption ? ref.caption : undefined,
+        source:flowCredit(ref.source), original_source:flowCredit(ref.original_source),
+        source_url:ref.source_url?.length <= 2048 ? ref.source_url : undefined, source_on_item:ref.source_on_item}
+    })
+    const ref = {kind:"flow", handle, node_url, board_slug, board_title:text(board.title) || board_slug,
+      board_url:node_url + "/b/" + board_slug + "/", flow_slug:flow.slug, title:text(flow.title) || flow.slug,
+      app_name:text(flow.app_name), hash, steps}
+    if (node_url.length > 300 || new Blob([JSON.stringify(ref)]).size > 1_000_000) throw Error("This flow is too large to save in this browser.")
+    return ref
+  }
   function preview(ref, large = false) {
+    if (ref.kind === "flow") return pic(ref.node_url + "/thumbs/" + ref.steps[0].hash, "")
     if (ref.kind === "styleguide") {
       const specimen = el("span", "social-specimen")
       specimen.append(el("span", "", "Aa"))
@@ -1152,7 +1268,7 @@ window.PourSocial = (() => {
     dialog.ariaBusy = "true"
     try {
       const fresh = ref && await resolveReference(ref.handle, ref.board_slug, ref.item_id, ref)
-      return await write(next => dialog.open && change(next, fresh))
+      return await write(next => dialog.open && change(next, fresh), dialog)
     } catch (error) {
       dialogError(dialog, error.message)
       return false
@@ -1220,6 +1336,10 @@ window.PourSocial = (() => {
             dialogError(dialog, "Removed in another tab. Choose Save to add it again.")
             return false
           }
+          if (fresh.kind === "flow" && target.references.some(item => same(item, fresh))) {
+            dialogError(dialog, "This board already has another version of the flow. Choose a different board or create one.")
+            return false
+          }
           target.references = target.references.filter(item => !same(item, fresh))
           target.references.unshift({...fresh, saved_at:Date.now()})
         })
@@ -1266,13 +1386,35 @@ window.PourSocial = (() => {
       feed.hidden = !submit.hidden
     })
   }
-  async function confirmAction(type, handle, slug, id, expected) {
-    const save = type === "save"
-    const dialog = panel(save ? "Save to board" : "Follow creator")
+  function flowStrip(ref) {
+    const strip = el("ol", "flow-picker")
+    strip.tabIndex = 0
+    strip.dataset.key = "flow-steps"
+    strip.setAttribute("aria-label", "Flow steps")
+    for (const [index, step] of ref.steps.entries()) {
+      const cell = el("li")
+      cell.append(preview({...step, node_url:ref.node_url}), el("span", "", (index + 1) + " · " + (step.screen_name || step.title)))
+      strip.append(cell)
+    }
+    return strip
+  }
+  async function confirmAction(type, handle, slug, id, expected, query) {
+    const flow = type === "save-flow"
+    const save = flow || type === "save"
+    const dialog = panel(flow ? "Save flow" : save ? "Save to board" : "Follow creator")
     const status = el("p", "muted", "Loading preview…")
     status.setAttribute("role", "status")
     dialog.append(status)
     try {
+      if (query && (flow || query.has("flow") || query.has("flow_slug") || query.has("revision") || query.has("site") || query.getAll("action").length > 1)) {
+        const keys = ["action", "handle", "board", "flow", "revision", "site"]
+        if (!flow || keys.some(key => query.getAll(key).length !== 1) || [...query.keys()].some(key => !keys.includes(key)) ||
+            !validHandle(handle) || !validSlug(slug) || !validSlug(query.get("flow")) || !validHash(query.get("revision")) ||
+            !query.get("site") || base(query.get("site")) !== query.get("site"))
+          throw Error("Invalid flow link. Open the flow on the creator’s site and choose Save flow again.")
+        expected = {kind:"flow", flow_slug:query.get("flow"), hash:query.get("revision"), node_url:query.get("site")}
+      }
+      if (flow && expected?.kind !== "flow") throw Error("This flow link is incomplete.")
       const creator = save ? null : await profile(handle, expected?.node_url)
       const ref = save ? await resolveReference(handle, slug, id, expected) :
         creator.boards.length ? reference(creator.boards[0]) : null
@@ -1280,17 +1422,20 @@ window.PourSocial = (() => {
       const source = el("div", "social-source")
       const info = el("div")
       info.append(el("h3", "", save ? ref.title : creator.display_name || "@" + handle))
-      const credit = save && id ? ref.board_title : new URL((creator || ref).node_url).host
+      const credit = save && (id || flow) ? ref.board_title : new URL((creator || ref).node_url).host
       const origin = link(save ? sourceLink(ref) : "/@" + handle, "@" + handle + " · " + credit, "muted")
       origin.dataset.key = "social-source"
       origin.rel = "noreferrer"
       info.append(origin)
       if (!save && creator.bio) info.append(el("p", "muted", creator.bio))
-      if (ref) source.append(preview(ref))
+      if (ref && !flow) source.append(preview(ref))
       source.append(info)
       status.replaceWith(source)
       if (save) {
-        dialog.append(el("p", "muted", "Private to this browser. Only links and credits are saved."))
+        if (flow) {
+          const count = ref.steps.length
+          dialog.append(flowStrip(ref), el("p", "muted", count + (count === 1 ? " step" : " steps") + " · Private to this browser"))
+        } else dialog.append(el("p", "muted", "Private to this browser. Only links and credits are saved."))
         chooseBoard(dialog, ref)
       } else confirmFollow(dialog, creator)
     } catch (error) {
@@ -1322,5 +1467,5 @@ window.PourSocial = (() => {
     $("notice").append(undo)
     undo.focus({preventScroll:true})
   }
-  return {followButton, saveButton, snapshot, listing, manifest, reference, resolveReference, sourceLink, preview, confirmAction, newBoard, remove, unfollow}
+  return {followButton, saveButton, snapshot, listing, manifest, reference, flowSteps, flowRevision, resolveReference, sourceLink, preview, confirmAction, newBoard, remove, unfollow}
 })()

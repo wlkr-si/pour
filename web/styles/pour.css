@@ -298,6 +298,13 @@ button:disabled, select:disabled { color: var(--text-tertiary); background-color
 .band span { flex: 1; align-self: stretch }
 .flow { margin-bottom: 48px }
 .flow p { margin: 8px 0 16px }
+.flow .flow-heading { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 0 16px }
+.flow .flow-actions { gap: 4px; margin-bottom: 12px }
+.flow .flow-heading h2 a:hover { text-decoration: underline; text-underline-offset: 3px }
+.flow .flow-actions a { display: inline-flex; align-items: center }
+@media (max-width: 599px) {
+  .flow .flow-actions :is(a, button) { min-height: 44px; padding-inline: 10px }
+}
 
 .strip {
   display: flex;
@@ -922,6 +929,12 @@ button.picture-link:not(:disabled):is(:hover, :active) { background: transparent
 .social-source > :first-child:not(:only-child) { flex: none; width: 92px; height: 112px; min-height: 0; object-fit: cover; background: var(--surface-sunken) }
 .social-source h3 { font: 500 16px/22px var(--sans); margin: 0; overflow-wrap: anywhere }
 .social-source a { display: inline-block; padding-block: 4px }
+.social-dialog:has(.flow-picker) { grid-template-columns: minmax(0, 1fr) }
+.social-dialog:has(.flow-picker) .social-source { overflow-wrap: anywhere }
+.flow-picker { display: flex; gap: 10px; overflow-x: auto; list-style: none; padding: 0 0 4px; margin: 0; font-size: 12px; line-height: 16px }
+.flow-picker li { flex: none; max-width: 70% }
+.flow-picker li > :first-child { display: block; width: auto; max-width: 100%; height: clamp(108px, 20dvh, 160px); object-fit: contain; background: var(--surface-sunken) }
+.flow-picker li > :last-child { display: block; margin-top: 6px; width: 0; min-width: 100%; overflow-wrap: anywhere }
 .board-choices { display: grid; gap: 2px; margin-inline: -8px; overflow-y: auto; max-height: 32dvh; padding: 4px }
 .board-choices:empty, .board-error:empty { display: none }
 .board-choices button { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 12px; align-items: center; text-align: left; padding: 6px 8px }
@@ -1860,10 +1873,13 @@ button.picture-link:not(:disabled):is(:hover, :active) { background: transparent
 #saved-strip > :is(:only-child, .saved-note) { object-fit: contain; background: var(--surface-sunken) }
 #saved-strip .social-specimen > :first-child { font-size: min(36cqi, 9svh) }
 #saved-share label, #saved-share h3 { margin: 0; font: 500 16px/22px var(--sans); letter-spacing: -.01em }
-#saved-share #copy-saved-brief { flex: none; margin: 0 }
-#saved-brief {
+#saved-share #copy-saved-brief { flex: none }
+#saved-share .saved-visual { flex-wrap: wrap; gap: 8px; padding-bottom: 16px; border-bottom: 1px solid var(--line-hairline) }
+#saved-share #download-visual-brief { margin: 0 }
+#saved-share #visual-status:empty { display: none }
+#saved-share #visual-status[data-error] { color: var(--danger) }
+#saved-share textarea {
   width: 100%;
-  height: clamp(152px, 34svh, 328px);
   resize: vertical;
   padding: 12px 14px;
   background: var(--surface-page);
@@ -1873,6 +1889,9 @@ button.picture-link:not(:disabled):is(:hover, :active) { background: transparent
   font: 400 14px/21px var(--sans);
   overflow-wrap: anywhere;
 }
+#saved-share #saved-brief { height: clamp(100px, 17svh, 208px) }
+#saved-share #saved-intro { padding: 4px 0; border: 0; border-bottom: 1px solid var(--text-secondary); background: transparent }
+#saved-share #saved-intro:focus { border-bottom: 2px solid var(--focus); padding-bottom: 3px; outline: none }
 #saved-share-status:empty { display: none }
 #saved-share .saved-transfer { gap: 4px 16px; flex-wrap: wrap; margin-top: 8px }
 #saved-share .saved-transfer p { margin-top: 2px }
@@ -1887,5 +1906,5 @@ button.picture-link:not(:disabled):is(:hover, :active) { background: transparent
 }
 @media (max-width: 599px) {
   #saved-share { gap: 10px; max-height: 96dvh }
-  #saved-brief { font-size: 16px; line-height: 23px; resize: none }
+  #saved-share textarea { font-size: 16px; line-height: 23px; resize: none }
 }

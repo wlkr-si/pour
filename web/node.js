@@ -14,6 +14,7 @@ const params = new URLSearchParams(location.search)
 const route = location.pathname.startsWith(nodeHome.pathname) ? location.pathname.slice(nodeHome.pathname.length) : ""
 const slug = route.match(/^b\/([a-z0-9_-]+)(?:\/index\.html|\/)?$/)?.[1] || params.get("board")
 const embedded = params.get("embed") === "1"
+const addressedFlow = slug && (embedded || !params.has("item")) && params.has("flow")
 if (embedded) root.dataset.embed = "true"
 const pathFor = board => nodePath("boards/" + encodeURIComponent(board.slug))
 const boardLink = board => nodePath("b/" + encodeURIComponent(board.slug) + "/")
@@ -22,7 +23,7 @@ const paletteFor = item => [...(Array.isArray(item.palette) ? item.palette : [])
   .filter(validSwatch)
 const boardColors = board => board.items.flatMap(paletteFor)
 const validItemId = id => typeof id === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(id)
-let handle, manifest, registry, showWall, boards = [], nodeBoards = [], hues = [], activeColor = ""
+let handle, manifest, registry, registryReady, showWall, boards = [], nodeBoards = [], hues = [], activeColor = ""
 const colorGroups = new Map()
 const filters = {section:"", kind:"", tag:""}
 const itemKind = item => item.styleguide ? "styleguide" : item.kind || "save"
@@ -31,6 +32,11 @@ const itemKeywords = item => [item.section, item.note, item.caption, ...itemTags
 function shareURL(board, item) {
   const url = board ? new URL(boardLink(board), nodeHome) : new URL(nodeHome)
   if (validItemId(item?.id)) url.searchParams.set("item", item.id)
+  return url
+}
+function flowURL(board, flow) {
+  const url = shareURL(board)
+  url.searchParams.set("flow", flow.slug)
   return url
 }
 function nodeAddress(value) {
@@ -68,10 +74,23 @@ function collectionLink(label, key, intent, board, item) {
   url.searchParams.set("handle", handle.slice(1))
   if (board) url.searchParams.set("board", board.slug)
   if (item) url.searchParams.set("item", item.id)
-  const control = link(url, label, intent === "save" || !slug ? "primary" : "node-action")
+  const control = link(url, label, intent === "save" || intent === "save-flow" || !slug ? "primary" : "node-action")
   control.dataset.key = key
   control.referrerPolicy = "no-referrer"
   return control
+}
+async function addFlowSave(actions, board, flow, before) {
+  if (!await registryReady) return
+  const revision = await window.PourSocial.flowRevision(board, flow).catch(() => "")
+  if (!/^[0-9a-f]{64}$/.test(revision)) return
+  const save = collectionLink("Save flow", "save-flow-" + flow.slug, "save-flow", board)
+  if (!save) return
+  const url = new URL(save.href)
+  url.searchParams.set("flow", flow.slug)
+  url.searchParams.set("revision", revision)
+  url.searchParams.set("site", nodeAddress(nodeHome.href))
+  save.href = url
+  actions.insertBefore(save, before)
 }
 function guideFonts(guide) {
   return Object.values(guide.fonts || {}).filter(font => typeof font === "string" &&
@@ -1136,7 +1155,7 @@ function inspect(board, item, step, trigger, fromAddress = false) {
   const controls = el("div", "actions node-save-actions")
   const save = collectionLink("Save", "save-item", "save", board, item)
   if (save) controls.append(save)
-  controls.append(shareButton(board, item, !save, step))
+  controls.append(shareButton(board, !save, {item, step}))
   if (item.kind === "save" && !guide) {
     const original = link(nodePath("blobs/" + encodeURIComponent(item.hash)), "Full size ↗", "node-action")
     original.dataset.key = "full-size"
@@ -1230,8 +1249,8 @@ function openAddressedSave() {
   }
 }
 window.addEventListener("popstate", openAddressedSave)
-function tile(board, item, step, index) {
-  const button = action("", event => inspect(board, item, step, event.currentTarget), "tile", step ? "step-" + index + "-" + item.id : "save-" + item.id)
+function tile(board, item, step, index, open) {
+  const button = action("", open || (event => inspect(board, item, step, event.currentTarget)), "tile", step ? "step-" + index + "-" + item.id : "save-" + item.id)
   const label = item.kind === "note" ? [item.note || item.title, item.author].filter(Boolean).join(" · ") : item.title
   button.setAttribute("aria-label", step?.screen_name || label || item.id)
   if (!step && item.kind === "styleguide") {
@@ -1259,8 +1278,8 @@ const previousStep = presentation.querySelector('[data-key="previous-step"]')
 const nextStep = presentation.querySelector('[data-key="next-step"]')
 const presentationMediaStatus = mediaStatus("presentation-media-status")
 $("step-caption").after(presentationMediaStatus)
-function present(flow, steps) {
-  let index = 0
+function present(flow, steps, start = 0) {
+  let index = start
   const number = value => String(value).padStart(2, "0")
   function show(i) {
     if (i < 0 || i >= steps.length) return
@@ -1290,7 +1309,7 @@ function present(flow, steps) {
     event.preventDefault()
   }
   presentation.setAttribute("aria-label", flow.title || flow.slug)
-  show(0)
+  show(start)
   presentation.showModal()
 }
 presentation.onclose = () => {
@@ -1298,22 +1317,46 @@ presentation.onclose = () => {
   $("screen").replaceChildren()
   presentation.onkeydown = previousStep.onclick = nextStep.onclick = null
 }
-function showFlow(board, flow, items) {
+function boardFlows(board) {
+  return (Array.isArray(board.flows) ? board.flows : []).flatMap(flow => {
+    try {
+      return [{flow, steps:window.PourSocial.flowSteps(board, flow)}]
+    } catch {
+      return []
+    }
+  })
+}
+function showFlow(board, entry, focused = false) {
+  const {flow, steps} = entry
   const row = el("section", "flow")
   const strip = el("div", "strip")
-  const steps = flow.steps.map(step => ({step, item:items.get(step.item_id)})).filter(entry => entry.item)
-  if (!steps.length) return
-  row.setAttribute("aria-label", flow.title || flow.slug)
+  const title = flow.title || flow.slug
+  row.setAttribute("aria-label", title)
   if (!embedded) {
-    const heading = el("div", "actions")
+    const heading = el(focused ? "h1" : "h2", "", title)
+    const controls = el("div", "actions flow-actions")
     const button = action("Present", () => present(flow, steps), "muted", "present-" + flow.slug)
     button.setAttribute("aria-haspopup", "dialog")
     button.setAttribute("aria-controls", "presentation")
-    heading.append(el("h2", "", flow.title || flow.slug), button)
+    const share = shareButton(board, false, {entry})
+    controls.append(button, share)
+    addFlowSave(controls, board, flow, share)
+    if (!focused) {
+      const direct = link(flowURL(board, flow), title)
+      direct.dataset.key = "open-flow-" + flow.slug
+      heading.replaceChildren(direct)
+    }
     const count = steps.length + (steps.length === 1 ? " step" : " steps")
-    row.append(heading, el("p", "meta", [flow.app_name, count].filter(Boolean).join(" · ")))
+    const identity = el("div")
+    identity.append(heading, el("p", "meta", [flow.app_name, count].filter(Boolean).join(" · ")))
+    const bar = el("div", "flow-heading")
+    bar.append(identity, controls)
+    row.append(bar)
   }
-  steps.forEach(({item, step}, i) => strip.append(tile(board, item, step, i)))
+  steps.forEach(({item, step}, i) => {
+    const open = focused && !embedded ? () => present(flow, steps, i) : undefined
+    strip.append(tile(board, item, step, i, open))
+  })
   row.append(strip)
   $("flows").append(row)
 }
@@ -1396,13 +1439,11 @@ async function showRelated(board, samples) {
   section.append(heading, cards)
   document.querySelector("main").after(section)
 }
-let flows = []
+let allFlows = [], flows = []
 function renderFlows() {
   $("flows").replaceChildren()
   if ($("flows").hidden || !flows.length) return
-  const board = boards[0]
-  const items = new Map(board.items.map(item => [item.id, item]))
-  for (const flow of flows) showFlow(board, flow, items)
+  for (const entry of flows) showFlow(boards[0], entry)
 }
 const flowToggle = action("Flows", () => {
   $("flows").hidden = !$("flows").hidden
@@ -1540,7 +1581,7 @@ function render() {
   const label = !slug ? "board" : displayed.some(item => itemKind(item) !== "save") ? "item" : "save"
   if (slug) {
     const ids = new Set(displayed.map(item => item.id))
-    flows = (selected.flows || []).filter(flow => flow.steps.some(step => ids.has(step.item_id)))
+    flows = allFlows.filter(({steps}) => steps.some(({item}) => ids.has(item.id)))
     renderFlows()
   }
   $("count").textContent = displayed.length + " " + label + (displayed.length === 1 ? "" : "s")
@@ -1652,6 +1693,18 @@ function visualBrief(board, selected, selectedStep) {
   lines.push("", "Use these references to identify the visual and interaction choices relevant to the task. Explain which choices you would carry over and cite the save or original source for each.")
   return lines.join("\n") + "\n"
 }
+function flowBrief(board, {flow, steps}) {
+  const lines = ["# " + (trimmed(flow.title) || flow.slug), "", flowURL(board, flow).href]
+  if (handle) lines.push("Curated by " + handle)
+  for (const [index, {step, item}] of steps.entries()) {
+    lines.push("", `${index + 1}. ${trimmed(step.screen_name) || trimmed(item.title) || item.id}`)
+    for (const text of [step.caption, step.interaction]) {
+      if (trimmed(text)) lines.push("   " + text.trim())
+    }
+    lines.push("   " + shareURL(board, item).href)
+  }
+  return lines.join("\n") + "\n"
+}
 const shareDialog = $("node-share")
 const shareStatus = $("node-share-status")
 let shareTarget
@@ -1681,29 +1734,30 @@ async function copyShareText(value, confirmation, field) {
     shareStatus.textContent = "Text selected. Use your device’s Copy action."
   }
 }
-function openShare(board, item, step) {
-  shareTarget = {board, item}
-  $("node-share-title").textContent = item ? "Share save" : board ? "Share board" : "Share profile"
-  $("node-share-url").value = shareURL(board, item).href
+function openShare(board, {item, step, entry}) {
+  shareTarget = {board, item, entry}
+  $("node-share-title").textContent = entry ? "Share flow" : item ? "Share save" : board ? "Share board" : "Share profile"
+  $("node-share-url").value = (entry ? flowURL(board, entry.flow) : shareURL(board, item)).href
   $("node-brief").hidden = !board
   $("node-copy-brief").hidden = !board
-  $("node-brief-text").value = board ? visualBrief(board, item, step) : ""
+  $("node-brief-text").value = entry ? flowBrief(board, entry) : board ? visualBrief(board, item, step) : ""
   $("node-brief-text").scrollTop = 0
-  $("node-export").hidden = !!item
-  $("node-cli").hidden = !localCommand(board, item) || !board && !!registry
+  $("node-export").hidden = !!(item || entry)
+  $("node-cli").hidden = !!entry || !localCommand(board, item) || !board && !!registry
   $("node-cli").textContent = board ? "Copy local Repour command" : "Copy local Follow command"
   shareStatus.textContent = ""
   shareDialog.showModal()
 }
-function shareButton(board, item, primary, step) {
-  const button = action("Share", () => openShare(board, item, step), primary ? "primary" : "", item ? "share-save" : board ? "share-board" : "share-profile")
+function shareButton(board, primary, target = {}) {
+  const key = target.entry ? "share-flow-" + target.entry.flow.slug : target.item ? "share-save" : board ? "share-board" : "share-profile"
+  const button = action(target.entry ? "Share flow" : "Share", () => openShare(board, target), primary ? "primary" : "", key)
   button.setAttribute("aria-haspopup", "dialog")
   button.setAttribute("aria-controls", "node-share")
   return button
 }
 $("node-copy-link").onclick = () => {
   const field = $("node-share-url")
-  copyShareText(shareURL(shareTarget.board, shareTarget.item).href, "Link copied.", field)
+  copyShareText(field.value, "Link copied.", field)
 }
 $("node-copy-brief").onclick = () => {
   const field = $("node-brief-text")
@@ -1994,23 +2048,36 @@ function setupPrint(board) {
   if (print.matches) prepare()
 }
 function showEmbed(board) {
-  const watermark = link(shareURL(slug ? board : undefined), "Pour", "watermark")
+  const entry = addressedFlow && addressFlowEntry()
+  const watermark = link(entry ? flowURL(board, entry.flow) : shareURL(slug ? board : undefined), "Pour", "watermark")
   watermark.dataset.key = "open-full-board"
   watermark.target = "_blank"
   watermark.rel = "noopener"
-  watermark.setAttribute("aria-label", "Pour · Open full " + (slug ? "board" : "library"))
+  watermark.setAttribute("aria-label", "Pour · Open full " + (entry ? "flow" : slug ? "board" : "library"))
   document.body.append(watermark)
-  const requested = params.get("flow")
-  if (slug && requested) {
-    flows = (board.flows || []).filter(flow => flow.slug === requested)
-    $("flows").hidden = false
-    renderFlows()
-    $("state").textContent = $("flows").childElementCount ? "" : "This flow is unavailable."
+  if (addressedFlow) {
+    showAddressedFlow(board, entry)
     return
   }
   const items = slug ? board.items : boards.flatMap(overview)
   showWall(items)
   $("state").textContent = items.length ? "" : slug ? "This board has no saves yet." : "No public boards yet."
+}
+function addressFlowEntry() {
+  const [requested, ...duplicates] = params.getAll("flow")
+  if (!duplicates.length) return allFlows.find(({flow}) => flow.slug === requested)
+}
+function showAddressedFlow(board, entry) {
+  if (!embedded) {
+    const back = link(shareURL(board), "← Back to board", "node-board-link")
+    back.dataset.key = "flow-back-to-board"
+    $("intro").append(back)
+  }
+  if (entry) {
+    document.title = (entry.flow.title || entry.flow.slug) + " · Pour"
+    $("flows").hidden = false
+    showFlow(board, entry, true)
+  } else $("state").textContent = "This flow is unavailable."
 }
 function nodeWall(featured, cards = []) {
   const preview = new WeakMap()
@@ -2039,7 +2106,7 @@ function initialWall() {
   if (!cards.length) return
   if (!slug) {
     const controls = el("div", "actions node-board-actions")
-    controls.append(shareButton(undefined, undefined, true))
+    controls.append(shareButton(undefined, true))
     fallback.querySelector(".intro").append(controls)
     const bar = fallback.querySelector(".fallback-bar")
     $("count").textContent = bar.textContent
@@ -2059,7 +2126,7 @@ function initialWall() {
   return nodeWall(!!gallery.querySelector(".featured"), cards)
 }
 async function loadNode() {
-  const preview = initialWall()
+  const preview = addressedFlow ? undefined : initialWall()
   manifest = await request(nodePath(".well-known/pour.json")).catch(error => {
     if (error.status !== 404) throw error
     return request(nodePath("profile.json"))
@@ -2077,8 +2144,9 @@ async function loadNode() {
   boards = results.filter(r => r.status === "fulfilled").map(r => r.value)
   if (results.length && !boards.length) throw results[0].reason
   if (!slug) boards = profileBoards(boards, manifest.pinned_boards)
-  showWall = preview || nodeWall(boards.some(board => board.featured))
   const board = boards[0]
+  if (slug) allFlows = boardFlows(board)
+  if (!addressedFlow) showWall = preview || nodeWall(boards.some(board => board.featured))
   const title = slug ? board.title : manifest.display_name || handle || location.host
   document.title = title + " · Pour"
   const focused = document.activeElement.closest("#fallback, #fallback-notes, #wall") && document.activeElement.dataset.key
@@ -2086,7 +2154,13 @@ async function loadNode() {
   $("fallback-notes")?.remove()
   if (embedded) {
     showEmbed(board)
-    if (slug) setupPrint(board)
+    if (slug && !addressedFlow) setupPrint(board)
+    return
+  }
+  registryReady = findRegistry(name).then(found => registry = found)
+  if (addressedFlow) {
+    document.body.classList.add("node-board")
+    showAddressedFlow(board, addressFlowEntry())
     return
   }
   $("owner").textContent = handle || location.host
@@ -2108,7 +2182,7 @@ async function loadNode() {
   }
   if (results.length !== boards.length) text.append(el("p", "muted", "Some boards couldn’t be loaded."))
   const controls = el("div", "actions node-board-actions")
-  const share = shareButton(slug ? board : undefined, undefined, true)
+  const share = shareButton(slug ? board : undefined, true)
   controls.append(share)
   if (slug) {
     setupFilters(board)
@@ -2125,9 +2199,8 @@ async function loadNode() {
     setupPrint(board)
     openAddressedSave()
   }
-  registry = await findRegistry(name)
-  if (!registry) return
-  if (shareDialog.open) $("node-cli").hidden = !shareTarget.board || !localCommand(shareTarget.board, shareTarget.item)
+  if (!await registryReady) return
+  if (shareDialog.open) $("node-cli").hidden = !!shareTarget.entry || !shareTarget.board || !localCommand(shareTarget.board, shareTarget.item)
   const collect = slug && collectionLink("Save board", "save-board", "save", board)
   const follow = collectionLink("Follow " + handle, "follow", "follow")
   if (collect) controls.prepend(collect)
