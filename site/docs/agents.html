@@ -68,6 +68,8 @@ pour snapshot list studio --json</code></pre>
       <pre id="compare-version"><code>pour snapshot diff studio before-edit --json
 pour snapshot restore studio before-edit --dry-run --json</code></pre>
       <p>To apply the restore, repeat it without <code>--dry-run</code>. If the board changed, keep the returned <code>backup</code> name so you can recover the previous version.</p>
+      <h3 id="backup">Verify a full-library backup</h3>
+      <p>Call <code>create_backup</code> with <code>out</code> set to a <a href="/docs/#backup">private archive</a> ending in <code>.pourbackup</code>. Pass that filename to <code>verify_backup</code> as <code>path</code>. Check <code>ok</code> and the counts of boards, snapshots and blobs. Preview <code>restore_backup</code> with <code>path</code>, a new or empty <code>into</code> directory and <code>dry_run</code> set to true.</p>
       <h3 id="profile">Check a creator’s public page</h3>
       <p>Read the local profile, then preview the new pin order. Apply it by removing <code>--dry-run</code>. Check the public <code>/profile.json</code> after publishing and <a href="/docs/protocol.html#refresh">refresh the registry</a> if the creator has a verified handle.</p>
       <pre id="profile-preview"><code>pour profile --json
@@ -111,6 +113,10 @@ pour following --status --json</code></pre>
       <pre id="inspect-palette"><code>pour palette studio --count 8 --json
 pour palette studio --count 8 --out card.png --theme dark --json</code></pre>
       <p>Read <code>contrast_paper</code> and <code>contrast_obsidian</code> for ratios against <code>#F7F6F3</code> and <code>#0B0B0C</code>. Use the unrounded ratios for WCAG 2.1 text ratings. AAA starts at 7:1, AA at 4.5:1 and AA for large text at 3:1. The <a href="#recipes">contrast audit</a> compares the swatches with each other.</p>
+      <h3 id="harmonies">Match a color harmony</h3>
+      <p>In v0.9, the MCP tool <code>color_harmony</code> accepts a hex code or board slug as <code>source</code>. Set <code>scheme</code> to a <a href="/docs/#harmonies">harmony scheme</a> and optionally scope matches with <code>board</code>.</p>
+      <pre id="inspect-harmony"><code>pour harmony '#dc1f3a' --scheme triadic --board studio --json</code></pre>
+      <p>Each entry in <code>swatches</code> includes a hex code, OkLCh coordinates, contrast ratios and up to three <code>matches</code> ordered by OkLab distance. Use each match’s <code>board</code> and <code>id</code> to identify the save.</p>
       <h2 id="tokens">Export design tokens</h2>
       <p>Choose a format for the target project. CSS, Tailwind v4 and DTCG JSON include captured styles alongside board colors. SwiftUI and Rune export palettes.</p>
       <pre id="export-tokens"><code>pour export --tokens css studio --out palette.css
@@ -147,11 +153,13 @@ pour recipe studio "$recipes/css.js" --out studio.css</code></pre>
       </dl>
       <p>To <a href="https://github.com/wlkr-si/pour/blob/main/docs/recipes.md">write a recipe</a>, define <code>function recipe(board, tokens)</code> and return text or a JSON value. Psychoscript has no host functions, filesystem access, network, clock or randomness. Pour reads the script and writes the output. Without <code>--out</code>, read <code>result</code> in the JSON response. Use <code>--dry-run</code> to preview a file and <code>--replace</code> to overwrite different contents.</p>
       <h2 id="ingest">Capture references from a script</h2>
+      <p>Preview a saved <a href="/docs/#feed">Atom or RSS feed</a> offline with <code>pour import --from feed feed.xml --board studio --dry-run --json</code>. Check <code>imported</code> and <code>duplicates</code> before writing to a local or private board.</p>
       <p>For an <a href="/docs/#import">Are.na or Markdown export</a>, preview the local files with <code>pour import channel.json --from arena --board studio --dry-run --json</code> or substitute <code>moodboard.md --from markdown</code>. Review the destination before removing <code>--dry-run</code>.</p>
       <p><code>pour watch</code> writes one JSON object per line. Read the <code>ready</code> event before dropping files into the watched directory, then read <code>saved</code>, <code>duplicate</code> or <code>error</code> for each ingest. A bounded run ends with a <code>done</code> summary.</p>
       <p>Use <code>pour clip-url</code> or the MCP tool <code>clip_url</code> to save a public page screenshot. The tool takes a URL and a board, with optional <code>styleguide</code> and <code>flow</code> inputs.</p>
       <p>For a sequence, use <a href="/docs/#crawl"><code>pour crawl</code></a> or <code>crawl_flow</code>. Supply the site, destination board and flow slug. Read the captured steps back with <code>get_flow</code>.</p>
       <h2>Inspect Rune offscreen</h2>
+      <p>Press <kbd>?</kbd> outside a text field or choose <code>cmd-shortcuts</code> in the command menu. The keyboard shortcuts overlay appears in the tree as <code>keyboard-shortcuts</code>. Press <code>shortcuts-close</code> to dismiss it.</p>
       <p>In Rune’s command menu, <a href="/docs/#studios">Manage tags &amp; sections and Palette studio</a> correspond to the taxonomy and palette commands. Use <code>cmd-taxonomy</code> or <code>cmd-palette-studio</code> in the open menu. Select a board first for the palette.</p>
       <p>Rune’s <strong>+ Smart board</strong>, <strong>Find duplicates</strong>, <strong>Diff two boards</strong> and <strong>Library health</strong> correspond to <code>pour board create --smart</code>, <code>pour dedupe</code>, <code>pour diff</code> and <code>pour doctor</code>. Read the reports before choosing any repair or removal.</p>
       <p>With the desktop bundle installed, capture a PNG and a text tree of the controls. Choose <code>wall</code>, <code>pinboard</code>, <code>flows</code> or <code>discover</code>. Use a fresh output path for each capture.</p>

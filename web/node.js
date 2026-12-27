@@ -222,13 +222,15 @@ function copyButton(label, value, cls, key, title) {
   }
   return button
 }
+const weightedSwatch = s => s.weight == null || Number.isFinite(s.weight) && s.weight > 0
+const labDistanceSquared = (u, v) => (u[0]-v[0])**2 + (u[1]-v[1])**2 + (u[2]-v[2])**2
 function unifiedPalette(items) {
   const photos = items.some(item => itemKind(item) === "save" && Array.isArray(item.palette) && item.palette.some(validSwatch))
   const samples = new Map()
   for (const item of items) {
     if (photos && itemKind(item) === "note") continue
     const values = Array.isArray(item.palette) && item.palette.length ? item.palette : Object.values(item.styleguide?.colors || {})
-    const swatches = values.filter(validSwatch).filter(s => s.weight == null || Number.isFinite(s.weight) && s.weight > 0)
+    const swatches = values.filter(validSwatch).filter(weightedSwatch)
     const total = swatches.reduce((sum, s) => sum + (s.weight ?? 1), 0)
     for (const swatch of swatches) {
       const hex = (swatch.hex ?? swatch).toUpperCase()
@@ -239,11 +241,10 @@ function unifiedPalette(items) {
   const points = [...samples.values()]
   if (!points.length) return []
   const centers = [points[0]]
-  const distance = (u, v) => (u[0]-v[0])**2 + (u[1]-v[1])**2 + (u[2]-v[2])**2
   while (centers.length < Math.min(points.length, 8)) {
     let farthest, best = -1
     for (const p of points) {
-      const d = distance(p.lab, centers.at(-1).lab)
+      const d = labDistanceSquared(p.lab, centers.at(-1).lab)
       p.nearest = Math.min(p.nearest ?? Infinity, d)
       if (p.nearest > best) {
         best = p.nearest
@@ -257,7 +258,7 @@ function unifiedPalette(items) {
     for (const point of points) {
       let index = 0, best = Infinity
       for (let i = 0; i < centers.length; i++) {
-        const d = distance(point.lab, centers[i].lab)
+        const d = labDistanceSquared(point.lab, centers[i].lab)
         if (d < best) {
           best = d
           index = i
@@ -299,29 +300,152 @@ function contrastRow(name, reference, light) {
   row.append(label, el("span", "", ratio.toFixed(2) + ":1"), el("span", "meta", level))
   return row
 }
-function colorColumn(sample, dialog) {
-  const {hex, lab:[l,a,b]} = sample
+function sampleColor(hex, key) {
   const code = hex.slice(1).toLowerCase()
+  const chip = copyButton(code, "#" + code, "sample-color", key, "Copy #" + code)
+  chip.style.setProperty("--color", hex)
+  return chip
+}
+function oklch([l, a, b]) {
   const c = Math.hypot(a, b)
   const h = c < .000001 ? 0 : (Math.atan2(b, a) * 180 / Math.PI + 360) % 360
-  const tone = c >= .12 ? "Vivid" : l < .45 ? "Dark" : l >= .75 ? "Light" :
-    c < .08 ? "Muted" : h < 110 || h >= 330 ? "Warm" : "Cool"
-  const column = el("figure")
-  const chip = copyButton(code, "#" + code, "sample-color", "copy-palette-" + code, "Copy #" + code)
-  chip.style.setProperty("--color", hex)
+  return {l, c, h}
+}
+function coordinates({l, c, h}) {
   const coords = el("dl")
   for (const [key, value] of [["L", (l * 100).toFixed(1) + "%"], ["C", c.toFixed(3)], ["H", Math.round(h) % 360 + "°"]]) {
     coords.append(el("dt", "muted", key), el("dd", "", value))
   }
+  return coords
+}
+function colorColumn(sample, dialog) {
+  const {hex} = sample
+  const code = hex.slice(1).toLowerCase()
+  const {l, c, h} = oklch(sample.lab)
+  const tone = c >= .12 ? "Vivid" : l < .45 ? "Dark" : l >= .75 ? "Light" :
+    c < .08 ? "Muted" : h < 110 || h >= 330 ? "Warm" : "Cool"
+  const column = el("figure")
   const light = luminance(hex)
   const filter = action("Filter board", () => {
     dialog.close()
     filterColor(hex)
   }, "", "filter-palette-" + code)
   filter.setAttribute("aria-label", "Filter board by #" + code)
-  column.append(chip, el("figcaption", "", tone), coords,
+  column.append(sampleColor(hex, "copy-palette-" + code), el("figcaption", "", tone), coordinates({l,c,h}),
     contrastRow("Paper", "#F7F6F3", light), contrastRow("Obsidian", "#0B0B0C", light), filter)
   return column
+}
+function gamutHex(l, c, h) {
+  const x = Math.cos(h * Math.PI / 180), y = Math.sin(h * Math.PI / 180)
+  function rgb(chroma) {
+    const a = chroma*x, b = chroma*y
+    const s = (l + .3963377774*a + .2158037573*b) ** 3
+    const m = (l - .1055613458*a - .0638541728*b) ** 3
+    const t = (l - .0894841775*a - 1.291485548*b) ** 3
+    return [4.0767416621*s - 3.3077115913*m + .2309699292*t,
+      -1.2684380046*s + 2.6097574011*m - .3413193965*t,
+      -.0041960863*s - .7034186147*m + 1.707614701*t]
+  }
+  const inGamut = channels => channels.every(v => v >= -1e-7 && v <= 1.0000001)
+  if (!inGamut(rgb(c))) {
+    let low = 0, high = c
+    for (let i = 0; i < 20; i++) {
+      const mid = (low + high) / 2
+      if (inGamut(rgb(mid))) low = mid
+      else high = mid
+    }
+    c = low
+  }
+  return "#" + rgb(c).map(v => {
+    const value = v <= .0031308 ? 12.92*v : 1.055*v ** (1/2.4) - .055
+    return Math.round(Math.max(0, Math.min(1, value))*255).toString(16).padStart(2, "0")
+  }).join("")
+}
+const schemes = {
+  complementary:[0,180], analogous:[-30,0,30], triadic:[0,120,240], split:[0,150,210], ramp:[]
+}
+function harmony(seed, scheme) {
+  const {l, c, h} = oklch(seed.lab)
+  if (scheme === "ramp") return Array.from({length:9}, (_, i) => gamutHex(.95 - .77*i/8, c, h))
+  return schemes[scheme].map(offset => offset ? gamutHex(l, c, h + offset) : seed.hex.toLowerCase())
+}
+function nearestSaves(saves, target) {
+  const matches = []
+  for (const {item, palette} of saves) {
+    let distance = Infinity
+    for (const color of palette) distance = Math.min(distance, labDistanceSquared(target, color))
+    if (matches.length === 3 && distance > matches[2].distance) continue
+    if (matches.some(match => match.item.id === item.id)) continue
+    matches.push({item, distance})
+    matches.sort((a, b) => a.distance - b.distance || a.item.id.localeCompare(b.item.id))
+    if (matches.length > 3) matches.pop()
+  }
+  return matches
+}
+function harmonyPanel(board, samples, dialog) {
+  const panel = el("div", "harmonies")
+  const saves = board.items.filter(item => itemKind(item) === "save" && item.hash).map(item => ({
+    item, palette:colors(paletteFor(item).filter(weightedSwatch)).map(lab)
+  })).filter(save => save.palette.length)
+  const controls = el("div", "row harmony-controls")
+  const seeds = el("div", "palette")
+  seeds.setAttribute("role", "group")
+  seeds.setAttribute("aria-label", "Seed color")
+  let seed = samples.find(s => s.hex === activeColor) ||
+    samples.reduce((a, b) => oklch(a.lab).c >= oklch(b.lab).c ? a : b)
+  for (const sample of samples) {
+    const hex = sample.hex.toLowerCase()
+    const button = action("", () => {
+      seed = sample
+      render()
+    }, "swatch", "harmony-seed-" + hex.slice(1))
+    button.title = "Use " + hex + " as seed"
+    button.setAttribute("aria-label", button.title)
+    button.value = sample.hex
+    button.style.setProperty("--color", sample.hex)
+    seeds.append(button)
+  }
+  const scheme = el("select")
+  scheme.dataset.key = "harmony-scheme"
+  scheme.setAttribute("aria-label", "OkLCh harmony scheme")
+  for (const name of Object.keys(schemes)) {
+    scheme.add(new Option(name === "ramp" ? "Tonal ramp" : name[0].toUpperCase() + name.slice(1), name))
+  }
+  scheme.onchange = render
+  const colorsRow = el("div", "actions")
+  colorsRow.append(el("span", "muted", "Seed"), seeds)
+  const choice = el("label", "actions", "OkLCh")
+  choice.append(scheme)
+  controls.append(colorsRow, choice)
+  const sheet = el("div", "color-sheet")
+  const line = el("div", "palette-actions palette-command")
+  panel.append(controls, sheet, line)
+  function render() {
+    for (const button of seeds.children) button.setAttribute("aria-pressed", button.value === seed.hex)
+    const palette = harmony(seed, scheme.value)
+    sheet.style.setProperty("--samples", palette.length)
+    sheet.replaceChildren()
+    for (const [index, hex] of palette.entries()) {
+      const target = lab(hex)
+      const column = el("figure")
+      const matches = el("div", "harmony-matches")
+      for (const {item} of nearestSaves(saves, target)) {
+        const open = action("", () => {
+          dialog.close()
+          inspect(board, item)
+        }, "tile", "harmony-match-" + index + "-" + item.id)
+        open.setAttribute("aria-label", "Open " + (item.title || item.id))
+        open.append(media(item))
+        matches.append(open)
+      }
+      column.append(sampleColor(hex, "copy-harmony-" + index), coordinates(oklch(target)), matches)
+      sheet.append(column)
+    }
+    const command = "pour harmony '" + seed.hex.toLowerCase() + "' --scheme " + scheme.value
+    line.replaceChildren(el("code", "", command), copyButton("Copy pour harmony", command, "", "copy-harmony-command"))
+  }
+  render()
+  return panel
 }
 function paletteButton(board, samples) {
   const dialog = el("dialog")
@@ -365,7 +489,27 @@ function paletteButton(board, samples) {
       line.append(el("code", "", command), copyButton("Copy", command, "", "copy-palette-command", "Copy pour palette command"))
       actions.prepend(line)
     }
-    dialog.append(el("p", "meta", "OkLab · Lightness / Chroma / Hue · WCAG 2.1 contrast"), sheet, actions)
+    const modes = el("div", "actions palette-modes")
+    modes.setAttribute("role", "group")
+    modes.setAttribute("aria-label", "Palette view")
+    const specimen = el("div")
+    specimen.append(el("p", "meta", "OkLab · Lightness / Chroma / Hue · WCAG 2.1 contrast"), sheet, actions)
+    let harmonies
+    const showSpecimen = action("Specimen", () => switchMode(false), "", "palette-specimen")
+    const showHarmonies = action("Harmonies", () => switchMode(true), "", "palette-harmonies")
+    function switchMode(show) {
+      if (show && !harmonies) {
+        harmonies = harmonyPanel(board, samples, dialog)
+        dialog.append(harmonies)
+      }
+      showSpecimen.setAttribute("aria-pressed", !show)
+      showHarmonies.setAttribute("aria-pressed", show)
+      specimen.hidden = show
+      if (harmonies) harmonies.hidden = !show
+    }
+    switchMode(false)
+    modes.append(showSpecimen, showHarmonies)
+    dialog.append(modes, specimen)
   }
   $("exporter").before(dialog)
   return trigger
@@ -856,6 +1000,12 @@ function feedExports(board) {
     sheet.rel = "noopener noreferrer"
     $("export-feed").prepend(sheet)
   }
+  if (board && slug) {
+    $("export-feed").prepend(action("Print contact sheet", () => {
+      exporter.close()
+      window.print()
+    }, "sheet-link", "print-contact-sheet"))
+  }
 }
 const exportCard = $("export-card")
 exportCard.onload = () => exportCard.hidden = false
@@ -1041,7 +1191,7 @@ if (!embedded) quickJump(add => {
     add("Board", board?.title || name.replaceAll("-", " "), "board-" + name, () => location.assign(boardLink({slug:name})), name)
   }
   const palette = $("intro").querySelector('[data-key="palette"]')
-  if (palette) add("Action", "Palette", "palette", () => palette.click(), "WCAG contrast colors CSS")
+  if (palette) add("Action", "Palette", "palette", () => palette.click(), "WCAG contrast colors CSS OkLCh harmonies")
   if (hasFilters()) add("Action", "Clear filters", "clear-filters", resetFilters)
   for (const button of $("filters").querySelectorAll("[data-filter]")) {
     const field = button.dataset.filter

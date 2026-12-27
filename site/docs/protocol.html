@@ -49,6 +49,8 @@
         <dt><code>/feed.xml</code></dt>
         <dd>An Atom feed of public boards and up to 50 of their latest saves. Subscribe to the node’s feed URL from any Atom reader.</dd>
       </dl>
+      <h3 id="feed">Import a saved feed</h3>
+      <p>Save <code>/feed.xml</code> and run <code>pour import --from feed feed.xml --board studio --dry-run</code> against a local or private board. The <a href="/docs/#feed">offline importer</a> reads Atom and RSS files up to 4 MB and 512 entries. It records source links without contacting the node.</p>
       <h2 id="profile">Choose what visitors see first</h2>
       <p>Use <code>pour profile</code> to set a bio, an HTTP or HTTPS website and a pin order. Pinned boards appear first with a <strong>Featured</strong> caption. A pin never publishes a private board.</p>
       <pre id="public-profile"><code>pour profile --bio "Studies in paper and ink." --website https://art.example --pin-boards studio,sketches</code></pre>
@@ -60,7 +62,8 @@
       <pre id="export-private"><code>pour export --static public-site --strip-exif</code></pre>
       <p>Pour keeps local originals intact and updates hashes and references for changed JPEGs without re-encoding pixels. Other files, including PNGs, keep their embedded metadata. Check them separately before publishing. The flag applies only to the static export.</p>
       <h2 id="sharing">Preview a link or share a poster</h2>
-      <p>In v0.8, use the browser’s <strong>Print</strong> or <strong>Save as PDF</strong> on a public board for a contact sheet. It includes the board palette and every save and note, even when the canvas is zoomed or filtered.</p>
+      <p>On a public board, choose <strong>Export</strong> → <strong>Links and commands</strong> → <strong>Print contact sheet</strong>. Print or save a PDF of the palette and every save and note, even when the canvas is zoomed or filtered.</p>
+      <p><strong>Palette</strong> → <strong>Harmonies</strong> uses the published swatches to build <a href="/docs/#harmonies">OkLCh harmonies</a> in the browser. Matching pictures come from the current board on both live nodes and static sites.</p>
       <p>Choose <strong>Export</strong> on the node or board to see its social card when one is available. Choose <strong>Links and commands</strong> to copy a URL or subscribe to the feed. On a board, copy the contact sheet command and run it in a library with that board.</p>
       <pre id="share-poster"><code>pour sheet studio --out poster.png
 pour flow sheet studio first-visit --out flow.png</code></pre>
@@ -75,6 +78,7 @@ pour flow sheet studio first-visit --out flow.png</code></pre>
       <pre id="oembed-request"><code>curl -G https://art.example/oembed.json --data-urlencode 'url=https://art.example/b/studio/?flow=first-visit'</code></pre>
       <p>The oEmbed 1.0 response has type <code>rich</code>. It includes iframe markup in <code>html</code> and the social card in <code>thumbnail_url</code>. Static sites can share the iframe directly.</p>
       <h2 id="bundle">Send a board offline</h2>
+      <p>Keep <a href="/docs/#backup">full-library backups</a> outside the public site. A <code>.pourbackup</code> file includes private boards, snapshots and history.</p>
       <p><code>pour bundle</code> puts one board, its flows, originals, previews, notes and optional design brief in a <code>.pourpack</code> archive. Check the notes and source URLs before sending it.</p>
       <pre id="create-bundle"><code>pour bundle create studio --out studio.pourpack</code></pre>
       <p>On the other machine, preview the import in an initialized library. Pour checks the archive against its SHA-256 manifest and imports the board as private. Choose an unused slug to keep a separate copy.</p>

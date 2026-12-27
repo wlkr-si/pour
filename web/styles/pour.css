@@ -330,6 +330,13 @@ dialog::backdrop { background: var(--over-picture-scrim) }
 .palette-head span { flex: 1; min-width: 0; text-overflow: ellipsis; white-space: nowrap; overflow: hidden }
 .palette-head button { margin-right: -12px }
 #board-palette > p { margin-top: 8px }
+.palette-modes { gap: 4px; margin-block: 16px }
+.palette-modes [aria-pressed=false], .harmony-controls label { color: var(--text-secondary) }
+.palette-modes button:hover { color: var(--text-primary) }
+.harmony-controls .palette { gap: 0 }
+.harmony-controls .swatch { width: 36px }
+.harmony-controls .swatch::before { margin: auto; width: 20px; height: 20px }
+.harmony-controls select { border: 1px solid var(--line-strong); color: var(--text-primary) }
 .color-sheet {
   display: grid;
   grid-template-columns: repeat(var(--samples), minmax(0, 1fr));
@@ -376,6 +383,25 @@ dialog::backdrop { background: var(--over-picture-scrim) }
 .palette-command { display: flex; gap: 8px; align-items: center; min-width: 0 }
 .palette-command code { overflow-wrap: anywhere }
 .palette-command button { min-width: 80px }
+.harmonies .palette-command { justify-content: space-between; flex-wrap: wrap }
+.harmonies .palette-command button { min-width: 168px }
+.harmonies .color-sheet figure { container-type: inline-size }
+.harmony-matches { display: flex; justify-content: center; gap: 8px; margin: 0 auto; width: min(88%, 304px) }
+.harmony-matches .tile { min-width: 0; max-width: 96px; margin: 0; aspect-ratio: 1 }
+.harmony-matches .tile img { height: 100% }
+.harmony-matches .tile:hover { outline: 1px solid var(--focus); outline-offset: 2px }
+@container (min-width: 232px) {
+  .harmonies .color-sheet dl { grid-template-columns: repeat(3, auto auto); width: fit-content; gap: 4px; margin: 8px auto 24px }
+  .harmonies .color-sheet dt:not(:first-child) { margin-left: 12px }
+}
+@container (max-width: 164px) {
+  .harmony-matches { flex-direction: column; align-items: center }
+  .harmony-matches .tile { aspect-ratio: 3 / 2 }
+  .harmonies .sample-color::before { height: 96px }
+}
+@media (max-width: 1199px) {
+  .harmonies .color-sheet { grid-template-columns: repeat(min(var(--samples), 3), minmax(0, 1fr)) }
+}
 @media (max-width: 1039px) {
   .color-sheet { grid-template-columns: repeat(min(var(--samples), 4), minmax(0, 1fr)) }
   .sample-color::before { height: 96px }
@@ -386,6 +412,11 @@ dialog::backdrop { background: var(--over-picture-scrim) }
   .color-sheet { grid-template-columns: repeat(min(var(--samples), 2), minmax(0, 1fr)); margin-block: 16px }
   .palette-head { gap: 8px }
   .palette-head h2 { font-size: 24px }
+  .palette-modes { margin-block: 4px 12px }
+  .harmony-controls .swatch { width: 34px }
+  .harmony-controls > .actions { width: 100%; justify-content: space-between }
+  .harmony-controls .palette { flex: 1; justify-content: space-between }
+  .harmonies .palette-command button { width: 100% }
   .color-sheet dl { margin-block: 12px }
   .contrast { margin-bottom: 12px }
   .palette-actions > button { width: 100% }
@@ -478,6 +509,7 @@ dialog::backdrop { background: var(--over-picture-scrim) }
 .export-feed-row input { width: 100%; font: 400 12px/20px var(--mono) }
 .sheet-link, .website { width: fit-content; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-strong) }
 .sheet-link { display: grid; align-items: center; min-height: var(--control-height) }
+button.sheet-link { padding-inline: 0 }
 .sheet-link:hover, .website:hover { text-decoration-color: currentColor }
 .export-footer { margin-top: 16px; min-height: var(--control-height) }
 #export-status { color: var(--text-secondary) }

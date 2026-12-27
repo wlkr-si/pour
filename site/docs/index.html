@@ -54,6 +54,9 @@ pour board show studio</code></pre>
       <p>Pour reads Image, Text and Link blocks from the channel’s <code>contents</code> array. Local images become saves. Text and links can become notes, with authors, descriptions and source URLs when present. Remote images stay links.</p>
       <pre id="import-markdown"><code>pour import moodboard.md --from markdown --board studio --dry-run</code></pre>
       <p>Use <code>## Lighting</code> for a section and <code>![Window](images/window.jpg)</code> for a picture. A blockquote such as <code>&gt; Follow the light. — Studio notes</code> becomes a note with an author.</p>
+      <h3 id="feed">Import an Atom or RSS feed offline</h3>
+      <p>In v0.9, save the feed as XML and choose a local or private board. Pour turns entries into notes, keeps their source links and imports bundled image enclosures with relative paths. It never fetches remote files.</p>
+      <pre id="import-feed"><code>pour import --from feed feed.xml --board studio --dry-run</code></pre>
       <h2 id="notes-and-covers">Save a quote and choose a cover</h2>
       <p>Use <code>pour note</code> to save text as a typography card beside your images. Add an author or source URL when you have one. Use <code>--section</code> on a note or save to group it on the board.</p>
       <pre id="save-note"><code>pour note "Make each line earn its place." --board studio --section Typography --json</code></pre>
@@ -80,6 +83,10 @@ pour search --board studio --mood warm --sort hue</code></pre>
       <pre id="palette-card"><code>pour palette studio --out card.png
 pour palette poster.png --count 8 --theme dark --out poster-colors.png</code></pre>
       <p>The 1600 × 900 card defaults to five swatches. Add <code>--count 8</code> for up to eight, as in the public board viewer. Omit <code>--out</code> to inspect the colors without writing a PNG. For a stylesheet or a contrast report, try a <a href="/docs/agents.html#recipes">built-in recipe</a>.</p>
+      <h3 id="harmonies">Find colors that work together</h3>
+      <p>Start with a hex code or use a board slug for its lead color. Pour builds a harmony in OkLCh and finds up to three saves per color by OkLab distance. Add <code>--board</code> to limit the matches to one board.</p>
+      <pre id="color-harmony"><code>pour harmony '#dc1f3a' --scheme triadic --board studio</code></pre>
+      <p>The default scheme is <code>complementary</code>. Try <code>analogous</code>, <code>triadic</code> or <code>split</code> for three colors, or <code>ramp</code> for nine light-to-dark tones. Agents can use <a href="/docs/agents.html#harmonies"><code>color_harmony</code></a> over MCP.</p>
       <h2 id="smart-boards">Keep a search as a smart board</h2>
       <p>This board shows pictures tagged <code>print</code> across your library. Open it again after tagging a new print and the picture appears automatically.</p>
       <pre id="smart-prints"><code>pour board create prints --smart --tag print --kind save
@@ -88,7 +95,8 @@ pour board show prints --json</code></pre>
       <p>In v0.8, filter by orientation (<code>portrait</code>, <code>landscape</code> or <code>square</code>), camera details and minimum width in pixels. This board collects wide Leica photographs for print.</p>
       <pre id="smart-photos"><code>pour board create wide --smart --orientation landscape --camera Leica --min-width 1600</code></pre>
       <h3>Work in the desktop app</h3>
-      <p>Press <kbd>⌘K</kbd> on Mac to find a command. Use <strong>+ Save</strong> for a file or URL. On the Wall, use the minimap to jump across the canvas and <strong>Compare</strong> to see two saves side by side.</p>
+      <p>On the Wall, press <kbd>?</kbd> to open Rune’s keyboard shortcuts overlay and <kbd>Escape</kbd> to close it. Press <kbd>⌘K</kbd> on Mac to find a command.</p>
+      <p>Use <strong>+ Save</strong> for a file or URL. On the Wall, use the minimap to jump across the canvas and <strong>Compare</strong> to see two saves side by side.</p>
       <p>Choose <strong>Select</strong> to tag or move several saves together, or turn selected screens into a flow. In <strong>Flows</strong>, reorder screens and edit their names and captions. Open <strong>Share</strong> to export a bundle or <a href="/docs/agents.html#tokens">copy design tokens</a>.</p>
       <p>In Rune’s command menu, choose <strong>+ Smart board</strong> to save a set of rules. Use <strong>Find duplicates</strong> to review similar saves side by side, <strong>Diff two boards</strong> to compare their pictures and palettes, or <strong>Library health</strong> to check files, previews and the index.</p>
       <h3 id="studios">Rune’s Taxonomy and Palette studios</h3>
@@ -122,6 +130,13 @@ pour snapshot list studio</code></pre>
       <pre id="snapshot-review"><code>pour snapshot diff studio first-cut
 pour snapshot restore studio first-cut --dry-run</code></pre>
       <p>Remove <code>--dry-run</code> to restore the snapshot. Pour checks the originals and saves the current version before changing the board.</p>
+      <h2 id="backup">Back up the whole library</h2>
+      <p>Keep the archive private. It contains your boards, their originals, snapshots and history. Pour leaves out credentials, trash and followed libraries.</p>
+      <pre id="create-backup"><code>pour backup create --out library.pourbackup
+pour backup verify library.pourbackup</code></pre>
+      <p>Verification checks file sizes, SHA-256 hashes and references to originals. Preview a restore into a new or empty folder.</p>
+      <pre id="restore-backup"><code>pour backup restore library.pourbackup --into restored --dry-run</code></pre>
+      <p>Remove <code>--dry-run</code> to restore the files and rebuild the thumbnails and index. Check the new copy with <code>POUR_HOME=restored pour doctor</code>.</p>
       <h2 id="clipper">Set up the Chromium clipper</h2>
       <p>Download the <a href="https://github.com/wlkr-si/pour/tree/main/clipper">Manifest V3 clipper</a> from the Pour source. In Chrome or Chromium, open <code>chrome://extensions</code>, turn on Developer mode and load the unpacked <code>clipper</code> folder.</p>
       <pre id="start-clipper"><code>pour serve --port 4190</code></pre>
@@ -140,7 +155,8 @@ pour serve --port 4190</code></pre>
       <p>Open <code>http://127.0.0.1:4190/b/studio/</code> in a browser. The board’s social preview is at <code>/b/studio/og.png</code>. The node’s preview is at <code>/og.png</code>. Stop the server with Control-C.</p>
       <p>On a mixed board, choose <strong>Images</strong>, <strong>Notes</strong> or <strong>Guides</strong>. Select a tag to narrow the results. The canvas and Grid share the same filters. Choose <strong>Clear</strong> or press <kbd>Escape</kbd> to see the whole board again.</p>
       <p>Open <strong>Palette</strong> to compare up to eight colors across the whole board. Click a hex code to copy it or choose <strong>Copy CSS variables</strong> for the full set. <strong>Filter board</strong> finds saves with that color. The <a href="#palette">palette command</a> runs in a local library containing the board.</p>
-      <p>Choose <strong>Export</strong> → <strong>Links and commands</strong> to open the moodboard at <code>/b/studio/sheet.png</code> or copy the <a href="/docs/protocol.html#oembed">oEmbed URL</a> for a site that accepts rich previews.</p>
+      <p>Switch from <strong>Specimen</strong> to <strong>Harmonies</strong>, pick a seed swatch and choose a scheme. Click a matching picture to open it or choose <strong>Copy pour harmony</strong> to run the same colors against your own library.</p>
+      <p>Choose <strong>Export</strong> → <strong>Links and commands</strong> to <a href="/docs/protocol.html#sharing">print a contact sheet</a>, open the moodboard at <code>/b/studio/sheet.png</code> or copy the <a href="/docs/protocol.html#oembed">oEmbed URL</a> for a site that accepts rich previews.</p>
       <p>Open a picture and press <kbd>←</kbd> or <kbd>→</kbd> to browse the filtered board. Click a swatch to copy its hex value, then choose <strong>Filter by color</strong> to find related saves. Open a style guide to see its type scale, corner radii and spacing.</p>
       <p>Choose <strong>Flows</strong>, then <strong>Present</strong> beside a flow title. Press <kbd>→</kbd> or <kbd>Space</kbd> to advance, <kbd>←</kbd> to go back and <kbd>Escape</kbd> to return to the strip. You can also <a href="/docs/protocol.html#embed">embed a board or flow</a> on another page.</p>
       <h2>Export a static site</h2>
