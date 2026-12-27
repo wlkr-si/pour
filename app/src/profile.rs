@@ -155,7 +155,11 @@ impl Pour {
     }
 }
 
-pub fn view(s: &Pour, editor: &Editor, k: Theme, height: f32) -> El {
+pub fn view(s: &Pour, editor: &Editor, k: Theme, height: f32, now: i64) -> El {
+    let edited = editor.name.text != editor.original.display_name
+        || editor.bio.text != editor.original.bio
+        || editor.website.text != editor.original.website
+        || editor.pins != editor.original.pinned_boards;
     let error = editor.error();
     let compact = height < 668.;
     let field = |key: &'static str, title: &'static str, value: &TextEdit, bind: fn(&mut Editor) -> &mut TextEdit| {
@@ -253,13 +257,15 @@ pub fn view(s: &Pour, editor: &Editor, k: Theme, height: f32) -> El {
         .child(field("profile-name", "Display name", &editor.name, |e| &mut e.name))
         .child(field("profile-bio", "Bio", &editor.bio, |e| &mut e.bio))
         .child(field("profile-website", "Website", &editor.website, |e| &mut e.website))
-        .child(col().gap(6.).w_full().child(label("Pinned boards", "caption", k.soft)).child(pins));
+        .child(col().gap(6.).w_full().child(label("Pinned boards", "caption", k.soft)).child(pins))
+        .child(crate::portfolio::view(s, k, now, 430., s.busy, edited).pt(12.).border_sides([1., 0., 0., 0.], k.line));
     if let Some(message) = error.map(|(_, message)| message).or_else(|| (!s.message.is_empty()).then_some(&s.message)) {
         panel = panel.child(label(message, "body", k.danger).role("alert").max_w(430.).wrap());
     }
     panel = panel.child(
         row().w_full().gap(8.).justify_end().child(button(k, "profile-cancel", "Cancel", false, |s, _| s.close_studio()).disabled(s.busy)).child(
-            button(k, "profile-save", if s.busy { "Saving…" } else { "Save profile" }, true, Pour::save_profile).disabled(s.busy || error.is_some()),
+            button(k, "profile-save", if s.busy { "Saving…" } else { "Save profile" }, true, Pour::save_profile)
+                .disabled(s.busy || s.portfolio.working || error.is_some()),
         ),
     );
     el().absolute(0., 0.).w_full().h_full().center().fill(k.scrim).child(panel)

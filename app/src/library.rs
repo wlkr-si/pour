@@ -289,6 +289,8 @@ fn exchange(socket: &Path, args: &[&str]) -> Option<Value> {
     let mut stream = UnixStream::connect(socket).ok()?;
     let timeout = Some(Duration::from_secs(match args.first().copied().unwrap_or_default() {
         "starter-pack" => 300,
+        "portfolio" | "trash" | "item" => 20,
+        "board" if args.get(1) == Some(&"restore") => 20,
         "save" if args.get(1) == Some(&"--from-list") => 300,
         "board" if args.get(1) == Some(&"edit") => 60,
         "stats" | "cluster" | "related" | "tag" | "section" | "palette" | "diff" | "sync" | "following" | "doctor" | "snapshot" | "flow"

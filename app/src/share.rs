@@ -623,7 +623,7 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
         );
     }
     let mut links = col().w(inside).gap(8.);
-    let busy = drawer.working.is_some() || s.busy;
+    let busy = drawer.working.is_some() || s.busy || s.portfolio.working;
     if remote.is_none() && board.is_some() {
         links = links.child(link(k, "btn-edit-board", "Edit board", true, |s, _| s.open_board_editor("btn-share")).justify_start().disabled(busy));
     }
@@ -644,6 +644,9 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
         }
     }
     panel = panel.child(links);
+    if remote.is_none() {
+        panel = panel.child(crate::portfolio::view(s, k, now, inside, busy, false));
+    }
     let mut tools = col().w(inside).gap(4.);
     if remote.is_none() && !drawer.related.is_empty() {
         let mut related = col().key("share-related").w(inside).label("Related boards").child(label("Related boards", "heading", k.ink).mb(4.));

@@ -34,6 +34,7 @@ enum Command {
     Diff,
     Health,
     Activity,
+    Trash,
     Starter,
     Refresh,
 }
@@ -125,6 +126,7 @@ impl Pour {
         add("cmd-dedupe".into(), "Find duplicates", "Library", Command::Duplicates);
         add("cmd-diff".into(), "Diff two boards", "Library", Command::Diff);
         add("cmd-doctor".into(), "Library health", "Maintenance", Command::Health);
+        add("cmd-trash".into(), "Trash", "Restore boards and saves", Command::Trash);
         add("cmd-activity".into(), "Activity history", "Library", Command::Activity);
         add("cmd-new-note".into(), "New note", "Create", Command::New(Dialog::Note));
         add("cmd-layout".into(), "Toggle Spatial / List", "Canvas", Command::Layout);
@@ -236,6 +238,7 @@ impl Pour {
             Command::Diff => self.open_diff(),
             Command::Health => self.open_health(),
             Command::Activity => self.open_activity(),
+            Command::Trash => self.open_trash(&palette.trigger),
             Command::Starter => self.open_starter(&palette.trigger),
             Command::Refresh => self.refresh_discover(),
         }

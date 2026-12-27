@@ -334,7 +334,7 @@ pub fn date_time(ms: u64) -> (String, String) {
     (format!("{month} {}, {}", date.day, date.year), format!("{:02}:{:02}", date.hour, date.minute))
 }
 
-fn counts(items: usize, flows: usize) -> String {
+pub fn counts(items: usize, flows: usize) -> String {
     format!("{items} item{}  ·  {flows} flow{}", if items == 1 { "" } else { "s" }, if flows == 1 { "" } else { "s" })
 }
 

@@ -376,7 +376,7 @@ pub fn boards(s: &Pour, k: Theme) -> El {
 fn board_menu(s: &Pour, k: Theme, w: f32, h: f32) -> El {
     let width = 368.;
     let smart = s.active_board().is_some_and(|b| s.boards[b].smart());
-    let mut list = col().key("board-list").w_full().max_h((h - 264.).min(408.)).scroll(ScrollSpec::default()).gap(4.).child(
+    let mut list = col().key("board-list").w_full().max_h((h - 300.).min(408.)).scroll(ScrollSpec::default()).gap(4.).child(
         link(k, "board-all", "All saves", s.board.is_none(), |s, _| {
             s.select_board(None);
             s.message.clear();
@@ -437,7 +437,8 @@ fn board_menu(s: &Pour, k: Theme, w: f32, h: f32) -> El {
             pair()
                 .child(link(k, "board-taxonomy", "Manage tags & sections", false, |s, _| s.open_taxonomy("toggle-boards")).disabled(s.busy))
                 .child(link(k, "board-cluster", "Cluster board", !smart, |s, _| s.open_cluster("toggle-boards")).disabled(s.busy || smart)),
-        );
+        )
+        .child(link(k, "board-trash", "Trash", false, |s, _| s.open_trash("toggle-boards")).justify_start().disabled(s.busy));
     let actions = if smart {
         col().w_full().gap(4.).child(actions).child(label("Saves on smart boards are read-only.", "caption", k.soft).px(12.).pb(4.))
     } else {
@@ -981,6 +982,7 @@ pub fn view(s: &Pour, cx: &mut Cx<Pour>) -> El {
                 | crate::studio::Studio::Health(_)
                 | crate::studio::Studio::Profile(_)
                 | crate::studio::Studio::Starter(_)
+                | crate::studio::Studio::Trash(_)
                 | crate::studio::Studio::Board(_)
         )
     {

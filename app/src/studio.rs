@@ -1,7 +1,7 @@
 use crate::{
     Pour, activity, board,
     brand::*,
-    cluster, diff, duplicates, health, palette, profile, snapshots, starter, taste, taxonomy,
+    cluster, diff, duplicates, health, palette, profile, snapshots, starter, taste, taxonomy, trash,
     view::{link, notice},
 };
 use rune::{El, Tx, col, row};
@@ -12,6 +12,7 @@ pub enum Studio {
     Diff(diff::Comparison),
     Health(Option<health::Report>),
     Activity(activity::Timeline),
+    Trash(trash::Bin),
     Profile(Box<profile::Editor>),
     Board(Box<board::Editor>),
     Starter(Box<starter::Studio>),
@@ -50,6 +51,7 @@ impl Pour {
                 Some(
                     Studio::Profile(_)
                         | Studio::Starter(_)
+                        | Studio::Trash(_)
                         | Studio::Board(_)
                         | Studio::Snapshots(_)
                         | Studio::Taxonomy(_)
@@ -125,9 +127,10 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
         Studio::Palette(_) => ("palette", "Palette studio"),
         Studio::Taste(_) => ("taste", "Library taste"),
         Studio::Cluster(_) => ("cluster", "Cluster board"),
-        Studio::Profile(editor) => return profile::view(s, editor, k, h),
+        Studio::Profile(editor) => return profile::view(s, editor, k, h, now),
         Studio::Board(editor) => return board::view(s, editor, k, h),
         Studio::Starter(editor) => return starter::view(s, editor, k, h, now),
+        Studio::Trash(bin) => return trash::view(s, bin, k, w, h),
     };
     let mut panel = col()
         .key(format!("{key}-studio"))
@@ -209,7 +212,7 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
         Studio::Cluster(c) => cluster::view(s, c, k, width, h - 128.),
         Studio::Palette(p) => palette::view(s, p, k, width, h - 128., now),
         Studio::Snapshots(t) => snapshots::view(s, t, k, width, h - 128.),
-        Studio::Activity(_) | Studio::Health(_) | Studio::Profile(_) | Studio::Board(_) | Studio::Starter(_) => unreachable!(),
+        Studio::Activity(_) | Studio::Health(_) | Studio::Profile(_) | Studio::Board(_) | Studio::Starter(_) | Studio::Trash(_) => unreachable!(),
     };
     panel = panel.child(body);
     if !s.busy && !s.message.is_empty() {

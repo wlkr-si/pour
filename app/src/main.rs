@@ -17,6 +17,7 @@ mod library;
 mod palette;
 mod peers;
 mod phone;
+mod portfolio;
 mod profile;
 mod screens;
 mod search;
@@ -28,6 +29,7 @@ mod starter;
 mod studio;
 mod taste;
 mod taxonomy;
+mod trash;
 mod view;
 use library::Board;
 use rune::{App, AppHandle, AppSpec, Key, KeyEvent, TextEdit, Titlebar, Tx};
@@ -95,9 +97,11 @@ struct Pour {
     shortcuts: Option<String>,
     comparison: Option<compare::Pair>,
     share: Option<share::Drawer>,
+    portfolio: portfolio::Poster,
     studio: Option<studio::Studio>,
     criteria: smart::Criteria,
     sample_profile: profile::Profile,
+    sample_trash: trash::Samples,
     sample_snapshots: snapshots::Samples,
     export: Option<PathBuf>,
     minimap: bool,
@@ -170,9 +174,11 @@ impl Pour {
             shortcuts: None,
             comparison: None,
             share: None,
+            portfolio: Default::default(),
             studio: None,
             criteria: Default::default(),
             sample_profile: profile::sample(),
+            sample_trash: Default::default(),
             sample_snapshots: Default::default(),
             export: None,
             minimap: true,
