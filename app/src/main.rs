@@ -4,6 +4,7 @@ mod art;
 mod audit;
 mod board;
 mod brand;
+mod brief;
 mod cluster;
 mod color;
 mod commands;
@@ -112,6 +113,7 @@ struct Pour {
     title: TextEdit,
     tags: TextEdit,
     bulk: Option<Vec<Pick>>,
+    brief: Option<brief::Drawer>,
     undo: Option<curate::Undo>,
     undo_until: i64,
     undo_hover: bool,
@@ -212,6 +214,7 @@ impl Pour {
             title: TextEdit::new(""),
             tags: TextEdit::new(""),
             bulk: None,
+            brief: None,
             undo: None,
             undo_until: 0,
             undo_hover: false,
@@ -287,6 +290,7 @@ impl Pour {
         let selected = self.bulk.as_ref().map(|ps| ps.iter().map(|&p| (self.group(p).slug.clone(), self.item(p).id.clone())).collect::<Vec<_>>());
         self.commands = None;
         self.share = None;
+        self.brief = None;
         self.export = None;
         self.boards = boards;
         self.refresh_network(network, true);
@@ -446,6 +450,7 @@ impl Pour {
         self.pictures.clear();
         self.undo = None;
         self.bulk = None;
+        self.brief = None;
         self.editor = None;
         self.step = 0;
         self.commands = None;
@@ -465,6 +470,7 @@ impl Pour {
     fn select_board(&mut self, b: Option<usize>) {
         self.undo = None;
         self.bulk = None;
+        self.brief = None;
         if self.board != b {
             self.wall.center();
         }
@@ -1259,6 +1265,7 @@ fn shortcuts(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
         || s.dialog.is_some()
         || s.comparison.is_some()
         || s.share.is_some()
+        || s.brief.is_some()
         || s.show_boards
     {
         return false;
@@ -1309,6 +1316,10 @@ fn keys(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
         _ if s.studio.is_some() => return false,
         Key::Escape if s.commands.is_some() => s.commands = None,
         Key::Escape if s.comparison.is_some() => s.comparison = None,
+        Key::Escape if s.brief.is_some() => brief::close(s, tx),
+        Key::Down | Key::PageDown if s.brief.is_some() && !tx.text_focused() => tx.scroll_page("brief-scroll", 1),
+        Key::Up | Key::PageUp if s.brief.is_some() && !tx.text_focused() => tx.scroll_page("brief-scroll", -1),
+        _ if s.brief.is_some() => return false,
         Key::Escape if s.share.is_some() => s.share = None,
         Key::Escape if s.dialog.is_some() => s.close_dialog(),
         Key::Escape if s.lightbox => s.close_preview(),

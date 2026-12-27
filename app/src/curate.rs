@@ -255,6 +255,7 @@ impl Pour {
 
     pub fn clear_bulk(&mut self) {
         self.bulk = None;
+        self.brief = None;
         self.message.clear();
     }
 
@@ -1015,9 +1016,11 @@ fn sample_list(slug: &str, args: &[String]) -> Result<(Batch, Vec<Item>), String
     })
 }
 
-pub fn bar(s: &Pour, k: Theme, height: f32, picks: &[Pick]) -> El {
+pub fn bar(s: &Pour, k: Theme, width: f32, height: f32, picks: &[Pick]) -> El {
     let n = picks.len();
     let idle = n == 0 || s.busy;
+    let compact = width < 960.;
+    let pad = if compact { 8. } else { 14. };
     let mut panel = row()
         .key("bulk-bar")
         .label(format!("{n} selected"))
@@ -1034,24 +1037,29 @@ pub fn bar(s: &Pour, k: Theme, height: f32, picks: &[Pick]) -> El {
         .child(el().size(1., 20.).mx(12.).fill(k.strong));
     if !s.read_only() {
         panel = panel
-            .child(button(k, "bulk-tag", "Tag", false, |s, _| s.open_dialog(Dialog::Tag, "bulk-tag")).disabled(idle))
-            .child(button(k, "bulk-move", "Move", false, |s, _| s.open_dialog(Dialog::Move, "bulk-move")).disabled(idle));
+            .child(button(k, "bulk-tag", "Tag", false, |s, _| s.open_dialog(Dialog::Tag, "bulk-tag")).px(pad).disabled(idle))
+            .child(button(k, "bulk-move", "Move", false, |s, _| s.open_dialog(Dialog::Move, "bulk-move")).px(pad).disabled(idle));
     }
-    panel = panel.child(button(k, "bulk-copy", "Copy to board", false, |s, _| s.open_dialog(Dialog::Copy, "bulk-copy")).disabled(idle));
+    panel = panel.child(button(k, "bulk-copy", "Copy to board", false, |s, _| s.open_dialog(Dialog::Copy, "bulk-copy")).px(pad).disabled(idle));
     if !s.read_only() {
-        panel = panel.child(button(k, "bulk-flow", "New flow", false, Pour::new_flow).disabled(idle)).child(
+        panel = panel.child(button(k, "bulk-flow", "New flow", false, Pour::new_flow).px(pad).disabled(idle));
+        if !s.demo {
+            panel = panel
+                .child(button(k, "bulk-brief", if compact { "Brief" } else { "Design brief" }, false, crate::brief::open).px(pad).disabled(idle));
+        }
+        panel = panel.child(
             action("bulk-delete", "Delete", Pour::delete_selection)
                 .h(36.)
-                .px(14.)
                 .radius(6.)
                 .hover_fill(k.tint)
                 .press_fill(k.pressed)
+                .px(pad)
                 .disabled(idle)
                 .child(label("Delete", "label", if idle { k.disabled } else { k.danger }).a11y_hidden()),
         );
     }
     panel = panel.child(link(k, "bulk-clear", "Clear", false, |s, _| s.clear_bulk()).px(12.).disabled(s.busy));
-    row().absolute(0., height - 76.).w_full().center().child(panel)
+    row().absolute(0., height - 76.).w_full().pr(if compact { 104. } else { 0. }).center().child(panel)
 }
 
 pub fn picker(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {

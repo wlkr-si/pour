@@ -445,7 +445,7 @@ fn exchange(socket: &Path, args: &[&str]) -> Option<Value> {
         "starter-pack" | "public-flows" | "follow" | "repour" | "sync" | "discover" => 300,
         "save" if args.get(1) == Some(&"--from-list") => 300,
         "import" if args.windows(2).any(|pair| pair == ["--from", "pour"]) => 300,
-        "save" => 60,
+        "save" | "pack" => 60,
         "audit" | "color" | "font" | "sample" | "theme" | "import" | "contrast" | "palette-diff" | "export" | "deck" | "digest" | "facets" => 60,
         "portfolio" | "trash" | "item" => 20,
         "board" if args.get(1) == Some(&"restore") => 20,

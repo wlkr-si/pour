@@ -124,7 +124,7 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
         if s.read_only() && w >= 840. {
             right = right.child(label("Read-only", "caption", k.soft));
         }
-        if s.page == 0 && !welcome && w >= 840. {
+        if s.page == 0 && !welcome && w >= 760. {
             right =
                 right.child(link(k, "btn-select-mode", if s.bulk.is_some() { "Done" } else { "Select" }, s.bulk.is_some(), |s, _| s.toggle_bulk()));
         }
@@ -1333,8 +1333,11 @@ fn workspace(s: &Pour, k: Theme, cx: &Cx<Pour>) -> El {
     if s.scrolled {
         root = root.child(el().absolute(0., 63.).w_full().h(1.).fill(k.line));
     }
+    if let Some(drawer) = &s.brief {
+        return root.child(crate::brief::view(s, drawer, k, w, h));
+    }
     if let Some(picks) = &s.bulk {
-        root = root.child(curate::bar(s, k, height, picks));
+        root = root.child(curate::bar(s, k, w, height, picks));
     }
     if let Some(review) = &s.pictures.flows.review {
         root = root.child(crate::discovery::flows::view(s, review, k, w, height));
