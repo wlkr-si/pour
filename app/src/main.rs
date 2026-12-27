@@ -61,6 +61,7 @@ struct Pick {
 enum Dialog {
     Board,
     Smart,
+    SaveSearch,
     Note,
     Follow,
     Save,
@@ -82,6 +83,9 @@ struct Pour {
     network: Vec<Board>,
     board: Option<usize>,
     query: TextEdit,
+    camera: TextEdit,
+    min_width: TextEdit,
+    promotion: search::Promotion,
     draft: TextEdit,
     author: TextEdit,
     title: TextEdit,
@@ -163,6 +167,9 @@ impl Pour {
             network,
             board: None,
             query: TextEdit::new(""),
+            camera: TextEdit::new(""),
+            min_width: TextEdit::new(""),
+            promotion: Default::default(),
             draft: TextEdit::new(""),
             author: TextEdit::new(""),
             title: TextEdit::new(""),
@@ -297,6 +304,9 @@ impl Pour {
         self.message.clear();
         trigger.clone_into(&mut self.layer_trigger);
         self.dialog = Some(dialog);
+        if dialog == Dialog::SaveSearch {
+            self.start_promotion();
+        }
     }
     fn close_dialog(&mut self) {
         if !self.busy {
@@ -310,6 +320,10 @@ impl Pour {
         self.show_boards = true;
     }
     fn submit(&mut self) {
+        if self.dialog == Some(Dialog::SaveSearch) {
+            self.save_search();
+            return;
+        }
         let name = self.draft.text.trim().to_string();
         if self.busy || name.is_empty() {
             return;
@@ -334,8 +348,8 @@ impl Pour {
             });
             return;
         }
-        let slug = name.to_ascii_lowercase().split(|c: char| !c.is_ascii_alphanumeric()).filter(|x| !x.is_empty()).collect::<Vec<_>>().join("-");
-        if slug.is_empty() || slug.len() > 80 {
+        let slug = library::board_slug(&name);
+        if !library::valid_slug(&slug) {
             self.message = "Use a shorter name with letters or numbers".into();
             return;
         }
@@ -456,6 +470,8 @@ impl Pour {
     }
     fn clear_search(&mut self) {
         self.query = TextEdit::new("");
+        self.camera = TextEdit::new("");
+        self.min_width = TextEdit::new("");
         self.tag = None;
         self.section = None;
         self.mood = None;
@@ -478,29 +494,17 @@ impl Pour {
         self.matches = None;
         self.similar = None;
         self.request_id += 1;
-        if !self.demo {
+        let Ok(spec) = self.search_spec() else {
+            self.matches = Some(vec![]);
+            return;
+        };
+        if !self.demo && self.has_search() {
             let mut args = vec!["search".to_owned()];
-            let query = self.query.text.trim();
-            let text = (self.filter.is_none() && !query.is_empty()).then_some(query);
-            for (flag, value) in [
-                ("--query", text),
-                ("--kind", self.kind),
-                ("--orientation", self.orientation),
-                ("--color", self.filter.as_deref()),
-                ("--mood", self.mood),
-                ("--tag", self.tag.as_deref()),
-                ("--section", self.section.as_deref()),
-            ] {
-                if let Some(v) = value {
-                    args.extend([flag.to_owned(), v.to_owned()]);
-                }
+            spec.add_rules(&mut args);
+            if let Some(b) = self.board {
+                args.extend(["--board".into(), self.boards[b].slug.clone()]);
             }
-            if args.len() > 1 {
-                if let Some(b) = self.board {
-                    args.extend(["--board".into(), self.boards[b].slug.clone()]);
-                }
-                self.request_results(args);
-            }
+            self.request_results(args);
         }
     }
     fn find_similar(&mut self, p: Pick) {
@@ -542,8 +546,8 @@ impl Pour {
         self.saves.get_or_init(|| self.visible())
     }
     fn visible(&self) -> Vec<Pick> {
-        let q = if self.filter.is_some() { String::new() } else { self.query.text.trim().to_lowercase() };
-        let c = self.filter.as_deref().and_then(rune::hex);
+        let Ok(spec) = self.search_spec() else { return vec![] };
+        let q = spec.query.to_lowercase();
         let mut out = vec![];
         if let (0, Some(ids)) = (self.page, &self.matches) {
             let mut by_id = std::collections::HashMap::new();
@@ -563,14 +567,7 @@ impl Pour {
                 continue;
             }
             for (i, item) in board.items.iter().enumerate() {
-                if self.page == 1
-                    || (item.matches(if self.demo { "" } else { &q }, c)
-                        && self.kind.is_none_or(|kind| kind == item.kind)
-                        && self.orientation.is_none_or(|value| search::oriented(item, value))
-                        && self.mood.is_none_or(|m| item.matches_mood(m))
-                        && self.tag.as_ref().is_none_or(|tag| item.tags.contains(tag))
-                        && self.section.as_ref().is_none_or(|v| item.section == *v))
-                {
+                if self.page == 1 || (spec.matches(item) && (self.demo || item.matches(&q, None))) {
                     out.push(Pick { remote: false, b, i })
                 }
             }
@@ -664,6 +661,12 @@ impl Pour {
             handle.update(move |s, tx| {
                 tx.instant();
                 s.busy = false;
+                if s.dialog == Some(Dialog::SaveSearch)
+                    && let Err(error) = result
+                {
+                    s.message = error;
+                    return;
+                }
                 let Some((boards, mut network, offline)) = data else {
                     s.message = "Couldn’t refresh the library. Check the daemon before retrying.".into();
                     if let Ok(value) = result {
@@ -911,7 +914,7 @@ fn main() {
         fonts: FONTS,
         families: ("Geist", "Geist Mono"),
         on_key: Some(keys),
-        poll: Some(gallery::poll),
+        poll: Some(|s, now, tx| s.poll_promotion(tx) || gallery::poll(s, now, tx)),
         scenes: &[("wall", |s| s.go(0)), ("pinboard", |s| s.go(1)), ("flows", |s| s.go(2)), ("discover", |s| s.go(3))],
         ..AppSpec::without_init("Pour", (1280., 800.), view::view)
     };

@@ -92,7 +92,7 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
             .grow(1.)
             .min_w(0.);
         let mut field = row().w(shared("search", "fieldWidth").min(w - 280.)).h(36.).center_y().border_sides([0., 0., 2., 0.], k.ink).child(input);
-        if !s.query.text.is_empty() || s.kind.is_some() || s.orientation.is_some() {
+        if !s.query.text.is_empty() || s.has_search() {
             field = field.child(link(k, if s.filter.is_some() { "clear-color" } else { "clear-search" }, "Clear", false, |s, tx| {
                 s.clear_search();
                 tx.focus("search-input", false);
@@ -202,6 +202,7 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
     let save = matches!(d, Dialog::Save | Dialog::Batch | Dialog::Tokens);
     let batch = d == Dialog::Batch;
     let tokens = d == Dialog::Tokens;
+    let promote = d == Dialog::SaveSearch;
     let (title, input, placeholder, send) = match d {
         Dialog::Tag => ("Add tags", "bulk-tags", "Tags, separated by commas", "Add tags"),
         Dialog::Save => ("New save", "save-source", "Image path or URL", "Save"),
@@ -209,6 +210,7 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
         Dialog::Tokens => ("New save", "save-tokens-path", "CSS or DTCG file (.css, .json)", if s.demo { "Preview tokens" } else { "Import tokens" }),
         Dialog::Move | Dialog::Copy | Dialog::AddStep => unreachable!(),
         Dialog::Smart => ("New smart board", "smart-name", "Board name", "Create smart board"),
+        Dialog::SaveSearch => ("Save as smart board", "save-smart-title", "Title", "Save board"),
         Dialog::Board => ("New board", "board-name", "Board name", "Create"),
         Dialog::Note => ("New note", "note-body", "Quote or note", "Save note"),
         Dialog::Follow => ("Follow node", "node-input", "@handle or node URL", "Follow"),
@@ -220,18 +222,22 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
         .w_full()
         .color(k.ink)
         .selection_color(k.selected)
-        .placeholder(if save { "" } else { placeholder }, k.soft)
+        .placeholder(if save || promote { "" } else { placeholder }, k.soft)
         .disabled(s.busy)
         .on_edit(|s: &mut Pour| &mut s.draft)
-        .on_input_change(|s: &mut Pour, _| s.message.clear())
+        .on_input_change(Pour::draft_changed)
         .on_submit(|s: &mut Pour, tx| {
             tx.instant();
             s.submit()
         })
         .autofocus();
-    let field = field_rule(field, s, k, input, invalid);
+    let title_error = s.draft.text.trim().is_empty() || s.draft.text.trim_start().starts_with("--");
+    let field = field_rule(field, s, k, input, invalid && (!promote || title_error));
     let field = if d == Dialog::Note { field.h(96.).return_inserts_newline(true).indent_with_tab(false) } else { field.h(36.).single_line() };
     let mut head = row().w_full().center_y().justify_between().gap(12.).child(label(title, "heading", k.ink));
+    if promote {
+        head = head.child(label(if s.demo { "Private · Demo" } else { "Private" }, "caption", k.soft));
+    }
     if d == Dialog::Note || save {
         let board = (if tokens { s.token_board() } else { s.writable_board() }).map_or("Inbox", |b| s.boards[b].title.as_str());
         head = head.child(label(format!("In {board}"), "body", k.soft).min_w(0.).truncate());
@@ -241,6 +247,7 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
         .key(match d {
             Dialog::Save | Dialog::Batch | Dialog::Tokens => "save-modal",
             Dialog::Smart => "smart-modal",
+            Dialog::SaveSearch => "save-smart-modal",
             _ => "composer",
         })
         .label(title)
@@ -255,7 +262,7 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
         .scroll(ScrollSpec::default())
         .px(shared("dialog", "padding"))
         .py(shared("dialog", "padding"))
-        .gap(if save { 16. } else { 24. })
+        .gap(if save || promote { 16. } else { 24. })
         .fill(k.raised)
         .radius(shared("radius", "panel"))
         .border(1., k.strong)
@@ -283,6 +290,29 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
             modes = modes.child(tab);
         }
         form = form.child(modes).child(labeled(placeholder, field));
+    } else if promote {
+        let slug = text_input(&s.promotion.slug, font("code"))
+            .key("save-smart-slug")
+            .label("Slug")
+            .w_full()
+            .h(36.)
+            .single_line()
+            .color(k.ink)
+            .selection_color(k.selected)
+            .disabled(s.busy)
+            .on_edit(|s: &mut Pour| &mut s.promotion.slug)
+            .on_input_change(Pour::draft_changed)
+            .on_submit(|s: &mut Pour, _| s.submit());
+        let slug_error = invalid && (!crate::library::valid_slug(&s.promotion.slug.text) || s.boards.iter().any(|b| b.slug == s.promotion.slug.text));
+        form = form.child(labeled(placeholder, field)).child(labeled("Slug", field_rule(slug, s, k, "save-smart-slug", slug_error)));
+        if !invalid && !s.busy {
+            let status = match s.promotion.matches {
+                Some(1) => "1 match across the library".into(),
+                Some(n) => format!("{n} matches across the library"),
+                None => "Checking matches…".into(),
+            };
+            form = form.child(label(status, "body", k.soft).key("save-smart-matches").role("status"));
+        }
     } else {
         form = form.child(field);
     }
@@ -329,7 +359,7 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
     if invalid {
         form = form.child(label(&s.message, "body", k.danger).role("alert").wrap().max_w(350.));
     }
-    let disabled = s.busy || s.draft.text.trim().is_empty();
+    let disabled = s.busy || s.draft.text.trim().is_empty() || (promote && (s.promotion.matches.is_none() || invalid));
     let submit = if disabled {
         action("submit-draft", send, |_, _| {}).disabled(true).px(14.).h(36.).child(label(if s.busy { "Saving…" } else { send }, "label", k.disabled))
     } else {
@@ -620,16 +650,18 @@ fn section_button(s: &Pour, k: Theme, key: String, name: &str) -> El {
 }
 
 fn filters(s: &Pour, k: Theme, g: Grid) -> El {
+    let gap = if g.margin < 48. { 16. } else { 24. };
     let mut moods = row().key("mood-filter").label("Filter by mood").center_y().gap(2.);
     for (mood, name) in crate::MOODS {
         let active = s.mood == Some(mood);
-        moods = moods.child(filter_button(k, format!("mood-{mood}"), name, active, move |s, tx| {
+        let choice = filter_button(k, format!("mood-{mood}"), name, active, move |s, tx| {
             s.mood = (!active).then_some(mood);
             s.apply_filters();
             Pour::reflow(tx);
-        }));
+        });
+        moods = moods.child(if g.margin < 32. { choice.px(6.) } else { choice });
     }
-    let mut bar = row().w_full().h(48.).px(g.margin).gap(24.).center_y().child(colors(s, k)).child(moods);
+    let mut filters = row().min_w(0.).shrink().scroll_x().scroll_x_wheel(true).gap(gap).center_y().child(colors(s, k)).child(moods);
     let sections = s.sections.get_or_init(|| {
         s.boards
             .iter()
@@ -641,12 +673,15 @@ fn filters(s: &Pour, k: Theme, g: Grid) -> El {
             .collect()
     });
     if !sections.is_empty() {
-        let mut choices =
-            row().key("filter-by-section").label("Filter by section").min_w(0.).shrink().scroll_x().scroll_x_wheel(true).gap(4.).center_y();
+        let mut choices = row().key("filter-by-section").label("Filter by section").gap(4.).center_y();
         for name in sections {
             choices = choices.child(section_button(s, k, format!("section-{name}"), name));
         }
-        bar = bar.child(el().size(1., 16.).fill(k.line)).child(choices);
+        filters = filters.child(el().size(1., 16.).fill(k.line)).child(choices);
+    }
+    let mut bar = row().w_full().h(48.).px(g.margin).gap(24.).center_y().justify_between().child(filters);
+    if s.has_search() {
+        bar = bar.child(link(k, "save-smart", "Save as smart board", true, |s, _| s.open_dialog(Dialog::SaveSearch, "save-smart")).disabled(s.busy));
     }
     bar
 }
@@ -661,7 +696,14 @@ fn wall(s: &Pour, k: Theme, width: f32, mut height: f32, g: Grid, reduced: bool)
             .child(crate::search::filters(s, k, g))
             .child(row().w_full().h(48.).px(g.margin).gap(24.).justify_between().center_y().child(boards(s, k)));
     }
-    if let Some(b) = s.board.filter(|&b| s.kind.is_none() && s.orientation.is_none() && s.boards[b].smart() && !s.boards[b].flows.is_empty()) {
+    if let Some(b) = s.board.filter(|&b| {
+        s.kind.is_none()
+            && s.orientation.is_none()
+            && s.camera.text.trim().is_empty()
+            && s.min_width.text.trim().is_empty()
+            && s.boards[b].smart()
+            && !s.boards[b].flows.is_empty()
+    }) {
         let mut matches =
             row().w_full().h(48.).px(g.margin).center_y().gap(24.).scroll_x().scroll_x_wheel(true).child(label("Flows", "body", k.soft));
         let offset: usize = s.boards[..b].iter().map(|b| b.flows.len()).sum();
@@ -711,7 +753,9 @@ fn wall(s: &Pour, k: Theme, width: f32, mut height: f32, g: Grid, reduced: bool)
     let top = shared("wall", "topGap");
     if s.saves().is_empty() {
         let mut blank = col().px(g.margin).pt(top).gap(12.);
-        let message = if s.kind.is_some() || s.orientation.is_some() || s.mood.is_some() || s.tag.is_some() || s.section.is_some() {
+        let message = if let Err(error) = s.search_spec() {
+            error.into()
+        } else if s.has_filters() {
             "No matching saves.".into()
         } else if s.filter.is_some() {
             "Nothing in that colour yet.".into()
@@ -723,7 +767,7 @@ fn wall(s: &Pour, k: Theme, width: f32, mut height: f32, g: Grid, reduced: bool)
             "No saves yet.".into()
         };
         blank = blank.child(label(message, "heading", k.ink).max_w(width - g.margin * 2.).truncate());
-        if s.searching || s.similar.is_some() || s.mood.is_some() || s.tag.is_some() || s.section.is_some() {
+        if s.searching || s.similar.is_some() || s.has_search() {
             blank = blank.child(link(k, "reset-filters", "Clear", false, |s, _| s.reset()));
         }
         return page.child(blank);

@@ -92,6 +92,7 @@ impl Format {
 pub(super) enum Kind {
     Html,
     Pdf,
+    Svg,
     Deck(Format),
 }
 
@@ -100,6 +101,7 @@ impl Kind {
         match self {
             Self::Html => &mut drawer.html,
             Self::Pdf => &mut drawer.pdf,
+            Self::Svg => &mut drawer.svg,
             Self::Deck(_) => &mut drawer.deck,
         }
     }
@@ -108,6 +110,7 @@ impl Kind {
         match self {
             Self::Html => "btn-copy-html-path",
             Self::Pdf => "btn-copy-pdf-path",
+            Self::Svg => "btn-copy-svg-path",
             Self::Deck(_) => "btn-copy-deck-path",
         }
     }
@@ -116,6 +119,7 @@ impl Kind {
         match self {
             Self::Html => "html-result",
             Self::Pdf => "pdf-result",
+            Self::Svg => "svg-result",
             Self::Deck(_) => "deck-result",
         }
     }
@@ -125,16 +129,14 @@ impl Kind {
         let (ext, flag, count_key, action, unit) = match self {
             Self::Html => ("html", "--single-file", "items", "export offline HTML", "item"),
             Self::Pdf => ("pdf", "--pdf", "pages", "export PDF lookbooks", "page"),
+            Self::Svg => ("svg", "--svg", "items", "export vector SVG sheets", "item"),
             Self::Deck(format) => return format.export(socket, slug, theme, now),
         };
         let path = export_path(socket, &format!("{slug}-{theme}-{now}.{ext}"))?;
         let file = path.to_str().ok_or("Couldn’t read the exports folder path.")?;
         let reply = library::call(socket, &["export", flag, slug, "--out", file, "--theme", theme]).map_err(|e| library::feature_error(e, action))?;
-        let invalid = if self == Self::Html {
-            "Couldn’t verify the HTML file. Check the exports folder."
-        } else {
-            "Couldn’t verify the PDF file. Check the exports folder."
-        };
+        let error = format!("Couldn’t verify the {} file. Check the exports folder.", ext.to_ascii_uppercase());
+        let invalid = error.as_str();
         let bytes = reply["bytes"].as_u64().ok_or(invalid)?;
         let count = reply[count_key].as_u64().ok_or(invalid)?;
         if reply["changed"] != true
@@ -147,14 +149,19 @@ impl Kind {
         {
             return Err(invalid.into());
         }
-        if self == Self::Pdf {
+        if matches!(self, Self::Pdf | Self::Svg) {
+            let signature: &[u8] = if self == Self::Pdf { b"%PDF-1.4" } else { b"<svg " };
             let mut header = [0; 8];
-            if count == 0 || std::fs::File::open(&path).and_then(|mut f| f.read_exact(&mut header)).is_err() || &header != b"%PDF-1.4" {
+            if (self == Self::Pdf && count == 0)
+                || std::fs::File::open(&path).and_then(|mut f| f.read_exact(&mut header)).is_err()
+                || !header.starts_with(signature)
+            {
                 return Err(invalid.into());
             }
         }
         let plural = if count == 1 { "" } else { "s" };
-        let summary = format!("Saved  ·  {}  ·  {count} {unit}{plural}", library::byte_size(bytes));
+        let size = if self == Self::Svg { format!("{bytes} bytes") } else { library::byte_size(bytes) };
+        let summary = format!("Saved  ·  {size}  ·  {count} {unit}{plural}");
         Ok(Receipt { file: file.into(), summary })
     }
 
@@ -162,6 +169,7 @@ impl Kind {
         let (state, key, prefix, title, name, default_dark) = match self {
             Self::Html => (&drawer.html, "btn-export-html", "html", "HTML", "offline HTML", k.dark),
             Self::Pdf => (&drawer.pdf, "btn-export-pdf", "pdf", "PDF", "PDF lookbook", false),
+            Self::Svg => (&drawer.svg, "btn-export-svg", "svg", "SVG", "vector SVG", k.dark),
             Self::Deck(_) => (&drawer.deck, "btn-export-deck", "deck", "carousel deck", "carousel deck", k.dark),
         };
         let dark = state.dark.unwrap_or(default_dark);
@@ -173,6 +181,7 @@ impl Kind {
         let theme_title = match self {
             Self::Html => "Offline HTML theme",
             Self::Pdf => "PDF lookbook theme",
+            Self::Svg => "Vector SVG theme",
             Self::Deck(_) => "Carousel deck theme",
         };
         let themes = theme_picker(k, prefix, theme_title, dark, busy, move |s, value| {
@@ -191,6 +200,7 @@ impl Kind {
             let message = match self {
                 Self::Html => "Connect to your library to export offline HTML.",
                 Self::Pdf => "Connect to your library to export a PDF lookbook.",
+                Self::Svg => "Connect to your library to export vector SVG.",
                 Self::Deck(_) => "Connect to your library to export a carousel deck.",
             };
             label(message, "body", k.soft).role("status")

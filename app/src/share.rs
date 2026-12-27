@@ -44,6 +44,7 @@ pub struct Drawer {
     guide: Option<PathBuf>,
     html: document::State,
     pdf: document::State,
+    svg: document::State,
     deck: document::State,
     format: document::Format,
     vault: Option<(PathBuf, u64)>,
@@ -723,7 +724,7 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
     }
     panel = panel.child(links);
     if remote.is_none() && board.is_some() {
-        for kind in [Kind::Deck(drawer.format), Kind::Html, Kind::Pdf] {
+        for kind in [Kind::Deck(drawer.format), Kind::Html, Kind::Pdf, Kind::Svg] {
             panel = panel.child(kind.view(s, drawer, k, now, inside, busy));
         }
     }

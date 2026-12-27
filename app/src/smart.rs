@@ -1,7 +1,7 @@
 use crate::{
     MOODS, Pick, Pour,
     brand::*,
-    library::{self, Board, Item, Smart},
+    library::{self, Board, Flow, Item, Smart},
     view::{field_rule, filter_button},
 };
 use rune::{El, TextEdit, col, row, text_input};
@@ -17,7 +17,7 @@ pub struct Criteria {
 }
 
 impl Smart {
-    fn rules(&self) -> [(&'static str, &str); 8] {
+    pub fn rules(&self) -> [(&'static str, &str); 8] {
         [
             ("Mood", &self.mood),
             ("Tag", &self.tag),
@@ -28,6 +28,15 @@ impl Smart {
             ("Orientation", &self.orientation),
             ("Camera", &self.camera),
         ]
+    }
+
+    pub fn add_rules(&self, args: &mut Vec<String>) {
+        for (name, value) in self.rules().into_iter().filter(|(_, value)| !value.is_empty()) {
+            args.extend([format!("--{}", name.to_ascii_lowercase()), value.into()]);
+        }
+        if self.min_width > 0 {
+            args.extend(["--min-width".into(), self.min_width.to_string()]);
+        }
     }
 
     pub fn description(&self) -> String {
@@ -47,12 +56,13 @@ impl Smart {
             && (self.orientation.is_empty() || crate::search::oriented(item, &self.orientation))
             && (self.camera.is_empty()
                 || item.exif.as_ref().is_some_and(|exif| {
-                    let camera = [&exif.make, &exif.model, &exif.lens].map(|v| v.as_deref().unwrap_or_default()).join(" ");
-                    camera.to_lowercase().contains(&self.camera.trim().to_lowercase())
+                    let camera = exif.search_text();
+                    let query = self.camera.trim().to_lowercase();
+                    if self.ranked { query.split_whitespace().all(|term| camera.contains(term)) } else { camera.contains(&query) }
                 }))
     }
 
-    fn matches(&self, item: &Item) -> bool {
+    pub fn matches(&self, item: &Item) -> bool {
         (self.kind.is_empty() || self.kind == item.kind)
             && self.matches_metadata(item)
             && (self.section.is_empty() || self.section == item.section)
@@ -60,48 +70,86 @@ impl Smart {
             && (self.mood.is_empty() || item.matches_mood(&self.mood))
             && self.color.split(',').filter(|s| !s.is_empty()).all(|color| item.matches("", rune::hex(color.trim())))
     }
-}
 
-pub fn resolve(boards: &mut [Board], demo: bool) {
-    for index in 0..boards.len() {
-        let Some(spec) = boards[index].smart.as_ref() else { continue };
-        let mut sources = boards
-            .iter()
-            .enumerate()
-            .filter(|(_, b)| !b.smart())
-            .flat_map(|(b, board)| board.items.iter().enumerate().map(move |(i, item)| (Pick { b, i, remote: false }, item)));
-        if demo {
-            let items = sources.filter(|(_, item)| spec.matches(item)).map(|(p, it)| Item { original: Some(p), ..it.clone() }).collect();
-            let mut flows = Vec::new();
-            if spec.kind == "flow" || spec.kind.is_empty() {
-                for board in boards.iter().filter(|b| !b.smart()) {
-                    for flow in &board.flows {
-                        let palette = flow
-                            .steps
-                            .iter()
-                            .filter_map(|step| board.items.iter().find(|it| it.id == step.item_id))
-                            .flat_map(|it| it.palette.iter().cloned())
-                            .collect();
-                        if spec.matches(&Item { kind: "flow".into(), tags: flow.tags.clone(), palette, ..Default::default() }) {
-                            flows.push(flow.clone());
-                        }
+    pub fn demo_matches(&self, boards: &[Board]) -> (Vec<Item>, Vec<Flow>) {
+        let mut items = Vec::new();
+        let mut flows = Vec::new();
+        let query = self.query.to_lowercase();
+        for (b, board) in boards.iter().enumerate().filter(|(_, b)| !b.smart()) {
+            let score = |it: &Item| self.matches(it).then(|| crate::search::rank(it, &board.slug, &query)).flatten();
+            for (i, it) in board.items.iter().enumerate() {
+                if let Some(rank) = score(it) {
+                    let pick = Pick { b, i, remote: false };
+                    items.push((rank, Item { original: Some(pick), ..it.clone() }));
+                }
+            }
+            if self.kind == "flow" || self.kind.is_empty() {
+                for flow in &board.flows {
+                    let palette = flow
+                        .steps
+                        .iter()
+                        .filter_map(|step| board.items.iter().find(|it| it.id == step.item_id))
+                        .flat_map(|it| it.palette.iter().cloned())
+                        .collect();
+                    let item = Item {
+                        id: flow.id.clone(),
+                        title: flow.title.clone(),
+                        kind: "flow".into(),
+                        tags: flow.tags.clone(),
+                        palette,
+                        ..Default::default()
+                    };
+                    if let Some(rank) = score(&item) {
+                        flows.push((rank, flow.clone()));
                     }
                 }
             }
+        }
+        items.sort_by_key(|(rank, _)| std::cmp::Reverse(*rank));
+        flows.sort_by_key(|(rank, _)| std::cmp::Reverse(*rank));
+        (items.into_iter().map(|(_, it)| it).collect(), flows.into_iter().map(|(_, flow)| flow).collect())
+    }
+}
+
+pub fn resolve(boards: &mut [Board], demo: bool) {
+    let mut sources = std::collections::HashMap::<String, Vec<Pick>>::new();
+    if !demo && boards.iter().any(Board::smart) {
+        for (b, board) in boards.iter().enumerate().filter(|(_, b)| !b.smart()) {
+            for (i, it) in board.items.iter().enumerate() {
+                sources.entry(it.id.clone()).or_default().push(Pick { b, i, remote: false });
+            }
+        }
+    }
+    for index in 0..boards.len() {
+        let Some(spec) = boards[index].smart.as_ref() else { continue };
+        if demo {
+            let (items, flows) = spec.demo_matches(boards);
             boards[index].items = items;
             boards[index].flows = flows;
         } else {
+            let mut used = std::collections::HashSet::new();
             let mut origins = vec![];
             for item in &boards[index].items {
-                let origin = sources.find(|(p, it)| {
-                    it.id == item.id
-                        && it.hash == item.hash
-                        && it.title == item.title
-                        && it.tags == item.tags
-                        && it.section == item.section
-                        && spec.matches_metadata(it)
-                        && (spec.query.is_empty()
-                            || format!(
+                let origin = sources.get(&item.id).into_iter().flatten().find_map(|&p| {
+                    let src = &boards[p.b];
+                    let it = &src.items[p.i];
+                    if it.hash != item.hash
+                        || it.title != item.title
+                        || it.tags != item.tags
+                        || it.section != item.section
+                        || it.caption != item.caption
+                        || it.note != item.note
+                        || it.source_url != item.source_url
+                        || !spec.matches_metadata(it)
+                        || used.contains(&(p.b, p.i))
+                    {
+                        return None;
+                    }
+                    if !spec.query.is_empty() && sources[&item.id].len() > 1 {
+                        let matched = if spec.ranked {
+                            crate::search::rank(it, &src.slug, &spec.query.to_lowercase()).is_some()
+                        } else {
+                            format!(
                                 "{} {} {} {} {} {} {} {} {}",
                                 it.title,
                                 it.note,
@@ -110,13 +158,20 @@ pub fn resolve(boards: &mut [Board], demo: bool) {
                                 it.section,
                                 it.source_url,
                                 it.tags.join(" "),
-                                boards[p.b].slug,
+                                src.slug,
                                 it.id
                             )
                             .to_ascii_lowercase()
-                            .contains(&spec.query.to_ascii_lowercase()))
+                            .contains(&spec.query.to_ascii_lowercase())
+                        };
+                        if !matched {
+                            return None;
+                        }
+                    }
+                    used.insert((p.b, p.i));
+                    Some((p, it.pixels.clone(), it.width, it.height))
                 });
-                origins.push(origin.map(|(p, it)| (p, it.pixels.clone(), it.width, it.height)));
+                origins.push(origin);
             }
             for (item, origin) in boards[index].items.iter_mut().zip(origins) {
                 if let Some((pick, pixels, width, height)) = origin {
@@ -140,14 +195,11 @@ impl Pour {
     }
 
     pub fn create_smart(&mut self, slug: String, title: String) {
-        let min_width = match self.criteria.min_width.text.trim() {
-            "" => 0,
-            width => {
-                let Ok(n @ 1..=40_000_000) = width.parse::<u32>() else {
-                    self.message = "Enter a minimum width from 1 to 40,000,000 pixels.".into();
-                    return;
-                };
-                n
+        let min_width = match crate::search::min_width(&self.criteria.min_width.text) {
+            Ok(n) => n,
+            Err(error) => {
+                self.message = error.into();
+                return;
             }
         };
         let spec = Smart {
@@ -182,12 +234,7 @@ impl Pour {
         self.update_library(
             move |socket| {
                 let mut args = vec!["board".into(), "create".into(), slug.clone(), "--smart".into(), "--title".into(), title];
-                for (name, value) in spec.rules().into_iter().filter(|(_, value)| !value.is_empty()) {
-                    args.extend([format!("--{}", name.to_ascii_lowercase()), value.into()]);
-                }
-                if spec.min_width > 0 {
-                    args.extend(["--min-width".into(), spec.min_width.to_string()]);
-                }
+                spec.add_rules(&mut args);
                 args.push("--dry-run".into());
                 let preview = library::command(socket, &args).map_err(|error| {
                     if error.starts_with("Unknown option") || error == "Unsupported socket command" {

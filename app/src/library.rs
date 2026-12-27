@@ -55,6 +55,7 @@ pub struct Item {
 #[derive(Default, Clone, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Smart {
+    pub ranked: bool,
     pub query: String,
     pub color: String,
     pub mood: String,
@@ -79,6 +80,10 @@ pub struct Exif {
 }
 
 impl Exif {
+    pub fn search_text(&self) -> String {
+        [&self.make, &self.model, &self.lens].map(|v| v.as_deref().unwrap_or_default()).join(" ").to_lowercase()
+    }
+
     pub fn camera(&self) -> String {
         let make = self.make.as_deref().unwrap_or_default().trim();
         let model = self.model.as_deref().unwrap_or_default().trim();
@@ -250,8 +255,16 @@ pub fn byte_size(bytes: u64) -> String {
     unreachable!()
 }
 
+pub fn board_slug(name: &str) -> String {
+    name.to_ascii_lowercase().split(|c: char| !c.is_ascii_alphanumeric()).filter(|x| !x.is_empty()).collect::<Vec<_>>().join("-")
+}
+
 pub fn valid_name(name: &str) -> bool {
-    (1..=64).contains(&name.len())
+    name.len() <= 64 && valid_slug(name)
+}
+
+pub fn valid_slug(name: &str) -> bool {
+    (1..=80).contains(&name.len())
         && !name.starts_with('-')
         && !name.ends_with('-')
         && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_".contains(&b))
@@ -265,6 +278,7 @@ pub fn unsupported(error: &str) -> bool {
             | "Use palette-diff BOARD_A BOARD_B [--dry-run]"
             | "Only token exports are available over the socket"
             | "Only token and single-file exports are available over the socket"
+            | "Only token, PDF and single-file exports are available over the socket"
     ) || error.starts_with("Unknown option")
         || error.starts_with("Unknown command")
 }
@@ -310,6 +324,7 @@ fn exchange(socket: &Path, args: &[&str]) -> Option<Value> {
         "portfolio" | "trash" | "item" => 20,
         "board" if args.get(1) == Some(&"restore") => 20,
         "save" if args.get(1) == Some(&"--from-list") => 300,
+        "search" if args.contains(&"--save-smart") => 60,
         "board" if args.get(1) == Some(&"edit") => 60,
         "stats" | "cluster" | "related" | "tag" | "section" | "palette" | "diff" | "sync" | "following" | "doctor" | "snapshot" | "flow"
         | "dedupe" | "sheet" | "styleguide" | "follow" | "repour" | "discover" | "save" | "bundle" | "copy" => 20,

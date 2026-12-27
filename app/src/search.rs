@@ -1,5 +1,55 @@
-use crate::{Pour, brand::*, library::Item, view::link};
-use rune::{El, row};
+use crate::{
+    Pour,
+    brand::*,
+    library::{Item, Smart},
+    view::{field_rule, link},
+};
+use rune::{El, TextEdit, row, text_input};
+
+mod promote;
+pub use promote::Promotion;
+
+pub fn min_width(value: &str) -> Result<u32, &'static str> {
+    match value.trim() {
+        "" => Ok(0),
+        width => width.parse::<u32>().ok().filter(|n| (1..=40_000_000).contains(n)).ok_or("Enter a minimum width from 1 to 40,000,000 pixels."),
+    }
+}
+
+impl Pour {
+    pub fn has_filters(&self) -> bool {
+        self.mood.is_some()
+            || self.tag.is_some()
+            || self.section.is_some()
+            || self.kind.is_some()
+            || self.orientation.is_some()
+            || !self.camera.text.trim().is_empty()
+            || !self.min_width.text.trim().is_empty()
+    }
+
+    pub fn has_search(&self) -> bool {
+        self.page == 0 && (self.has_filters() || self.filter.is_some() || !self.query.text.trim().is_empty())
+    }
+
+    pub fn search_spec(&self) -> Result<Smart, &'static str> {
+        let spec = Smart {
+            ranked: true,
+            query: if self.filter.is_some() { String::new() } else { self.query.text.trim().into() },
+            color: self.filter.clone().unwrap_or_default(),
+            mood: self.mood.unwrap_or_default().into(),
+            kind: self.kind.unwrap_or_default().into(),
+            tag: self.tag.clone().unwrap_or_default(),
+            section: self.section.clone().unwrap_or_default(),
+            orientation: self.orientation.unwrap_or_default().into(),
+            camera: self.camera.text.trim().into(),
+            min_width: min_width(&self.min_width.text)?,
+        };
+        if spec.rules().iter().any(|(_, value)| value.trim_start().starts_with("--")) {
+            return Err("Search terms and filters can’t start with --.");
+        }
+        Ok(spec)
+    }
+}
 
 pub fn oriented(item: &Item, orientation: &str) -> bool {
     item.width != 0
@@ -27,10 +77,15 @@ fn close_word(a: &str, b: &str) -> bool {
 }
 
 pub fn rank(item: &Item, slug: &str, query: &str) -> Option<usize> {
+    if query.is_empty() {
+        return Some(0);
+    }
+    let camera = item.exif.as_ref().map(|exif| exif.search_text()).unwrap_or_default();
     let fields = [
         (&*item.title, 12),
         (&item.author, 9),
         (&item.section, 8),
+        (&camera, 8),
         (&item.caption, 8),
         (&item.note, 7),
         (&item.source_url, 5),
@@ -69,7 +124,7 @@ pub fn rank(item: &Item, slug: &str, query: &str) -> Option<usize> {
 }
 
 pub fn filters(s: &Pour, k: Theme, g: Grid) -> El {
-    let mut bar = row().w_full().h(48.).px(g.margin).center_y().gap(32.).scroll_x().scroll_x_wheel(true);
+    let mut bar = row().w_full().h(48.).px(g.margin).center_y().gap(if g.margin < 48. { 20. } else { 32. }).scroll_x().scroll_x_wheel(true);
     for (group, title, selected, options) in [
         ("kind", "Kind", s.kind, [("all", "All"), ("save", "Images"), ("note", "Notes"), ("styleguide", "Guides")]),
         ("orientation", "Orientation", s.orientation, [("any", "Any"), ("portrait", "Portrait"), ("landscape", "Landscape"), ("square", "Square")]),
@@ -92,5 +147,38 @@ pub fn filters(s: &Pour, k: Theme, g: Grid) -> El {
         }
         bar = bar.child(choices);
     }
-    bar
+    let field = |edit: &TextEdit, key: &'static str, title: &'static str, width, bind: fn(&mut Pour) -> &mut TextEdit| {
+        let input = text_input(edit, font("body"))
+            .key(key)
+            .label(title)
+            .placeholder("Any", k.soft)
+            .single_line()
+            .color(k.ink)
+            .selection_color(k.selected)
+            .w(width)
+            .h(32.)
+            .pt(6.)
+            .on_edit(bind)
+            .on_input_change(|s: &mut Pour, tx| {
+                s.apply_filters();
+                tx.instant();
+                tx.scroll_to_instant("wall-scroll", 0., 0.);
+            })
+            .on_key_preview(|s: &mut Pour, event, tx| {
+                if event.key == rune::Key::Command('k') {
+                    s.open_commands(tx);
+                    return true;
+                }
+                false
+            });
+        let invalid = if key == "search-min-width" { min_width(&edit.text).is_err() } else { edit.text.trim().starts_with("--") };
+        row().gap(10.).center_y().child(label(title, "caption", k.soft)).child(field_rule(input, s, k, key, invalid))
+    };
+    bar.child(field(&s.camera, "search-camera", "Camera", 86., |s| &mut s.camera)).child(field(
+        &s.min_width,
+        "search-min-width",
+        "Min width (px)",
+        68.,
+        |s| &mut s.min_width,
+    ))
 }
