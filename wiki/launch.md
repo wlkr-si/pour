@@ -6,4 +6,8 @@ The decision joined those two experiences with an explicit [export and import](h
 
 On that date the [launch demonstration](https://github.com/wlkr-si/pour/issues/143) was defined around one real reference, from discovery to a private copy and an agent response with credit. The [release](https://github.com/wlkr-si/pour/issues/144) needs evidence from the public address and a clean Mac installation. More recipes, compiler work and benchmark results remained secondary to that journey.
 
+On 2026-12-27, [0.3.0](https://github.com/wlkr-si/pour/releases/tag/v0.3.0) carried the [chair study](https://pour.sh/chair) through Saved, the Mac import preview and a private board. That journey started with a direct link. Searching for the yellow chair without the link exposed the next gap.
+
+On 2026-12-27, [#158](https://github.com/wlkr-si/pour/issues/158) started the same journey with a detail someone remembered. [The registry](https://github.com/wlkr-si/pour/commit/32fe937) could match a picture or a step in a flow from verified public descriptions. [The web](https://github.com/wlkr-si/pour/commit/44dba75) and [the Mac](https://github.com/wlkr-si/pour/commit/45d886e) showed the individual result. The [agent walkthrough](https://github.com/wlkr-si/pour/commit/d762d22) kept a single original with its creator credit. A creator still controlled which boards to publish, and a search required a connection.
+
 See the [original product spec](../docs/spec.md) and [decision log](log.md).
