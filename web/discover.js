@@ -335,6 +335,16 @@ function referenceFiles(data) {
   })
   return files.some(file => file.size > maxBytes) ? null : files
 }
+function downloadParts(files, prefix, key) {
+  const number = n => String(n).padStart(Math.max(2, String(files.length).length), "0")
+  return files.map((file, index) => {
+    const n = index + 1
+    const part = destination(URL.createObjectURL(file), "Part " + n + " ↓", key + "-" + n)
+    part.download = prefix + "-" + number(n) + "-of-" + number(files.length) + ".json"
+    part.setAttribute("aria-label", "Download JSON part " + n + " of " + files.length)
+    return part
+  })
+}
 function showExports(data) {
   if (!data.following.length && !data.boards.length) return 0
   const files = referenceFiles(data)
@@ -348,20 +358,122 @@ function showExports(data) {
   links.append(el("span", "", "Export JSON"))
   links.setAttribute("role", "group")
   links.setAttribute("aria-label", "Export JSON")
-  const number = n => String(n).padStart(Math.max(2, String(files.length).length), "0")
-  files.forEach((file, index) => {
-    const n = index + 1
-    const part = destination(URL.createObjectURL(file), "Part " + n + " ↓", "export-references-" + n)
-    part.download = "pour-references-" + number(n) + "-of-" + number(files.length) + ".json"
-    part.setAttribute("aria-label", "Download JSON part " + n + " of " + files.length)
-    links.append(part)
-  })
+  links.append(...downloadParts(files, "pour-references", "export-references"))
   $("saved-tools").prepend(links)
   return files.length
 }
+function creditLink(value) {
+  const address = http(value)
+  if (!address) return
+  const url = new URL(address)
+  if (/[?#]/.test(address) || !url.hostname.includes(".") || /(?:^|\.)(localhost|local|internal|test)\.?$/.test(url.hostname) ||
+      /^[\d.]+$/.test(url.hostname) || url.hostname.startsWith("[")) return
+  return address
+}
+function savedBrief(group) {
+  const text = value => typeof value === "string" ? value.replace(/\s+/g, " ").trim() : ""
+  const lines = ["# " + text(group.title), "",
+    "Use these references to guide layout, color, type and interaction. Link each recommendation to a reference and credit its curator."]
+  for (const [index, ref] of group.references.entries()) {
+    const kind = {board:"Board", note:"Note", styleguide:"Style guide", save:"Save"}[ref.kind] || "Reference"
+    const board = text(ref.board_title) || ref.board_slug
+    const size = ref.kind === "save" && ref.width > 0 && ref.height > 0 ? " · " + ref.width + " × " + ref.height : ""
+    const url = social.sourceLink(ref)
+    lines.push("", (index + 1) + ". " + (text(ref.title) || board),
+      kind + size + " · Curated by @" + ref.handle + (ref.item_id ? " in " + board : ""), url)
+    if (ref.item_id) {
+      const label = ref.kind === "styleguide" ? "Style tokens" : ref.kind === "note" ? "Note image" : "Media"
+      lines.push(label + " · " + ref.node_url + "/blobs/" + ref.hash)
+    } else lines.push("Board data · " + ref.node_url + "/boards/" + ref.board_slug + "/board.json")
+    const palette = colors(Array.isArray(ref.colors) ? ref.colors : [])
+    if (palette.length) lines.push("Palette · " + palette.join(" "))
+    const direct = creditLink(ref.source_url)
+    if (direct) lines.push("Original source · " + direct)
+    const seen = new Set([url, direct])
+    for (const [credit, label] of [[ref.source, "Collected from"], [ref.original_source, "Originally from"]]) {
+      const site = creditLink(credit?.node_url)
+      if (!site || !validSlug(credit.board_slug) || typeof credit.item_id !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(credit.item_id)) continue
+      const link = social.sourceLink({board_url:site.replace(/\/$/, "") + "/b/" + credit.board_slug + "/", item_id:credit.item_id})
+      if (seen.has(link)) continue
+      seen.add(link)
+      const name = text(credit.handle).replace(/^@/, "")
+      lines.push(label + (name ? " @" + name : "") + " · " + link)
+    }
+  }
+  return lines.join("\n")
+}
+const savedShare = $("saved-share")
+let sharing
+function currentBoard(group) {
+  return group && location.hash === "#" + group.id && social.snapshot()?.boards.includes(group)
+}
+function clearShare() {
+  savedShare.close()
+  sharing = undefined
+  for (const file of $("saved-files").querySelectorAll("a")) URL.revokeObjectURL(file.href)
+  $("saved-files").replaceChildren()
+  $("saved-strip").replaceChildren()
+  $("saved-brief").value = ""
+  for (const id of ["saved-share-title", "saved-scope", "saved-import", "saved-share-status"]) $(id).textContent = ""
+}
+function openSavedShare(group) {
+  if (savedShare.open || !currentBoard(group) || !group.references.length) return
+  const {id, title, references} = group
+  const selected = references.map(ref => {
+    const {handle, node_url, board_slug, board_title, board_url, kind, title, item_id, hash} = ref
+    const link = {handle, node_url, board_slug, board_title, board_url, kind, title}
+    return item_id ? {...link, item_id, hash, item_url:social.sourceLink(ref)} : link
+  })
+  const files = referenceFiles({format:"pour-references", version:1, following:[], boards:[{id, title, references:selected}]})
+  sharing = group
+  $("saved-share-title").textContent = title
+  $("saved-scope").textContent = count(references.length, "reference") + " · Only this board"
+  $("saved-strip").replaceChildren(...references.slice(0, 4).map(ref => {
+    const sample = social.preview(ref)
+    if (ref.kind === "note") sample.classList.add("saved-note")
+    return sample
+  }))
+  $("saved-brief").value = savedBrief(group)
+  const name = "pour-references-" + (title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "board")
+  if (!files) {
+    $("saved-import").textContent = "A reference is too large for a 4 MB file."
+  } else if (files.length === 1) {
+    $("saved-import").textContent = "Drop the file on the Wall to import privately."
+    const download = destination(URL.createObjectURL(files[0]), "Download JSON ↓", "export-saved-board")
+    download.download = name + ".json"
+    $("saved-files").append(download)
+  } else {
+    $("saved-import").textContent = "Drop all " + files.length + " parts on the Wall, one at a time."
+    $("saved-files").append(...downloadParts(files, name, "export-saved-board"))
+  }
+  savedShare.showModal()
+  $("saved-brief").scrollTop = 0
+}
+savedShare.onclose = () => { if (!savedShare.open) clearShare() }
+$("saved-files").onclick = event => {
+  if (!currentBoard(sharing)) {
+    event.preventDefault()
+    clearShare()
+  }
+}
+$("copy-saved-brief").onclick = async () => {
+  const group = sharing
+  if (!currentBoard(group)) return clearShare()
+  const field = $("saved-brief")
+  try {
+    await navigator.clipboard.writeText(field.value)
+    if (sharing === group) $("saved-share-status").textContent = "Brief copied."
+  } catch {
+    if (sharing !== group) return
+    field.focus()
+    field.select()
+    $("saved-share-status").textContent = "Brief selected. Use Copy on your device."
+  }
+}
 function savedView() {
+  if (sharing) clearShare()
   const data = social.snapshot()
-  const id = location.hash === "#main" ? "" : location.hash.slice(1)
+  const id = location.hash.slice(1)
   const group = data?.boards.find(board => board.id === id)
   for (const file of $("saved-tools").querySelectorAll("a[download][href]")) URL.revokeObjectURL(file.href)
   $("saved-tools").querySelector(".export-parts")?.remove()
@@ -378,7 +490,15 @@ function savedView() {
   }
   if (group) {
     const row = el("div", "row board-intro")
-    row.append(el("h2", "", group.title), el("span", "muted", count(group.references.length, "reference") + " · Private to this browser"))
+    const info = el("div", "saved-heading")
+    info.append(el("h2", "", group.title), el("p", "muted", count(group.references.length, "reference") + " · Private to this browser"))
+    row.append(info)
+    if (group.references.length) {
+      const share = action("Share board", () => openSavedShare(group), "primary", "share-saved-board")
+      share.setAttribute("aria-haspopup", "dialog")
+      share.setAttribute("aria-controls", "saved-share")
+      row.append(share)
+    }
     $("context").append(row)
     showReferences(group.references.map(ref => ({ref})), group)
   } else {
@@ -459,6 +579,10 @@ window.addEventListener("pour-social-change", () => {
   else if (view === "following" && changed) render()
 })
 if (!detail && view === "saved") {
+  document.querySelector(".skip-link").onclick = event => {
+    event.preventDefault()
+    $("main").focus()
+  }
   savedView()
   window.addEventListener("hashchange", () => {
     savedView()
@@ -561,6 +685,8 @@ quickJump(add => {
     add("Page", anchor.textContent, anchor.dataset.key, () => anchor.click())
   }
   if (!$("starter-pack").disabled) add("Action", "Starter pack", "starter-pack", () => openPack(shown))
+  const share = $("context").querySelector('[data-key="share-saved-board"]')
+  if (share) add("Action", "Share board", share.dataset.key, () => share.click(), "Copy brief agent download JSON Mac")
   const handles = new Set()
   for (const board of boards) {
     const handle = board.handle

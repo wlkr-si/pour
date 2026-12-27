@@ -1838,3 +1838,52 @@ button.picture-link:not(:disabled):is(:hover, :active) { background: transparent
   .registry #profile-actions button { padding-inline: 8px }
   .registry #profile-actions .social-follow { min-width: 100px }
 }
+
+.community-page .saved-heading { min-width: 0; flex: 1 1 210px }
+.community-page .saved-heading + button { flex: none }
+#saved-share { width: min(600px, 100%); gap: 12px }
+#saved-share .row > :first-child { min-width: 0 }
+#saved-share .row:first-child { align-items: start }
+#saved-share .row:first-child button { margin-right: -12px }
+#saved-share #saved-scope { margin-top: 4px }
+#saved-strip { display: flex; gap: 6px; margin-block: 4px }
+#saved-strip > * {
+  flex: 1 1 0;
+  min-width: 0;
+  height: clamp(80px, 15svh, 152px);
+  object-fit: cover;
+  outline: 1px solid var(--over-picture-edge);
+  outline-offset: -1px;
+}
+#saved-strip > :is(:only-child, .saved-note) { object-fit: contain; background: var(--surface-sunken) }
+#saved-strip .social-specimen > :first-child { font-size: min(36cqi, 9svh) }
+#saved-share label, #saved-share h3 { margin: 0; font: 500 16px/22px var(--sans); letter-spacing: -.01em }
+#saved-share #copy-saved-brief { flex: none; margin: 0 }
+#saved-brief {
+  width: 100%;
+  height: clamp(152px, 34svh, 328px);
+  resize: vertical;
+  padding: 12px 14px;
+  background: var(--surface-page);
+  border: 1px solid var(--line-hairline);
+  border-radius: 0;
+  color: var(--text-primary);
+  font: 400 14px/21px var(--sans);
+  overflow-wrap: anywhere;
+}
+#saved-share-status:empty { display: none }
+#saved-share .saved-transfer { gap: 4px 16px; flex-wrap: wrap; margin-top: 8px }
+#saved-share .saved-transfer p { margin-top: 2px }
+#saved-files { display: flex; gap: 0 16px; flex-wrap: wrap }
+#saved-files a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (max-width: 599px) {
+  #saved-share { gap: 10px; max-height: 96dvh }
+  #saved-brief { font-size: 16px; line-height: 23px; resize: none }
+}

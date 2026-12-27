@@ -52,6 +52,29 @@
   <p id="state" role="status">Loading boards…</p>
   <button id="reset" data-key="reset" hidden>Clear filters</button>
 </main>
+<dialog id="saved-share" class="social-dialog" aria-labelledby="saved-share-title" aria-describedby="saved-scope" closedby="any">
+  <div class="row">
+    <div>
+      <h2 id="saved-share-title"></h2>
+      <p id="saved-scope" class="muted"></p>
+    </div>
+    <form method="dialog"><button type="submit" data-key="close-saved-share" autofocus>Close</button></form>
+  </div>
+  <div id="saved-strip" aria-hidden="true"></div>
+  <div class="row">
+    <label for="saved-brief">Visual brief for an agent</label>
+    <button type="button" id="copy-saved-brief" class="primary" data-key="copy-saved-brief">Copy brief</button>
+  </div>
+  <textarea id="saved-brief" data-key="saved-brief" readonly spellcheck="false"></textarea>
+  <p id="saved-share-status" role="status"></p>
+  <div class="row saved-transfer">
+    <div>
+      <h3>Pour for Mac</h3>
+      <p id="saved-import" class="muted"></p>
+    </div>
+    <div id="saved-files" aria-label="Board JSON" role="group"></div>
+  </div>
+</dialog>
 <dialog id="lightbox" aria-labelledby="picture-name">
   <div class="row">
     <div class="actions">
