@@ -149,7 +149,13 @@ pub fn export_site(root: str, a: Args) -> str needs { World } fails { Problem, s
     if !a.dry {
         for name in ASSETS { put("$dir/$name",web(name)?)? }
         put("$dir/.nojekyll","")?
-        put("$dir/_headers","/blobs/*\n  Content-Security-Policy: sandbox; default-src 'none'\n  X-Content-Type-Options: nosniff\n/thumbs/*\n  Content-Type: image/png\n")?
+        let headers: str = ""
+        for pattern in ["/.well-known/*","/profile.json","/boards/*","/thumbs/*","/blobs/*"] {
+            headers.push("$pattern\n  Access-Control-Allow-Origin: *\n")
+            if pattern == "/thumbs/*" { headers.push("  Content-Type: image/png\n") }
+            if pattern == "/blobs/*" { headers.push("  Content-Security-Policy: sandbox; default-src 'none'\n  X-Content-Type-Options: nosniff\n") }
+        }
+        put("$dir/_headers",headers)?
         put("$dir/.well-known/pour.json",std.json.encode(m))?
         let profile = m.clone()
         profile.claim_token = ""
@@ -252,27 +258,31 @@ priv fn taste_response(list: Vec<pour.Board>, title: str, handle: str) -> http.R
     http.Response.bytes(200,bytes).with_content_type("image/png").with_header("Cache-Control","no-store")
 }
 
+priv fn public_read(move response: http.Response) -> http.Response {
+    response.with_header("Access-Control-Allow-Origin","*")
+}
+
 priv fn serve_node(root: str, path: str, req: http.Request, port: u64) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
     for name in ASSETS { if path == "/$name" { return asset(name)? } }
     let list = public_boards(root)?
     let m = manifest(root,list)?
     m.sheets = .Some(true)
-    if path == "/feed.xml" { return http.Response.text(200,atom_feed(m,list)).with_content_type("application/atom+xml; charset=utf-8") }
-    if path == "/taste.png" { return taste_response(list,m.display_name,m.handle)? }
-    if path == "/og.png" { return http.Response.bytes(200,card_png(root,m,list,true)?).with_content_type("image/png") }
+    if path == "/feed.xml" { return public_read(http.Response.text(200,atom_feed(m,list)).with_content_type("application/atom+xml; charset=utf-8")) }
+    if path == "/taste.png" { return public_read(taste_response(list,m.display_name,m.handle)?) }
+    if path == "/og.png" { return public_read(http.Response.bytes(200,card_png(root,m,list,true)?).with_content_type("image/png")) }
     if path == "/.well-known/pour.json" || path == "/profile.json" {
         m.design_boards = .Some(design_boards(root,list))
         m.oembed = .Some((try embed_origin(m,req,port)).is_ok())
         if path == "/profile.json" { m.claim_token = "" }
-        return http.Response.json(200,m)
+        return public_read(http.Response.json(200,m))
     }
-    if path == "/oembed.json" { return embed_response(m,list,req,embed_origin(m,req,port)?)? }
+    if path == "/oembed.json" { return public_read(embed_response(m,list,req,embed_origin(m,req,port)?)?) }
     if path == "/" || path == "/index.html" { return http.Response.text(200,page(m,list,"")?).with_content_type("text/html; charset=utf-8") }
     for b in list {
         let slug = b.slug.clone()
-        if path == "/b/$slug/taste.png" { return taste_response([b.clone()],b.title,m.handle)? }
-        if path == "/b/$slug/og.png" { return http.Response.bytes(200,card_png(root,m,[b.clone()],false)?).with_content_type("image/png") }
-        if path == "/b/$slug/sheet.png" { return http.Response.bytes(200,contact_sheet(root,b)?).with_content_type("image/png") }
+        if path == "/b/$slug/taste.png" { return public_read(taste_response([b.clone()],b.title,m.handle)?) }
+        if path == "/b/$slug/og.png" { return public_read(http.Response.bytes(200,card_png(root,m,[b.clone()],false)?).with_content_type("image/png")) }
+        if path == "/b/$slug/sheet.png" { return public_read(http.Response.bytes(200,contact_sheet(root,b)?).with_content_type("image/png")) }
         if path == "/b/$slug" || path == "/b/$slug/" || path == "/b/$slug/index.html" {
             let html = page(m,list,slug)?
             let origin = embed_origin(m,req,port) ?? ""
@@ -283,16 +293,16 @@ priv fn serve_node(root: str, path: str, req: http.Request, port: u64) -> http.R
             }
             return http.Response.text(200,html).with_content_type("text/html; charset=utf-8")
         }
-        if path == "/boards/$slug/board.json" { return http.Response.json(200,b) }
-        if path == "/boards/$slug/design.md" && (present("$root/boards/$slug/design.md",false) ?? false) { return http.Response.text(200,read("$root/boards/$slug/design.md")?).with_content_type("text/markdown; charset=utf-8") }
+        if path == "/boards/$slug/board.json" { return public_read(http.Response.json(200,b)) }
+        if path == "/boards/$slug/design.md" && (present("$root/boards/$slug/design.md",false) ?? false) { return public_read(http.Response.text(200,read("$root/boards/$slug/design.md")?).with_content_type("text/markdown; charset=utf-8")) }
         for it in b.items {
             if path == "/blobs/${it.hash}" {
                 let bytes = std.sys.Fs.read(blob(root,it)?)?
-                return http.Response.bytes(200,bytes).with_content_type(it.mime).with_header("Content-Security-Policy","sandbox; default-src 'none'").with_header("Cache-Control","public, max-age=31536000, immutable")
+                return public_read(http.Response.bytes(200,bytes).with_content_type(it.mime).with_header("Content-Security-Policy","sandbox; default-src 'none'").with_header("Cache-Control","public, max-age=31536000, immutable"))
             }
             if path == "/thumbs/${it.hash}" && it.kind != "styleguide" {
                 check_hash(it.hash)?
-                return http.Response.bytes(200,std.sys.Fs.read("$root/thumbs/${it.hash}_400.png")?).with_content_type("image/png").with_header("Cache-Control","public, max-age=31536000, immutable")
+                return public_read(http.Response.bytes(200,std.sys.Fs.read("$root/thumbs/${it.hash}_400.png")?).with_content_type("image/png").with_header("Cache-Control","public, max-age=31536000, immutable"))
             }
         }
     }
@@ -302,7 +312,10 @@ priv fn serve_node(root: str, path: str, req: http.Request, port: u64) -> http.R
 priv fn handle_request(root: str, req: http.Request, public: bool, registry: bool, limits: std.sync.Mutex<RateBook>, port: u64) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
     let path = std.text.from_utf8_slice(req.path()) ?? { fail usage("Invalid path") }
     if registry { return registry_request(root,path,req,limits,!public && env("POUR_TRUST_PROXY") == "1")? }
-    if !public && path.starts_with("/api/") { return clipper_request(root,path,req)? }
+    if path.starts_with("/api/") {
+        if public { fail missing("Unknown endpoint") }
+        return clipper_request(root,path,req)?
+    }
     if !(req.method() is .Get) { fail missing("Unknown endpoint") }
     serve_node(root,path,req,port)?
 }
@@ -319,7 +332,7 @@ priv layer Site(move root: str, public: bool, registry: bool, move limits: std.s
             Problem { code, message, .. } => http.Response.json(match code { "not-found" => 404, "usage" => 400, "refused" => 403, "unauthorized" => 401, "taken" => 409, "rate-limited" => 429, _ => 500 },Problem { code, message }),
             std.sys.IoError { .. } => http.Response.error_json(500,"failed","Cannot read resource"),
         }
-        if !public && !registry && req.header("Origin") is .Some(origin) && allowed(origin) {
+        if !public && !registry && req.header("Origin") is .Some(origin) && origin.starts_with("chrome-extension://") && allowed(origin) && (std.text.from_utf8_slice(req.path()) ?? "").starts_with("/api/") {
             return response.with_header("Access-Control-Allow-Origin",origin).with_header("Vary","Origin").with_header("Cache-Control","no-store").with_header("X-Content-Type-Options","nosniff")
         }
         response.with_header("X-Content-Type-Options","nosniff")

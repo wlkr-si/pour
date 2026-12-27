@@ -254,6 +254,7 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
     match cmd {
         "claim" | "verify" => claim_command(root,a)?,
         "following" => following(root,a)?,
+        "starter-pack" => create_starter_pack(root,a)?,
         "repour" => repour(root,a)?,
         "bundle" => bundle_command(root,a)?,
         "merge" => merge_library(root,a)?,
@@ -279,6 +280,7 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
         "tag" if a.word(1) == "add" || a.word(1) == "remove" => tag_items(root,a)?,
         "tag" | "section" => taxonomy(root,a)?,
         "move" => move_item(root,a)?,
+        "copy" => copy_item(root,a)?,
         "reindex" => {
             if !a.dry { rebuild(root)? }
             reply(true, a.dry, "index", "\"index.sqlite\"")
@@ -291,7 +293,7 @@ priv fn read_only(a: Args) -> bool {
     let cmd = a.word(0)
     if cmd == "styleguide" { return a.word(1) == "sheet" }
     if cmd == "cluster" { return !a.opts.contains("--apply-sections") }
-    if cmd == "export" || cmd == "backup" || cmd == "harmony" || cmd == "related" || cmd == "stats" { return true }
+    if cmd == "starter-pack" || cmd == "export" || cmd == "backup" || cmd == "harmony" || cmd == "related" || cmd == "stats" { return true }
     if cmd == "tag" || cmd == "section" { return a.word(1) == "list" }
     if cmd == "snapshot" { return a.word(1) == "list" || a.word(1) == "diff" }
     if cmd == "flow" { return a.word(1) == "show" || a.word(1) == "sheet" }
@@ -322,14 +324,14 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
         return export_site(root,a)?
     }
     if cmd == "version" { return "{\"version\":\"${pour.VERSION}\"}" }
-    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status history profile snapshot create|list|diff|restore board create|edit|list|show|cover|publish|delete|restore|purge save [--from-list FILE] annotate import backup create|verify|restore bundle create|import merge watch clip-url crawl diff note styleguide FILE|sheet flow create|add-step|edit-step|move-step|show|sheet tag add|remove|list|rename section list|rename move dedupe doctor gc item delete|restore|purge search similar reindex serve export --static|--tokens|--markdown sheet palette harmony cluster related stats follow following sync verify-node repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
+    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status history profile snapshot create|list|diff|restore board create|edit|list|show|cover|publish|delete|restore|purge save [--from-list FILE] annotate import backup create|verify|restore bundle create|import merge watch clip-url crawl diff note styleguide FILE|sheet flow create|add-step|edit-step|move-step|show|sheet tag add|remove|list|rename section list|rename move copy dedupe doctor gc item delete|restore|purge search similar reindex serve export --static|--tokens|--markdown sheet palette harmony cluster related stats follow following starter-pack create|follow sync verify-node repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
     if cmd == "status" || (a.dry && cmd == "init") { return dispatch(root, a)? }
     if cmd == "init" && !std.sys.Fs.exists(root)? {
         std.sys.Fs.make_dir_all(std.path.parent(root) ?? ".")?
         std.sys.Fs.create_dir_mode(root, 448)?
     }
     if !std.sys.Fs.exists(root)? { fail missing("Run pour init first") }
-    if cmd == "follow" || cmd == "sync" {
+    if cmd == "follow" || cmd == "sync" || (cmd == "starter-pack" && a.word(1) == "follow") {
         require_dir("$root/following")?
         require_dir("$root/run")?
         if a.dry { return sync_peers(root,a)? }

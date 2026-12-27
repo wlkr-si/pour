@@ -8,22 +8,25 @@ pub fn base_url(value: str) -> str fails { Problem } {
 
 priv const MIRROR_FILE_LIMIT: u64 = 32_000_000
 
+priv fn node_endpoint(origin: str, local: bool) -> http.Url fails { Problem } {
+    let target = http.parse_url(origin) ?? { fail refused("Invalid node origin") }
+    let authority = origin.split("/")[2].clone()
+    if authority != target.host && authority != "${target.host}:${target.port}" { fail refused("Invalid node authority") }
+    if local && loopback(origin) { return target }
+    if !origin.starts_with("https://") || target.port != 443 || http.is_private(target.host) { fail refused("Use a public HTTPS node") }
+    if !domain(std.text.ascii_lower_str(target.host)) && http.parse_ip(target.host).is_none() { fail refused("Expected a DNS hostname") }
+    target
+}
+
 priv fn node_bytes(url: str, path: str, local: bool, limit: u64) -> Vec<u8> needs { World } fails { Problem, std.sys.IoError } {
     if limit == 0 { fail refused("Peer cache limit reached") }
     let origin = base_url(url)?
-    let target = http.parse_url(origin) ?? { fail refused("Invalid node origin") }
+    let target = node_endpoint(origin,local)?
     let timeout: u64 = if limit <= 8_000_000 { 8 } else { 25 }
     let args: Vec<str> = ["-q","--noproxy","*","--globoff","--silent","--fail","--proto","=http,https","--max-time","$timeout","--max-filesize","$limit","--write-out","%{http_code}"]
-    let authority = origin.split("/")[2].clone()
-    if authority != target.host && authority != "${target.host}:${target.port}" { fail refused("Invalid node authority") }
     if local && loopback(origin) {
         args.append_move(["--resolve","${target.host}:${target.port}:127.0.0.1"])
     } else {
-        if !origin.starts_with("https://") || target.port != 443 || !target.host.contains(".") { fail refused("Use a public HTTPS node") }
-        for i in 0..target.host.len() {
-            let c = target.host.byte(i)
-            if !std.text.is_ascii_alnum(c) && c != '.' && c != '-' { fail refused("Expected a DNS hostname") }
-        }
         let addresses = std.sys.Dns.resolve(target.host) ?? { fail refused("Cannot resolve node") }
         let ip: str = ""
         for address in addresses {
@@ -270,20 +273,26 @@ priv fn peer_target(value: str) -> (str,str) needs { World } fails { Problem, st
     (resolve(name)?,name)
 }
 
+priv fn follow_peer(root: str, url: str, expected: str, a: Args) -> (str,bool) needs { World } fails { Problem, std.sys.IoError } {
+    let m = remote_manifest(url)?
+    let handle = peer_handle(m,expected)?
+    let dir = "$root/following/$handle"
+    let changed = try { sync_node(root,m,handle,a)? } catch {
+        Problem { code,message,.. } => {
+            if !a.dry && present(dir,true)? && cached(dir)?.node_url == url { remember_error(dir,message)? }
+            fail Problem { code,message }
+        },
+        std.sys.IoError { kind,path } => fail std.sys.IoError { kind,path },
+    }
+    (handle,changed)
+}
+
 priv fn sync_peers(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    if a.word(0) == "starter-pack" { return follow_starter_pack(root,a)? }
     if a.word(0) == "follow" {
         if a.words.len() != 2 { fail usage("Use follow URL or follow @handle") }
         let (url,expected) = peer_target(a.word(1))?
-        let m = remote_manifest(url)?
-        let handle = peer_handle(m,expected)?
-        let dir = "$root/following/$handle"
-        let changed = try { sync_node(root,m,handle,a)? } catch {
-            Problem { code,message,.. } => {
-                if !a.dry && present(dir,true)? && cached(dir)?.node_url == url { remember_error(dir,message)? }
-                fail Problem { code,message }
-            },
-            std.sys.IoError { kind,path } => fail std.sys.IoError { kind,path },
-        }
+        let (handle,changed) = follow_peer(root,url,expected,a)?
         return reply(changed,a.dry,"handle",std.json.encode(handle))
     }
     if a.words.len() != 1 { fail usage("Use sync [--mirror]") }
@@ -305,6 +314,119 @@ priv fn sync_peers(root: str, a: Args) -> str needs { World } fails { Problem, s
     }
     if !errors.is_empty() { fail Problem { code:errors[0].code.clone(),message:errors[0].message.clone(),changed:!changes.is_empty() } }
     reply(!changes.is_empty(),a.dry,"updated",std.json.encode(changes))
+}
+
+priv const STARTER_LIMIT: u64 = 1_000_000
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct StarterNode {
+    handle: str
+    node_url: str
+    display_name: str = ""
+    bio: str = ""
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct StarterPack {
+    format: str
+    version: u64
+    title: str
+    description: str
+    curator: str
+    created_at: u64
+    nodes: Vec<StarterNode>
+}
+
+priv fn validate_starter(mut pack: StarterPack) fails { Problem } {
+    if pack.format != "pour-starter-pack" || pack.version != 1 { fail refused("Expected a version 1 Pour Starter Pack") }
+    if pack.title.trim().is_empty() { fail refused("Missing Starter Pack title") }
+    if pack.nodes.is_empty() || pack.nodes.len() > 50 { fail refused("Choose 1–50 peers for a Starter Pack") }
+    let names: Set<str> = Set.new()
+    for node in mut pack.nodes {
+        if !pour.slug(node.handle) && !domain(node.handle) { fail refused("Invalid Starter Pack handle") }
+        if !names.insert(node.handle.clone()) { fail refused("Duplicate Starter Pack handle") }
+        node.node_url = base_url(node.node_url)?
+        let _ = node_endpoint(node.node_url,true)?
+        if domain(node.handle) && domain_alias(node.node_url) != node.handle { fail refused("Expected the named HTTPS origin") }
+    }
+}
+
+priv fn create_starter_pack(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let path = a.get("out")
+    let title = a.get("title").trim()
+    if a.word(1) != "create" || a.words.len() != 2 || path.trim().is_empty() || title.is_empty() || a.yes || !a.steps.is_empty() || a.opts.keys_view().any({ k => k != "--out" && k != "--title" && k != "--description" && k != "--handles" && k != "--replace" }) {
+        fail usage("Use starter-pack create --out FILE.json --title TEXT [--description TEXT] [--handles @name,@name] [--replace]")
+    }
+    let replace = a.opts.contains("--replace")
+    if present(path,false)? && !replace { fail refused("Use --replace to overwrite a Starter Pack") }
+    let names = peers(root)?
+    if a.opts.contains("--handles") {
+        let selected: Vec<str> = []
+        for value in a.get("handles").split(",") {
+            let raw = value.trim()
+            let name = follow_name(if raw.starts_with("@") { raw[1..raw.len()].clone() } else { raw.clone() })?
+            if !names.contains(name) { fail missing("You are not following @$name") }
+            if selected.contains(name) { fail usage("Choose each handle once") }
+            selected.push(name)
+        }
+        names = selected
+    }
+    if names.is_empty() || names.len() > 50 { fail refused("Choose 1–50 followed peers with --handles") }
+    let pack = StarterPack { format:"pour-starter-pack",version:1,title,description:a.get("description"),curator:config(root)?.handle,created_at:now(),nodes:[] }
+    for name in names {
+        let m = cached("$root/following/$name")?
+        let handle = peer_handle(m,name)?
+        pack.nodes.push(StarterNode { handle,node_url:m.node_url.clone(),display_name:m.display_name.clone(),bio:m.bio.clone() })
+    }
+    validate_starter(mut pack)?
+    let raw = std.json.encode(pack)
+    if raw.len() > STARTER_LIMIT { fail refused("Starter Pack exceeds 1 MB") }
+    if !a.dry { backup_write(path,raw,replace)? }
+    "{\"changed\":true,\"dry_run\":${a.dry},\"file\":${std.json.encode(path)},\"nodes\":${pack.nodes.len()},\"bytes\":${raw.len()}}"
+}
+
+@derive(std.Json)
+priv struct StarterError { handle: str, code: str, message: str }
+
+@derive(std.Json)
+priv struct StarterResult {
+    changed: bool = false
+    dry_run: bool
+    followed: u64 = 0
+    already_following: u64 = 0
+    failed: u64 = 0
+    errors: Vec<StarterError> = []
+}
+
+priv fn follow_starter_pack(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let path = a.word(2)
+    if a.words.len() != 3 || path.trim().is_empty() || a.yes || !a.steps.is_empty() || a.opts.keys_view().any({ k => k != "--mirror" }) {
+        fail usage("Use starter-pack follow FILE.json [--mirror]")
+    }
+    if !present(path,false)? { fail missing("Starter Pack file not found") }
+    let raw = source_text(path,STARTER_LIMIT) ?? { fail refused("Expected a UTF-8 Starter Pack of at most 1 MB") }
+    let pack = std.json.decode<StarterPack>(raw) ?? { fail refused("Invalid Starter Pack JSON") }
+    validate_starter(mut pack)?
+    let result = StarterResult { dry_run:a.dry }
+    for node in pack.nodes {
+        let handle = node.handle.clone()
+        try {
+            let exists = present("$root/following/$handle",true)?
+            let (_,changed) = follow_peer(root,node.node_url,handle,a)?
+            if exists { result.already_following += 1 } else { result.followed += 1 }
+            if changed { result.changed = true }
+        } catch {
+            Problem { code,message,.. } => result.errors.push(StarterError { handle,code,message }),
+            std.sys.IoError { kind,.. } => {
+                let message = if kind is .WouldBlock { "Library is busy" } else { "Could not sync peer" }
+                result.errors.push(StarterError { handle,code:"failed",message })
+            },
+        }
+    }
+    result.failed = result.errors.len()
+    std.json.encode(result)
 }
 
 priv fn following(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {

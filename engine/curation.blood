@@ -138,6 +138,35 @@ priv fn recover_move(root: str) needs { std.sys.Fs } fails { Problem, std.sys.Io
     write_board_files("$root/boards/${src.slug}",src)?
 }
 
+priv fn check_item_trash(root: str, into: str, id: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    require_dir("$root/trash")?
+    if present("$root/trash/items",true)? && present("$root/trash/items/$into",true)? && present("$root/trash/items/$into/$id.json",false)? {
+        fail refused("Restore or purge the destination's trashed copy first")
+    }
+}
+
+priv fn copy_item(root: str, a: Args) -> str needs { std.sys.Fs, std.sys.Clock } fails { Problem, std.sys.IoError } {
+    if a.words.len() != 2 || a.yes || !a.steps.is_empty() || a.opts.keys_view().any({ key => key != "--from" && key != "--to" && key != "--section" }) {
+        fail usage("Use copy ID --from BOARD --to BOARD [--section NAME]")
+    }
+    let id = valid(a.word(1))?
+    let src = editable(root,a.get("from"))?
+    let item = for it in src.items {
+        if it.id == id { break it.clone() }
+    } else { fail missing("Item does not exist on this board") }
+    let dst = editable(root,a.get("to"))?
+    if dst.items.any({ it => it.id == id }) { return reply(false,a.dry,"id",std.json.encode(id)) }
+    check_item_trash(root,dst.slug,id)?
+    if !present(blob(root,item)?,false)? { fail missing("Missing original for $id") }
+    if !a.dry {
+        if a.opts.contains("--section") { item.section = a.get("section") }
+        dst.items.push(item)
+        persist(root,dst)?
+        activity(root,Activity { action:"copy",board:dst.slug.clone(),target:id.clone(),detail:src.slug.clone() })
+    }
+    reply(true,a.dry,"id",std.json.encode(id))
+}
+
 priv fn move_item(root: str, a: Args) -> str needs { std.sys.Fs, std.sys.Clock } fails { Problem, std.sys.IoError } {
     let id = valid(a.word(1))?
     let src = editable(root,a.get("from"))?
@@ -162,10 +191,7 @@ priv fn move_item(root: str, a: Args) -> str needs { std.sys.Fs, std.sys.Clock }
         fail missing("Item does not exist")
     }
     if exists { fail refused("The destination already has a copy. Both were kept.") }
-    require_dir("$root/trash")?
-    if present("$root/trash/items",true)? && present("$root/trash/items/$into",true)? && present("$root/trash/items/$into/$id.json",false)? {
-        fail refused("Restore or purge the destination's trashed copy first")
-    }
+    check_item_trash(root,into,id)?
     let source_before = fingerprint(src)
     let target_before = fingerprint(dst)
     let it = src.items[index].clone()

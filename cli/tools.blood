@@ -31,6 +31,7 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"extract_palette",description:"Get 5–8 OkLab swatches, mood, contrast and ink for a board slug or image path. Optionally render a light or dark 1600×900 PNG.",required:["source"],optional:["count","theme","out","replace","dry_run"] },
         Tool { name:"tag_items",description:"Apply action add or remove to comma-separated ids and tags.",required:["action","board","ids","tags"],optional:["dry_run"] },
         Tool { name:"annotate_save",description:"Record why a reference was saved. Supply text (1–2048 bytes) or set clear to true. Captions on public boards are public.",required:["board","item_id"],optional:["text","clear","dry_run"] },
+        Tool { name:"copy_save",description:"Copy a save, note or style guide between regular boards. Keep the source cover and flows, and reuse the original file.",required:["item_id","from","to"],optional:["section","dry_run"] },
         Tool { name:"move_item",description:"Move an item, clearing source cover and flow links. Preview first.",required:["item_id","from","to"],optional:["section","dry_run"] },
         Tool { name:"search_saves",description:"Rank references by all query terms, including typos. Filter by camera, portrait, landscape or square orientation, and limit the result count.",optional:["query","color","board","tag","kind","section","mood","sort","orientation","camera","min_width","limit"] },
         Tool { name:"export_sheet",description:"Render a 2400px board PNG. Choose light or dark, 3–5 columns and optional palette. Preview with dry_run.",required:["board","out"],optional:["theme","cols","palette","replace","dry_run"] },
@@ -51,6 +52,8 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"clip_url",description:"Capture a public page with isolated headless Chromium. Optionally extract computed styles or append a flow step.",required:["url","board"],optional:["title","tags","section","flow","styleguide","headless","dry_run"] },
         Tool { name:"save_note",description:"Save a quote or typography note on a board.",required:["text","board"],optional:["author","caption","source_url","tags","section","dry_run"] },
         Tool { name:"board_cover",description:"Select a picture or note as a board cover.",required:["board","item_id"],optional:["dry_run"] },
+        Tool { name:"create_starter_pack",description:"Export 1–50 followed peers to a shareable JSON file. Optionally select comma-separated handles. Review the list before sharing.",required:["out","title"],optional:["description","handles","replace","dry_run"] },
+        Tool { name:"follow_starter_pack",description:"Follow peers in a local Starter Pack and report individual failures. Dry runs also contact nodes. Enable mirror for verified originals.",required:["path"],optional:["mirror","dry_run"] },
         Tool { name:"follow_node",description:"Cache public boards from a URL or @handle. Enable mirror to retain verified originals offline.",required:["node"],optional:["mirror","dry_run"] },
         Tool { name:"sync_peers",description:"Refresh followed boards. Enable mirror to download and verify all originals.",optional:["mirror","dry_run"] },
         Tool { name:"following_status",description:"Read peer sync times, errors and offline media counts." },
@@ -159,6 +162,7 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
             if a.opts.remove("--text") is .Some(text) { args.push(text) }
             args
         },
+        "copy_save" => ["copy",a.opts.remove("--item-id") ?? ""],
         "move_item" => ["move",a.get("item-id")],
         "search_saves" => ["search",a.get("query")],
         "export_sheet" => ["sheet",a.get("board")],
@@ -193,6 +197,8 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
         "sync_peers" => ["sync"],
         "following_status" => { a.opts.insert("--status","true"); ["following"] },
         "verify_node" => ["verify-node",a.get("node")],
+        "create_starter_pack" => ["starter-pack","create"],
+        "follow_starter_pack" => ["starter-pack","follow",a.opts.remove("--path") ?? ""],
         "follow_node" => ["follow",a.get("node")],
         "repour" => ["repour",a.get("ref")],
         "compile_design_md" => {

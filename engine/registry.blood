@@ -7,6 +7,8 @@ pub struct Listing {
     pub handle: str
     @std.Json(omit_empty: true)
     pub bio: str = ""
+    @std.Json(omit_empty: true)
+    pub sheets: Option<bool> = .None
     pub node_url: str
     pub slug: str
     pub title: str
@@ -35,6 +37,8 @@ priv struct Profile {
     website: str = ""
     @std.Json(omit_empty: true)
     pinned_boards: Vec<str> = []
+    @std.Json(omit_empty: true)
+    sheets: Option<bool> = .None
     boards: Vec<Listing> = []
     changed: bool = false
 }
@@ -55,6 +59,7 @@ priv fn account(dir: str, name: str) -> Account needs { std.sys.Fs } fails { Pro
 priv fn index_board(m: pour.NodeManifest, b: pour.Board, mut credits: Vec<str>) -> Listing fails { Problem } {
     let l = Listing { domain_alias:domain_alias(m.node_url),handle: m.handle.clone(), node_url:m.node_url.clone(),slug:b.slug.clone(), title:b.title.clone(), description:b.description.clone(), tags:b.tags.clone(), item_count:b.items.len(), flow_count:b.flows.len(), updated_at:m.updated_at }
     l.bio = m.bio.clone()
+    l.sheets = m.sheets
     if !b.flows.is_empty() { l.kinds.push("flow") }
     for f in b.flows {
         for tag in f.tags { if !l.tags.contains(tag) { l.tags.push(tag.clone()) } }
@@ -91,6 +96,7 @@ priv fn verify(node: Claim, mut acc: Account) needs { World } fails { Problem, s
     if m.boards.len() > 100 { fail refused("Index at most 100 public boards per node") }
     validate_profile(m)?
     let profile = Profile { domain_alias:domain_alias(url),handle:m.handle.clone(),verified:true,node_url:url.clone(),display_name:m.display_name.clone(),bio:m.bio.clone(),website:m.website.clone(),pinned_boards:[slug.clone() for slug in m.pinned_boards if m.boards.contains(slug)] }
+    profile.sheets = m.sheets
     let credits: Vec<str> = []
     let bytes: u64 = 0
     for slug in m.boards {

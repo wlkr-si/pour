@@ -59,6 +59,7 @@ priv fn describe() -> str {
         command("section rename","OLD NEW","[--board SLUG]",true),
         command("tag add","BOARD ID,...","--tags CSV",true),
         command("tag remove","BOARD ID,...","--tags CSV",true),
+        command("copy","ID","--from BOARD --to BOARD [--section NAME]",true),
         command("move","ID","--from BOARD --to BOARD [--section NAME]",true),
         command("search","[QUERY]","[--board SLUG] [--color HEX_CSV] [--tag TAG] [--kind save|note|flow|styleguide] [--section NAME] [--mood warm|cool|dark|light|vivid|muted] [--orientation portrait|landscape|square] [--camera TEXT] [--min-width N] [--limit N] [--sort recent|lightness|hue]",false),
         command("similar","ITEM_ID","[--board SLUG] [--tag TAG]",false),
@@ -80,6 +81,8 @@ priv fn describe() -> str {
         command("stats","","[--public] [--board SLUG] [--out FILE.png] [--theme dark|light] [--replace]",true),
         command("harmony","HEX_OR_BOARD","[--scheme complementary|analogous|triadic|split|ramp] [--board SLUG]",false),
         command("palette","BOARD_OR_IMAGE","[--count 5..8] [--out FILE.png] [--theme light|dark] [--replace]",true),
+        command("starter-pack create","","--out FILE.json --title TEXT [--description TEXT] [--handles CSV] [--replace]",true),
+        command("starter-pack follow","FILE.json","[--mirror]",true),
         command("follow","HANDLE_DOMAIN_OR_URL","[--mirror]",true),
         command("following","","[--status]",false),
         command("sync","","[--mirror]",true),
@@ -120,5 +123,5 @@ priv fn describe() -> str {
     let errors = """
 {"failed":1,"usage":2,"not-found":3,"refused":4,"busy":4,"rate-limited":4,"not-running":5}
 """
-    "{\"name\":\"pour\",\"version\":\"${pour.VERSION}\",\"commands\":${std.json.encode(list)},\"pages\":[\"wall\",\"pinboard\",\"flows\",\"discover\"],\"socket_aliases\":{\"tag_items\":\"tag\",\"list_tags\":\"tag list\",\"rename_tag\":\"tag rename\",\"list_sections\":\"section list\",\"rename_section\":\"section rename\",\"edit_board\":\"board edit\",\"move_item\":\"move\"},\"request\":{\"args\":[\"board\",\"show\",\"SLUG\"]},\"error\":{\"code\":\"string\",\"message\":\"string\",\"changed\":false},\"error_codes\":${errors.trim()},\"exit_codes\":{\"0\":\"ok\",\"1\":\"failed\",\"2\":\"usage\",\"3\":\"not-found\",\"4\":\"refused or busy\",\"5\":\"not-running\"},\"mcp\":${tool_list()}}"
+    "{\"name\":\"pour\",\"version\":\"${pour.VERSION}\",\"commands\":${std.json.encode(list)},\"pages\":[\"wall\",\"pinboard\",\"flows\",\"discover\"],\"socket_aliases\":{\"tag_items\":\"tag\",\"list_tags\":\"tag list\",\"rename_tag\":\"tag rename\",\"list_sections\":\"section list\",\"rename_section\":\"section rename\",\"edit_board\":\"board edit\",\"move_item\":\"move\",\"copy_save\":\"copy\"},\"request\":{\"args\":[\"board\",\"show\",\"SLUG\"]},\"error\":{\"code\":\"string\",\"message\":\"string\",\"changed\":false},\"error_codes\":${errors.trim()},\"exit_codes\":{\"0\":\"ok\",\"1\":\"failed\",\"2\":\"usage\",\"3\":\"not-found\",\"4\":\"refused or busy\",\"5\":\"not-running\"},\"mcp\":${tool_list()}}"
 }
