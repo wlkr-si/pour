@@ -158,9 +158,21 @@ pour deck studio --out studio-slides --format portrait
 
 The HTML embeds previews, notes and flows and works offline. The PDF is a multi-page print lookbook. The SVG has editable text and shapes with embedded raster previews for Figma. The carousel is a directory of numbered PNG slides. See the [export options](cli.md#board-audits-and-offline-handoff) for supported themes, dry runs and replacement.
 
+### UI Theme Specimen Card
+
+In Pour v1.15, open **Palette → UI theme** or **Cmd+K → UI theme** in Rune to inspect a board before sharing its colors. To export locally without publishing the board, run these commands against the library that contains `studio`.
+
+```sh
+pour theme studio --json
+pour theme studio --out studio-theme.png --theme dark --dry-run --json
+pour theme studio --out studio-theme.png --theme dark
+```
+
+The report includes 11 semantic tokens and six WCAG AA text contrast checks per mode. The 1600 × 900 PNG shows Light and Dark together. The `--theme` option changes only the card background, which defaults to light. Use `--replace` to overwrite a card. The [MCP tool](cli.md#mcp-tools) `board_theme` accepts `board` and optional `out`, `theme`, `dry_run` and `replace`.
+
 ### Offline HTML slideshow
 
-In v1.14, use `pour export BOARD --slideshow FILE.html [--theme dark|light] [--force]` to present a board without publishing it. Preview the slide count and file size before writing the file.
+In Rune, choose **Share / Export → Slideshow HTML**. From the CLI, use `pour export BOARD --slideshow FILE.html [--theme dark|light] [--force]` to present a board without publishing it. Preview the slide count and file size before writing the file.
 
 ```sh
 pour export studio --slideshow studio-talk.html --theme dark --dry-run --json

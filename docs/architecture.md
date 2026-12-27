@@ -20,7 +20,7 @@ flowchart LR
 
 ## Source map
 
-This map follows the v1.14 source at `8de3a4f`. Module paths in each table are relative to the directory named above it.
+This map follows the v1.15 source at `9c85fff`. Module paths in each table are relative to the directory named above it.
 
 ### Blood core
 
@@ -31,9 +31,10 @@ The pure Blood modules in [`core/`](../core/) work without filesystem, network, 
 | `lib.blood`, `vision.blood`, `search.blood` | Library and protocol types, content addresses, OkLab swatches, dHash and ranked search. |
 | [`color.blood`](../core/color.blood), [`css_color.blood`](../core/css_color.blood), `harmony.blood` | Standalone color reports, shared CSS color parsing and OkLCh harmonies. |
 | `audit.blood`, `contrast.blood`, `cvd.blood` | Board audits, WCAG contrast matrices and Machado simulation for protanopia, deuteranopia and tritanopia. |
+| [`theme.blood`](../core/theme.blood) | Derives 11 semantic tokens per mode from board swatches. Light and Dark each report six text and background pairs with at least 4.5:1 contrast (WCAG AA). |
 | `cluster.blood`, `diff.blood` | Visual and palette clustering and board comparisons. |
 | [`css.blood`](../core/css.blood), [`dtcg.blood`](../core/dtcg.blood), `export.blood` | CSS and W3C DTCG style guide imports and design-token serialization. |
-| `exif.blood`, `font.blood`, `pdf.blood` | Image metadata and JPEG metadata stripping, SFNT font inspection and PDF writing. |
+| `exif.blood`, `font.blood`, `pdf.blood` | Image metadata and JPEG metadata stripping, SFNT font inspection including the `monospace` flag from OpenType `post.isFixedPitch` and PDF writing. |
 | `compiler.blood`, `package.blood` | Design briefs and tokens, and the package declaration. |
 
 ### Blood engine
@@ -49,6 +50,7 @@ The modules in [`engine/`](../engine/) connect the core to disk, SQLite, process
 | `curation.blood`, `dedupe.blood`, `stats.blood`, `contrast.blood`, [`palette_diff.blood`](../engine/palette_diff.blood) | Tags, sections and clustering, duplicate grouping, taste analytics, board contrast reports and palette comparisons. |
 | [`digest.blood`](../engine/digest.blood), [`digest_card.blood`](../engine/digest_card.blood) | Recent library activity summaries and PNG digest cards. |
 | [`font.blood`](../engine/font.blood) | Standalone SFNT font reads and 1600 × 900 Font Spec Cards, available without a library. |
+| [`theme.blood`](../engine/theme.blood) | Reads a regular or smart board for `pour theme` and renders the optional 1600 × 900 UI Theme Specimen Card PNG in pure Blood. Both modes appear on the card. |
 | `sheet.blood`, `og.blood`, `lettering.blood` | PNG contact sheets, storyboards, library-wide palette specimens and color vision cards, social cards and shared raster lettering. |
 | [`deck.blood`](../engine/deck.blood), [`deck_output.blood`](../engine/deck_output.blood) | Carousel slide layout and rendering, staged PNG output and replacement checks. |
 | `export_html.blood`, `export_md.blood`, `export_pdf.blood`, [`export_svg.blood`](../engine/export_svg.blood) | Self-contained HTML, Markdown vaults, multi-page PDF lookbooks and Figma-editable SVG board layouts. |
@@ -65,15 +67,17 @@ PDF export renders saved previews, text and flow steps to pages and writes the P
 
 | Path | Responsibility |
 | --- | --- |
-| [`cli/`](../cli/) | `main.blood` handles entry and exit status, `describe.blood` exposes the CLI contract, `skill.blood` emits the bundled guide, `mcp.blood` handles stdio JSON-RPC and `tools.blood` defines and dispatches the [72 MCP tools](cli.md#mcp-tools), including `export_slideshow` for offline HTML, `inspect_font` for metadata and optional PNG cards and `library_palette` for colors across all local regular boards. `package.blood` declares the package. |
+| [`cli/`](../cli/) | `main.blood` handles entry and exit status, `describe.blood` exposes the CLI contract, `skill.blood` emits the bundled guide, `mcp.blood` handles stdio JSON-RPC and `tools.blood` defines and dispatches the [73 MCP tools](cli.md#mcp-tools), including `board_theme` for semantic tokens and specimen cards, `export_slideshow` for offline HTML, `inspect_font` for metadata and optional PNG cards and `library_palette` for colors across all local regular boards. `package.blood` declares the package. |
 | [`app/src/`](../app/src/) | `main.rs` wires the Rune app, `library.rs` handles library data and socket requests, and `commands.rs` implements the command palette. `brand.rs`, `view.rs`, `art.rs` and `demo.rs` supply the theme, UI elements and demo content. |
 | Rune browsing and curation in `app/src/` | `gallery.rs`, `spatial.rs`, `board.rs`, `flows.rs`, `screens.rs`, `phone.rs`, `search.rs`, `curate.rs`, `smart.rs` and `taxonomy.rs`. |
+| [`app/src/sample.rs`](../app/src/sample.rs) | **Cmd+K → Sample image** opens the Image Sampler Studio for local previews, swatches and palette copying. |
+| [`app/src/palette/theme.rs`](../app/src/palette/theme.rs) | **Palette → UI theme** and **Cmd+K → UI theme** open the UI Theme Studio. Rune validates the token values and contrast checks before showing the previews. |
 | [`app/src/font.rs`](../app/src/font.rs) | Rune’s Font Inspector Studio shows the font’s weight on a 100–900 ruler, lists OpenType table tags and exports a 1600 × 900 Font Spec Card PNG in Dark or Light. |
 | Rune inspection and comparison in `app/src/` | [`color.rs`](../app/src/color.rs), `palette.rs`, `palette/cards.rs`, `palette/contrast.rs`, `palette/harmony.rs`, `palette/vision.rs`, `audit.rs`, `audit/demo.rs`, `compare.rs`, `diff.rs`, `cluster.rs` and `duplicates.rs`. |
 | Rune taste and export in `app/src/` | `taste.rs`, [`taste/facets.rs`](../app/src/taste/facets.rs) and [`digest.rs`](../app/src/digest.rs) cover analytics, search facets and recent activity. [`share.rs`](../app/src/share.rs) builds the Share / Export drawer. [`share/document.rs`](../app/src/share/document.rs) handles document exports, including Slideshow HTML. `studio.rs` and `portfolio.rs` handle studio views and portfolio exports. |
 | Rune library and network views in `app/src/` | `activity.rs`, `health.rs`, `trash.rs`, `snapshots.rs`, `profile.rs`, `peers.rs` and `starter.rs`. |
 | [`web/`](../web/) | The nine served assets are `mark.svg`, `styles/pour.css`, `pour.js`, `node.html`, `node.js`, `claim.html`, `claim.js`, `discover.html` and `discover.js`. The creator node renders `node.html` for live and static board pages. The registry uses the claim and discovery assets. |
-| [`clipper/`](../clipper/) | Chromium Manifest V3 extension. `background.js` handles browser actions and the local queue, `content.js` and `styleguide.js` inspect the page, and `popup.html`, `popup.css` and `popup.js` provide capture controls. |
+| [`clipper/`](../clipper/) | Chromium Clipper v1.1 (Manifest V3). `background.js` handles browser actions and the local queue, `content.js` and `styleguide.js` inspect the page, and `popup.html`, `popup.css` and `popup.js` provide capture controls. The popup shows live H1, H2, Body and Mono families, sizes and weights when available, with **Copy DTCG JSON** beside **Copy CSS**. |
 | [`recipes/`](../recipes/) and [`vendor/psychoscript/`](../vendor/psychoscript/) | 23 bundled Psychoscript recipes (including `shadcn-theme.js`, `figma-variables.js` and `brand-kit-md.js`) and the vendored JavaScript compiler and runtime. Recipes receive board data and tokens. Execution and output are bounded, and scripts have no filesystem, network, clock, randomness or host functions. |
 | [`site/`](../site/) and [`deploy/`](../deploy/) | Static product site and public docs, plus deployment templates and installer for creator nodes and the registry. |
 
@@ -103,9 +107,13 @@ Saves with identical bytes share an original. Use `pour reindex` to rebuild SQLi
 
 The daemon listens at `$POUR_HOME/run/pour.sock` with mode `0600`. Clients open one connection per newline-terminated JSON request and receive one JSON reply. The app uses a separate Rune inspector at `$POUR_HOME/run/window.sock`. Use `pour shot` for offscreen PNG and text-tree capture or `pour window` to drive the live app by stable control key. See the [CLI reference](cli.md#daemon-socket-protocol).
 
+Rune sends `{"args":["theme","studio"]}` to derive the same Light and Dark tokens as `pour theme studio --json` and MCP’s `board_theme`. Adding `--out` and a PNG path renders both modes. The [50-save benchmark](benchmarks.md) measured about **21.8 ms median** per card.
+
 The daemon accepts `export BOARD --slideshow FILE.html`, `font` and `sample`. These requests reach the same engine functions as the CLI and the MCP tools `export_slideshow`, `inspect_font` and `sample_image`. Rune’s **Inspect font** command sends `font` with the local path and adds `--out` and `--theme` for card export. **Share / Export** → **Slideshow HTML** sends `export` with `--slideshow` to write a single [offline presentation](self-hosting.md#offline-html-slideshow).
 
 Rune’s [Pinboard](../app/src/screens.rs) displays live X/Y coordinates. Arrow keys move a selected pin 16 px, or 64 px with Shift. With **Snap 24px** enabled, those steps become 24 and 72 px. **Fit** (`0`) changes the view and **Reset layout** rearranges the pins. The [Taste view](../app/src/taste.rs) requests `palette --all` and adds `--cvd` for color vision simulations. Both exports include private regular boards.
+
+The [v1.12 offscreen Rune run](benchmarks.md#offscreen-rune-run) measured **0.687 ms p50 / 1.203 ms p95** over 120 frames while panning the Wall with 4,096 saves (one real preview and 4,095 synthetic entries).
 
 The engine normally takes a nonblocking shared `flock` on `$POUR_HOME/.lock` for reads and dry runs, and an exclusive lock for library writes. Independent readers can proceed together. Board writes and corresponding index updates run under the writer lock. The daemon also holds `run/daemon.lock` for its lifetime.
 
