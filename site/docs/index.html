@@ -126,6 +126,11 @@ pour palette --all --cvd --theme dark --out library-cvd.png</code></pre>
 pour palette studio --cvd --out cvd.png</code></pre>
       <pre id="palette-diff"><code>pour palette-diff studio print --out diff.png</code></pre>
       <p>In the command copied from <strong>Color vision</strong>, replace <code>&lt;other&gt;</code> with your second board’s slug. Add <code>--theme dark</code> for a dark poster or omit <code>--out diff.png</code> for the report alone. Agents can use <a href="/docs/agents.html#color-vision"><code>simulate_palette_cvd</code></a> and <a href="/docs/agents.html#palette-diff"><code>diff_palettes</code></a>.</p>
+      <h3 id="ui-theme">Build a UI theme from a board</h3>
+      <p>Run <code>pour theme</code> on a regular or smart board to generate semantic UI tokens for Light and Dark modes. The JSON includes WCAG contrast checks for both.</p>
+      <pre id="theme-card"><code>pour theme studio --json
+pour theme studio --out studio-theme.png --theme dark</code></pre>
+      <p>The 1600 × 900 Specimen Card shows both modes side by side. Choose <code>--theme light</code> or <code>--theme dark</code> for the canvas. In a board’s <strong>Export</strong> drawer, choose <strong>Copy UI Theme Card command</strong> to use the current theme. Run the command in the library containing that board.</p>
       <h3 id="contrast">Choose text and background colors</h3>
       <p>Open <strong>Palette</strong> → <strong>Contrast</strong>. Pick a background down the left and a text color across the top. Their intersection shows the WCAG 2.1 contrast ratio and grade. The matrix includes up to six board colors plus Paper (<code>#F5F4F1</code>) and Obsidian (<code>#181817</code>).</p>
       <p>For body text, AA starts at 4.5:1 and AAA at 7:1. <strong>AA+</strong> means only large text passes (at least 3:1). A dash marks a failing pair. Swapping the text and background counts as a second pair, and the AA total includes AAA.</p>
@@ -223,7 +228,7 @@ pour backup verify library.pourbackup</code></pre>
       <p>Verification checks file sizes, SHA-256 hashes and references to originals. Preview a restore into a new or empty folder.</p>
       <pre id="restore-backup"><code>pour backup restore library.pourbackup --into restored --dry-run</code></pre>
       <p>Remove <code>--dry-run</code> to restore the files and rebuild the thumbnails and index. Check the new copy with <code>POUR_HOME=restored pour doctor</code>.</p>
-      <h2 id="clipper">Set up Chromium Clipper v1.0</h2>
+      <h2 id="clipper">Set up Chromium Clipper v1.1</h2>
       <p>Download the <a href="https://github.com/wlkr-si/pour/tree/main/clipper">Manifest V3 Clipper</a> from the Pour source. In Chrome or Chromium, open <code>chrome://extensions</code>, turn on Developer mode and load the unpacked <code>clipper</code> folder. The source extension reports version <code>0.1.0</code> in Chromium.</p>
       <pre id="start-clipper"><code>pour serve --port 4190</code></pre>
       <p>Open the extension popup, enter port <code>4190</code> and the token from <code>$POUR_HOME/clipper.token</code>, then select a board in <strong>Save to</strong>. With the default library the token is at <code>~/.pour/clipper.token</code>. Keep the token private and this server on loopback.</p>
@@ -232,7 +237,9 @@ pour backup verify library.pourbackup</code></pre>
       <p>Choose <strong>Pick element / region</strong> and click a highlighted element, or drag a rectangle around the area you want. Press <kbd>Escape</kbd> to cancel. For a long page, choose <strong>Capture full page</strong> and leave the tab still while the Clipper scrolls, joins the screenshots and returns to your place.</p>
       <p>Highlight text before opening the popup to edit it in the quote card. Press <kbd>Cmd+Enter</kbd> on macOS or <kbd>Ctrl+Enter</kbd> to save. You can also right-click the selected text and choose <strong>Save selection as Pour quote</strong>.</p>
       <p>Open <strong>Harvest page</strong> and choose <strong>Images</strong> or <strong>SVGs</strong>. Select the artwork you want and choose <strong>Save selected</strong>. The Clipper strips scripts, event handlers and external links from inline SVGs.</p>
-      <h3>Copy a style guide as CSS</h3>
+      <h3>Copy a style guide as DTCG JSON or CSS</h3>
+      <p>Open <strong>Style guide</strong> to inspect the live page’s typography scale. The table shows the font family, size and weight for headings, body text and monospace text. Choose <strong>Copy DTCG JSON</strong> to copy the tokens in one click. Paste them into <code>tokens.json</code> and import them into your board.</p>
+      <pre id="import-clipper-dtcg"><code>pour import --tokens tokens.json --board studio</code></pre>
       <p>Hover over or focus a palette or style guide swatch to read its WCAG 2.1 contrast against Paper and Obsidian. Open the <strong>Style guide</strong> preview and choose <strong>Copy CSS</strong> to copy the selected colors, detected font stacks, spacing and radii as CSS custom properties. Save the CSS as <code>theme.css</code> and import it into a board.</p>
       <pre id="import-clipper-css"><code>pour import --css theme.css --board studio</code></pre>
       <h3>Record a Mobbin-style flow</h3>
@@ -295,7 +302,7 @@ pour serve --port 4190</code></pre>
       <p>The <a href="https://github.com/wlkr-si/pour/blob/main/docs/self-hosting.md">self-hosting guide</a> covers release installation, a Linux service, GitHub Pages and Cloudflare Pages.</p>
       <p>Once the files are live, <a href="/docs/protocol.html#verify-node">check the public node</a>. To keep a copy of another creator’s originals, <a href="/docs/protocol.html#mirror">mirror their node</a>.</p>
       <h2 id="agents">Work with a coding agent</h2>
-      <p>Pour v1.14 includes <a href="/docs/agents.html#mcp-tools">72 MCP tools</a>. <a href="/docs/agents.html#svg">Export an editable SVG board sheet</a> or <a href="/docs/agents.html#save-smart">save a ranked search as a smart board</a>. Use <a href="/docs/agents.html#color"><code>inspect_color</code></a> for a single swatch or <a href="/docs/agents.html#palette-diff"><code>diff_palettes</code></a> for a comparison poster. Ask an agent to <a href="/docs/agents.html#design-tokens">import CSS or DTCG design tokens</a>, preview a <a href="/docs/agents.html#deck">carousel deck</a>, count <a href="/docs/agents.html#facets">library facets</a>, <a href="/docs/agents.html#sample">sample an image</a> or prepare a <a href="/docs/agents.html#digest">weekly digest</a>.</p>
+      <p>Pour v1.15 includes <a href="/docs/agents.html#mcp-tools">73 MCP tools</a>. <a href="/docs/agents.html#svg">Export an editable SVG board sheet</a> or <a href="/docs/agents.html#save-smart">save a ranked search as a smart board</a>. Use <a href="/docs/agents.html#color"><code>inspect_color</code></a> for a single swatch or <a href="/docs/agents.html#palette-diff"><code>diff_palettes</code></a> for a comparison poster. Ask an agent to <a href="/docs/agents.html#design-tokens">import CSS or DTCG design tokens</a>, preview a <a href="/docs/agents.html#deck">carousel deck</a>, count <a href="/docs/agents.html#facets">library facets</a>, <a href="/docs/agents.html#sample">sample an image</a> or prepare a <a href="/docs/agents.html#digest">weekly digest</a>.</p>
       <p>Use <code>audit_board</code> to check a board, <code>export_single_file_board</code> to preview an offline copy or <a href="/docs/agents.html#font"><code>inspect_font</code></a> to export a font metadata card. Use <a href="/docs/agents.html#library-palette"><code>library_palette</code></a> to inspect or export colors across the local library.</p>
       <p>Choose from <a href="/docs/agents.html#recipes">23 bundled Psychoscript recipes</a>. Use <code>shadcn-theme.js</code> for CSS themes, <code>figma-variables.js</code> for variable collections or <code>brand-kit-md.js</code> for a Markdown brand kit. The catalog also includes accessibility reports, SVG contrast grids and TypeScript themes.</p>
       <p><a href="/docs/protocol.html">Connect your domain and handle →</a></p>

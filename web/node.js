@@ -1490,7 +1490,10 @@ const carouselDeck = exportCommand("Copy carousel deck command", "copy-deck-comm
   slug => `pour deck ${slug} --out ${slug}-deck --format portrait`)
 const vectorSvg = exportCommand("Copy vector SVG command", "copy-svg-command",
   slug => `pour export --svg ${slug} --out ${slug}.svg`)
-exportStatus.before(singleFile, slideshow, pdfLookbook, carouselDeck, vectorSvg, portfolioAction())
+const themeCard = exportCommand("Copy UI Theme Card command", "copy-theme-command",
+  slug => `pour theme ${slug} --out ${slug}-theme.png`)
+const boardCommands = [singleFile, slideshow, pdfLookbook, carouselDeck, vectorSvg, themeCard]
+exportStatus.before(...boardCommands, portfolioAction())
 
 async function copyExport(field) {
   const current = exportsForBoard
@@ -1595,7 +1598,7 @@ async function openExporter(board) {
     dtcg:dtcgTokens(tokens)
   } : {}
   exportsForBoard = outputs
-  singleFile.hidden = slideshow.hidden = pdfLookbook.hidden = carouselDeck.hidden = vectorSvg.hidden = !validSlug(board?.slug)
+  for (const button of boardCommands) button.hidden = !validSlug(board?.slug)
   exportCard.hidden = true
   if (document.querySelector('meta[property="og:image"]')) exportCard.src = (board ? boardLink(board) : "/") + "og.png"
   $("export-scope").hidden = !!slug || !boards.length
@@ -1748,7 +1751,7 @@ if (!embedded) quickJump(add => {
   if (follow) add("Action", "Follow " + (handle || location.host), "follow", () => follow.click())
   if (!slug) add("Action", "Export profile", "export-profile", () => openExporter(), "Share feed embed HTML")
   for (const board of boards) {
-    add("Action", "Export" + (slug ? "" : " · " + board.title), "export-" + board.slug, () => openExporter(board), "Copy DESIGN.md tokens feed embed HTML share sheet poster single-file offline slideshow HTML PDF lookbook carousel deck vector SVG")
+    add("Action", "Export" + (slug ? "" : " · " + board.title), "export-" + board.slug, () => openExporter(board), "Copy DESIGN.md tokens feed embed HTML share sheet poster single-file offline slideshow HTML PDF lookbook carousel deck vector SVG UI Theme Card")
   }
   for (const name of nodeBoards) {
     const board = boards.find(board => board.slug === name)

@@ -165,6 +165,11 @@ pour palette --all --cvd --out library-cvd.png --theme dark --dry-run --json</co
       <pre id="simulate-palette"><code>pour palette studio --cvd --json
 pour palette studio --cvd --out cvd.png --theme light --dry-run --json</code></pre>
       <p>Compare <code>normal</code> with the full-severity Machado simulations in <code>protanopia</code>, <code>deuteranopia</code> and <code>tritanopia</code>. Each row keeps the same swatch order. A pair counts once per mode when its OkLab distance falls from at least 0.08 to below 0.05. Read <code>collision_count</code> and check <code>collisions</code> for the mode, original and simulated hex codes and distances. Remove <code>--dry-run</code> to write the 1600 × 900 PNG.</p>
+      <h3 id="ui-theme">Generate semantic UI tokens</h3>
+      <p>Call <code>board_theme</code> with a regular or smart board slug in <code>board</code>. Read 11 semantic tokens in each of <code>light</code> and <code>dark</code> and six WCAG contrast checks per mode in <code>checks</code>.</p>
+      <pre id="generate-theme"><code>pour theme studio --json
+pour theme studio --out studio-theme.png --theme dark --dry-run</code></pre>
+      <p>Set <code>out</code> to write a 1600 × 900 PNG Specimen Card. Both modes appear on the card. The <code>theme</code> argument controls the canvas and defaults to <code>light</code>. Preview with <code>dry_run</code> before writing.</p>
       <h3 id="contrast">Find readable pairs</h3>
       <p>Give <code>contrast_matrix</code> a regular or smart board slug as <code>board</code>, or run <code>pour contrast &lt;board&gt; [--out FILE.png]</code>. The <a href="/docs/#contrast">Contrast tab</a> uses the same matrix. It reserves two places for Paper (<code>#F5F4F1</code>) and Obsidian (<code>#181817</code>) alongside up to six distinct board colors.</p>
       <pre id="contrast-report"><code>pour contrast studio --json
@@ -251,7 +256,7 @@ pour pack --all --out library-kit</code></pre>
       <p>Over MCP, give <code>compile_design_md</code> one slug or a comma-separated list in <code>board</code>, or set <code>all</code> to <code>true</code>. Use <code>dry_run</code> to preview. Combined packs stay local. Review source URLs and notes before sharing.</p>
       <p>For a single board, <code>--publish</code> also copies the brief to the board as <code>design.md</code>. Only public boards serve it.</p>
       <h2 id="recipes">Run a confined Psychoscript recipe</h2>
-      <p>Pour v1.14 includes <a href="https://github.com/wlkr-si/pour/tree/main/recipes">23 bundled Psychoscript recipes</a>. Pass the board slug and a script path. These examples use the command-line installer. From a source checkout, set <code>recipes=./recipes</code> instead.</p>
+      <p>Pour v1.15 includes <a href="https://github.com/wlkr-si/pour/tree/main/recipes">23 bundled Psychoscript recipes</a>. Pass the board slug and a script path. These examples use the command-line installer. From a source checkout, set <code>recipes=./recipes</code> instead.</p>
       <pre id="run-recipe"><code>recipes=~/.local/pour/current/recipes
 pour recipe studio "$recipes/contrast-audit.js" --json
 pour recipe studio "$recipes/svg-palette.js" --out palette.svg
@@ -306,10 +311,11 @@ pour recipe studio "$recipes/react-tokens.js" --out tokens.ts</code></pre>
 pour window press tab-flows
 pour window tree --json</code></pre>
       <h2 id="mcp">Connect over MCP</h2>
-      <p>Pour v1.14 exposes 72 MCP tools. Use <code>tools/list</code> to inspect the names and input schemas in your installed version.</p>
+      <p>Pour v1.15 exposes 73 MCP tools. Use <code>tools/list</code> to inspect the names and input schemas in your installed version.</p>
       <details id="mcp-tools">
-        <summary>All 72 tool names</summary>
+        <summary>All 73 tool names</summary>
         <pre id="mcp-tool-names"><code>audit_board
+board_theme
 contrast_matrix
 export_board_deck
 export_board_pdf
