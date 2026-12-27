@@ -48,12 +48,23 @@ pour board show studio</code></pre>
       <p>Eagle annotations and source links come with each item. The first assigned folder becomes its section.</p>
       <pre id="import-bookmarks"><code>pour import ./bookmarks.html --from bookmarks --board studio --dry-run</code></pre>
       <p>Export bookmarks as HTML from your browser. Pour saves web links as notes with folder tags, without visiting the pages.</p>
+      <h3>Are.na and Markdown</h3>
+      <p>In v0.5 you can import an Are.na channel export or a Markdown moodboard offline. Keep local images beside the source file or in folders under it. Use relative paths such as <code>images/chair.jpg</code>.</p>
+      <pre id="import-arena"><code>pour import channel.json --from arena --board studio --dry-run</code></pre>
+      <p>Pour reads Image, Text and Link blocks from the channel’s <code>contents</code> array. Local images become saves. Text and links can become notes, with authors, descriptions and source URLs when present. Remote images stay links.</p>
+      <pre id="import-markdown"><code>pour import moodboard.md --from markdown --board studio --dry-run</code></pre>
+      <p>Use <code>## Lighting</code> for a section and <code>![Window](images/window.jpg)</code> for a picture. A blockquote such as <code>&gt; Follow the light. — Studio notes</code> becomes a note with an author.</p>
       <h2 id="notes-and-covers">Save a quote and choose a cover</h2>
       <p>Use <code>pour note</code> to save text as a typography card beside your images. Add an author or source URL when you have one. Use <code>--section</code> on a note or save to group it on the board.</p>
       <pre id="save-note"><code>pour note "Make each line earn its place." --board studio --section Typography --json</code></pre>
       <p>Use the item ID from the note or any picture on the board as its cover.</p>
       <pre id="choose-cover"><code>pour board cover studio "$ITEM_ID"</code></pre>
-      <h2>Find it by color</h2>
+      <h2 id="search">Find a save</h2>
+      <p>Ranked fuzzy search tolerates small typos. Each word can match a different field, including the title, tags, note, author, section, font or camera. Try a subject and a tag together.</p>
+      <pre id="search-photo"><code>pour search "blue glass" --kind save --orientation portrait
+pour search --camera "Leica Q3" --limit 12</code></pre>
+      <p>Choose <code>portrait</code>, <code>landscape</code> or <code>square</code> for orientation. Use <code>--kind</code> to narrow results to a save, note or style guide. The camera filter reads the make, model and lens from <a href="/docs/protocol.html#exif">EXIF metadata</a> when available.</p>
+      <h3>Match a color</h3>
       <p>Pour compares palette swatches in OkLab. Search by hex or pass comma-separated hex values to match each color. The dominant swatch determines mood. Available moods are <code>warm</code>, <code>cool</code>, <code>dark</code>, <code>light</code>, <code>vivid</code> and <code>muted</code>. Sort by <code>recent</code>, <code>lightness</code> or <code>hue</code>.</p>
       <pre id="search-color"><code>pour search --color '#dc1f3a,#f7f5f2' --kind save
 pour search --board studio --mood warm --sort hue</code></pre>
@@ -65,6 +76,11 @@ pour board show prints --json</code></pre>
       <h3>Work in the desktop app</h3>
       <p>Press <kbd>⌘K</kbd> on Mac to find a command. Use <strong>+ Save</strong> for a file or URL. On the Wall, use the minimap to jump across the canvas and <strong>Compare</strong> to see two saves side by side.</p>
       <p>Choose <strong>Select</strong> to tag or move several saves together, or turn selected screens into a flow. In <strong>Flows</strong>, reorder screens and edit their names and captions. Open <strong>Share</strong> to export a bundle or <a href="/docs/agents.html#tokens">copy design tokens</a>.</p>
+      <p>In Rune’s command menu, choose <strong>+ Smart board</strong> to save a set of rules. Use <strong>Find duplicates</strong> to review similar saves side by side, <strong>Diff two boards</strong> to compare their pictures and palettes, or <strong>Library health</strong> to check files, previews and the index.</p>
+      <h2 id="sheet">Make a contact sheet</h2>
+      <p>Turn a board’s pictures and notes into one 2400-pixel-wide PNG poster. Choose three, four or five columns. Add <code>--palette</code> to include a strip of colors with their hex codes.</p>
+      <pre id="sheet-poster"><code>pour sheet studio --out poster.png --cols 4 --theme light --palette</code></pre>
+      <p>Use <code>--theme dark</code> for a dark background. Choose a fresh filename or use <code>--replace</code> to overwrite an existing poster.</p>
       <h2 id="capture">Collect from a folder or URL</h2>
       <p>Start a watch on a folder you choose, then drop in an image or a supported video. Pour ingests it into the board and deduplicates identical files. Use <code>--once</code> to ingest files already in the folder, or <code>--timeout SEC</code> to stop watching after a set number of seconds.</p>
       <pre id="watch-folder"><code>mkdir -p pour-inbox
@@ -82,6 +98,7 @@ pour watch pour-inbox --board studio</code></pre>
       <pre id="start-clipper"><code>pour serve --port 4190</code></pre>
       <p>Open the extension popup, enter port <code>4190</code> and the token from <code>$POUR_HOME/clipper.token</code>, then select a board in <strong>Save to</strong>. With the default library the token is at <code>~/.pour/clipper.token</code>. Keep the token private and this server on loopback.</p>
       <p>Highlight text and right-click <strong>Save selection as Pour quote</strong> to keep its source. For pictures, choose <strong>Harvest page images</strong> in the popup, select the ones you want and save them together.</p>
+      <p>Choose <strong>Pick element / region</strong> and click a highlighted element, or drag a rectangle around the area you want. Press <kbd>Escape</kbd> to cancel. For a long page, choose <strong>Capture full page</strong> and leave the tab still while the Clipper scrolls, joins the screenshots and returns to your place.</p>
       <h3>Record a Mobbin-style flow</h3>
       <p>In <strong>Flow recorder</strong>, enter a flow name and an app, then select <strong>Start flow</strong>. Navigate through the site and use <strong>Capture step</strong> or the default <kbd>Alt+Shift+P</kbd> shortcut on each screen. Add a screen name or caption in the popup when needed. Each capture saves an image. Select <strong>Finish flow</strong> to save the ordered sequence.</p>
       <h2>Preview a public board</h2>
@@ -89,10 +106,12 @@ pour watch pour-inbox --board studio</code></pre>
       <pre id="serve-board"><code>pour board publish studio
 pour serve --port 4190</code></pre>
       <p>Open <code>http://127.0.0.1:4190/b/studio/</code> in a browser. The board’s social preview is at <code>/b/studio/og.png</code>. The node’s preview is at <code>/og.png</code>. Stop the server with Control-C.</p>
+      <p>Open a picture and press <kbd>←</kbd> or <kbd>→</kbd> to browse the filtered board. Click a swatch to copy its hex value, then choose <strong>Filter by color</strong> to find related saves. Open a style guide to see its type scale, corner radii and spacing.</p>
       <p>Choose <strong>Flows</strong>, then <strong>Present</strong> beside a flow title. Press <kbd>→</kbd> or <kbd>Space</kbd> to advance, <kbd>←</kbd> to go back and <kbd>Escape</kbd> to return to the strip. You can also <a href="/docs/protocol.html#embed">embed a board or flow</a> on another page.</p>
       <h2>Export a static site</h2>
       <p>Choose a new or empty directory. Upload its contents to the root of your own site, including the hidden <code>.well-known</code> folder. Run the export again whenever you want to publish changes.</p>
-      <pre id="export-site"><code>pour export --static public-site</code></pre>
+      <pre id="export-site"><code>pour export --static public-site --strip-exif</code></pre>
+      <p>This removes EXIF from exported JPEGs and hides camera details in board manifests. <a href="/docs/protocol.html#exif">Check other file formats for location data</a> before sharing.</p>
       <p>The <a href="https://github.com/wlkr-si/pour/blob/main/docs/self-hosting.md">self-hosting guide</a> covers release installation, a Linux service, GitHub Pages and Cloudflare Pages.</p>
       <p>For an offline handoff, <a href="/docs/protocol.html#bundle">create a .pourpack file</a> instead.</p>
       <p><a href="/docs/protocol.html">Connect your domain and handle →</a></p>

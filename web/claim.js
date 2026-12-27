@@ -223,6 +223,10 @@ else {
     saved = JSON.parse(sessionStorage.getItem("pour-reservation"))
     $("handle").value = sessionStorage.getItem("pour-pending") || ""
   } catch {}
+  const requested = new URLSearchParams(location.search).get("handle")?.toLowerCase().replace(/^@/, "")
   if (saved?.claim_token && valid(saved.handle)) connect(saved)
-  else check()
+  else {
+    if (requested && valid(requested)) $("handle").value = requested
+    check()
+  }
 }

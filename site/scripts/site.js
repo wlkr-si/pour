@@ -1,6 +1,6 @@
 const byId = id => document.getElementById(id)
 const dark = matchMedia("(prefers-color-scheme: dark)")
-const valid = name => /^(?!-)[a-z0-9_-]{2,23}[a-z0-9_]$/.test(name)
+const valid = name => /^(?=.{3,24}$)[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)
 document.documentElement.dataset.theme = dark.matches ? "dark" : "light"
 
 document.addEventListener("DOMContentLoaded", start)
@@ -62,7 +62,8 @@ function start() {
     pre.append(button)
   }
 
-  const requested = new URLSearchParams(location.search).get("name")
+  const query = new URLSearchParams(location.search)
+  const requested = query.get("handle") || query.get("name")
   if (byId("chosen") && requested && valid(requested)) {
     for (const element of document.querySelectorAll("[data-name]")) element.textContent = requested
   }
@@ -78,7 +79,22 @@ function claim() {
   const status = byId("availability")
   const address = input.parentElement
   const context = document.createElement("canvas").getContext("2d")
+  const preview = byId("handle-preview")
+  const previewAddress = preview.querySelector(".preview-address")
+  const swatches = byId("preview-palette").children
   let timeout, checking, current, taken, generation = 0
+  function previewHandle(name) {
+    preview.hidden = !name
+    byId("preview-name").textContent = name
+    let hue = 0
+    for (const letter of name) hue = (hue * 31 + letter.charCodeAt(0)) % 360
+    for (let i = 0; i < swatches.length; i++) {
+      const angle = radians(hue + i * 32)
+      const chroma = [.06, .09, .12, .1, .06][i]
+      swatches[i].style.backgroundColor = "oklab(" + [.36, .51, .66, .76, .88][i] + " " +
+        Math.cos(angle) * chroma + " " + Math.sin(angle) * chroma + ")"
+    }
+  }
   function fit() {
     const width = address.parentElement.clientWidth
     for (const size of [64,48,44,32,24,20,16]) {
@@ -88,6 +104,11 @@ function claim() {
       address.style.fontSize = size + "px"
       if (context.measureText("pour.sh/@" + (input.value || input.placeholder)).width + 6 < width) break
     }
+    if (preview.hidden) return
+    context.font = "500 20px Geist"
+    context.letterSpacing = "-0.8px"
+    const scale = previewAddress.clientWidth / (context.measureText(previewAddress.textContent).width + 2)
+    previewAddress.style.fontSize = Math.min(20, Math.max(14, 20 * scale)) + "px"
   }
   function message(text, style = "") {
     status.textContent = text
@@ -100,13 +121,12 @@ function claim() {
       const response = await fetch("/api/handles/check?name=" + encodeURIComponent(name), {signal: AbortSignal.timeout(4000)})
       if (!response.ok) throw Error()
       const result = await response.json()
-      if (typeof result.available !== "boolean") throw Error()
       if (revision !== generation) return
+      if (typeof result.available !== "boolean") return message("Check availability at the registry.")
       if (result.available) message("Nobody has it. It suits you.", "success")
       else {
         taken = name
-        byId("ending").textContent = "too late"
-        message("That name is taken. Try another.")
+        message(result.reason || "That name is taken. Try another.", "error")
       }
     } catch {
       if (revision === generation) message("Cannot check right now.")
@@ -125,22 +145,24 @@ function claim() {
     current = taken = ""
     input.value = input.value.toLowerCase().replace(/^@/, "")
     const name = input.value
+    previewHandle(name)
     fit()
-    byId("ending").textContent = "before it’s gone"
     if (!name) return message("Free, and your pictures stay with you.")
-    if (name.length < 3) return message("At least 3 characters.")
-    if (!valid(name)) return message("Use letters, digits, _ or internal hyphens.", "error")
-    message("")
+    if (name.length < 3) return message("At least 3 characters.", "error")
+    if (!valid(name)) return message("Use letters, digits and single internal hyphens.", "error")
+    message("Checking availability…")
     timeout = setTimeout(() => request(name), 220)
   }
   byId("claim").onsubmit = async event => {
     event.preventDefault()
     const name = input.value
+    if (!valid(name)) return input.focus()
+    const revision = generation
     clearTimeout(timeout)
     await request(name)
-    if (input.value !== name || taken === name) return input.focus()
+    if (revision !== generation || input.value !== name || taken === name) return input.focus()
     try { sessionStorage.setItem("pour-pending", name) } catch {}
-    location.assign("/claim?name=" + encodeURIComponent(name))
+    location.assign("/claim?handle=" + encodeURIComponent(name))
   }
   new ResizeObserver(fit).observe(address.parentElement)
   document.fonts.ready.then(fit)

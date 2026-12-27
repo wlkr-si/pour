@@ -51,13 +51,25 @@
   </div>
 </dialog>
 <dialog id="inspector" aria-label="Save details">
-  <button id="close" data-key="close-inspector" aria-label="Close inspector">Close</button>
+  <div class="inspector-controls">
+    <div id="save-nav" hidden>
+      <button id="previous-save" data-key="previous-save" aria-keyshortcuts="ArrowLeft" aria-label="Previous save">←</button>
+      <span id="save-position" class="meta" aria-live="polite"></span>
+      <button id="next-save" data-key="next-save" aria-keyshortcuts="ArrowRight" aria-label="Next save">→</button>
+    </div>
+    <button id="close" data-key="close-inspector" aria-label="Close inspector" aria-keyshortcuts="Escape" autofocus>Close</button>
+  </div>
   <div id="detail"></div>
 </dialog>
 <dialog id="exporter" aria-labelledby="export-title">
   <div class="row">
-    <h2 id="export-title">Export</h2>
+    <h2 id="export-title">Export and share</h2>
     <form method="dialog"><button type="submit" data-key="close-export">Close</button></form>
+  </div>
+  <img id="export-card" width="1200" height="630" alt="Social preview" hidden>
+  <div class="export-format" id="export-scope" hidden>
+    <label for="export-board">Export from</label>
+    <select id="export-board" data-key="export-board"></select>
   </div>
   <div class="export-format">
     <label for="export-format">Format</label>
@@ -67,7 +79,7 @@
       <option value="tailwind">Tailwind v4 @theme</option>
       <option value="dtcg">W3C DTCG JSON</option>
       <option value="embed">Embed HTML</option>
-      <option value="feed">Atom feed and commands</option>
+      <option value="feed">Links and commands</option>
     </select>
   </div>
   <div class="export-format" id="embed-source" hidden>

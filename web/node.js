@@ -4,7 +4,8 @@ const embedded = params.get("embed") === "1"
 if (embedded) root.dataset.embed = "true"
 const pathFor = board => "/boards/" + encodeURIComponent(board.slug)
 const boardLink = board => "/b/" + encodeURIComponent(board.slug) + "/"
-const paletteFor = item => [...(item.palette || []), ...(item.styleguide?.colors || [])]
+const paletteFor = item => [...(item.palette || []), ...Object.values(item.styleguide?.colors || {})]
+  .filter(value => typeof (value?.hex ?? value) === "string")
 const boardColors = board => board.items.flatMap(paletteFor)
 const boardRef = (board, item) => (handle || location.origin + "/b") + "/" + board.slug + (item ? "/" + item.id : "")
 let handle, boards = [], nodeBoards = [], activeColor = "", activeSection = ""
@@ -12,6 +13,114 @@ function command(reference, into = "") {
   const local = !handle && reference.startsWith(location.origin + "/b/") && /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)?$/.test(reference.slice(location.origin.length + 3))
   if (!local && !/^@[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+){0,2}$/.test(reference)) return notice("Invalid Pour reference")
   copy(into ? "pour repour " + reference + " --into " + into : "pour follow " + reference, "Pour command copied")
+}
+function guideFonts(guide) {
+  return Object.values(guide.fonts || {}).filter(font => typeof font === "string" &&
+    /^[\p{L}\p{N} '",._-]{1,128}$/u.test(font) && CSS.supports("font-family", font))
+}
+function face(sample, font) {
+  if (font) sample.style.fontFamily = font + (/mono/i.test(font) ? ", var(--mono)" : ", var(--sans)")
+}
+function guideCard(item, open) {
+  const tile = el("span", "specimen")
+  const sample = el("span", "sample", "Aa")
+  const fonts = guideFonts(item.styleguide || {})
+  face(sample, fonts[0])
+  const band = el("span", "band")
+  for (const hex of colors(paletteFor(item)).slice(0, 8)) {
+    const swatch = open ? action("", () => copy(hex), "", "copy-" + item.id + "-" + hex.slice(1)) : el("span")
+    if (open) {
+      swatch.title = "Copy " + hex
+      swatch.setAttribute("aria-label", swatch.title)
+    }
+    swatch.style.backgroundColor = hex
+    band.append(swatch)
+  }
+  if (open) {
+    open.className = "open-guide"
+    tile.append(open)
+  }
+  tile.append(el("span", "meta", item.title || "Style guide"), sample, el("span", "families", fonts.join(" · ")), band)
+  return tile
+}
+function scaleEntries(group) {
+  if (Array.isArray(group)) return group.map(value => {
+    const parts = typeof value === "string" && value.match(/^([^:]+):\s*(.+)$/)
+    return parts ? parts.slice(1) : ["", value]
+  })
+  return Object.entries(group || {})
+}
+function dimension(value) {
+  if (typeof value !== "number" && typeof value !== "string") return
+  const match = String(value).match(/^(\d*\.?\d+)(px|rem|em|%)?$/)
+  if (!match) return
+  const number = Number(match[1])
+  const unit = match[2] || "px"
+  const px = number * (unit === "%" ? .14 : unit === "px" ? 1 : 14)
+  if (Number.isFinite(px)) return {label:number + unit, px}
+}
+function specimenSheet(guide, palette) {
+  const sheet = el("section", "specimen-sheet")
+  const fonts = guideFonts(guide)
+  const section = (title, content) => {
+    if (!content.childElementCount) return
+    const block = el("div")
+    block.append(el("h2", "", title), content)
+    sheet.append(block)
+  }
+  section("Colors", palette)
+  const type = el("div", "type-scale")
+  const samples = scaleEntries(guide.type_scale)
+  if (!samples.length) for (const font of fonts) samples.push(["", {family:font, size:24}])
+  for (const [name, raw] of samples) {
+    const [measure, weight, family] = (typeof raw === "object" ? "" : String(raw)).split(/\s*,\s*/)
+    const [size, height] = measure.split("/")
+    const length = dimension(raw?.size ?? size)
+    if (!length?.px) continue
+    const leading = dimension(raw?.line_height ?? height)
+    const key = typeof raw?.family === "string" ? raw.family : family
+    const named = fonts.find(font => font === key || font === guide.fonts?.[key])
+    const fallback = key === "mono" ? fonts.find(font => /mono/i.test(font)) : fonts[0]
+    const font = key ? named || fallback || fonts[0] : fonts[type.childElementCount % (fonts.length || 1)]
+    const row = el("div")
+    const sample = el("span", "", font || "Aa")
+    face(sample, font)
+    sample.style.fontSize = Math.min(length.px, 96) + "px"
+    const bold = raw?.weight ?? weight
+    if (/^[1-9]00$/.test(bold)) sample.style.fontWeight = bold
+    row.append(el("span", "meta", name), sample, el("code", "", length.label + (leading ? " / " + leading.label : "")))
+    type.append(row)
+  }
+  section("Type scale", type)
+  const radii = el("div", "radius-scale")
+  for (const [name, raw] of scaleEntries(guide.radii)) {
+    if (typeof raw !== "number" && typeof raw !== "string") continue
+    const lengths = String(raw).split(/\s+/).map(dimension)
+    if (lengths.length > 4 || lengths.some(value => !value)) continue
+    const chip = el("div")
+    const shape = el("span")
+    const value = lengths.map(length => length.label).join(" ")
+    shape.style.borderRadius = value
+    chip.append(shape, el("code", "", value), el("span", "meta", name))
+    radii.append(chip)
+  }
+  section("Corner radius", radii)
+  const spacing = el("div", "spacing-scale")
+  const gaps = scaleEntries(guide.spacing).flatMap(([name, raw]) => {
+    const parts = typeof raw === "string" ? raw.split(/\s+/) : [raw]
+    return [...new Set(parts)].map(value => ({name, gap:dimension(value)})).filter(entry => entry.gap)
+  })
+  const largest = gaps.reduce((max, entry) => Math.max(max, entry.gap.px), 1)
+  for (const {name, gap} of gaps) {
+    const row = el("div")
+    const bar = el("span")
+    bar.style.width = gap.px / largest * 100 + "%"
+    row.append(el("span", "meta", name), bar, el("code", "", gap.label))
+    spacing.append(row)
+  }
+  section("Spacing", spacing)
+  if (!sheet.childElementCount) sheet.append(el("p", "muted", "No samples in this guide."))
+  return sheet
 }
 function media(item, large = false) {
   if (item.kind === "note") {
@@ -23,18 +132,7 @@ function media(item, large = false) {
   }
   const hash = encodeURIComponent(item.hash)
   const src = "/blobs/" + hash
-  if (item.styleguide) {
-    const tile = el("span", "specimen")
-    tile.append(el("span", "sample", "Aa"), el("span", "meta", item.styleguide.fonts?.[0] || "Style guide"))
-    const band = el("span", "band")
-    for (const hex of colors(paletteFor(item)).slice(0, 8)) {
-      const swatch = el("span")
-      swatch.style.background = hex
-      band.append(swatch)
-    }
-    tile.append(band)
-    return tile
-  }
+  if (item.kind === "styleguide" || item.styleguide) return guideCard(item)
   if (large && item.mime?.startsWith("video/")) {
     const movie = el("video")
     movie.controls = true
@@ -68,6 +166,7 @@ function closestSave(board, current) {
   return best
 }
 function compare(board, current, step) {
+  inspected = null
   const match = closestSave(board, current)
   const back = action("Back", () => {
     inspect(board, current, step)
@@ -90,20 +189,92 @@ function compare(board, current, step) {
   $("inspector").scrollTop = 0
   back.focus()
 }
-function inspect(board, item, step) {
+function cameraLine(exif) {
+  const text = value => typeof value === "string" ? value.trim() : ""
+  const make = text(exif.make)
+  const model = text(exif.model)
+  const camera = model.toLowerCase().startsWith(make.toLowerCase()) ? model : [make, model].filter(Boolean).join(" ")
+  const focal = Number(exif.focal_mm), aperture = Number(exif.aperture), iso = Number(exif.iso)
+  return [camera, text(exif.lens), Number.isFinite(focal) && focal > 0 && focal + "mm",
+    Number.isFinite(aperture) && aperture > 0 && "f/" + (Number.isInteger(aperture) ? aperture.toFixed(1) : aperture),
+    Number.isInteger(iso) && iso > 0 && "ISO " + iso, text(exif.taken_at)].filter(Boolean).join(" · ")
+}
+function inspectorColors(item) {
+  const palette = el("div", "palette")
+  const hexes = colors(paletteFor(item))
+  if (!hexes.length) return {palette}
+  let selected
+  const filter = action("Filter by color", () => {
+    inspector.close()
+    activeColor = selected
+    if (!included(item)) activeSection = mood.value = ""
+    render()
+    $("hues").querySelector('[aria-pressed="true"]').focus()
+  }, "filter-color", "filter-color")
+  function select(hex) {
+    selected = hex
+    filter.style.setProperty("--color", hex)
+    filter.title = "Filter by " + hex
+    for (const button of palette.children) button.setAttribute("aria-pressed", button.value === hex)
+  }
+  for (const hex of hexes) {
+    const label = hex.slice(1).toLowerCase()
+    const button = action(label, async () => {
+      select(hex)
+      try {
+        await navigator.clipboard.writeText(hex)
+        button.textContent = "Copied"
+        clearTimeout(timer)
+        timer = setTimeout(() => button.textContent = label, 1000)
+      } catch {
+        window.prompt("Copy this color", hex)
+      }
+    }, "swatch", "copy-" + label)
+    let timer
+    button.style.setProperty("--color", hex)
+    button.value = hex
+    button.title = "Copy " + hex
+    button.setAttribute("aria-label", button.title)
+    palette.append(button)
+  }
+  if (embedded) return {palette}
+  select(hexes.includes(activeColor) ? activeColor : hexes[0])
+  return {palette, filter}
+}
+const inspector = $("inspector")
+let inspected, opener, sequence
+async function inspect(board, item, step, trigger) {
+  const opening = !inspector.open
+  if (opening) {
+    opener = trigger || document.activeElement
+    sequence = board.items.filter(included)
+  }
+  const current = inspected = {board, item}
+  const index = sequence.indexOf(item)
+  const guide = item.styleguide || (item.kind === "styleguide" ? {} : null)
+  let preview = guide ? null : media(item, true)
+  if (preview instanceof HTMLImageElement) {
+    preview.loading = "eager"
+    if (!opening && !$("detail").classList.contains("compare")) {
+      await preview.decode().catch(() => {})
+      if (inspected !== current || !inspector.open) return
+      if (preview.complete && !preview.naturalWidth) preview = el("span", "unavailable", "Preview unavailable")
+    }
+  }
   const aside = el("aside")
   const note = item.kind === "note"
   const title = note && item.note?.startsWith(item.title) ? "Note" : item.title
-  aside.append(el("p", "meta", board.title), el("h2", "", step?.screen_name || title || item.id))
+  const heading = el("h2", "", step?.screen_name || title || item.id)
+  heading.id = "save-title"
+  aside.append(el("p", "meta", board.title), heading)
   if (step) aside.append(el("p", "", [step.caption, step.interaction].filter(Boolean).join(" · ")))
+  const camera = item.exif && cameraLine(item.exif)
+  if (camera) aside.append(el("p", "meta camera", camera))
   if (item.tags?.length) aside.append(el("p", "muted", item.tags.join(" · ")))
-  aside.append(paletteBar(paletteFor(item)))
-  if (item.styleguide) {
-    for (const [name, tokens] of Object.entries(item.styleguide)) {
-      if (!Array.isArray(tokens) || !tokens.length) continue
-      aside.append(el("p", "meta", name.replaceAll("_", " ")), el("p", "", tokens.join(", ")))
-    }
-  }
+  const {palette, filter} = inspectorColors(item)
+  if (guide) preview = specimenSheet(guide, palette)
+  else if (palette.childElementCount) aside.append(palette)
+  if (filter) aside.append(filter)
   if (http(item.source_url)) aside.append(link(http(item.source_url), "Original source ↗"))
   const origin = item.source
   if (origin?.handle && origin.board_slug && http(origin.node_url)) aside.append(link(new URL(boardLink({slug:origin.board_slug}), origin.node_url), "From @" + origin.handle))
@@ -112,22 +283,46 @@ function inspect(board, item, step) {
     aside.append(action("Compare", () => compare(board, item, step), "", "compare"))
   }
   if (note) aside.append(action("Copy quote", () => copy(item.note || item.title, "Quote copied"), "", "copy-quote"))
+  $("save-nav").hidden = sequence.length < 2 || index < 0
+  $("save-position").textContent = index + 1 + " / " + sequence.length
   $("detail").classList.remove("compare")
-  $("detail").replaceChildren(media(item, true), aside)
-  if (!$("inspector").open) $("inspector").showModal()
-  $("inspector").scrollTop = 0
+  $("detail").replaceChildren(preview, aside)
+  if (opening) inspector.showModal()
+  else if (!inspector.contains(document.activeElement)) $("close").focus({preventScroll:true})
+  inspector.scrollTop = 0
 }
-$("close").onclick = () => $("inspector").close()
-$("inspector").onclose = () => {
-  if (!$("inspector").open) $("detail").replaceChildren()
+function advance(offset) {
+  if (!inspected || $("save-nav").hidden) return
+  const index = sequence.indexOf(inspected.item)
+  inspect(inspected.board, sequence[(index + offset + sequence.length) % sequence.length])
 }
-$("inspector").onclick = event => {
-  if (event.target === $("inspector")) $("inspector").close()
+$("previous-save").onclick = () => advance(-1)
+$("next-save").onclick = () => advance(1)
+inspector.onkeydown = event => {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing || !inspected || event.target.closest("video")) return
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
+  event.preventDefault()
+  advance(event.key === "ArrowLeft" ? -1 : 1)
+}
+$("close").onclick = () => inspector.close()
+inspector.onclose = () => {
+  if (inspector.open) return
+  $("detail").replaceChildren()
+  if (opener?.isConnected) opener.focus({preventScroll:true})
+  opener = inspected = sequence = null
+}
+inspector.onclick = event => {
+  if (event.target === inspector) inspector.close()
 }
 function tile(board, item, step, index) {
-  const button = action("", () => inspect(board, item, step), "tile", step ? "step-" + index + "-" + item.id : "save-" + item.id)
+  const button = action("", event => inspect(board, item, step, event.currentTarget), "tile", step ? "step-" + index + "-" + item.id : "save-" + item.id)
   const label = item.kind === "note" ? [item.note || item.title, item.author].filter(Boolean).join(" · ") : item.title
   button.setAttribute("aria-label", step?.screen_name || label || item.id)
+  if (!step && item.kind === "styleguide") {
+    const card = el("div", "tile")
+    card.append(guideCard(item, button))
+    return card
+  }
   button.append(media(item))
   if (!step && item.kind === "note") return button
   const caption = el("span", "caption")
@@ -259,6 +454,7 @@ function overview(board) {
 }
 function render() {
   const allColors = selection(boards.flatMap(boardColors))
+  if (activeColor && !allColors.includes(activeColor)) allColors.unshift(activeColor)
   const selected = boards[0]
   const label = slug ? "save" : "board"
   const displayed = slug ? selected.items.filter(included) : boards.flatMap(overview)
@@ -388,7 +584,7 @@ function showExport() {
   }
 }
 function embedHTML(board) {
-  const url = new URL(boardLink(board), location.origin)
+  const url = new URL(board ? boardLink(board) : "/", location.origin)
   if (embedFlow.value) url.searchParams.set("flow", embedFlow.value)
   url.searchParams.set("embed", "1")
   return `<iframe src="${url.href.replaceAll("&", "&amp;")}" width="100%" height="640" style="border:1px solid #d9d6cf;border-radius:10px" loading="lazy"></iframe>`
@@ -396,12 +592,16 @@ function embedHTML(board) {
 function feedExports(board) {
   const origin = location.origin
   const word = value => /^[\w.:/-]+$/.test(value) ? value : "'" + value.replaceAll("'", "'\"'\"'") + "'"
-  const reference = origin + boardLink(board).slice(0, -1)
+  const reference = board ? origin + boardLink(board).slice(0, -1) : origin
   const fields = [
+    ["link", board ? "Board URL" : "Profile URL", reference],
     ["feed-url", "Atom feed URL", new URL("/feed.xml", origin).href],
-    ["follow-command", "Follow command", "pour follow " + word(origin)],
-    ["repour-command", "Repour command", "pour repour " + word(reference) + " --into inbox"]
+    ["follow-command", "Follow command", "pour follow " + word(origin)]
   ]
+  if (board) fields.push(
+    ["repour-command", "Repour command", "pour repour " + word(reference) + " --into inbox"],
+    ["sheet-command", "Contact sheet", "pour sheet " + word(board.slug) + " --out poster.png"]
+  )
   $("export-feed").replaceChildren(...fields.map(([key, name, value]) => {
     const label = el("label", "meta", name)
     const field = el("input")
@@ -416,24 +616,40 @@ function feedExports(board) {
     return row
   }))
 }
+const exportCard = $("export-card")
+exportCard.onload = () => exportCard.hidden = false
+exportCard.onerror = () => exportCard.hidden = true
+const exportBoard = $("export-board")
+exportBoard.onchange = () => openExporter(boards.find(board => board.slug === exportBoard.value))
 async function openExporter(board) {
-  const tokens = exportTokens(board)
-  const outputs = {
+  const tokens = board && exportTokens(board)
+  const outputs = board ? {
     board,
     design:designBrief(board, tokens),
     css:cssTokens(tokens, false),
     tailwind:cssTokens(tokens, true),
     dtcg:dtcgTokens(tokens)
-  }
+  } : {}
   exportsForBoard = outputs
-  exportFormat.value = "design"
-  embedFlow.replaceChildren(new Option("Board", ""))
-  for (const flow of board.flows || []) {
+  exportCard.hidden = true
+  exportCard.src = (board ? boardLink(board) : "/") + "og.png"
+  $("export-scope").hidden = !!slug || !boards.length
+  if (!slug && !exportBoard.length) {
+    exportBoard.add(new Option("Profile", ""))
+    for (const entry of boards) exportBoard.add(new Option(entry.title || entry.slug, entry.slug))
+  }
+  exportBoard.value = board?.slug || ""
+  for (const option of exportFormat.options) option.hidden = !board && !["feed", "embed"].includes(option.value)
+  exportFormat.value = board ? "design" : "feed"
+  embedFlow.replaceChildren(new Option(board ? "Board" : "Profile", ""))
+  for (const flow of board?.flows || []) {
     if (flow.steps.length) embedFlow.add(new Option("Flow · " + (flow.title || flow.slug), flow.slug))
   }
   feedExports(board)
   showExport()
   if (!exporter.open) exporter.showModal()
+  exporter.scrollTop = 0
+  if (!board) return
   try {
     const response = await fetch(pathFor(board) + "/design.md", {signal:AbortSignal.timeout(5000)})
     if (!response.ok || response.headers.get("Content-Type")?.includes("text/html")) return
@@ -491,11 +707,12 @@ async function loadNode() {
   controls.append(action("Follow in Pour", () => handle ? command(handle) : copy("pour follow " + location.origin, "Pour command copied"), "primary", "follow"))
   if (slug) {
     setupSections(board)
-    const exportButton = action("Export", () => openExporter(board), "", "export")
-    exportButton.setAttribute("aria-haspopup", "dialog")
-    exportButton.setAttribute("aria-controls", "exporter")
-    controls.append(action("Repour", () => command(boardRef(board), "inbox"), "", "repour-board"), exportButton, action("Copy link", () => copy(location.href), "", "copy-board"))
+    controls.append(action("Repour", () => command(boardRef(board), "inbox"), "", "repour-board"))
   }
+  const exportButton = action("Export", () => openExporter(slug ? board : undefined), "", "export")
+  exportButton.setAttribute("aria-haspopup", "dialog")
+  exportButton.setAttribute("aria-controls", "exporter")
+  controls.append(exportButton, action("Copy link", () => copy(location.href), "", slug ? "copy-board" : "copy-profile"))
   $("intro").append(text, controls)
   render()
 }
@@ -504,8 +721,9 @@ loadNode().catch(error => $("state").textContent = error.message)
 if (!embedded) quickJump(add => {
   const follow = document.querySelector('[data-key="follow"]')
   if (follow) add("Action", "Follow " + (handle || location.host), "follow", () => follow.click())
+  if (!slug) add("Action", "Export profile", "export-profile", () => openExporter(), "Share feed embed HTML")
   for (const board of boards) {
-    add("Action", "Export" + (slug ? "" : " · " + board.title), "export-" + board.slug, () => openExporter(board), "Copy DESIGN.md tokens feed embed HTML")
+    add("Action", "Export" + (slug ? "" : " · " + board.title), "export-" + board.slug, () => openExporter(board), "Copy DESIGN.md tokens feed embed HTML share sheet poster")
   }
   for (const name of nodeBoards) {
     const board = boards.find(board => board.slug === name)

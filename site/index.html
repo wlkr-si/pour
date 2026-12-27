@@ -30,10 +30,17 @@
         <p class="pitch">A local-first library for images, boards and UI flows.</p>
         <form id="claim" action="/claim" method="get">
           <h1>Claim
-            <span class="address"><label for="handle">pour.sh/@</label><input id="handle" name="name" type="text" placeholder="yourname" aria-label="Your handle" aria-describedby="availability" maxlength="24" minlength="3" required autocomplete="off" autocapitalize="none" spellcheck="false" pattern="(?!-)[a-z0-9_\-]{2,23}[a-z0-9_]" title="Use 3–24 lowercase letters, digits, underscores or internal hyphens."></span>
+            <span class="address"><label for="handle">pour.sh/@</label><input id="handle" name="handle" type="text" placeholder="yourname" aria-label="Your handle" aria-describedby="availability" maxlength="24" minlength="3" required autocomplete="off" autocapitalize="none" spellcheck="false" pattern="(?=.{3,24}$)[a-z0-9]+(?:-[a-z0-9]+)*" title="Use 3–24 lowercase letters or digits with single hyphens between words."></span>
             <span id="ending">before it’s gone</span>
           </h1>
-          <p id="availability" role="status">Free, and your pictures stay with you.</p>
+          <div class="handle-card">
+            <div id="handle-preview" hidden>
+              <span class="mark" aria-hidden="true"></span>
+              <span class="preview-address">pour.sh/@<span id="preview-name"></span></span>
+              <span id="preview-palette" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+            </div>
+            <p id="availability" role="status">Free, and your pictures stay with you.</p>
+          </div>
           <button class="primary" id="submit">Claim it</button>
         </form>
         <button class="install" id="copy-install" data-copy aria-label="Copy installation command"><code>curl -fsSL https://pour.sh/install | sh</code><span>Copy</span></button>

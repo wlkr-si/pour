@@ -128,7 +128,27 @@ h2 { text-wrap: balance; font-size: 28px; line-height: 32px; font-weight: 500; l
 .address:has([aria-invalid=true]) { border-color: var(--danger) }
 .address label, input::placeholder { color: var(--text-secondary); opacity: 1 }
 .address input { min-width: 0; flex: 1; letter-spacing: inherit; outline: none }
-#availability { margin: 16px 0 24px; min-height: 20px; color: var(--text-secondary) }
+.handle-card {
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  min-height: 92px;
+  margin: 20px 0;
+  padding: 12px 16px;
+  border: 1px solid var(--line-hairline);
+  background: var(--surface-raised);
+}
+.handle-card:has([hidden]) { padding-inline: 0; border-color: transparent; background: none }
+#handle-preview { display: grid; align-items: baseline; gap: 8px; grid-template-columns: auto minmax(0, 1fr) auto }
+#handle-preview .mark { width: 13px; height: 18px }
+body:has(#handle-preview:not([hidden])) header .mark { visibility: hidden }
+.preview-address { font: 500 20px/1.2 Geist, sans-serif; color: var(--text-secondary); letter-spacing: -.04em; overflow-wrap: anywhere }
+#preview-name { color: var(--text-primary) }
+#preview-palette { display: flex; align-self: center; gap: 4px }
+#preview-palette i { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--over-picture-edge) }
+#availability { min-height: 20px; color: var(--text-secondary) }
+#handle-preview:not([hidden]) + #availability { font-size: 12px; padding-left: 4px }
+#handle-preview:not([hidden]) + #availability::before { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 11px 2px 0; background: currentColor; border-radius: 50% }
 #availability.error { color: var(--danger) }
 #availability.success { color: var(--success) }
 .primary { background: var(--action-rest); color: var(--action-text); height: 44px; padding-inline: 20px }

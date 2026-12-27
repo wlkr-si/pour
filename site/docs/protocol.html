@@ -37,7 +37,7 @@
         <dt><code>/boards/&lt;slug&gt;/board.json</code></dt>
         <dd>Each board lists images, notes, flows, tags, palette swatches, file hashes and attribution. A board can also include a cover item and a <code>design.md</code> file beside its manifest.</dd>
         <dt><code>/blobs/&lt;sha256&gt;</code></dt>
-        <dd>The original file. Its address is the SHA-256 digest of its bytes. Previews live at <code>/thumbs/&lt;sha256&gt;</code>.</dd>
+        <dd>The published file. Its address is the SHA-256 digest of its bytes. Previews live at <code>/thumbs/&lt;sha256&gt;</code>.</dd>
         <dt><code>/b/&lt;slug&gt;/</code></dt>
         <dd>The board in a browser. The domain root lists published boards.</dd>
         <dt><code>/og.png</code> and <code>/b/&lt;slug&gt;/og.png</code></dt>
@@ -45,6 +45,15 @@
         <dt><code>/feed.xml</code></dt>
         <dd>An Atom feed of public boards and up to 50 of their latest saves. Subscribe to the node’s feed URL from any Atom reader.</dd>
       </dl>
+      <h2 id="exif">Camera details and location privacy</h2>
+      <p>Pour v0.5 reads JPEG and PNG EXIF locally in Blood. The optional <code>exif</code> object on a save can include <code>make</code>, <code>model</code>, <code>lens</code>, <code>focal_mm</code>, <code>aperture</code>, <code>iso</code> and <code>taken_at</code>. Clients should skip missing fields. The reader ignores GPS coordinates.</p>
+      <p><strong>Original files can still contain GPS data.</strong> The live node serves originals, as does a default static export. To remove camera details from exported manifests and strip EXIF and GPS metadata from JPEG copies, use a new directory.</p>
+      <pre id="export-private"><code>pour export --static public-site --strip-exif</code></pre>
+      <p>Pour keeps local originals intact and updates hashes and references for changed JPEGs without re-encoding pixels. Other files, including PNGs, keep their embedded metadata. Check them separately before publishing. The flag applies only to the static export.</p>
+      <h2 id="sharing">Preview a link or share a poster</h2>
+      <p>Choose <strong>Export</strong> on the node or board to see its social card when one is available. Choose <strong>Links and commands</strong> to copy a URL or subscribe to the feed. On a board, copy the contact sheet command and run it in a library with that board.</p>
+      <pre id="share-poster"><code>pour sheet studio --out poster.png</code></pre>
+      <p>The <a href="/docs/#sheet">poster</a> is a separate PNG. It leaves the public preview and board unchanged.</p>
       <h2 id="embed">Embed a board or flow</h2>
       <p>Open the board on its public host. Choose <strong>Export</strong> → <strong>Embed HTML</strong>. If the board has flows, choose the whole board or a single flow under <strong>View</strong>. Copy the iframe into your page.</p>
       <pre id="embed-board"><code>&lt;iframe src="https://art.example/b/studio/?embed=1" width="100%" height="640" style="border:1px solid #d9d6cf;border-radius:10px" loading="lazy"&gt;&lt;/iframe&gt;</code></pre>
