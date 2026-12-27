@@ -82,6 +82,8 @@ pub struct StyleGuide {
     pub type_scale: Vec<str> = []
     pub radii: Vec<str> = []
     pub spacing: Vec<str> = []
+    @std.Json(omit_empty: true)
+    pub shadows: Vec<str> = []
 }
 
 @derive(std.Json)

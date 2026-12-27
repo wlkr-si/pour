@@ -132,3 +132,9 @@ pour stop
 ```
 
 Use `pour daemon` to run in the foreground. `window show` starts the daemon if needed and opens Rune inactive. Offscreen shots have their own inspector socket and stop any daemon they started. Use `--replace` to overwrite an existing PNG. The four pages are wall, pinboard, flows and discover. Use `pour pin studio "$ID" --x 120 --y 90` to place a card. Window requests use the Rune inspector at `run/window.sock`. Local library requests use one newline-delimited JSON object per connection to `run/pour.sock`, for example `{"args":["board","list"]}`.
+
+## Web clipper
+
+Start `pour serve` on loopback and load the unpacked `clipper` directory in a Chromium browser. Enter the contents of `$POUR_HOME/clipper.token` in its popup, choose the same port and pick a board. Keep this token private. The clipper can save an image from the context menu, capture the visible tab, record an ordered flow or collect computed styles. Each step saves an image immediately. Finishing the recording adds the flow.
+
+The loopback server accepts an authenticated `GET /api/boards` and JSON posts to `/api/clip`, `/api/styleguide` and `/api/flow`. It also accepts `/api/clip/image`, `/api/clip/styleguide` and `/api/clip/flow-step`. Use a bearer token and an extension or loopback origin. These endpoints are disabled with `--public`. Keep them out of any reverse proxy.

@@ -1,0 +1,125 @@
+namespace pour.engine
+
+@derive(std.Json)
+priv struct Clip {
+    board: str
+    title: str = "Untitled"
+    source_url: str = ""
+    url: str = ""
+    data_url: str = ""
+    tags: Vec<str> = []
+    styleguide: Option<pour.StyleGuide> = .None
+    slug: str = ""
+    app_name: str = ""
+    steps: Vec<pour.FlowStep> = []
+    item_id: str = ""
+    screen_name: str = ""
+    caption: str = ""
+    interaction: str = ""
+    dry_run: bool = false
+}
+
+@derive(std.Json)
+priv struct Destination { slug: str, title: str }
+
+priv fn token(root: str) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let path = "$root/clipper.token"
+    if !std.sys.Fs.exists(path)? { create_secret(path,random_id()?)? }
+    let st = std.sys.Fs.lstat(path)?
+    if !(st.kind is .File) || (st.mode & 63) != 0 { fail refused("clipper.token must be a private file with mode 0600") }
+    let value = read(path)?.trim()
+    if value.len() != 64 || !std.enc.is_lower_hex(value) { fail refused("Invalid clipper.token") }
+    value
+}
+
+priv fn allowed(origin: str) -> bool {
+    if origin.is_empty() { return true }
+    if origin.starts_with("chrome-extension://") {
+        if origin.len() != 51 { return false }
+        for i in 19..51u64 {
+            let c = origin.byte(i)
+            if c < 'a' || c > 'p' { return false }
+        }
+        return true
+    }
+    if !origin.starts_with("http://") && !origin.starts_with("https://") { return false }
+    if (try base_url(origin)).is_err() { return false }
+    loopback(origin)
+}
+
+priv fn clip_flow(root: str, mut b: pour.Board, c: Clip) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let slug = valid(c.slug)?
+    let f = pour.Flow { id:"${b.slug}-$slug",slug:slug.clone(),title:c.title.clone(),app_name:c.app_name.clone(),tags:c.tags.clone(),steps:c.steps.clone() }
+    let pos = b.flows.len()
+    for i in 0..b.flows.len() { if b.flows[i].slug == slug { pos = i } }
+    if !c.item_id.is_empty() {
+        if pos < b.flows.len() { f = b.flows[pos].clone() }
+        let step = pour.FlowStep { item_id:c.item_id.clone(),screen_name:c.screen_name.clone(),caption:c.caption.clone(),interaction:c.interaction.clone() }
+        if f.steps.is_empty() || std.json.encode(f.steps[f.steps.len()-1]) != std.json.encode(step) { f.steps.push(step) }
+    }
+    if f.steps.is_empty() { fail usage("Capture at least one screen") }
+    for s in f.steps {
+        if !b.items.any({ it => it.id == s.item_id && it.kind == "save" }) { fail missing("Screen is not on this board") }
+    }
+    if pos == b.flows.len() { b.flows.push(f.clone()) }
+    else if std.json.encode(b.flows[pos]) == std.json.encode(f) { return reply(false,c.dry_run,"flow",std.json.encode(f)) }
+    else if c.item_id.is_empty() { fail refused("This flow slug is in use") }
+    else { b.flows[pos] = f.clone() }
+    if !c.dry_run { persist(root,b)? }
+    reply(true,c.dry_run,"flow",std.json.encode(f))
+}
+
+priv fn clip(root: str, path: str, c: Clip, data: [u8]) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let b = board(root,c.board)?
+    if path == "/api/flow" || path == "/api/clip/flow-step" { return clip_flow(root,mut b,c)? }
+    let a = Args { dry:c.dry_run }
+    a.opts.insert("--title",c.title.clone())
+    a.opts.insert("--tags",std.text.join(c.tags,","))
+    a.opts.insert("--source-url",if c.source_url.is_empty() { c.url.clone() } else { c.source_url.clone() })
+    if path == "/api/styleguide" || path == "/api/clip/styleguide" {
+        let .Some(style) = c.styleguide else { fail usage("Expected a styleguide") }
+        a.opts.insert("--kind","styleguide")
+        return ingest(root,mut b,a,std.json.encode(style),.None)?
+    }
+    ingest(root,mut b,a,data,.None)?
+}
+
+priv fn prepare_clip(path: str, c: Clip) -> Vec<u8> needs { World } fails { Problem, std.sys.IoError } {
+    let _ = valid(c.board)?
+    if path == "/api/flow" || path == "/api/clip/flow-step" || path == "/api/styleguide" || path == "/api/clip/styleguide" { return [] }
+    if path != "/api/clip" && path != "/api/clip/image" { fail missing("Unknown clipper route") }
+    let bytes: Vec<u8> = []
+    if c.data_url.is_empty() { bytes = fetch(c.url,24_000_000)? }
+    else {
+        let parts = c.data_url.split(",")
+        if parts.len() != 2 || !parts[0].starts_with("data:image/") || !parts[0].ends_with(";base64") { fail usage("Expected base64 image data") }
+        bytes = std.enc.base64_decode_vec(parts[1],.Standard) ?? { fail usage("Invalid base64") }
+    }
+    if image.probe(bytes,image.Caps { max_pixels: 40_000_000 }).is_none() {
+        let text = std.text.from_utf8(bytes) ?? ""
+        if !text.trim().starts_with("<svg") && !(text.trim().starts_with("<?xml") && text.contains("<svg")) { fail refused("Only images can be clipped") }
+    }
+    bytes
+}
+
+priv fn clipper_request(root: str, path: str, req: http.Request) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
+    let origin = req.header("Origin") ?? ""
+    let host = req.header("Host") ?? ""
+    if !allowed(origin) || !loopback("http://$host") { fail refused("Only loopback and Chromium extension requests are accepted") }
+    if req.method() is .Options {
+        return http.Response.no_content().with_header("Access-Control-Allow-Methods","GET, POST, OPTIONS").with_header("Access-Control-Allow-Headers","Authorization, Content-Type")
+    }
+    if (req.bearer() ?? "") != token(root)? { fail Problem { code:"unauthorized",message:"Check clipper.token" } }
+    if path == "/api/boards" && req.method() is .Get {
+        let list = [Destination { slug:b.slug.clone(),title:b.title.clone() } for b in boards(root)?]
+        return http.Response.text(200,reply(false,false,"boards",std.json.encode(list))).with_content_type("application/json")
+    }
+    if !(req.method() is .Post) { fail missing("Unknown route") }
+    let c = req.json<Clip>() ?? { fail usage("Expected clipper JSON with a board") }
+    let data = prepare_clip(path,c)?
+    let result = std.sys.Fs.with_lock("$root/.lock",.ExclusiveNonBlocking,|| -> str {
+        if !c.dry_run && std.sys.Fs.exists("$root/.dirty")? { rebuild(root)? }
+        clip(root,path,c,data)?
+    })?
+    http.Response.text(200,result).with_content_type("application/json")
+}

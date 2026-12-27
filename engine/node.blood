@@ -124,8 +124,8 @@ priv fn serve_node(root: str, path: str) -> http.Response needs { World } fails 
 priv fn handle_request(root: str, req: http.Request, public: bool, registry: bool) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
     let path = std.text.from_utf8_slice(req.path()) ?? { fail usage("Invalid path") }
     if registry { return registry_request(root,path,req)? }
+    if !public && path.starts_with("/api/") { return clipper_request(root,path,req)? }
     if !(req.method() is .Get) { fail missing("Unknown endpoint") }
-    let _ = public
     serve_node(root,path)?
 }
 
@@ -134,11 +134,15 @@ priv layer Site(move root: str, public: bool, registry: bool): http.App needs { 
         router.add(.Get,"/",0)?
         router.add(.Get,"/*path",1)?
         router.add(.Post,"/*path",2)?
+        router.add(.Options,"/*path",3)?
     }
     fn handle(mut req: http.Request) -> http.Response {
         let response = try { handle_request(root,req,public,registry)? } catch {
             Problem { code, message, .. } => http.Response.json(match code { "not-found" => 404, "usage" => 400, "refused" => 403, "unauthorized" => 401, "taken" => 409, _ => 500 },Problem { code, message }),
             std.sys.IoError { .. } => http.Response.error_json(500,"failed","Cannot read resource"),
+        }
+        if !public && !registry && req.header("Origin") is .Some(origin) && allowed(origin) {
+            return response.with_header("Access-Control-Allow-Origin",origin).with_header("Vary","Origin").with_header("Cache-Control","no-store").with_header("X-Content-Type-Options","nosniff")
         }
         response.with_header("X-Content-Type-Options","nosniff")
     }
@@ -159,6 +163,7 @@ pub fn serve(root: str, a: Args) -> str needs { World } fails { Problem, std.sys
     } else { let _ = config(root)? }
     let info = reply(true,a.dry,"port","$port")
     if a.dry { return info }
+    if !public && !registry { let _ = token(root)? }
     let listener = http.listen_on(addr,port.to_u16()) ?? { fail refused("Cannot listen on requested port") }
     defer std.sys.Net.close_quiet(move listener)
     std.sys.Stdio.write_out("$info\n")?
