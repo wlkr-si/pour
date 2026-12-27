@@ -9,6 +9,8 @@ const env = process.env
 const data = env.POUR_DATA_DIR
 const app = env.POUR_APP_DIR
 const loopback = "127.0.0.1"
+const registryPort = Number(env.POUR_INTERNAL_PORT || 4191)
+if (!Number.isInteger(registryPort) || registryPort < 1024 || registryPort > 65533) throw Error("Invalid POUR_INTERNAL_PORT")
 const nodes = ["atelier", "mono"].map((handle, index) => {
   const key = "POUR_" + handle.toUpperCase()
   const url = new URL(env[key + "_ORIGIN"])
@@ -16,16 +18,16 @@ const nodes = ["atelier", "mono"].map((handle, index) => {
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash ||
       !["/", prefix].includes(url.pathname)) throw Error("Invalid " + key + "_ORIGIN")
   const host = env[key + "_HOST"] || (url.pathname === "/" ? url.hostname : "")
-  return { handle, home:join(data, "nodes", handle), port:4192 + index, url, prefix, host:host.toLowerCase() }
+  return { handle, home:join(data, "nodes", handle), port:registryPort + 1 + index, url, prefix, host:host.toLowerCase() }
 })
 
 const types = {
   ".html":"text/html; charset=utf-8", ".js":"text/javascript; charset=utf-8", ".css":"text/css; charset=utf-8",
-  ".svg":"image/svg+xml", ".jpg":"image/jpeg", ".webp":"image/webp", ".ttf":"font/ttf",
+  ".svg":"image/svg+xml", ".png":"image/png", ".jpg":"image/jpeg", ".webp":"image/webp", ".ttf":"font/ttf",
   ".sh":"text/plain; charset=utf-8", ".txt":"text/plain; charset=utf-8"
 }
 const web = /^\/(?:mark\.svg|styles\/pour\.css|pour\.js|(?:node|claim|discover)\.(?:html|js))$/
-const site = /^\/(?:index\.html|docs\/[\w-]+\.html|favicon\.svg|pour-mark-(?:dark|light)\.svg|bedroom\.jpg|(?:fonts|styles|scripts|portfolio)\/[\w-]+\.[\w]+)$/
+const site = /^\/(?:index\.html|docs\/[\w-]+\.html|favicon\.svg|og\.png|pour-mark-(?:dark|light)\.svg|bedroom\.jpg|(?:fonts|styles|scripts|portfolio)\/[\w-]+\.[\w]+)$/
 const registry = /^\/(?:claim\/?|discover|(?:@|u\/)[\w-]+\/?|api\/(?:config|discover|handles\/[\w-]+))$/
 const publicNode = /^\/(?:index\.html|\.well-known\/pour\.json|profile\.json|feed\.xml|oembed\.json|(?:og|taste)\.png|b\/[\w-]+(?:\/(?:index\.html|(?:og|taste|sheet)\.png)?)?|boards\/[\w-]+\/(?:board\.json|design\.md)|(?:blobs|thumbs)\/[a-f0-9]{64})?$/
 
@@ -34,24 +36,14 @@ function send(res, status, body = "", type = "text/plain; charset=utf-8") {
   res.end(body)
 }
 
-async function asset(res, file, prefix = "") {
-  let body = await readFile(join(app, file))
-  if (file === "web/claim.js" && nodes.some(node => node.url.pathname !== "/")) {
-    body = body.toString().replaceAll("node.origin", 'node.href.replace(/\\/$/, "")')
-  }
-  if (file === "web/node.js" && prefix) {
-    body = body.toString()
-      .replace("location.pathname.match", "location.pathname.slice(" + prefix.length + ").match")
-      .replace(/"\/(?=(?:b\/|boards\/|thumbs\/|blobs\/|\.well-known\/|profile\.json|taste\.png|feed\.xml|oembed\.json))/g, '"' + prefix + "/")
-      .replaceAll('boardLink(board) : "/"', 'boardLink(board) : "' + prefix + '/"')
-      .replace('slice(0, -1) : origin', 'slice(0, -1) : origin + "' + prefix + '"')
-  }
+async function asset(res, file) {
+  const body = await readFile(join(app, file))
   send(res, 200, body, types[extname(file)])
 }
 
 function proxy(req, res, port, path, transform) {
   const headers = {}
-  if (port === 4191) {
+  if (port === registryPort) {
     const forwarded = req.headers["x-forwarded-for"]?.split(",").at(-1).trim()
     headers["x-forwarded-for"] = env.POUR_TRUST_PROXY === "1" && isIP(forwarded) ? forwarded : req.socket.remoteAddress
     for (const key of ["authorization", "content-type", "content-length"]) {
@@ -62,6 +54,10 @@ function proxy(req, res, port, path, transform) {
     host:loopback, port, path, method:req.method === "HEAD" ? "GET" : req.method, headers, timeout:30000
   }, response => {
     const { statusCode, headers } = response
+    if (port === registryPort && req.method === "GET" && statusCode === 200 &&
+        /^\/api\/handles\/[a-z0-9_-]{3,24}$/.test(path)) {
+      res.setHeader("Access-Control-Allow-Origin", "*")
+    }
     for (const key of ["content-type", "cache-control", "content-security-policy", "access-control-allow-origin", "retry-after"]) {
       if (headers[key]) res.setHeader(key, headers[key])
     }
@@ -89,7 +85,7 @@ function proxy(req, res, port, path, transform) {
 }
 
 function serveNode(req, res, node, path, query, prefix) {
-  if (web.test(path)) return asset(res, "web" + path, prefix)
+  if (web.test(path)) return asset(res, "web" + path)
   if (!publicNode.test(path)) return send(res, 404)
   const { port, url } = node
   if (!prefix) return proxy(req, res, port, path + query)
@@ -120,10 +116,17 @@ async function route(req, res) {
   }
   if (req.method === "POST" && /^\/api\/handles\/(claim|verify|refresh)$/.test(path)) {
     if (!env.CLERK_PUBLISHABLE_KEY) return send(res, 503, '{"code":"unavailable","message":"Sign-in is not configured."}', "application/json")
-    return proxy(req, res, 4191, path + query)
+    return proxy(req, res, registryPort, path + query)
   }
   if (!read) return send(res, 404)
   if (path === "/healthz") return send(res, 200, '{"ok":true}', "application/json")
+  if (path === "/download/mac") {
+    res.writeHead(302, {
+      Location:"https://github.com/wlkr-si/pour/releases/latest/download/Pour-macOS-arm64.zip",
+      "Cache-Control":"no-store"
+    })
+    return res.end()
+  }
   if (path === "/install") return asset(res, "deploy/install.sh")
   if (path === "/") return asset(res, "site/index.html")
   if (path === "/docs" || path === "/docs/") return asset(res, "site/docs/index.html")
@@ -131,7 +134,7 @@ async function route(req, res) {
   if (site.test(path)) return asset(res, "site" + path)
   if (registry.test(path)) {
     const demo = nodes.find(node => node.url.pathname !== "/" && ["/@" + node.handle, "/u/" + node.handle].includes(path.replace(/\/$/, "")))
-    return proxy(req, res, 4191, path + query, demo && (body => body.replace('content="/og.png"', 'content="' + demo.prefix + '/og.png"')))
+    return proxy(req, res, registryPort, path + query, demo && (body => body.replace('content="/og.png"', 'content="' + demo.url.href + '/og.png"')))
   }
   for (const node of nodes) {
     if (path !== node.prefix && !path.startsWith(node.prefix + "/")) continue
@@ -190,7 +193,7 @@ server.on("error", error => {
 })
 try {
   await Promise.all([
-    start(join(data, "registry"), 4191, ["registry", "serve"]),
+    start(join(data, "registry"), registryPort, ["registry", "serve"]),
     ...nodes.map(node => start(node.home, node.port, ["serve"]))
   ])
   if (!stopping) server.listen(Number(env.PORT || 8791), env.POUR_BIND || "0.0.0.0")

@@ -5,7 +5,8 @@ export LC_ALL=C
 usage() {
   printf '%s\n' 'Usage: tools/release-archive [--core] [--out DIR] [--version RELEASE_TAG]' \
     'Defaults: build/release and the CLI version. Set POUR_BIN to package an existing CLI.' \
-    'Includes the prebuilt desktop app when present. Set POUR_WINDOW_BIN to select its executable or use --core to omit it.'
+    'Includes the prebuilt desktop app when present. Set POUR_WINDOW_BIN to select its executable or use --core to omit it.' \
+    'Set POUR_SIGNED_APP to reuse an existing signed Pour.app and its helper without signing again.'
 }
 
 fail() {
@@ -40,6 +41,21 @@ esac
 
 command -v python3 >/dev/null || fail 'Install Python 3.'
 bin=${POUR_BIN:-}
+desktop=${POUR_SIGNED_APP:-}
+if [ -n "$desktop" ]; then
+  case "$host" in macos-*) ;; *) fail 'POUR_SIGNED_APP requires macOS.' ;; esac
+  if "$core" || [ -n "$bin" ] || [ -n "${POUR_WINDOW_BIN:-}" ]; then
+    fail 'Use POUR_SIGNED_APP without --core, POUR_BIN or POUR_WINDOW_BIN.'
+  fi
+  desktop=$(cd "$desktop" && pwd -P)
+  bin="$desktop/Contents/Helpers/pour"
+  [ "${desktop##*/}" = Pour.app ] && [ -x "$desktop/Contents/MacOS/Pour" ] && [ -x "$bin" ] || fail 'Expected a complete Pour.app.'
+  codesign --verify --strict --deep "$desktop"
+  bundle_version=$(plutil -extract CFBundleShortVersionString raw "$desktop/Contents/Info.plist")
+  helper_version=$("$bin" --version --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["version"])')
+  [ "$bundle_version" = "$helper_version" ] || fail 'The app and its helper have different versions.'
+  [ -z "$version" ] || [ "${version#v}" = "$bundle_version" ] || fail 'Release tag does not match the signed app.'
+fi
 case "$bin" in ''|/*) ;; *) bin="$PWD/$bin" ;; esac
 mkdir -p "$out"
 out=$(cd "$out" && pwd -P)
@@ -60,8 +76,7 @@ esac
 
 window=${POUR_WINDOW_BIN:-$root/app/target/release/Pour}
 case "$window" in /*) ;; *) window="$PWD/$window" ;; esac
-desktop=
-if ! "$core" && [ -x "$window" ]; then
+if [ -z "$desktop" ] && ! "$core" && [ -x "$window" ]; then
   mkdir "$stage/bundle"
   install -m 755 "$bin" "$stage/bundle/pour"
   desktop=$(POUR_BUILD_DIR="$stage/bundle" POUR_WINDOW_BIN="$window" "$root/tools/bundle")
@@ -112,6 +127,11 @@ with (stage / name).open("wb") as output:
                 if path in directories:
                     entry.type = tarfile.DIRTYPE
                     entry.mode = 0o755
+                    tar.addfile(entry)
+                elif path == "bin/pour" and desktop and Path(desktop).name == "Pour.app":
+                    entry.type = tarfile.SYMTYPE
+                    entry.mode = 0o777
+                    entry.linkname = "../Pour.app/Contents/Helpers/pour"
                     tar.addfile(entry)
                 elif files[path].is_symlink() and path.startswith("Pour.app/"):
                     entry.type = tarfile.SYMTYPE

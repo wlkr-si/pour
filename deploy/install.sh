@@ -109,6 +109,11 @@ main() {
       || fail "Missing built-in recipes in $asset."
   fi
 
+  if [ "$os" = Darwin ] && [ -d "$stage/payload/Pour.app" ]; then
+    [ -x "$stage/payload/Pour.app/Contents/Helpers/pour" ] && [ -x "$stage/payload/Pour.app/Contents/MacOS/Pour" ] \
+      || fail "Missing app executable or helper in $asset."
+    codesign --verify --strict --deep "$stage/payload/Pour.app" || fail "Invalid app signature in $asset."
+  fi
   release="releases/${stage##*.}"
   mv "$stage/payload" "$prefix/$release"
   ln -s "$release" "$stage/current"

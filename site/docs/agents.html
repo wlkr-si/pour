@@ -7,16 +7,16 @@
   <title>Coding agents — Pour</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles/site.css">
-  <script src="/scripts/site.js"></script>
+  <script src="/scripts/site.js" defer></script>
 </head>
 <body>
-  <a class="skip-link" href="#main">Skip to content</a>
+  <a class="skip-link" href="#main" data-key="skip">Skip to content</a>
   <header>
-    <a class="logo" href="/"><span class="mark"></span>Pour</a>
+    <a class="logo" href="/" data-key="home"><span class="mark"></span>Pour</a>
     <nav aria-label="Main">
-      <a href="/#discover">Discover</a>
-      <a href="/docs/" aria-current="true">Docs</a>
-      <a href="https://github.com/wlkr-si/pour">GitHub</a>
+      <a href="/discover" data-key="discover">Discover</a>
+      <a href="/discover?view=saved" data-key="saved">Saved</a>
+      <a href="/docs/" data-key="docs" aria-current="true">Docs</a>
     </nav>
   </header>
   <main id="main" tabindex="-1" class="guide">
@@ -28,7 +28,7 @@
     </nav>
     <article>
       <h1>Coding agents</h1>
-      <p>Give your agent a board to work from. Ask it to find a matching color, compare the steps in a flow or capture the current wall without opening a window.</p>
+      <p>Give your agent a board to work from. Ask it to find a matching color, compare the steps in a flow or capture the current wall without opening a window. <a href="#mcp">Connect your agent over MCP →</a></p>
       <h2>The CLI contract</h2>
       <p>For board work, <a href="/docs/">initialize a library</a> first. Run the agent with the same <code>POUR_HOME</code> as the desktop app. Use <code>--json</code> for machine-readable output and <code>--dry-run</code> to preview a change.</p>
       <pre id="inspect-library"><code>pour describe --json
@@ -46,7 +46,7 @@ pour save poster.png --board studio --dry-run --json</code></pre>
         <dt>5 · Service stopped</dt><dd>Start the required service before retrying.</dd>
       </dl>
       <h2 id="batch">Preview a batch of saves</h2>
-      <p>In v1.2, give <code>save_from_list</code> a <code>path</code> to a UTF-8 file and a destination <code>board</code>. Each line names one local file, up to 500 per batch. Relative paths resolve from the agent’s working directory.</p>
+      <p>Give <code>save_from_list</code> a <code>path</code> to a UTF-8 file and a destination <code>board</code>. Each line names one local file, up to 500 per batch. Relative paths resolve from the agent’s working directory.</p>
       <pre id="preview-list"><code>pour save --from-list paths.txt --board studio --tags print --section References --dry-run --json</code></pre>
       <p>Check <code>saved</code>, <code>unchanged</code> and <code>failed</code> even on exit 0. Each entry in <code>errors</code> identifies the path and error code. Correct the list before running without <code>--dry-run</code>.</p>
       <h3 id="edit-board">Edit board details</h3>
@@ -57,7 +57,7 @@ pour save poster.png --board studio --dry-run --json</code></pre>
       <pre id="preview-vault"><code>pour export --markdown ./vault --board studio --dry-run --json</code></pre>
       <p>Use a new or empty directory. All three MCP tools accept <code>dry_run</code> for previews.</p>
       <h2 id="history">Read recent activity</h2>
-      <p>In v0.8, <code>pour history</code> and the MCP tool <code>library_history</code> return local changes newest first. Filter by <code>board</code> or <code>action</code>. The default <code>limit</code> is 50 events, with a maximum of 500.</p>
+      <p><code>pour history</code> and the MCP tool <code>library_history</code> return local changes newest first. Filter by <code>board</code> or <code>action</code>. The default <code>limit</code> is 50 events, with a maximum of 500.</p>
       <pre id="recent-saves"><code>pour history --board studio --action save --limit 10 --json</code></pre>
       <h3 id="trash">Inspect trash before a restore</h3>
       <p>Call <code>list_trash</code> or run <code>pour trash list [--board SLUG]</code>. The optional <code>board</code> filters both <code>boards</code> and <code>items</code>. Each list starts with the most recent deletion.</p>
@@ -72,7 +72,7 @@ pour search Inter --kind styleguide --json</code></pre>
       <p>Use <code>promote_search_smart_board</code> with a new <code>board</code> slug and at least one of <code>query</code>, <code>color</code>, <code>mood</code>, <code>tag</code>, <code>kind</code>, <code>section</code>, <code>orientation</code>, <code>camera</code> or <code>min_width</code>. Pass <code>title</code> to name the private board and <code>dry_run</code> to preview <code>matches</code> and <code>board.smart</code>.</p>
       <pre id="preview-smart"><code>pour search "concrete poster" --tag print --save-smart prints --title "Print studies" --dry-run --json</code></pre>
       <h3 id="annotate">Record a design decision</h3>
-      <p>In v1.1, use the item ID from search with <code>annotate_save</code>. Pass <code>board</code>, <code>item_id</code> and <code>text</code> (1–2048 bytes). The caption is searchable and becomes public with its board.</p>
+      <p>Use the item ID from search with <code>annotate_save</code>. Pass <code>board</code>, <code>item_id</code> and <code>text</code> (1–2048 bytes). The caption is searchable and becomes public with its board.</p>
       <pre id="annotate-save"><code>pour annotate studio "$ITEM_ID" "Align the labels with the image edge." --dry-run --json</code></pre>
       <p>Check <code>changed</code> and <code>item.caption</code>, then omit <code>--dry-run</code> to save. To remove the caption, replace the text with <code>--clear</code> or pass <code>clear: true</code> over MCP.</p>
       <h3>Send a contact sheet for review</h3>
@@ -88,7 +88,7 @@ pour sheet studio --out studio-dark.png --theme dark --cols 3 --palette --json</
       <pre id="inspect-font"><code>pour font Studio-Regular.otf --json
 pour font Studio-Regular.otf --out font.png --theme dark --dry-run --json</code></pre>
       <h3 id="storyboard">Check a flow in one image</h3>
-      <p>Read the step order with <code>get_flow</code>. In v0.6, use <code>export_flow_sheet</code> with the board, flow and output path to render a numbered storyboard. Compare its captions with the recorded steps.</p>
+      <p>Read the step order with <code>get_flow</code>. Use <code>export_flow_sheet</code> with the board, flow and output path to render a numbered storyboard. Compare its captions with the recorded steps.</p>
       <pre id="flow-poster"><code>pour flow sheet studio first-visit --out flow.png --theme dark --json</code></pre>
       <h2 id="snapshots">Review a board edit</h2>
       <p>Give the current version a name before changing a regular board. Keep the snapshot name with the edit so you can compare the result later.</p>
@@ -141,8 +141,8 @@ pour follow @gallery --mirror --json
 pour following --status --json</code></pre>
       <p>Use <code>sync_peers</code> for a regular refresh. Setting <code>mirror</code> on that call is equivalent to <a href="/docs/protocol.html#mirror"><code>pour sync --mirror</code></a> and downloads originals from every followed node.</p>
       <h3 id="starter-pack">Review a starter pack</h3>
-      <p>In v1.3, <code>create_starter_pack</code> takes <code>title</code>, <code>out</code> and an optional <code>description</code>. By default it includes everyone you follow. If you follow more than 50 creators, pass comma-separated <code>handles</code> to choose <a href="/docs/protocol.html#starter-pack">up to 50</a>. Review the list before sharing.</p>
-      <pre id="preview-starter-pack"><code>pour starter-pack create --title "Print studies" --handles @atelier,@folio --out starter-pack.json --dry-run --json</code></pre>
+      <p><code>create_starter_pack</code> takes <code>title</code>, <code>out</code> and an optional <code>description</code>. By default it includes everyone you follow. If you follow more than 50 creators, pass comma-separated <code>handles</code> to choose <a href="/docs/protocol.html#starter-pack">up to 50</a>. Review the list before sharing.</p>
+      <pre id="preview-starter-pack"><code>pour starter-pack create --title "Print studies" --handles @atelier,@mono --out starter-pack.json --dry-run --json</code></pre>
       <p>Inspect the file’s node URLs before calling <code>follow_starter_pack</code> with its local <code>path</code>. Even <code>dry_run</code> contacts the nodes. Check <code>followed</code>, <code>already_following</code>, <code>failed</code> and <code>errors</code> for partial success. Set <code>mirror</code> to keep verified originals.</p>
       <pre id="preview-follow"><code>pour starter-pack follow starter-pack.json --dry-run --json</code></pre>
       <h2 id="palette">Inspect a palette</h2>
@@ -158,7 +158,7 @@ pour palette --all --cvd --out library-cvd.png --theme dark --dry-run --json</co
       <h3 id="color">Inspect one color without a library</h3>
       <p>Pass <code>color</code> to <code>inspect_color</code> or run <code>pour color &lt;color&gt;</code>. Use <code>#rgb</code>, <code>#rrggbb</code>, <code>rgb(...)</code> or <code>hsl(...)</code> without alpha. Quote the value in a shell.</p>
       <pre id="inspect-color"><code>pour color "#e93716" --json</code></pre>
-      <p>Read <code>rgb</code>, <code>hsl</code>, <code>oklab</code>, <code>oklch</code> and <code>mood</code>. The <code>grade_paper</code> and <code>grade_obsidian</code> fields use the palette card’s backgrounds. The <a href="/#discover">homepage inspector</a> labels <code>Fail</code> as <strong>Low</strong>. Check <code>ink</code> and <code>contrast_ink</code> for a readable text color.</p>
+      <p>Read <code>rgb</code>, <code>hsl</code>, <code>oklab</code>, <code>oklch</code> and <code>mood</code>. The <code>grade_paper</code> and <code>grade_obsidian</code> fields use the palette card’s backgrounds. Check <code>ink</code> and <code>contrast_ink</code> for a readable text color.</p>
       <p><code>cvd</code> gives simulated hex codes for protanopia, deuteranopia and tritanopia. <code>harmonies</code> contains complementary, analogous, triadic and split-complementary colors plus a lightness ramp.</p>
       <h3 id="color-vision">Find color vision collisions</h3>
       <p>Give <code>simulate_palette_cvd</code> a regular or smart board slug as <code>board</code>. The CLI equivalent is <code>pour palette &lt;board&gt; --cvd [--out FILE.png]</code>. The default <code>count</code> of 5 matches the <a href="/docs/#color-vision">Color vision tab</a>. Choose 5 to 8 for a custom report.</p>
@@ -183,7 +183,7 @@ pour contrast studio --out contrast.png --theme dark --json</code></pre>
       <pre id="palette-diff-poster"><code>pour palette-diff studio print --out diff.png --theme dark --dry-run --json</code></pre>
       <p>Read <code>pairs</code> and <code>reverse_pairs</code> for nearest matches in both directions. Pour averages the two mean OkLab distances to get <code>distance</code>. Identical palettes score 1 for <code>similarity</code>. A distance of 0.5 or more scores 0. The lightness, chroma and warm-share changes are board B minus board A.</p>
       <h3 id="harmonies">Match a color harmony</h3>
-      <p>In v0.9, the MCP tool <code>color_harmony</code> accepts a hex code or board slug as <code>source</code>. Set <code>scheme</code> to a <a href="/docs/#harmonies">harmony scheme</a> and optionally scope matches with <code>board</code>.</p>
+      <p>The MCP tool <code>color_harmony</code> accepts a hex code or board slug as <code>source</code>. Set <code>scheme</code> to a <a href="/docs/#harmonies">harmony scheme</a> and optionally scope matches with <code>board</code>.</p>
       <pre id="inspect-harmony"><code>pour harmony '#dc1f3a' --scheme triadic --board studio --json</code></pre>
       <p>Each entry in <code>swatches</code> includes a hex code, OkLCh coordinates, contrast ratios and up to three <code>matches</code> ordered by OkLab distance. Use each match’s <code>board</code> and <code>id</code> to identify the save.</p>
       <h2 id="audit">Audit a board before sharing</h2>
@@ -203,20 +203,20 @@ pour contrast studio --out contrast.png --theme dark --json</code></pre>
       <pre id="preview-slideshow"><code>pour export studio --slideshow studio-slideshow.html --theme dark --dry-run --json</code></pre>
       <p>Omit <code>--dry-run</code> to write the file. Use <code>force</code> only to overwrite an existing slideshow. The file size limit is 32 MB.</p>
       <h3 id="deck">Preview a carousel deck</h3>
-      <p>In v1.8, <code>export_board_deck</code> takes a local or smart <code>board</code> slug and an <code>out</code> directory. Set <code>format</code> to <code>portrait</code> (default), <code>square</code> or <code>landscape</code> and <code>theme</code> to <code>dark</code> (default) or <code>light</code>. Set <code>dry_run</code> to preview the directory and filenames for up to ten numbered PNGs. <code>replace</code> only replaces Pour slides.</p>
+      <p><code>export_board_deck</code> takes a local or smart <code>board</code> slug and an <code>out</code> directory. Set <code>format</code> to <code>portrait</code> (default), <code>square</code> or <code>landscape</code> and <code>theme</code> to <code>dark</code> (default) or <code>light</code>. Set <code>dry_run</code> to preview the directory and filenames for up to ten numbered PNGs. <code>replace</code> only replaces Pour slides.</p>
       <pre id="preview-deck"><code>pour deck studio --out studio-deck --format portrait --dry-run --json</code></pre>
       <h3 id="svg">Preview a vector SVG board sheet</h3>
       <p>Give <code>export_board_svg</code> a local or smart <code>board</code> slug and an <code>out</code> path ending in <code>.svg</code>. Set <code>theme</code> to <code>light</code> (default) or <code>dark</code>. Use <code>dry_run</code> to read <code>width</code>, <code>height</code>, <code>items</code> and <code>bytes</code> without writing.</p>
       <pre id="preview-svg"><code>pour export --svg studio --out board.svg --theme light --dry-run --json</code></pre>
       <p>The sheet contains editable text, swatches and embedded PNG previews for the first 18 items, up to 16 MB. Review any private material before sharing. Use <code>replace</code> to overwrite an existing file.</p>
       <h3 id="facets">Count library facets</h3>
-      <p>In v1.8, <code>library_facets</code> counts kinds, sections, tags, domains, cameras, orientations and moods. Pass a local or smart <code>board</code> slug to scope the results. Board visibility counts cover the whole library. Facets sort by count, then by value.</p>
+      <p><code>library_facets</code> counts kinds, sections, tags, domains, cameras, orientations and moods. Pass a local or smart <code>board</code> slug to scope the results. Board visibility counts cover the whole library. Facets sort by count, then by value.</p>
       <pre id="read-facets"><code>pour facets studio --json</code></pre>
       <h3 id="sample">Sample an image file</h3>
-      <p>In v1.9, give <code>sample_image</code> a local PNG, JPEG, WebP or GIF as <code>path</code>, up to 32 MB and 40 million pixels. Set <code>count</code> from one to eight (default five). The result includes dimensions, dHash, swatches, contrast, suggested ink and JPEG camera metadata with GPS omitted. Sampling works without a library.</p>
+      <p>Give <code>sample_image</code> a local PNG, JPEG, WebP or GIF as <code>path</code>, up to 32 MB and 40 million pixels. Set <code>count</code> from one to eight (default five). The result includes dimensions, dHash, swatches, contrast, suggested ink and JPEG camera metadata with GPS omitted. Sampling works without a library.</p>
       <pre id="sample-image"><code>pour sample poster.png --count 8 --json</code></pre>
       <h3 id="digest">Preview a library digest</h3>
-      <p>In v1.9, <code>library_digest</code> summarizes saves, boards, flows, tags, domains, colors and highlights for the last 1–365 <code>days</code> (default seven). Supply <code>out</code> for a 1600 × 900 PNG and choose <code>light</code> or <code>dark</code> for <code>theme</code>. Set <code>dry_run</code> to preview or <code>replace</code> to overwrite. Review the digest for private saves before sharing.</p>
+      <p><code>library_digest</code> summarizes saves, boards, flows, tags, domains, colors and highlights for the last 1–365 <code>days</code> (default seven). Supply <code>out</code> for a 1600 × 900 PNG and choose <code>light</code> or <code>dark</code> for <code>theme</code>. Set <code>dry_run</code> to preview or <code>replace</code> to overwrite. Review the digest for private saves before sharing.</p>
       <pre id="preview-digest"><code>pour digest --days 7 --out digest.png --dry-run --json</code></pre>
       <h2 id="taste">Read a collection’s visual patterns</h2>
       <p>Use <code>library_stats</code> over MCP or run <code>pour stats</code>. The report covers all regular boards unless you supply a board slug. Read <code>counts</code>, <code>orientations</code>, <code>top_tags</code>, <code>top_cameras</code> and <code>top_domains</code>. Each mood’s <code>share</code> is a fraction of saves with a usable first swatch.</p>
@@ -256,7 +256,7 @@ pour pack --all --out library-kit</code></pre>
       <p>Over MCP, give <code>compile_design_md</code> one slug or a comma-separated list in <code>board</code>, or set <code>all</code> to <code>true</code>. Use <code>dry_run</code> to preview. Combined packs stay local. Review source URLs and notes before sharing.</p>
       <p>For a single board, <code>--publish</code> also copies the brief to the board as <code>design.md</code>. Only public boards serve it.</p>
       <h2 id="recipes">Run a confined Psychoscript recipe</h2>
-      <p>Pour v1.15 includes <a href="https://github.com/wlkr-si/pour/tree/main/recipes">23 bundled Psychoscript recipes</a>. Pass the board slug and a script path. These examples use the command-line installer. From a source checkout, set <code>recipes=./recipes</code> instead.</p>
+      <p>Pour includes <a href="https://github.com/wlkr-si/pour/tree/main/recipes">bundled Psychoscript recipes</a>. Pass the board slug and a script path. These examples use the command-line installer. From a source checkout, set <code>recipes=./recipes</code> instead.</p>
       <pre id="run-recipe"><code>recipes=~/.local/pour/current/recipes
 pour recipe studio "$recipes/contrast-audit.js" --json
 pour recipe studio "$recipes/svg-palette.js" --out palette.svg
@@ -297,7 +297,7 @@ pour recipe studio "$recipes/react-tokens.js" --out tokens.ts</code></pre>
       <p>Use <code>pour clip-url</code> or the MCP tool <code>clip_url</code> to save a public page screenshot. The tool takes a URL and a board, with optional <code>styleguide</code> and <code>flow</code> inputs.</p>
       <p>For a sequence, use <a href="/docs/#crawl"><code>pour crawl</code></a> or <code>crawl_flow</code>. Supply the site, destination board and flow slug. Read the captured steps back with <code>get_flow</code>.</p>
       <h3 id="design-tokens">Import a style guide from tokens</h3>
-      <p>In v1.10, call <code>import_css_styleguide</code> for a CSS or Tailwind v4 file or <code>import_dtcg_tokens</code> for W3C DTCG JSON. Both require a local <code>path</code> and a destination <code>board</code> slug. They also accept <code>title</code>, <code>tags</code> as comma-separated text, <code>section</code> and <code>dry_run</code>.</p>
+      <p>Call <code>import_css_styleguide</code> for a CSS or Tailwind v4 file or <code>import_dtcg_tokens</code> for W3C DTCG JSON. Both require a local <code>path</code> and a destination <code>board</code> slug. They also accept <code>title</code>, <code>tags</code> as comma-separated text, <code>section</code> and <code>dry_run</code>.</p>
       <pre id="preview-token-import"><code>{"path":"tokens.json","board":"system","dry_run":true}</code></pre>
       <p>Check <code>imported</code> and <code>duplicates</code> in the preview. Applying the import saves one style guide and creates a local board if the slug is new. For the matching <code>pour import --css</code> and <code>pour import --tokens</code> commands, see the <a href="/docs/#design-tokens">Quickstart</a>.</p>
       <h2>Inspect Rune offscreen</h2>
@@ -311,9 +311,9 @@ pour recipe studio "$recipes/react-tokens.js" --out tokens.ts</code></pre>
 pour window press tab-flows
 pour window tree --json</code></pre>
       <h2 id="mcp">Connect over MCP</h2>
-      <p>Pour v1.15 exposes 73 MCP tools. Use <code>tools/list</code> to inspect the names and input schemas in your installed version.</p>
+      <p>Use <code>tools/list</code> to inspect the names and input schemas in your installed version.</p>
       <details id="mcp-tools">
-        <summary>All 73 tool names</summary>
+        <summary>MCP tool names</summary>
         <pre id="mcp-tool-names"><code>audit_board
 board_theme
 contrast_matrix
@@ -394,7 +394,7 @@ status</code></pre>
       <h3>Claude Code</h3>
       <pre id="claude"><code>claude mcp add --transport stdio pour -- pour mcp</code></pre>
       <h3>OpenCode</h3>
-      <p>Use the <a href="https://opencode.ai/docs/mcp-servers/">OpenCode v2 local server command</a>.</p>
+      <p>Use the <a href="https://opencode.ai/docs/mcp-servers/">OpenCode local server command</a>.</p>
       <pre id="opencode"><code>opencode mcp add pour -- pour mcp</code></pre>
       <h3>T3 Code</h3>
       <p>Ask your T3 agent to add a project MCP server named <code>pour</code> with <code>t3_mcp_server_update</code>. Use this server definition and the current project ID.</p>

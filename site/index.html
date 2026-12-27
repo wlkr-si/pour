@@ -3,189 +3,85 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Collect images, arrange boards and study UI flows offline. Publish from your own domain and follow other collections with Pour.">
-  <title>Pour — A local-first visual library</title>
+  <meta name="description" content="Explore public boards, collect images and interface flows on your Mac, and share your own collection from your domain.">
+  <title>Pour — A visual library of your own</title>
+  <link rel="canonical" href="https://pour.sh/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Pour">
+  <meta property="og:url" content="https://pour.sh/">
+  <meta property="og:title" content="Pour — A visual library of your own">
+  <meta property="og:description" content="Explore public boards, collect images and interface flows on your Mac, and share your own collection from your domain.">
+  <meta property="og:image" content="https://pour.sh/og.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Vincent van Gogh’s The Bedroom (1889), from the Art Institute of Chicago, beside the Pour logo and the words “A visual library of your own.”">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Pour — A visual library of your own">
+  <meta name="twitter:description" content="Explore public boards, collect images and interface flows on your Mac, and share your own collection from your domain.">
+  <meta name="twitter:image" content="https://pour.sh/og.png">
+  <meta name="twitter:image:alt" content="Vincent van Gogh’s The Bedroom (1889), from the Art Institute of Chicago, beside the Pour logo and the words “A visual library of your own.”">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles/site.css">
-  <script src="/scripts/site.js"></script>
+  <script src="/scripts/site.js" defer></script>
 </head>
 <body>
-  <a class="skip-link" href="#main">Skip to content</a>
+  <a class="skip-link" href="#main" data-key="skip">Skip to content</a>
   <header>
-    <a class="logo" href="/"><span class="mark"></span>Pour</a>
+    <a class="logo" href="/" data-key="home"><span class="mark"></span>Pour</a>
     <nav aria-label="Main">
-      <a href="/#discover">Discover</a>
-      <a href="/docs/">Docs</a>
-      <a href="https://github.com/wlkr-si/pour">GitHub</a>
+      <a href="/discover" data-key="discover">Discover</a>
+      <a href="/discover?view=saved" data-key="saved">Saved</a>
+      <a href="/docs/" data-key="docs">Docs</a>
     </nav>
   </header>
   <main id="main" tabindex="-1">
-
-    <section class="hero">
+    <section class="hero" aria-labelledby="headline">
       <figure>
         <img src="/bedroom.jpg" width="1686" height="1320" alt="Vincent van Gogh’s bedroom in Arles, with small paintings hung above a wooden bed." fetchpriority="high">
         <figcaption><a href="https://www.artic.edu/artworks/28560/the-bedroom">The Bedroom, 1889.</a> Vincent hung his own pictures too.</figcaption>
       </figure>
-      <div class="label">
-        <p class="pitch">A local-first library for images, boards and UI flows.</p>
-        <form id="claim" action="/claim/" method="get">
-          <h1>Claim
-            <span class="address"><label for="handle">pour.sh/@</label><input id="handle" name="handle" type="text" placeholder="yourname" aria-label="Your handle" aria-describedby="availability" maxlength="24" minlength="3" required autocomplete="off" autocapitalize="none" spellcheck="false" pattern="[a-z0-9_][a-z0-9_\-]{1,22}[a-z0-9_]" title="Use 3–24 lowercase letters, digits, underscores or internal hyphens."></span>
-            <span id="ending">before it’s gone</span>
-          </h1>
-          <div class="handle-card">
-            <div id="handle-preview" hidden>
-              <span class="mark" aria-hidden="true"></span>
-              <span class="preview-address">pour.sh/@<span id="preview-name"></span></span>
-              <span id="preview-palette" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-            </div>
-            <p id="availability" role="status">Free, and your pictures stay with you.</p>
-          </div>
-          <button class="primary" id="submit">Claim it</button>
-        </form>
-        <button class="install" id="copy-install" data-copy aria-label="Copy installation command"><code>curl -fsSL https://pour.sh/install | sh</code><span>Copy</span></button>
-      </div>
+      <form id="claim" action="/claim" method="get">
+        <p class="pitch">Collect images and interface flows on your Mac. Share the boards you love from your own site.</p>
+        <h1 id="headline">Claim
+          <span class="address"><label for="handle"><span>pour.sh/</span>@</label><input id="handle" name="handle" type="text" placeholder="yourname" aria-label="Your handle" aria-describedby="availability" minlength="3" required data-1p-ignore autocomplete="off" autocapitalize="none" spellcheck="false" pattern="[a-z0-9_][a-z0-9_\-]{1,22}[a-z0-9_]" title="Use 3–24 lowercase letters, digits, underscores or internal hyphens."></span>
+        </h1>
+        <p id="availability" role="status">Get a public profile. Connect your site later.</p>
+        <div class="actions">
+          <button class="primary" id="submit">Claim handle</button>
+          <a href="/download/mac" id="download">Download for Mac ↓<span>Apple silicon</span></a>
+        </div>
+      </form>
     </section>
-    <section id="discover" aria-label="Interactive example library">
-      <div id="modes" role="tablist" aria-label="Explore Pour">
-        <button id="tab-canvas" role="tab" aria-controls="canvas-demo" aria-selected="true">Spatial Canvas</button>
-        <button id="tab-flows" role="tab" aria-controls="flow-demo" aria-selected="false" tabindex="-1">UI Flow</button>
-        <button id="tab-specimen" role="tab" aria-controls="specimen-demo" aria-selected="false" tabindex="-1">Palette Specimen</button>
-        <button id="tab-taste" role="tab" aria-controls="taste-demo" aria-selected="false" tabindex="-1">Taste Card</button>
-        <button id="tab-portfolio" role="tab" aria-controls="portfolio-demo" aria-selected="false" tabindex="-1">Portfolio</button>
+    <section id="discover" aria-labelledby="community">
+      <div class="section-heading">
+        <h2 id="community">From the community</h2>
+        <a href="/discover" data-key="all-boards">All boards →</a>
       </div>
-      <div id="canvas-demo" role="tabpanel" aria-labelledby="tab-canvas">
-        <div class="intro">
-          <h2>A visual library of your own.</h2>
-          <p>Collect images and UI flows locally. Share a board from your own domain.</p>
-        </div>
-        <div class="tools">
-          <div id="views" role="group" aria-label="Library view">
-            <button id="tab-wall" aria-controls="gallery" aria-pressed="true" data-view="wall">Wall</button>
-            <button id="tab-grid" aria-controls="gallery" aria-pressed="false" data-view="grid">Grid</button>
-            <button id="tab-pinboard" aria-controls="gallery" data-view="pinboard" aria-pressed="false">Pinboard</button>
-          </div>
-          <div id="colors" role="group" aria-label="Filter by color in OkLab"></div>
-          <div id="zoom" role="group" aria-label="Wall zoom">
-            <button type="button" id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
-            <button type="button" id="zoom-reset" aria-label="Reset view, 100%" title="Reset view">100%</button>
-            <button type="button" id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
-          </div>
-        </div>
-        <div id="gallery" role="region" aria-label="Example wall"></div>
-        <p class="gallery-help" id="gallery-help">
-          <span class="pointer-help">Drag to pan · Scroll to zoom</span>
-          <span class="touch-help">Drag to pan · Use + and − to zoom</span>
-          <span class="sr-only">Use arrow keys to pan, plus or minus to zoom, and 0 to reset the view.</span>
-        </p>
-        <p id="gallery-feedback" class="sr-only" role="status"></p>
-      </div>
-      <div id="flow-demo" role="tabpanel" aria-labelledby="tab-flows" hidden>
-        <div class="intro">
-          <h2>Museo <span>· Onboarding</span></h2>
-          <div id="steps" role="group" aria-label="Flow steps"></div>
-        </div>
-        <div class="flows" id="flow-strip" role="group" aria-label="Museo onboarding screens" aria-keyshortcuts="ArrowLeft ArrowRight"></div>
-        <div id="flow-detail" aria-live="polite" aria-atomic="true">
-          <h3 id="step-title"></h3>
-          <span id="step-interaction"></span>
-          <p id="step-caption"></p>
-        </div>
-      </div>
-      <div id="specimen-demo" role="tabpanel" aria-labelledby="tab-specimen" hidden>
-        <div class="intro">
-          <h2>Colors from the collection</h2>
-          <p>OkLCh · WCAG 2.1 contrast · Color vision</p>
-        </div>
-        <div id="specimens" role="group" aria-label="Collection swatches"></div>
-        <section id="color-inspector" aria-label="Swatch inspector">
-          <div id="color-report" aria-live="polite" aria-atomic="true"></div>
-          <button id="copy-color-command" data-copy aria-label="Copy color command"><code></code><span>Copy</span></button>
-        </section>
-      </div>
-      <div id="taste-demo" role="tabpanel" aria-labelledby="tab-taste" hidden>
-        <section id="taste-card" aria-label="Studio Taste Card">
-          <div class="taste-heading">
-            <h2>@studio</h2>
-            <div id="taste-surface" class="surface" role="group" aria-label="Taste Card surface">
-              <button id="taste-paper" value="light">Paper</button>
-              <button id="taste-obsidian" value="dark">Obsidian</button>
-            </div>
-            <span class="logo"><span class="mark"></span>Pour</span>
-          </div>
-          <div id="taste-palette" role="group" aria-label="Master OkLab palette"></div>
-          <div id="taste-stats"></div>
-        </section>
-      </div>
-      <div id="portfolio-demo" role="tabpanel" aria-labelledby="tab-portfolio" hidden>
-        <section id="portfolio-card" aria-label="Atelier Forma portfolio">
-          <div class="portfolio-heading">
-            <h2>Atelier Forma</h2>
-            <span class="portfolio-address">pour.sh/<strong>@atelier</strong></span>
-            <span class="logo"><span class="mark" aria-hidden="true"></span>Pour</span>
-            <p>Studies in color, material and interface design.</p>
-            <span class="portfolio-count"></span>
-          </div>
-          <div id="portfolio-boards"></div>
-          <div class="portfolio-caption"><h3>Library palette</h3><span>OkLab</span></div>
-          <div id="portfolio-palette" role="group" aria-label="Copy a library color"></div>
-        </section>
-        <div class="portfolio-tools">
-          <div id="portfolio-surface" class="surface" role="group" aria-label="Portfolio surface">
-            <button id="portfolio-paper" value="light">Paper</button>
-            <button id="portfolio-obsidian" value="dark">Obsidian</button>
-          </div>
-          <button id="copy-portfolio-command" data-copy aria-label="Copy portfolio command"><code>pour portfolio --out portfolio.png</code><span>Copy</span></button>
-        </div>
-      </div>
-      <noscript>Enable JavaScript to explore the interactive library.</noscript>
+      <div id="boards"></div>
+      <p id="board-status" role="status">Browse collections in <a href="/discover">Discover</a> or <a href="/docs/">start a library on your Mac</a>.</p>
     </section>
-    <section id="migration" aria-labelledby="migration-title">
+    <section class="paths" aria-label="Using Pour">
       <div>
-        <h2 id="migration-title">Bring your library</h2>
-        <p>Bring in collections or turn design tokens into a style guide. Use an existing board for Eagle, bookmarks and folders. The Obsidian export includes private boards and their original files.</p>
-        <a href="/docs/#import">Import and export guide →</a>
+        <h2>Collect</h2>
+        <p>Follow people and save links to their boards and pictures in this browser. No account needed.</p>
+        <a href="/discover?view=saved" data-key="collection">Your saved collection →</a>
       </div>
-      <dl>
-        <div><dt>Eagle</dt><dd id="import-eagle"><code>pour import --from eagle My.library --board archive</code></dd></div>
-        <div><dt>Are.na</dt><dd id="import-arena"><code>pour import --from arena channel.json --board study</code></dd></div>
-        <div><dt>Obsidian / Markdown</dt><dd id="import-markdown"><code>pour import --from markdown board.md --board notes</code></dd></div>
-        <div><dt>Atom / RSS</dt><dd id="import-feed"><code>pour import --from feed feed.xml --board reading</code></dd></div>
-        <div><dt>Bookmarks</dt><dd id="import-bookmarks"><code>pour import --from bookmarks bookmarks.html --board links</code></dd></div>
-        <div><dt>Local folder</dt><dd id="import-folder"><code>pour import --from folder ./references --board studio</code></dd></div>
-        <div><dt>CSS / Tailwind v4</dt><dd id="import-css"><code>pour import --css tokens.css --board system</code></dd></div>
-        <div><dt>W3C DTCG tokens</dt><dd id="import-tokens"><code>pour import --tokens tokens.json --board system</code></dd></div>
-        <div><dt>Export to Markdown</dt><dd id="export-markdown"><code>pour export --markdown ./vault</code></dd></div>
-      </dl>
+      <div>
+        <h2>Own your board</h2>
+        <p>Build a private library on your Mac, even offline. Publish a board on your own domain when it’s ready.</p>
+        <a href="/docs/" data-key="start">Start a library →</a>
+      </div>
+      <div>
+        <h2>Work with an agent</h2>
+        <p>Give your agent a board. Ask it to find pictures with the same blue or compare the steps in a signup flow.</p>
+        <a href="/docs/agents.html#mcp" data-key="agent">Connect an agent →</a>
+      </div>
     </section>
-    <section class="benchmarks" aria-label="Performance measurements">
-      <dl>
-        <div><dt>Rune pan · 4,096 saves</dt><dd>0.687 <span>ms</span></dd></div>
-        <div><dt>Standalone color</dt><dd>3.436 <span>ms</span></dd></div>
-        <div><dt>Vector SVG sheet</dt><dd>9.801 <span>ms</span></dd></div>
-        <div><dt>Single-file HTML</dt><dd>15.326 <span>ms</span></dd></div>
-        <div><dt>Font Spec Card</dt><dd>16.860 <span>ms</span></dd></div>
-        <div><dt>Library palette · 550 items</dt><dd>18.754 <span>ms</span></dd></div>
-        <div><dt>WCAG matrix</dt><dd>18.909 <span>ms</span></dd></div>
-        <div><dt>7-page PDF lookbook</dt><dd>342.926 <span>ms</span></dd></div>
-      </dl>
-      <p>Apple M1 Max. Pour v1.13 CLI medians use the light theme for exports. In a separate v1.12 offscreen run, Rune panned across 4,096 saves in 0.687 ms at p50 and 1.203 ms at p95. <a href="https://github.com/wlkr-si/pour/blob/main/docs/benchmarks.md">How we measured →</a></p>
-    </section>
-    <section class="features">
-      <div><h2>Build a UI theme.</h2><p>Turn a board into semantic Light and Dark UI tokens with <code>pour theme</code>. Compare both modes on a 1600 × 900 Specimen Card and check text contrast.</p><a href="/docs/#ui-theme">Explore UI themes →</a></div>
-      <div><h2>Study a page.</h2><p>Clipper v1.1 shows the live page’s typography scale. Choose <strong>Copy DTCG JSON</strong> to copy its design tokens in one click.</p><a href="/docs/#clipper">Set up Clipper →</a></div>
-      <div><h2>Work with an agent.</h2><p>Pour v1.15 includes 73 MCP tools and 23 bundled Psychoscript recipes. Generate colors with <code>board_theme</code> or <a href="/docs/#slideshow">share a slideshow</a>.</p><a href="/docs/agents.html">Connect an agent →</a></div>
-    </section>
-    <dialog id="inspector" aria-labelledby="title">
-      <button aria-label="Close preview" id="close">×</button>
-      <div id="art"></div>
-      <div class="caption"><h2 id="title"></h2><div id="palette"></div></div>
-    </dialog>
   </main>
   <footer>
     <a class="logo" href="/">Pour</a>
     <p>©2026 <a href="https://wlkr.si">WLKR.SI</a> · <a href="https://github.com/wlkr-si/pour">GitHub</a> · <a href="https://x.com/wlkrsi">X</a></p>
   </footer>
-  <div role="status" id="notice"></div>
 </body>
 </html>

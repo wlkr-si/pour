@@ -7,16 +7,16 @@
   <title>Open Node Protocol — Pour</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles/site.css">
-  <script src="/scripts/site.js"></script>
+  <script src="/scripts/site.js" defer></script>
 </head>
 <body>
-  <a class="skip-link" href="#main">Skip to content</a>
+  <a class="skip-link" href="#main" data-key="skip">Skip to content</a>
   <header>
-    <a class="logo" href="/"><span class="mark"></span>Pour</a>
+    <a class="logo" href="/" data-key="home"><span class="mark"></span>Pour</a>
     <nav aria-label="Main">
-      <a href="/#discover">Discover</a>
-      <a href="/docs/" aria-current="true">Docs</a>
-      <a href="https://github.com/wlkr-si/pour">GitHub</a>
+      <a href="/discover" data-key="discover">Discover</a>
+      <a href="/discover?view=saved" data-key="saved">Saved</a>
+      <a href="/docs/" data-key="docs" aria-current="true">Docs</a>
     </nav>
   </header>
   <main id="main" tabindex="-1" class="guide">
@@ -35,10 +35,10 @@
         <dt><code>/.well-known/pour.json</code></dt>
         <dd>Start here. The manifest identifies protocol version 1, the handle, node URL, public boards and last update. It also carries the public ownership challenge.</dd>
         <dt><code>/profile.json</code></dt>
-        <dd>The public manifest without the ownership challenge. In v0.6 both files can include <code>bio</code>, <code>website</code> and an ordered list of public board slugs in <code>pinned_boards</code>.</dd>
+        <dd>The public manifest without the ownership challenge. Both files can include <code>bio</code>, <code>website</code> and an ordered list of public board slugs in <code>pinned_boards</code>.</dd>
         <dt><code>/boards/&lt;slug&gt;/board.json</code></dt>
         <dd>Each board lists images, notes, flows, tags, palette swatches, file hashes and attribution. If the node lists the slug in <code>design_boards</code>, a <code>design.md</code> file sits beside the board manifest.</dd>
-        <dd>In v1.1, <code>pour annotate</code> sets an item’s optional <code>caption</code>. Treat it as plain text. A public board exposes the caption in JSON, search and the picture viewer. Use <code>pour annotate studio "$ITEM_ID" --clear</code> to remove it before publishing.</dd>
+        <dd><code>pour annotate</code> sets an item’s optional <code>caption</code>. Treat it as plain text. A public board exposes the caption in JSON, search and the picture viewer. Use <code>pour annotate studio "$ITEM_ID" --clear</code> to remove it before publishing.</dd>
         <dt><code>/blobs/&lt;sha256&gt;</code></dt>
         <dd>The published file. Its address is the SHA-256 digest of its bytes. PNG previews use the same address under <code>/thumbs/</code>. The optional <code>thumb_sha256</code> field in a board item gives the digest of the preview itself.</dd>
         <dt><code>/b/&lt;slug&gt;/</code></dt>
@@ -53,12 +53,12 @@
         <dd>An Atom feed of public boards and up to 50 of their latest saves. Subscribe to the node’s feed URL from any Atom reader.</dd>
       </dl>
       <h3 id="cors">Read public files across origins</h3>
-      <p>In v1.3, <code>pour serve</code> sends <code>Access-Control-Allow-Origin: *</code> on successful public GET requests for manifests, board data, design briefs, media, previews, feeds and oEmbed. Static hosts control their own CORS headers.</p>
+      <p><code>pour serve</code> sends <code>Access-Control-Allow-Origin: *</code> on successful public GET requests for manifests, board data, design briefs, media, previews, feeds and oEmbed. Static hosts control their own CORS headers.</p>
       <p>The wildcard never applies to <code>/api/*</code>. The node’s clipper API stays on loopback and requires a bearer token. Browser origins are restricted to loopback and Chromium extensions. Only an allowed extension origin receives a matching CORS header.</p>
       <h3 id="feed">Import a saved feed</h3>
       <p>Save <code>/feed.xml</code> and run <code>pour import --from feed feed.xml --board studio --dry-run</code> against a local or private board. The <a href="/docs/#feed">offline importer</a> reads Atom and RSS files up to 4 MB and 512 entries. It records source links without contacting the node.</p>
       <h2 id="board-address">Update a published board</h2>
-      <p>In v1.2, <code>pour save --from-list</code> adds local files to an existing board. On a live public board, visitors can download those originals as soon as you save them. <a href="/docs/agents.html#batch">Preview the list</a> before applying it.</p>
+      <p><code>pour save --from-list</code> adds local files to an existing board. On a live public board, visitors can download those originals as soon as you save them. <a href="/docs/agents.html#batch">Preview the list</a> before applying it.</p>
       <pre id="preview-list"><code>pour save --from-list paths.txt --board studio --dry-run</code></pre>
       <p>Changing a board’s title, description or tags preserves its address. Adding <code>--rename prints</code> moves the page from <code>/b/studio/</code> to <code>/b/prints/</code> and the manifest to <code>/boards/prints/board.json</code>.</p>
       <pre id="preview-board-edit"><code>pour board edit studio --title "Print studies" --description "Paper and ink" --tags print,ink --rename prints --dry-run</code></pre>
@@ -67,12 +67,13 @@
       <h2 id="profile">Choose what visitors see first</h2>
       <p>Use <code>pour profile</code> to set a bio, an HTTP or HTTPS website and a pin order. Pinned boards appear first with a <strong>Featured</strong> caption. A pin never publishes a private board.</p>
       <pre id="public-profile"><code>pour profile --bio "Studies in paper and ink." --website https://art.example --pin-boards studio,sketches</code></pre>
-      <p>On verification and <a href="#refresh">refresh</a>, the v1.3 registry copies <code>sheets</code> from the node manifest to the profile at <code>/api/handles/&lt;handle&gt;</code> and each board in <code>/api/discover</code>. The <strong>Taste Card PNG</strong> link appears for <code>sheets: true</code> with at least one public board. If the flag is missing, the browser checks the manifest when the host <a href="#cors">allows cross-origin reads</a>.</p>
+      <p>On verification and <a href="#refresh">refresh</a>, the registry copies <code>sheets</code> from the node manifest to the profile at <code>/api/handles/&lt;handle&gt;</code> and each board in <code>/api/discover</code>. The <strong>Taste card</strong> link appears for <code>sheets: true</code> with at least one public board. If the flag is missing, the browser checks the manifest when the host <a href="#cors">allows cross-origin reads</a>.</p>
       <h3 id="digest">Make a digest from your library</h3>
-      <p>On a creator profile, <strong>Copy weekly digest command</strong> copies a seven-day export in the viewer’s theme. The command reads your local library, including private saves. Run <code>pour digest [--days N] [--out FILE.png]</code> or use <a href="/docs/agents.html#digest"><code>library_digest</code></a> to choose another time period. Review the PNG before sharing.</p>
-      <p>On Discover, press <kbd>/</kbd> to search creator handles, bios, board titles and tags. Choose a mood to filter by the first OkLab swatch. Press <kbd>Escape</kbd> to clear the filters and center the canvas.</p>
+      <p>Run <code>pour digest [--days N] [--out FILE.png]</code> in your local library or use <a href="/docs/agents.html#digest"><code>library_digest</code></a>. The <a href="/docs/#digest">weekly digest</a> can include private saves. Review the PNG before sharing.</p>
       <p><a href="/docs/#snapshots">Board snapshots</a>, <a href="/docs/agents.html#history">activity history</a> and <a href="/docs/agents.html#pack">multi-board packs</a> stay in the local library. Restoring a public board changes what a live node serves. Export and upload a static site again to update it.</p>
       <p>The <a href="/docs/#trash">Trash Inspector</a> runs locally. Use <code>pour trash list [--board SLUG]</code> or <code>list_trash</code> to check deleted boards and items for restore conflicts. Nodes expose no trash endpoint.</p>
+      <h3>Search public boards</h3>
+      <p>In <a href="/discover">Discover</a>, press <kbd>/</kbd> to search creator handles, bios, board titles and tags. Open <strong>Filters</strong> to choose a mood. Press <kbd>Escape</kbd> to close the panel and keep your filters. With the panel closed, <kbd>Escape</kbd> clears the search and filters and recenters the canvas.</p>
       <h2 id="related">Taste and related boards</h2>
       <p>On a public board, <strong>Palette</strong> → <strong>Taste</strong> reads the full <code>board.json</code> in the browser. Each save with a valid first swatch contributes to one mood. Dimensions give the orientation. The viewer counts tags, source hostnames and any published camera models.</p>
       <p>The node builds <a href="#taste-cards">Taste Cards</a> from published boards only. The profile combines all public boards. A board card uses that board alone. Neither includes private or unlisted boards, snapshot history or storage totals. Preview the same selection with <code>pour stats --public</code>.</p>
@@ -87,27 +88,27 @@ pour stats --board studio --out taste-card.png</code></pre>
 pour cluster studio --by visual --apply-sections --dry-run</code></pre>
       <p>Remove <code>--dry-run</code> to apply the second command. On a public board, the live node serves the updated sections immediately. For a static site, export and upload it again.</p>
       <h2 id="exif">Camera details and location privacy</h2>
-      <p>Pour v0.5 reads JPEG and PNG EXIF locally in Blood. The optional <code>exif</code> object on a save can include <code>make</code>, <code>model</code>, <code>lens</code>, <code>focal_mm</code>, <code>aperture</code>, <code>iso</code> and <code>taken_at</code>. Clients should skip missing fields. The reader ignores GPS coordinates.</p>
+      <p>Pour reads JPEG and PNG EXIF locally in Blood. The optional <code>exif</code> object on a save can include <code>make</code>, <code>model</code>, <code>lens</code>, <code>focal_mm</code>, <code>aperture</code>, <code>iso</code> and <code>taken_at</code>. Clients should skip missing fields. The reader ignores GPS coordinates.</p>
       <p><strong>Original files can still contain GPS data.</strong> The live node serves originals, as does a default static export. To remove camera details from exported manifests and strip EXIF and GPS metadata from JPEG copies, use a new directory.</p>
       <pre id="export-private"><code>pour export --static public-site --strip-exif</code></pre>
       <p>Pour keeps local originals intact and updates hashes and references for changed JPEGs without re-encoding pixels. Other files, including PNGs, keep their embedded metadata. Check them separately before publishing. The flag applies only to the static export.</p>
       <h2 id="sharing">Preview a link or share a poster</h2>
-      <p>On a public board, choose <strong>Export</strong> → <strong>Links and commands</strong> → <strong>Print contact sheet</strong>. Print or save a PDF of the palette and every save and note, even when the canvas is zoomed or filtered.</p>
+      <p>On a public board, choose <strong>Share</strong> → <strong>More formats</strong> → <strong>Links and commands</strong> → <strong>Print contact sheet</strong>. Print or save a PDF of the palette and every save and note, even when the canvas is zoomed or filtered.</p>
       <p><strong>Palette</strong> → <strong>Harmonies</strong> uses the published swatches to build <a href="/docs/#harmonies">OkLCh harmonies</a> in the browser. Matching pictures come from the current board on both live nodes and static sites.</p>
-      <p>Choose <strong>Export</strong> on the node or board to see its social card when one is available. Choose <strong>Links and commands</strong> to copy a URL or subscribe to the feed. On a board, copy the contact sheet command and run it in a library with that board.</p>
+      <p>Choose <strong>Share</strong> → <strong>More formats</strong> on the node or board to see its social card when one is available. Choose <strong>Links and commands</strong> to copy a URL or subscribe to the feed. To make a PNG, copy the <strong>Moodboard PNG</strong> command and run it in a library with that board.</p>
       <pre id="share-poster"><code>pour sheet studio --out poster.png
 pour flow sheet studio first-visit --out flow.png</code></pre>
       <p>The first command renders the whole board. The second turns one flow into a numbered <a href="/docs/#storyboard">storyboard</a>. On boards with saved style guides, <strong>Links and commands</strong> also offers a <a href="/docs/#styleguide-sheet">style guide poster</a>.</p>
       <pre id="share-styleguide"><code>pour styleguide sheet studio --out guide.png</code></pre>
       <p>These commands write local PNGs and leave the public previews unchanged.</p>
       <h3 id="portfolio">Copy a portfolio command</h3>
-      <p>On a creator’s <code>/@handle</code> page or in the node’s <strong>Export</strong> drawer, choose <strong>Copy portfolio command</strong>. Run it against your own library to create a 2400-pixel-wide <a href="/docs/#portfolio">creator portfolio poster</a>.</p>
+      <p>On the creator’s own site, choose <strong>Share</strong> → <strong>More formats</strong> → <strong>Copy portfolio command</strong>. Run the command in your local library to create a 2400-pixel-wide <a href="/docs/#portfolio">creator portfolio poster</a>.</p>
       <pre id="local-portfolio"><code>pour portfolio --out portfolio.png</code></pre>
       <p>Add <code>--theme dark</code> for Obsidian or <code>--theme light</code> for Paper. The poster can include private boards, and its totals and palette cover the entire library. Review the file before sharing. The command works independently of <code>sheets</code>. Clients should never request <code>/portfolio.png</code> from a node.</p>
       <h3 id="audit">Check published swatches</h3>
       <p>On live nodes and static sites, <strong>Palette</strong> → <strong>Accessibility check</strong> reads the board manifest in the browser. It checks AA contrast on Paper (<code>#F5F4F1</code>) and Obsidian (<code>#181817</code>) and flags swatches less than 0.04 apart in OkLab. <strong>Copy audit command</strong> gives you a command for the full <a href="/docs/agents.html#audit">local report</a>.</p>
       <pre id="local-audit"><code>pour audit studio</code></pre>
-      <p>The MCP tools <code>audit_board</code>, <code>export_single_file_board</code>, <code>inspect_font</code> and <code>library_palette</code> run locally, as do all <a href="/docs/agents.html#recipes">23 bundled Psychoscript recipes</a>. Use <a href="/docs/#font"><code>pour font Studio-Regular.ttf --out font.png</code></a> to export a metadata card. The font and PNG stay local.</p>
+      <p>The MCP tools <code>audit_board</code>, <code>export_single_file_board</code>, <code>inspect_font</code> and <code>library_palette</code> run locally, as do the <a href="/docs/agents.html#recipes">bundled Psychoscript recipes</a>. Use <a href="/docs/#font"><code>pour font Studio-Regular.ttf --out font.png</code></a> to export a metadata card. The font and PNG stay local.</p>
       <h3 id="color">Inspect a published color locally</h3>
       <p>On a live or static board, open <strong>Palette</strong> → <strong>Specimen</strong> and focus a swatch. <strong>Copy color command</strong> uses its hex code from the viewer. Run <a href="/docs/#color"><code>pour color &lt;color&gt;</code></a> or call <a href="/docs/agents.html#color"><code>inspect_color</code></a> without a library or a request to the node.</p>
       <pre id="local-color"><code>pour color "#e93716"</code></pre>
@@ -129,10 +130,10 @@ pour palette-diff studio @mono/print --out diff.png</code></pre>
       <p>Use a local library to <a href="/docs/#design-tokens">import a style guide</a> from CSS, Tailwind v4 or W3C DTCG JSON. Preview with <code>--dry-run</code>, then remove it to save. If the board is already public, the new style guide can go live as soon as you save it.</p>
       <pre id="local-css-import"><code>pour import --css tokens.css --board system --dry-run</code></pre>
       <pre id="local-dtcg-import"><code>pour import --tokens tokens.json --board system --dry-run</code></pre>
-      <p>Pour v1.15 includes <a href="/docs/agents.html#mcp-tools">73 MCP tools</a> over local stdio. Use <a href="/docs/agents.html#design-tokens"><code>import_css_styleguide</code> or <code>import_dtcg_tokens</code></a> to import design tokens.</p>
+      <p>Pour includes <a href="/docs/agents.html#mcp-tools">MCP tools</a> over local stdio. Use <a href="/docs/agents.html#design-tokens"><code>import_css_styleguide</code> or <code>import_dtcg_tokens</code></a> to import design tokens.</p>
       <p>Use <a href="/docs/agents.html#save-smart"><code>promote_search_smart_board</code></a> or <code>pour search [QUERY] [filters] --save-smart &lt;slug&gt; [--title TEXT]</code> to create a private smart board. The saved search stays in the local library.</p>
       <h2 id="embed">Embed a board or flow</h2>
-      <p>Open the board on its public host. Choose <strong>Export</strong> → <strong>Embed HTML</strong>. If the board has flows, choose the whole board or a single flow under <strong>View</strong>. Copy the iframe into your page.</p>
+      <p>Open the board on its public host. Choose <strong>Share</strong> → <strong>More formats</strong> → <strong>Embed HTML</strong>. If the board has flows, choose the whole board or a single flow under <strong>View</strong>. Copy the iframe into your page.</p>
       <pre id="embed-board"><code>&lt;iframe src="https://art.example/b/studio/?embed=1" width="100%" height="640" style="border:1px solid #d9d6cf;border-radius:10px" loading="lazy"&gt;&lt;/iframe&gt;</code></pre>
       <p>Replace the example address with your board URL. <code>?embed=1</code> fills the frame with the interactive wall. Use <code>?flow=first-visit&amp;embed=1</code> for a horizontal strip of screens. The Pour link opens the full board in a new tab.</p>
       <p>Both views read the same public manifest. Choosing one flow still makes the full public board and its originals available to visitors.</p>
@@ -142,22 +143,22 @@ pour palette-diff studio @mono/print --out diff.png</code></pre>
       <p>The oEmbed 1.0 response has type <code>rich</code>. It includes iframe markup in <code>html</code> and the social card in <code>thumbnail_url</code>. Static sites can share the iframe directly.</p>
       <h2 id="bundle">Send a board offline</h2>
       <h3 id="single-file">For viewing in a browser</h3>
-      <p>Choose <strong>Export</strong> → <strong>Copy single-file HTML command</strong> on a board to use its slug and the viewer’s light or dark theme. Run the command against a local copy of the board. You can also choose a different output name.</p>
+      <p>Choose <strong>Share</strong> → <strong>More formats</strong> → <strong>Copy single-file HTML command</strong> on a board to use its slug and the viewer’s light or dark theme. Run the command against a local copy of the board. You can also choose a different output name.</p>
       <pre id="local-html"><code>pour export --single-file studio --out board.html</code></pre>
       <p>The HTML file embeds previews, notes and flow captions and opens without contacting the node. Review private content before sharing. Exporting the file leaves the board’s visibility unchanged.</p>
       <h3 id="pdf">For printing</h3>
-      <p>Choose <strong>Export</strong> → <strong>Copy PDF lookbook command</strong> to use the viewer’s theme. Run <code>pour export --pdf &lt;board&gt; --out lookbook.pdf</code> locally to choose your own filename.</p>
+      <p>Choose <strong>Share</strong> → <strong>More formats</strong> → <strong>Copy PDF lookbook command</strong> to use the viewer’s theme. Run <code>pour export --pdf &lt;board&gt; --out lookbook.pdf</code> locally to choose your own filename.</p>
       <pre id="local-pdf"><code>pour export --pdf studio --out lookbook.pdf</code></pre>
       <p>The PDF can include private previews, quotes and flow storyboards. Review the file before sending it. Creating the lookbook leaves the board’s visibility unchanged and adds no PDF to the node.</p>
       <h3 id="slideshow">For an offline presentation</h3>
       <p>Run <code>pour export BOARD --slideshow FILE.html</code> or use <a href="/docs/agents.html#slideshow"><code>export_slideshow</code></a> to create an interactive HTML slideshow locally. Review the saves and flow steps before sharing the file. Exporting leaves the board’s visibility unchanged.</p>
       <h3 id="ui-theme">For comparing UI themes</h3>
-      <p>Choose <strong>Export</strong> → <strong>Copy UI Theme Card command</strong> on a live or static board. For example, run <code>pour theme studio --out studio-theme.png --theme dark</code> in the matching local library. The command uses the selected board slug and viewer theme. The 1600 × 900 Specimen Card previews both Light and Dark semantic UI tokens. Agents can use <a href="/docs/agents.html#ui-theme"><code>board_theme</code></a> locally.</p>
+      <p>Choose <strong>Share</strong> → <strong>More formats</strong> → <strong>Copy UI Theme Card command</strong> on a live or static board. For example, run <code>pour theme studio --out studio-theme.png --theme dark</code> in the matching local library. The command uses the selected board slug and viewer theme. The 1600 × 900 Specimen Card previews both Light and Dark semantic UI tokens. Agents can use <a href="/docs/agents.html#ui-theme"><code>board_theme</code></a> locally.</p>
       <h3 id="deck">For sharing as PNG slides</h3>
-      <p>Choose <strong>Export</strong> → <strong>Copy carousel deck command</strong> on a live or static board. Run it in a library containing the board to write a local portrait deck in the viewer’s theme. Use <code>pour deck &lt;board&gt; --out &lt;dir&gt; [--format portrait|square|landscape]</code> or <a href="/docs/agents.html#deck"><code>export_board_deck</code></a> to choose a different format or directory.</p>
+      <p>Choose <strong>Share</strong> → <strong>More formats</strong> → <strong>Copy carousel deck command</strong> on a live or static board. Run it in a library containing the board to write a local portrait deck in the viewer’s theme. Use <code>pour deck &lt;board&gt; --out &lt;dir&gt; [--format portrait|square|landscape]</code> or <a href="/docs/agents.html#deck"><code>export_board_deck</code></a> to choose a different format or directory.</p>
       <pre id="local-deck"><code>pour deck studio --out studio-deck --format portrait</code></pre>
       <h3 id="svg">For editing as a vector sheet</h3>
-      <p>Choose <strong>Export</strong> → <strong>Copy vector SVG command</strong> on a live or static board. Run it against a local copy to export a sheet using the viewer’s theme. To choose the path or theme, use <code>pour export --svg &lt;board&gt; --out board.svg [--theme dark|light]</code> or <a href="/docs/agents.html#svg"><code>export_board_svg</code></a>.</p>
+      <p>Choose <strong>Share</strong> → <strong>More formats</strong> → <strong>Copy vector SVG command</strong> on a live or static board. Run it against a local copy to export a sheet using the viewer’s theme. To choose the path or theme, use <code>pour export --svg &lt;board&gt; --out board.svg [--theme dark|light]</code> or <a href="/docs/agents.html#svg"><code>export_board_svg</code></a>.</p>
       <pre id="local-svg"><code>pour export --svg studio --out board.svg --theme dark</code></pre>
       <p>The SVG is a local file with editable text, swatches and embedded PNG previews. Review private material before sharing the file.</p>
       <h3>For importing into Pour</h3>
@@ -172,6 +173,12 @@ pour bundle import studio.pourpack --into studio-copy</code></pre>
       <pre id="merge-library"><code>pour merge ./other-library --board studio --dry-run --json</code></pre>
       <p>New boards start private. Existing boards keep their visibility, local edits and design files, so additions to a public board can go live immediately. Pour shares identical media and gives conflicting flows a new slug ending in <code>-import</code> or a numbered variant.</p>
       <h2 id="claim">Claim and verify a handle</h2>
+      <p><a href="/claim">Claim your handle</a> and sign in. You can share your profile right away and connect a site later. To return, enter the same handle and choose <strong>Manage handle</strong> with the account you used to claim it.</p>
+      <h3>Connect your site</h3>
+      <p>Choose <strong>Connect a site</strong> and enter the HTTPS address of a domain you control, such as <code>https://art.example</code>. Copy the setup command into Terminal and run it with your <a href="/docs/#install">Pour library</a>. It adds a public proof of ownership to the site manifest.</p>
+      <p><a href="/docs/#publish">Preview the board</a> and check the originals, captions and source URLs before publishing. <a href="/docs/#static">Export a static site</a> and upload its contents, including <code>.well-known</code>, to the root of your domain. You can also <a href="https://github.com/wlkr-si/pour/blob/main/docs/self-hosting.md">host a live node</a>.</p>
+      <p>Return to Pour and choose <strong>Verify site</strong>. Pour checks <code>/.well-known/pour.json</code> on your domain. If it doesn’t match, run the latest setup command, publish the updated site and try again.</p>
+      <h3>Claim from the command line</h3>
       <p>Use a registry where you’re signed in. Set <code>POUR_REGISTRY</code> to its origin and supply the session through <code>POUR_SESSION</code> when required. Replace <code>gallery</code> and <code>https://art.example</code> with your name and HTTPS origin.</p>
       <pre id="claim-handle"><code>pour claim @gallery --node-url https://art.example --json</code></pre>
       <p>Take the returned <code>claim_token</code> and set it as <code>CHALLENGE</code> in your shell. This value will be public. Keep your sign-in credentials out of the manifest.</p>
@@ -199,7 +206,7 @@ pour following --json</code></pre>
       <p>Discover and <a href="/docs/#starter-pack"><code>pour starter-pack create</code></a> write UTF-8 JSON up to 1 MB. Version 1 uses <code>format: "pour-starter-pack"</code>, <code>version: 1</code>, a nonempty <code>title</code>, <code>description</code>, <code>curator</code>, <code>created_at</code> in Unix milliseconds and a <code>nodes</code> array.</p>
       <p>Each of the 1–50 entries has a unique <code>handle</code> without the @ sign, a <code>node_url</code> origin, <code>display_name</code> and <code>bio</code>. Check the URLs before running <code>pour starter-pack follow starter-pack.json</code>. Pour contacts each node directly, verifies its handle and <a href="/docs/agents.html#starter-pack">reports failures individually</a>.</p>
       <h3 id="mirror">Keep originals offline</h3>
-      <p>In v0.7, add <code>--mirror</code> to keep the public originals alongside cached boards and previews. Use a handle, a public HTTPS origin or an explicit loopback URL for local testing.</p>
+      <p>Add <code>--mirror</code> to keep the public originals alongside cached boards and previews. Use a handle, a public HTTPS origin or an explicit loopback URL for local testing.</p>
       <pre id="mirror-peer"><code>pour follow @gallery --mirror
 pour following --status --json</code></pre>
       <p>Pour checks each original against its SHA-256 address before saving it. A mirror allows up to 32 MB per file and 256 MB of originals per peer. If a refresh fails, the previous copy stays available.</p>

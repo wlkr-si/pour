@@ -7,16 +7,16 @@
   <title>Quickstart — Pour</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles/site.css">
-  <script src="/scripts/site.js"></script>
+  <script src="/scripts/site.js" defer></script>
 </head>
 <body>
-  <a class="skip-link" href="#main">Skip to content</a>
+  <a class="skip-link" href="#main" data-key="skip">Skip to content</a>
   <header>
-    <a class="logo" href="/"><span class="mark"></span>Pour</a>
+    <a class="logo" href="/" data-key="home"><span class="mark"></span>Pour</a>
     <nav aria-label="Main">
-      <a href="/#discover">Discover</a>
-      <a href="/docs/" aria-current="true">Docs</a>
-      <a href="https://github.com/wlkr-si/pour">GitHub</a>
+      <a href="/discover" data-key="discover">Discover</a>
+      <a href="/discover?view=saved" data-key="saved">Saved</a>
+      <a href="/docs/" data-key="docs" aria-current="true">Docs</a>
     </nav>
   </header>
   <main id="main" tabindex="-1" class="guide">
@@ -30,9 +30,15 @@
       <h1>Quickstart</h1>
       <p>Start with one picture. You can build a whole library offline without choosing a handle or creating an account.</p>
       <h2 id="install">Install Pour</h2>
-      <p>The installer downloads a release for Apple silicon or Linux on x86-64 or ARM64. Check the <a href="https://github.com/wlkr-si/pour/releases">release files</a> for your platform first.</p>
+      <p><a href="/download/mac">Download Pour for Mac</a> (Apple silicon, macOS 15 or later). Unzip Pour, move it to Applications and open it. Drop a picture on the Wall to start a private library. To browse without installing, visit <a href="/discover">Discover</a> and save boards to <a href="/discover?view=saved">Saved</a> in this browser.</p>
+      <p>To follow the Terminal examples below or <a href="/docs/agents.html#mcp">connect an agent</a>, install the command-line tools.</p>
       <pre id="install-command"><code>curl -fsSL https://pour.sh/install | sh</code></pre>
-      <p>Make sure <code>~/.local/bin</code> is on your shell’s <code>PATH</code>. If there’s no release yet, use the <a href="https://github.com/wlkr-si/pour#build-and-verify">source build instructions</a>.</p>
+      <p>Make sure <code>~/.local/bin</code> is on your shell’s <code>PATH</code>. For a local build, use the <a href="https://github.com/wlkr-si/pour#build-and-verify">source build instructions</a>.</p>
+      <h3 id="from-web">Bring your browser saves to the Mac</h3>
+      <p>In <a href="/discover?view=saved">Saved</a>, choose <strong>Export JSON</strong>. Drop <code>pour-references.json</code> on the Wall in Pour for Mac, or press <kbd>⌘K</kbd> and choose <strong>Import from web</strong>. The preview shows your board names and reference counts.</p>
+      <p>Choose <strong>Import to private boards</strong> to download copies from the creators’ sites. If you see numbered parts, download and import each in order. Pour puts them back on the same boards. Keep the files to retry any unavailable links. Your list of followed creators stays in the browser.</p>
+      <pre id="import-web"><code>pour import ./pour-references.json --from pour --dry-run --json
+pour import ./pour-references.json --from pour --json</code></pre>
       <h2>Make your first board</h2>
       <p>Run these commands from a folder with an image in it. Replace <code>poster.png</code> with its filename.</p>
       <pre id="create-board"><code>pour init
@@ -41,13 +47,13 @@ pour save poster.png --board studio --tags print
 pour board show studio</code></pre>
       <p>Boards start private. Pour stores the original file once, even if you save it to several boards. Look in <code>~/.pour</code> for the library, or set <code>POUR_HOME</code> before you run <code>pour init</code> to choose another folder.</p>
       <h3 id="edit-board">Change a board’s name or address</h3>
-      <p>In v1.2, use <code>--title</code> to change the name people see. Only <code>--rename</code> changes the slug in the <a href="/docs/protocol.html#board-address">board address</a>. Leave out any fields you want to keep.</p>
+      <p>Use <code>--title</code> to change the name people see. Only <code>--rename</code> changes the slug in the <a href="/docs/protocol.html#board-address">board address</a>. Leave out any fields you want to keep.</p>
       <pre id="board-edit"><code>pour board edit studio --title "Print studies" --description "Paper and ink" --tags print,ink --rename prints --dry-run</code></pre>
       <p>This previews the change. Remove <code>--dry-run</code> to apply it. If you rename the board, use <code>prints</code> in place of <code>studio</code> below.</p>
       <h2 id="import">Bring in a collection</h2>
       <p>Choose one source and a destination board. Preview the import first, then remove <code>--dry-run</code> to save it. Repeating an import keeps your existing edits. You can also <a href="#markdown-vault">take your boards back to Obsidian</a>.</p>
       <h3 id="design-tokens">Import CSS or design tokens</h3>
-      <p>In v1.10, <code>pour import --css &lt;file.css&gt; --board &lt;slug&gt;</code> reads CSS and Tailwind v4 files. <code>pour import --tokens &lt;tokens.json&gt; --board &lt;slug&gt;</code> reads W3C Design Tokens Community Group (DTCG) JSON.</p>
+      <p><code>pour import --css &lt;file.css&gt; --board &lt;slug&gt;</code> reads CSS and Tailwind v4 files. <code>pour import --tokens &lt;tokens.json&gt; --board &lt;slug&gt;</code> reads W3C Design Tokens Community Group (DTCG) JSON.</p>
       <pre id="import-css"><code>pour import --css tokens.css --board system --dry-run</code></pre>
       <pre id="import-tokens"><code>pour import --tokens tokens.json --board system --dry-run</code></pre>
       <p>Each import saves one style guide from a local UTF-8 file up to 4 MB. Include at least one supported color or font family. DTCG JSON can be up to 16 levels deep. When you apply the import, Pour creates a local board if the slug is new. Add <code>--title</code>, <code>--tags</code> or <code>--section</code> to label the save.</p>
@@ -63,7 +69,7 @@ pour board show studio</code></pre>
       <pre id="import-bookmarks"><code>pour import ./bookmarks.html --from bookmarks --board studio --dry-run</code></pre>
       <p>Export bookmarks as HTML from your browser. Pour saves web links as notes with folder tags, without visiting the pages.</p>
       <h3>Are.na and Markdown</h3>
-      <p>In v0.5 you can import an Are.na channel export or a Markdown moodboard offline. Keep local images beside the source file or in folders under it. Use relative paths such as <code>images/chair.jpg</code>.</p>
+      <p>You can import an Are.na channel export or a Markdown moodboard offline. Keep local images beside the source file or in folders under it. Use relative paths such as <code>images/chair.jpg</code>.</p>
       <pre id="import-arena"><code>pour import channel.json --from arena --board studio --dry-run</code></pre>
       <p>Pour reads Image, Text and Link blocks from the channel’s <code>contents</code> array. Local images become saves. Text and links can become notes, with authors, descriptions and source URLs when present. Remote images stay links.</p>
       <pre id="import-markdown"><code>pour import moodboard.md --from markdown --board studio --dry-run</code></pre>
@@ -73,7 +79,7 @@ pour board show studio</code></pre>
       <pre id="export-markdown"><code>pour export --markdown ./vault --board studio</code></pre>
       <p>Each board has a Markdown file in <code>boards/</code>. Keep <code>assets/</code> beside it so the pictures load. <strong>Omitting <code>--board</code> includes every regular board, even private ones.</strong> Smart boards stay in Pour.</p>
       <h3 id="feed">Import an Atom or RSS feed offline</h3>
-      <p>In v0.9, save the feed as XML and choose a local or private board. Pour turns entries into notes, keeps their source links and imports bundled image enclosures with relative paths. It never fetches remote files.</p>
+      <p>Save the feed as XML and choose a local or private board. Pour turns entries into notes, keeps their source links and imports bundled image enclosures with relative paths. It never fetches remote files.</p>
       <pre id="import-feed"><code>pour import --from feed feed.xml --board studio --dry-run</code></pre>
       <h2 id="notes-and-covers">Save a quote and choose a cover</h2>
       <p>Use <code>pour note</code> to save text as a typography card beside your images. Add an author or source URL when you have one. Use <code>--section</code> on a note or save to group it on the board.</p>
@@ -81,15 +87,15 @@ pour board show studio</code></pre>
       <p>Use the item ID from the note or any picture on the board as its cover.</p>
       <pre id="choose-cover"><code>pour board cover studio "$ITEM_ID"</code></pre>
       <h3 id="annotate">Remember why you saved a picture</h3>
-      <p>In Pour v1.1, give <code>pour annotate</code> the board slug, the picture’s ID from <code>pour board show studio</code> and a caption. A new caption replaces the previous one.</p>
+      <p>Give <code>pour annotate</code> the board slug, the picture’s ID from <code>pour board show studio</code> and a caption. A new caption replaces the previous one.</p>
       <pre id="annotate-save"><code>pour annotate studio "$ITEM_ID" "Keep the narrow margin between the picture and its label."</code></pre>
       <p>On a public board, anyone can search for these words and read them beneath the picture’s title and camera details. To remove the caption, run <code>pour annotate studio "$ITEM_ID" --clear</code>. Flow steps keep their own captions.</p>
       <h3 id="copy">Keep a save on two boards</h3>
-      <p>In v1.3, <code>pour copy</code> adds a save, note or style guide to another regular board. Both boards share the original file. The source keeps its cover and flow steps.</p>
+      <p><code>pour copy</code> adds a save, note or style guide to another regular board. Both boards share the original file. The source keeps its cover and flow steps.</p>
       <pre id="copy-save"><code>pour copy "$ITEM_ID" --from studio --to archive --section Print --dry-run</code></pre>
       <p>Choose an existing destination in place of <code>archive</code>. Omit <code>--section</code> to keep the original section. Remove <code>--dry-run</code> to copy.</p>
       <h2 id="taxonomy">Organize tags and sections</h2>
-      <p>A save can have several tags and one section. In v0.7, list them by the number of saves that use each name. Preview a rename before applying it.</p>
+      <p>A save can have several tags and one section. List them by the number of saves that use each name. Preview a rename before applying it.</p>
       <pre id="organize-studio"><code>pour tag list --board studio
 pour section list --board studio
 pour tag rename print poster --board studio --dry-run
@@ -105,9 +111,9 @@ pour search --camera "Leica Q3" --limit 12</code></pre>
       <pre id="search-color"><code>pour search --color '#dc1f3a,#f7f5f2' --kind save
 pour search --board studio --mood warm --sort hue</code></pre>
       <h3 id="color">Inspect one color</h3>
-      <p>In v1.11, <code>pour color &lt;color&gt;</code> works without a library. Quote a hex code, <code>rgb(...)</code> or <code>hsl(...)</code> to see its OkLCh coordinates, WCAG contrast, suggested text color, color vision simulations and five harmonies.</p>
+      <p><code>pour color &lt;color&gt;</code> works without a library. Quote a hex code, <code>rgb(...)</code> or <code>hsl(...)</code> to see its OkLCh coordinates, WCAG contrast, suggested text color, color vision simulations and five harmonies.</p>
       <pre id="inspect-color"><code>pour color "#e93716"</code></pre>
-      <p>Try a swatch in <a href="/#discover">Palette Specimen</a> on the homepage. Compare the <a href="#contrast">board viewer’s backgrounds</a> in the Matrix row with Paper <code>#F7F6F3</code> and Obsidian <code>#0B0B0C</code> in the <code>pour color</code> row. Choose <strong>Copy</strong> to use the command in your terminal.</p>
+      <p>On a public board, choose <strong>Palette</strong> → <strong>Specimen</strong> to inspect a swatch. Use <strong>Copy color command</strong> to run the same check in your terminal.</p>
       <p>On a board, open <strong>Palette</strong> → <strong>Specimen</strong>. <strong>Copy color command</strong> uses the first swatch until you focus or select another. Use the left and right arrow keys to move between swatches. Selecting a swatch also copies its hex code.</p>
       <h3 id="palette">Make a palette card</h3>
       <p>Use a board slug or the path to a local image. Pour combines similar colors in OkLab and arranges the swatches from dark to light. Each one shows its mood, lightness, chroma, hue and contrast against Paper and Obsidian.</p>
@@ -130,14 +136,14 @@ pour palette studio --cvd --out cvd.png</code></pre>
       <p>Run <code>pour theme</code> on a regular or smart board to generate semantic UI tokens for Light and Dark modes. The JSON includes WCAG contrast checks for both.</p>
       <pre id="theme-card"><code>pour theme studio --json
 pour theme studio --out studio-theme.png --theme dark</code></pre>
-      <p>The 1600 × 900 Specimen Card shows both modes side by side. Choose <code>--theme light</code> or <code>--theme dark</code> for the canvas. In a board’s <strong>Export</strong> drawer, choose <strong>Copy UI Theme Card command</strong> to use the current theme. Run the command in the library containing that board.</p>
+      <p>The 1600 × 900 Specimen Card shows both modes side by side. Choose <code>--theme light</code> or <code>--theme dark</code> for the canvas. On a board, choose <strong>Share</strong> → <strong>More formats</strong> → <strong>Copy UI Theme Card command</strong> to use the current theme. Run the command in the library containing that board.</p>
       <h3 id="contrast">Choose text and background colors</h3>
       <p>Open <strong>Palette</strong> → <strong>Contrast</strong>. Pick a background down the left and a text color across the top. Their intersection shows the WCAG 2.1 contrast ratio and grade. The matrix includes up to six board colors plus Paper (<code>#F5F4F1</code>) and Obsidian (<code>#181817</code>).</p>
       <p>For body text, AA starts at 4.5:1 and AAA at 7:1. <strong>AA+</strong> means only large text passes (at least 3:1). A dash marks a failing pair. Swapping the text and background counts as a second pair, and the AA total includes AAA.</p>
       <p>Run <code>pour contrast &lt;board&gt; [--out FILE.png]</code> in your library. Omit <code>--out</code> to inspect the pairs, or copy the command from the tab to save a 1600 × 900 PNG.</p>
       <pre id="contrast-card"><code>pour contrast studio --out contrast.png</code></pre>
       <h3 id="audit">Check a board before sharing</h3>
-      <p>In Pour v1.5, open <strong>Palette</strong> → <strong>Specimen</strong> on a board. The <strong>Accessibility check</strong> counts distinct swatches across the board before Pour groups similar colors. It names colors that fall below WCAG 2.1 AA for normal text on both Paper and Obsidian and points out pairs that look alike.</p>
+      <p>Open <strong>Palette</strong> → <strong>Specimen</strong> on a board. The <strong>Accessibility check</strong> counts distinct swatches across the board before Pour groups similar colors. It names colors that fall below WCAG 2.1 AA for normal text on both Paper and Obsidian and points out pairs that look alike.</p>
       <p>Choose <strong>Copy audit command</strong> and run it in a library containing that board. The full report also flags missing captions, sources and broken flow steps.</p>
       <pre id="audit-board"><code>pour audit studio</code></pre>
       <h3 id="harmonies">Find colors that work together</h3>
@@ -145,11 +151,11 @@ pour theme studio --out studio-theme.png --theme dark</code></pre>
       <pre id="color-harmony"><code>pour harmony '#dc1f3a' --scheme triadic --board studio</code></pre>
       <p>The default scheme is <code>complementary</code>. Try <code>analogous</code>, <code>triadic</code> or <code>split</code> for three colors, or <code>ramp</code> for nine light-to-dark tones. Agents can use <a href="/docs/agents.html#harmonies"><code>color_harmony</code></a> over MCP.</p>
       <h2 id="smart-boards">Keep a search as a smart board</h2>
-      <p>In v1.12, use <code>pour search [QUERY] [filters] --save-smart &lt;slug&gt; [--title TEXT]</code> to save ranked library search rules as a new private board. Supply a query or at least one filter and choose an unused slug. Omit <code>--board</code>, <code>--sort</code> and <code>--limit</code>.</p>
+      <p>Use <code>pour search [QUERY] [filters] --save-smart &lt;slug&gt; [--title TEXT]</code> to save ranked library search rules as a new private board. Supply a query or at least one filter and choose an unused slug. Omit <code>--board</code>, <code>--sort</code> and <code>--limit</code>.</p>
       <pre id="smart-prints"><code>pour search "concrete poster" --tag print --kind save --save-smart prints --title "Print studies" --dry-run --json</code></pre>
       <p>Check <code>matches</code> and <code>board.smart</code>, then remove <code>--dry-run</code> to create the board. Its results refresh as matching saves change.</p>
       <p>Combine <code>--query</code>, <code>--color</code>, <code>--mood</code>, <code>--tag</code> and <code>--kind</code> to narrow the results. Smart boards are private and read-only. <a href="/docs/agents.html#curate">Tag or move items</a> on their source boards.</p>
-      <p>In v0.8, filter by orientation (<code>portrait</code>, <code>landscape</code> or <code>square</code>), camera details and minimum width in pixels. This board collects wide Leica photographs for print.</p>
+      <p>Filter by orientation (<code>portrait</code>, <code>landscape</code> or <code>square</code>), camera details and minimum width in pixels. This board collects wide Leica photographs for print.</p>
       <pre id="smart-photos"><code>pour board create wide --smart --orientation landscape --camera Leica --min-width 1600</code></pre>
       <h3>Work in the desktop app</h3>
       <p>On the Wall, press <kbd>?</kbd> to open Rune’s keyboard shortcuts overlay and <kbd>Escape</kbd> to close it. Press <kbd>⌘K</kbd> on Mac to find a command.</p>
@@ -160,13 +166,13 @@ pour theme studio --out studio-theme.png --theme dark</code></pre>
       <p>Choose <strong>Manage tags &amp; sections</strong> in the command menu. Select a name to see its saves, or choose <strong>Rename</strong> and enter a new name. <strong>Preview rename</strong> shows how many saves and boards will change. Review the counts before choosing <strong>Confirm rename</strong>.</p>
       <p>Open a board and choose <strong>Palette studio</strong>. Select a swatch to copy its hex code or choose <strong>Export palette PNG</strong> for a card you can share.</p>
       <h2 id="taste">See what you collect</h2>
-      <p>In Pour v1.0, choose <strong>Library taste</strong> in Rune’s command menu. The Taste studio shows the colors, moods and camera models that recur in your library. Choose <strong>Export Taste Card PNG</strong> to save a 1600 × 900 card.</p>
+      <p>Choose <strong>Library taste</strong> in Rune’s command menu. The Taste studio shows the colors, moods and camera models that recur in your library. Choose <strong>Export Taste Card PNG</strong> to save a 1600 × 900 card.</p>
       <pre id="taste-card"><code>pour stats --out taste.png
 pour stats --board studio --out studio-taste.png</code></pre>
       <p>The first card covers all regular boards. The second covers just <code>studio</code>. Leave off <code>--out</code> to read the counts without writing a file.</p>
       <p>Use <code>pour stats --public</code> to preview what visitors can see. The profile card at <code>/taste.png</code> covers public boards only. Each <code>/b/&lt;slug&gt;/taste.png</code> covers one public board. Private and unlisted boards, snapshots and storage totals stay out of both.</p>
       <h3 id="portfolio">Make a creator portfolio poster</h3>
-      <p>Pour v1.4 turns your profile, featured boards and OkLab palette into one PNG, 2400 pixels wide. Try the <a href="/#discover">Portfolio tab</a> to see the same collection on Paper and Obsidian.</p>
+      <p>Pour turns your profile, featured boards and OkLab palette into one PNG, 2400 pixels wide.</p>
       <pre id="portfolio-poster"><code>pour portfolio --out portfolio.png</code></pre>
       <p>Paper is the default. Add <code>--theme dark</code> for Obsidian or <code>--theme light</code> for Paper. Pour starts with your pins and fills the remaining spaces with non-empty regular boards. Use <code>--boards studio,prints</code> to choose up to six boards in order.</p>
       <p><strong>Check for private boards before sharing.</strong> Pour can feature them by default. Even with a board selection, the totals and library palette cover your whole library. Add <code>--dry-run --json</code> to <a href="/docs/agents.html#portfolio">review the selection</a> before writing the file.</p>
@@ -203,7 +209,7 @@ pour font Studio-Regular.ttf --out font.png</code></pre>
       <p>For a phone-sized flow, replace the example site and paths with your own. Give each changed sequence a new flow slug. A dry run still visits the pages.</p>
       <pre id="crawl-mobile"><code>pour crawl https://example.org --board studio --flow mobile --routes /,/pricing --mobile</code></pre>
       <h3 id="storyboard">Make a storyboard</h3>
-      <p>In v0.6, turn the <code>first-visit</code> flow into one PNG. Pour numbers the screens in order and sets the names, captions and interactions beneath them.</p>
+      <p>Turn the <code>first-visit</code> flow into one PNG. Pour numbers the screens in order and sets the names, captions and interactions beneath them.</p>
       <pre id="flow-sheet"><code>pour flow sheet studio first-visit --out flow.png --cols 5</code></pre>
       <h2 id="snapshots">Keep a version of a board</h2>
       <p>Run <a href="/docs/agents.html#history"><code>pour history</code></a> to see recent changes in your local library, newest first.</p>
@@ -215,7 +221,7 @@ pour snapshot list studio</code></pre>
 pour snapshot restore studio first-cut --dry-run</code></pre>
       <p>Remove <code>--dry-run</code> to restore the snapshot. Pour checks the originals and saves the current version before changing the board.</p>
       <h2 id="trash">Recover a deleted board or save</h2>
-      <p>The v1.4 Trash Inspector lists deleted boards and individual items without changing them. Run <code>pour trash list</code> for the whole library or filter both lists by board slug.</p>
+      <p>The Trash Inspector lists deleted boards and individual items without changing them. Run <code>pour trash list</code> for the whole library or filter both lists by board slug.</p>
       <pre id="inspect-trash"><code>pour trash list --board studio</code></pre>
       <p>Choose an entry marked <code>restorable</code> with no <code>conflict</code>. If the board is missing, restore it first. For a single item, replace <code>ITEM_ID</code> with its ID from the list.</p>
       <pre id="preview-restore"><code>pour board restore studio --dry-run
@@ -228,7 +234,7 @@ pour backup verify library.pourbackup</code></pre>
       <p>Verification checks file sizes, SHA-256 hashes and references to originals. Preview a restore into a new or empty folder.</p>
       <pre id="restore-backup"><code>pour backup restore library.pourbackup --into restored --dry-run</code></pre>
       <p>Remove <code>--dry-run</code> to restore the files and rebuild the thumbnails and index. Check the new copy with <code>POUR_HOME=restored pour doctor</code>.</p>
-      <h2 id="clipper">Set up Chromium Clipper v1.1</h2>
+      <h2 id="clipper">Set up Chromium Clipper</h2>
       <p>Download the <a href="https://github.com/wlkr-si/pour/tree/main/clipper">Manifest V3 Clipper</a> from the Pour source. In Chrome or Chromium, open <code>chrome://extensions</code>, turn on Developer mode and load the unpacked <code>clipper</code> folder. The source extension reports version <code>0.1.0</code> in Chromium.</p>
       <pre id="start-clipper"><code>pour serve --port 4190</code></pre>
       <p>Open the extension popup, enter port <code>4190</code> and the token from <code>$POUR_HOME/clipper.token</code>, then select a board in <strong>Save to</strong>. With the default library the token is at <code>~/.pour/clipper.token</code>. Keep the token private and this server on loopback.</p>
@@ -247,54 +253,54 @@ pour backup verify library.pourbackup</code></pre>
       <h2 id="profile">Introduce your library</h2>
       <p>Choose a display name, add a short bio and link to your website. List board slugs in the order you want them to appear under <strong>Featured</strong>. Only public boards appear on your profile.</p>
       <pre id="edit-profile"><code>pour profile --display-name "Studio" --bio "Studies in paper and ink." --website https://art.example --pin-boards studio</code></pre>
-      <h2>Preview a public board</h2>
+      <h2 id="publish">Preview a public board</h2>
       <p>Check the originals and source URLs first. Once you publish a board, both are included in the site. The default server listens only on your computer.</p>
       <pre id="serve-board"><code>pour board publish studio
 pour serve --port 4190</code></pre>
-      <p>Open <code>http://127.0.0.1:4190/b/studio/</code> in a browser. The board’s social preview is at <code>/b/studio/og.png</code>. The node’s preview is at <code>/og.png</code>. Stop the server with Control-C.</p>
+      <p>Open <code>http://127.0.0.1:4190/b/studio/</code> in a browser. The board’s social preview is at <code>/b/studio/og.png</code>. The node’s preview is at <code>/og.png</code>. Stop the server with Control-C. When you’re ready, <a href="#static">export the public site</a> and <a href="/docs/protocol.html#claim">connect your handle</a>.</p>
       <p>Press <kbd>/</kbd> to search titles, captions, notes, sections and tags. Narrow the results to <strong>Images</strong>, <strong>Notes</strong> or <strong>Guides</strong>. The canvas and Grid share the same filters. Choose <strong>Clear</strong> or press <kbd>Escape</kbd> to see the whole board again.</p>
       <p>Open <strong>Palette</strong> to compare up to eight colors across the whole board. Click a hex code to copy it or choose <strong>Copy CSS variables</strong> for the full set. <strong>Filter board</strong> finds saves with that color. The <a href="#palette">palette command</a> runs in a local library containing the board.</p>
       <p>Switch from <strong>Specimen</strong> to <strong>Harmonies</strong>, pick a seed swatch and choose a scheme. Click a matching picture to open it or choose <strong>Copy pour harmony</strong> to run the same colors against your own library.</p>
       <p>Choose <strong>Taste</strong> for the whole board’s mood and orientation breakdown. Choose <strong>Open Taste Card PNG</strong> when available, or copy the <a href="#taste">Taste Card command</a> into a library containing that board. Scroll past the canvas to find <a href="/docs/protocol.html#related">other public boards by the same creator</a>.</p>
-      <p>Choose <strong>Export</strong> → <strong>Links and commands</strong> to <a href="/docs/protocol.html#sharing">print a contact sheet</a>, open the moodboard at <code>/b/studio/sheet.png</code> or copy the <a href="/docs/protocol.html#oembed">oEmbed URL</a> for a site that accepts rich previews.</p>
+      <p>Choose <strong>Share</strong> → <strong>More formats</strong> → <strong>Links and commands</strong> to <a href="/docs/protocol.html#sharing">print a contact sheet</a>, open the moodboard at <code>/b/studio/sheet.png</code> or copy the <a href="/docs/protocol.html#oembed">oEmbed URL</a> for a site that accepts rich previews.</p>
       <p>Open a picture and press <kbd>←</kbd> or <kbd>→</kbd> to browse the filtered board. Click a swatch to copy its hex value, then choose <strong>Filter by color</strong> to find related saves. Open a style guide to see its type scale, corner radii and spacing.</p>
       <p>Choose <strong>Flows</strong>, then <strong>Present</strong> beside a flow title. Press <kbd>→</kbd> or <kbd>Space</kbd> to advance, <kbd>←</kbd> to go back and <kbd>Escape</kbd> to return to the strip. You can also <a href="/docs/protocol.html#embed">embed a board or flow</a> on another page.</p>
       <h2 id="starter-pack">Share a starter pack</h2>
-      <p>In v1.3, filter Discover and choose <strong>Starter pack</strong>. Select up to 50 creators, give the list a title and choose <strong>Download starter-pack.json</strong>. The file contains public profiles and node addresses. Pictures stay on each creator’s node.</p>
+      <p>Filter Discover and choose <strong>Starter pack</strong>. Select up to 50 creators, give the list a title and choose <strong>Download starter-pack.json</strong>. The file contains public profiles and node addresses. Pictures stay on each creator’s node.</p>
       <p>To make a pack from creators you already follow, replace these handles with your own selection.</p>
-      <pre id="create-starter-pack"><code>pour starter-pack create --title "Print studies" --handles @atelier,@folio --out starter-pack.json</code></pre>
+      <pre id="create-starter-pack"><code>pour starter-pack create --title "Print studies" --handles @atelier,@mono --out starter-pack.json</code></pre>
       <p>To follow a pack someone sent you, review the <a href="/docs/protocol.html#starter-pack">node addresses</a> first. Run this command in the folder containing the file.</p>
       <pre id="follow-starter-pack"><code>pour starter-pack follow starter-pack.json</code></pre>
       <h2 id="single-file">Share a board as one HTML file</h2>
-      <p>Choose <strong>Export</strong> → <strong>Copy single-file HTML command</strong> to keep the viewer’s theme and use the board slug as the filename. Run the command in your local library, or choose a filename yourself.</p>
+      <p>Choose <strong>Share</strong> → <strong>More formats</strong> → <strong>Copy single-file HTML command</strong> to keep the viewer’s theme and use the board slug as the filename. Run the command in your local library, or choose a filename yourself.</p>
       <pre id="export-single-file"><code>pour export --single-file studio --out board.html</code></pre>
       <p>Open the file in a browser to review the previews, notes and flow captions, including any private material. The file works offline and can be up to 32 MB. Send it by AirDrop or email. For originals that someone can import into Pour, <a href="/docs/protocol.html#bundle">create a .pourpack archive</a>.</p>
       <h2 id="pdf">Print a PDF lookbook</h2>
-      <p>On a board, choose <strong>Export</strong> → <strong>Copy PDF lookbook command</strong>. Run it in your library to use the board slug and the viewer’s light or dark theme. To choose your own filename, use <code>pour export --pdf &lt;board&gt; --out lookbook.pdf</code>.</p>
+      <p>On a board, choose <strong>Share</strong> → <strong>More formats</strong> → <strong>Copy PDF lookbook command</strong>. Run it in your library to use the board slug and the viewer’s light or dark theme. To choose your own filename, use <code>pour export --pdf &lt;board&gt; --out lookbook.pdf</code>.</p>
       <pre id="export-pdf"><code>pour export --pdf studio --out lookbook.pdf</code></pre>
       <p>The US Letter pages include picture previews, quotes and flow storyboards. Review private material before sharing. Add <code>--dry-run --json</code> to <a href="/docs/agents.html#pdf">check the page count and size</a> before writing.</p>
       <h2 id="slideshow">Present a board offline</h2>
-      <p>Choose <strong>Export</strong> → <strong>Copy slideshow HTML command</strong> on a board. Run the command in your library to create an interactive presentation in the viewer’s theme.</p>
+      <p>Choose <strong>Share</strong> → <strong>More formats</strong> → <strong>Copy slideshow HTML command</strong> on a board. Run the command in your library to create an interactive presentation in the viewer’s theme.</p>
       <pre id="export-slideshow"><code>pour export BOARD --slideshow FILE.html</code></pre>
       <p>Open the file in a browser without a connection. Use the arrow keys to move between slides, G for the overview and F for fullscreen. Agents can <a href="/docs/agents.html#slideshow">preview the export with <code>export_slideshow</code></a>.</p>
       <h2 id="deck">Make a carousel deck</h2>
-      <p>In v1.8, <code>pour deck &lt;board&gt; --out &lt;dir&gt; [--format portrait|square|landscape]</code> writes up to ten numbered PNG slides from a local or smart board. Choose <strong>Export</strong> → <strong>Copy carousel deck command</strong> in the viewer to copy a portrait export that uses the current theme.</p>
+      <p><code>pour deck &lt;board&gt; --out &lt;dir&gt; [--format portrait|square|landscape]</code> writes up to ten numbered PNG slides from a local or smart board. Choose <strong>Share</strong> → <strong>More formats</strong> → <strong>Copy carousel deck command</strong> in the viewer to copy a portrait export that uses the current theme.</p>
       <pre id="export-deck"><code>pour deck studio --out studio-deck --format portrait --theme dark</code></pre>
       <h2 id="svg">Export an editable SVG board sheet</h2>
-      <p>In v1.12, choose <strong>Export</strong> → <strong>Copy vector SVG command</strong> to use the board slug and the viewer’s theme. Run the command in a library containing the board, or use <code>pour export --svg &lt;board&gt; --out board.svg [--theme dark|light]</code> to choose the filename and theme. The default theme is light.</p>
+      <p>Choose <strong>Share</strong> → <strong>More formats</strong> → <strong>Copy vector SVG command</strong> to use the board slug and the viewer’s theme. Run the command in a library containing the board, or use <code>pour export --svg &lt;board&gt; --out board.svg [--theme dark|light]</code> to choose the filename and theme. The default theme is light.</p>
       <pre id="export-svg"><code>pour export --svg studio --out board.svg --theme dark</code></pre>
       <p>The 1600-pixel-wide sheet includes editable text, vector swatches and embedded PNG previews for up to 18 items from a local or smart board. Add <code>--dry-run --json</code> to check dimensions and size before writing. The file limit is 16 MB.</p>
       <h2 id="facets">Find what’s in your library</h2>
-      <p>In v1.8, run <code>pour facets [board]</code> for counts by kind, section, tag, source domain, camera, orientation and mood. Supply a local or smart board slug to scope the results, or omit it for the whole library.</p>
+      <p>Run <code>pour facets [board]</code> for counts by kind, section, tag, source domain, camera, orientation and mood. Supply a local or smart board slug to scope the results, or omit it for the whole library.</p>
       <pre id="inspect-facets"><code>pour facets studio --json</code></pre>
       <h2 id="sample">Inspect a local image</h2>
-      <p>In v1.9, <code>pour sample &lt;file&gt; [--count N]</code> reads a local image’s dimensions, palette and contrast without adding it to a library. Choose one to eight swatches. The default is five.</p>
+      <p><code>pour sample &lt;file&gt; [--count N]</code> reads a local image’s dimensions, palette and contrast without adding it to a library. Choose one to eight swatches. The default is five.</p>
       <pre id="inspect-image"><code>pour sample poster.png --count 8 --json</code></pre>
       <h2 id="digest">Make a weekly digest</h2>
-      <p>In v1.9, <code>pour digest [--days N] [--out FILE.png]</code> summarizes recent saves, boards and flows in your local library. The default is seven days. Set <code>--out</code> to write a 1600 × 900 PNG.</p>
-      <p>On a creator profile, choose <strong>Copy weekly digest command</strong> beside the portfolio command to copy a seven-day export in the viewer’s theme. The digest can include private saves. Review it before sharing.</p>
+      <p><code>pour digest [--days N] [--out FILE.png]</code> summarizes recent saves, boards and flows in your local library. The default is seven days. Set <code>--out</code> to write a 1600 × 900 PNG.</p>
+      <p>Run the command in your local library. Use <code>--theme dark</code> for Obsidian. Review the PNG for private saves before sharing.</p>
       <pre id="export-digest"><code>pour digest --days 7 --out digest.png --theme light</code></pre>
-      <h2>Export a static site</h2>
+      <h2 id="static">Export a static site</h2>
       <p>Choose a new or empty directory. Upload its contents to the root of your own site, including the hidden <code>.well-known</code> folder. Run the export again whenever you want to publish changes.</p>
       <pre id="export-site"><code>pour export --static public-site --strip-exif</code></pre>
       <p>Add <code>--with-sheets</code> to include a profile Taste Card and a moodboard and Taste Card for each public board.</p>
@@ -302,9 +308,9 @@ pour serve --port 4190</code></pre>
       <p>The <a href="https://github.com/wlkr-si/pour/blob/main/docs/self-hosting.md">self-hosting guide</a> covers release installation, a Linux service, GitHub Pages and Cloudflare Pages.</p>
       <p>Once the files are live, <a href="/docs/protocol.html#verify-node">check the public node</a>. To keep a copy of another creator’s originals, <a href="/docs/protocol.html#mirror">mirror their node</a>.</p>
       <h2 id="agents">Work with a coding agent</h2>
-      <p>Pour v1.15 includes <a href="/docs/agents.html#mcp-tools">73 MCP tools</a>. <a href="/docs/agents.html#svg">Export an editable SVG board sheet</a> or <a href="/docs/agents.html#save-smart">save a ranked search as a smart board</a>. Use <a href="/docs/agents.html#color"><code>inspect_color</code></a> for a single swatch or <a href="/docs/agents.html#palette-diff"><code>diff_palettes</code></a> for a comparison poster. Ask an agent to <a href="/docs/agents.html#design-tokens">import CSS or DTCG design tokens</a>, preview a <a href="/docs/agents.html#deck">carousel deck</a>, count <a href="/docs/agents.html#facets">library facets</a>, <a href="/docs/agents.html#sample">sample an image</a> or prepare a <a href="/docs/agents.html#digest">weekly digest</a>.</p>
+      <p>Pour includes <a href="/docs/agents.html#mcp-tools">MCP tools</a>. <a href="/docs/agents.html#svg">Export an editable SVG board sheet</a> or <a href="/docs/agents.html#save-smart">save a ranked search as a smart board</a>. Use <a href="/docs/agents.html#color"><code>inspect_color</code></a> for a single swatch or <a href="/docs/agents.html#palette-diff"><code>diff_palettes</code></a> for a comparison poster. Ask an agent to <a href="/docs/agents.html#design-tokens">import CSS or DTCG design tokens</a>, preview a <a href="/docs/agents.html#deck">carousel deck</a>, count <a href="/docs/agents.html#facets">library facets</a>, <a href="/docs/agents.html#sample">sample an image</a> or prepare a <a href="/docs/agents.html#digest">weekly digest</a>.</p>
       <p>Use <code>audit_board</code> to check a board, <code>export_single_file_board</code> to preview an offline copy or <a href="/docs/agents.html#font"><code>inspect_font</code></a> to export a font metadata card. Use <a href="/docs/agents.html#library-palette"><code>library_palette</code></a> to inspect or export colors across the local library.</p>
-      <p>Choose from <a href="/docs/agents.html#recipes">23 bundled Psychoscript recipes</a>. Use <code>shadcn-theme.js</code> for CSS themes, <code>figma-variables.js</code> for variable collections or <code>brand-kit-md.js</code> for a Markdown brand kit. The catalog also includes accessibility reports, SVG contrast grids and TypeScript themes.</p>
+      <p>Choose from the <a href="/docs/agents.html#recipes">bundled Psychoscript recipes</a>. Use <code>shadcn-theme.js</code> for CSS themes, <code>figma-variables.js</code> for variable collections or <code>brand-kit-md.js</code> for a Markdown brand kit. The catalog also includes accessibility reports, SVG contrast grids and TypeScript themes.</p>
       <p><a href="/docs/protocol.html">Connect your domain and handle →</a></p>
     </article>
   </main>

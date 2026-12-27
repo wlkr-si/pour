@@ -25,7 +25,7 @@ check_scripts() {
   find web site clipper recipes \( -type f -o -type l \) -name '*.js' -print0 | while IFS= read -r -d '' file; do
     node --check "$file"
   done
-  for file in engine/capture.mjs engine/clerk/verify.mjs; do
+  for file in engine/capture.mjs engine/clerk/verify.mjs deploy/server.mjs deploy/seed.mjs; do
     if [ -f "$file" ]; then node --check "$file"; fi
   done
   node -e 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))' clipper/manifest.json
@@ -34,6 +34,7 @@ check_scripts() {
     /bin/bash -n "$file"
   done
   sh -n deploy/install.sh
+  sh -n deploy/entrypoint.sh
 
   if [ -e .git ]; then
     local status=0

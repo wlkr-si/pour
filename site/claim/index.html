@@ -7,24 +7,23 @@
   <title>Claim your handle — Pour</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles/site.css">
-  <script src="/scripts/site.js"></script>
+  <script src="/scripts/site.js" defer></script>
 </head>
 <body>
-  <a class="skip-link" href="#main">Skip to content</a>
+  <a class="skip-link" href="#main" data-key="skip">Skip to content</a>
   <header>
-    <a class="logo" href="/"><span class="mark"></span>Pour</a>
+    <a class="logo" href="/" data-key="home"><span class="mark"></span>Pour</a>
     <nav aria-label="Main">
-      <a href="/#discover">Discover</a>
-      <a href="/docs/">Docs</a>
-      <a href="https://github.com/wlkr-si/pour">GitHub</a>
-      <button id="theme" aria-label="Toggle dark mode" aria-pressed="false"></button>
+      <a href="https://pour.sh/discover" data-key="discover">Discover</a>
+      <a href="https://pour.sh/discover?view=saved" data-key="saved">Saved</a>
+      <a href="/docs/" data-key="docs">Docs</a>
     </nav>
   </header>
   <main id="main" tabindex="-1" class="guide">
 
     <article>
       <h1 id="chosen">Claim @<span data-name>yourname</span></h1>
-      <p>This static page can’t reserve a name. You can still claim it through a running Pour registry. Your handle is unconfirmed until the registry accepts it.</p>
+      <p><a id="public-claim" href="https://pour.sh/claim">Continue to pour.sh to check availability and claim your handle →</a></p>
       <h2>Connect your domain</h2>
       <p>Set <code>POUR_REGISTRY</code> to your registry address and sign in. Replace the example domain with your node’s public URL.</p>
       <pre id="claim-command"><code>pour claim @<span data-name>yourname</span> --node-url https://art.example --json</code></pre>
