@@ -113,6 +113,28 @@ fn tags(value: &str) -> Vec<String> {
     out
 }
 
+#[derive(serde::Deserialize)]
+struct Batch {
+    saved: usize,
+    unchanged: usize,
+    failed: usize,
+}
+
+impl Batch {
+    fn read(reply: Result<serde_json::Value, String>) -> Result<Self, String> {
+        let value = reply.map_err(|e| library::feature_error(e, "save a batch list"))?;
+        let error = "Couldn’t confirm the file list. Check the board before retrying.";
+        if value["dry_run"] != false {
+            return Err(error.into());
+        }
+        serde_json::from_value(value).map_err(|_| error.into())
+    }
+
+    fn summary(&self) -> String {
+        format!("Saved {} · Unchanged {} · Failed {}", self.saved, self.unchanged, self.failed)
+    }
+}
+
 impl Pour {
     fn can_annotate(&self, p: Pick) -> bool {
         !p.remote && !self.group(p).smart() && !self.viewing_smart_flow()
@@ -494,7 +516,8 @@ impl Pour {
     }
 
     pub fn save_picture(&mut self, source: String) {
-        let mut title = self.title.text.trim().to_owned();
+        let batch = self.dialog == Some(Dialog::Batch);
+        let mut title = if batch { String::new() } else { self.title.text.trim().to_owned() };
         let section = self.note_section.text.trim().to_owned();
         let tags = tags(&self.tags.text);
         if [&title, &section].into_iter().chain(tags.iter()).any(|s| s.starts_with("--")) {
@@ -502,6 +525,10 @@ impl Pour {
             return;
         }
         let url = source.starts_with("http://") || source.starts_with("https://");
+        if batch && (source.contains("://") || !source.to_ascii_lowercase().ends_with(".txt")) {
+            self.message = "Choose a local .txt file with one image path per line.".into();
+            return;
+        }
         if (url && (source.chars().any(char::is_whitespace) || source.split_once("://").unwrap().1.split('/').next().unwrap_or_default().is_empty()))
             || (!url && source.contains("://"))
         {
@@ -523,6 +550,10 @@ impl Pour {
         };
         let dest = self.writable_board();
         let slug = dest.map_or_else(|| "inbox".to_owned(), |b| self.boards[b].slug.clone());
+        if batch {
+            self.save_list(source, slug, dest, tags.join(","), section);
+            return;
+        }
         if self.demo {
             let Some(b) = dest else { return };
             if title.is_empty() {
@@ -593,6 +624,76 @@ impl Pour {
             },
         );
     }
+
+    fn save_list(&mut self, path: String, slug: String, dest: Option<usize>, tags: String, section: String) {
+        let args = ["save", "--from-list", &path, "--board", &slug, "--tags", &tags, "--section", &section].map(str::to_owned);
+        if self.demo {
+            let Some(b) = dest else { return };
+            self.busy = true;
+            self.message.clear();
+            let handle = self.handle.clone();
+            std::thread::spawn(move || {
+                let result = sample_list(&slug, &args);
+                handle.update(move |s, tx| {
+                    tx.instant();
+                    s.busy = false;
+                    match result {
+                        Err(error) => s.message = error,
+                        Ok((mut counts, items)) => {
+                            let board = &mut s.boards[b];
+                            for item in items {
+                                if board.items.iter().any(|i| i.hash == item.hash) {
+                                    counts.saved -= 1;
+                                    counts.unchanged += 1;
+                                } else {
+                                    board.items.push(item);
+                                }
+                            }
+                            crate::smart::resolve(&mut s.boards, true);
+                            s.go(0);
+                            s.select_board(Some(b));
+                            s.message = counts.summary();
+                        }
+                    }
+                });
+            });
+            return;
+        }
+        self.refresh_after(
+            move |socket| {
+                if dest.is_none() {
+                    library::call(socket, &["board", "create", &slug, "--title", "Inbox"])?;
+                }
+                Batch::read(library::command(socket, &args)).map(|counts| (slug, counts))
+            },
+            |s, tx, (slug, counts), fresh| {
+                s.go(0);
+                s.select_board(s.boards.iter().position(|b| b.slug == slug));
+                tx.scroll_to_instant("wall-scroll", 0., 0.);
+                s.message = counts.summary();
+                if !fresh {
+                    s.message.push_str(" · Refresh the library");
+                }
+            },
+        );
+    }
+}
+
+fn sample_list(slug: &str, args: &[String]) -> Result<(Batch, Vec<Item>), String> {
+    let board = Board { slug: slug.into(), title: slug.into(), ..Default::default() };
+    let args = args.iter().map(String::as_str).collect::<Vec<_>>();
+    crate::share::with_sample(&[board], |root| {
+        let counts = Batch::read(crate::share::cli_result(root, &args))?;
+        let mut reply = crate::share::cli_result(root, &["board", "show", slug])?;
+        let mut items: Vec<Item> = serde_json::from_value(reply["board"]["items"].take()).map_err(|_| "Couldn’t read the sample saves.")?;
+        if items.len() != counts.saved {
+            return Err("Couldn’t confirm the sample saves.".into());
+        }
+        for item in &mut items {
+            item.pixels = library::thumbnail(root, "", &item.hash);
+        }
+        Ok((counts, items))
+    })
 }
 
 pub fn bar(s: &Pour, k: Theme, height: f32, picks: &[Pick]) -> El {

@@ -13,6 +13,7 @@ use std::{
     process::Command,
 };
 
+#[derive(Default)]
 pub struct Drawer {
     pub board: Option<usize>,
     profile: Profile,
@@ -22,6 +23,7 @@ pub struct Drawer {
     sheet: Option<PathBuf>,
     poster: Option<PathBuf>,
     guide: Option<PathBuf>,
+    vault: Option<(PathBuf, u64)>,
     error: Option<&'static str>,
 }
 
@@ -113,7 +115,7 @@ fn sample_library(boards: &[Board]) -> Option<Sample> {
 }
 
 fn add_sample(root: &Path, board: &Board) -> Option<()> {
-    cli(root, &["board", "create", &board.slug, "--title", &board.title])?;
+    cli(root, &["board", "create", &board.slug, "--title", &board.title, "--description", &board.description, "--tags", &board.tags.join(",")])?;
     let path = root.join("picture.png");
     let mut ids = std::collections::HashMap::new();
     for item in &board.items {
@@ -166,9 +168,13 @@ fn add_sample(root: &Path, board: &Board) -> Option<()> {
     Some(())
 }
 
+pub fn with_sample<T>(boards: &[Board], work: impl FnOnce(&Path) -> Result<T, String>) -> Result<T, String> {
+    let sample = sample_library(boards).ok_or("Couldn’t create a sample library. Check the Pour CLI.")?;
+    work(&sample.0)
+}
+
 pub fn sample_command(boards: &[Board], args: &[&str]) -> Option<serde_json::Value> {
-    let sample = sample_library(boards)?;
-    cli(&sample.0, args)
+    with_sample(boards, |root| cli_result(root, args)).ok()
 }
 
 pub fn verified_png(path: &Path, reply: &serde_json::Value) -> bool {
@@ -191,6 +197,7 @@ enum Export {
     Poster,
     Sheet,
     Bundle,
+    Vault,
     Design,
     Library,
     Tokens(&'static str),
@@ -199,6 +206,7 @@ enum Export {
 enum Output {
     Copy(String),
     Bundle(PathBuf),
+    Vault(PathBuf, u64),
     Sheet(PathBuf),
 }
 
@@ -208,7 +216,7 @@ fn export(socket: &Path, slug: &str, format: Export, now: i64, demo: Option<&[Bo
         if let Some(boards) = demo {
             return sample_command(boards, args);
         }
-        if args[0] == "pack" {
+        if args[0] == "pack" || format == Export::Vault {
             return cli(&root, args);
         }
         match library::call(socket, args) {
@@ -218,6 +226,21 @@ fn export(socket: &Path, slug: &str, format: Export, now: i64, demo: Option<&[Bo
         }
     };
     match format {
+        Export::Vault => {
+            let dir = root.join("exports");
+            let path = dir.join("vault-now");
+            let path = if path.exists() { dir.join(format!("vault-{now}")) } else { path };
+            let dest = path.to_str()?;
+            let result = execute(&["export", "--markdown", dest, "--board", slug])?;
+            let assets = result["assets"].as_u64()?;
+            (result["dry_run"] == false
+                && result["directory"] == dest
+                && result["boards"] == serde_json::json!([slug])
+                && path.join("index.md").is_file()
+                && path.join("boards").join(format!("{slug}.md")).is_file()
+                && path.join("assets").read_dir().ok()?.count() as u64 == assets)
+                .then_some(Output::Vault(path, assets))
+        }
         Export::Sheet | Export::Poster | Export::Guide { .. } => {
             let dir = root.join("exports");
             let poster = |name: &str| {
@@ -276,8 +299,7 @@ impl Pour {
         };
         self.message.clear();
         self.undo = None;
-        self.share =
-            Some(Drawer { board, profile, related: vec![], working: None, bundle: None, sheet: None, poster: None, guide: None, error: None });
+        self.share = Some(Drawer { board, profile, ..Default::default() });
         let Some(b) = board.filter(|_| !self.selection.is_some_and(|p| p.remote)) else { return };
         if self.demo {
             self.related_ready(b, None);
@@ -344,6 +366,11 @@ impl Pour {
             tx.scroll_into_view("share-status");
             return;
         }
+        if format == Export::Vault && self.demo && !self.scene {
+            self.message = "Connect to your library to export a Markdown vault.".into();
+            tx.scroll_into_view("share-status");
+            return;
+        }
         if matches!(format, Export::Guide { .. }) && self.demo && !self.scene {
             self.message = "Connect to your library to export a style guide.".into();
             tx.scroll_into_view("share-status");
@@ -378,6 +405,8 @@ impl Pour {
         let Some(drawer) = &mut self.share else { return };
         if format == Export::Poster {
             drawer.poster = None;
+        } else if format == Export::Vault {
+            drawer.vault = None;
         } else if matches!(format, Export::Guide { .. }) {
             drawer.guide = None;
         }
@@ -397,6 +426,11 @@ impl Pour {
                 tx.instant();
                 match result {
                     Some(Output::Copy(text)) => s.copy(key, text, tx),
+                    Some(Output::Vault(path, assets)) => {
+                        drawer.vault = Some((path, assets));
+                        tx.focus("btn-copy-vault-path", true);
+                        tx.scroll_into_view("vault-result");
+                    }
                     Some(Output::Bundle(path)) => {
                         drawer.bundle = Some(path);
                         tx.scroll_into_view("btn-copy-bundle-path");
@@ -413,6 +447,10 @@ impl Pour {
                     Some(Output::Sheet(path)) => {
                         drawer.sheet = Some(path);
                         tx.scroll_into_view("btn-copy-sheet-path");
+                    }
+                    None if format == Export::Vault => {
+                        drawer.error = Some("Couldn’t export the vault. Check the originals and update the Pour CLI for Markdown support.");
+                        tx.scroll_into_view("share-error");
                     }
                     None if format == Export::Poster => {
                         drawer.error = Some("Couldn’t export the poster. Check the previews and update Pour for flow sheet support.");
@@ -585,6 +623,10 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
         );
     }
     let mut links = col().w(inside).gap(8.);
+    let busy = drawer.working.is_some() || s.busy;
+    if remote.is_none() && board.is_some() {
+        links = links.child(link(k, "btn-edit-board", "Edit board", true, |s, _| s.open_board_editor("btn-share")).justify_start().disabled(busy));
+    }
     if follow.is_empty() {
         links = links.child(label("No public address", "body", k.soft));
     } else {
@@ -603,7 +645,6 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
     }
     panel = panel.child(links);
     let mut tools = col().w(inside).gap(4.);
-    let busy = drawer.working.is_some() || s.busy;
     if remote.is_none() && !drawer.related.is_empty() {
         let mut related = col().key("share-related").w(inside).label("Related boards").child(label("Related boards", "heading", k.ink).mb(4.));
         for entry in drawer.related.iter().take(4) {
@@ -683,6 +724,29 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
         }
     }
     if remote.is_none() && board.is_some_and(|b| !b.smart()) {
+        let vault = if drawer.working == Some("btn-export-markdown") { "Exporting…" } else { "Export Markdown vault" };
+        tools = tools.child(
+            link(k, "btn-export-markdown", vault, true, |s, tx| s.export_board("btn-export-markdown", Export::Vault, tx))
+                .justify_start()
+                .disabled(busy),
+        );
+        if let Some((path, count)) = &drawer.vault {
+            let unit = if *count == 1 { "asset" } else { "assets" };
+            let path = path.display().to_string();
+            let line = label(&path, "code", k.ink).max_w(inside).wrap();
+            let count = label(format!("Exported {count} {unit}"), "body", k.soft).key("vault-assets").role("status");
+            let key = "btn-copy-vault-path";
+            let copy = link(k, key, if copied(key) { "Copied" } else { "Copy path" }, false, move |s, tx| s.copy(key, path.clone(), tx))
+                .label("Copy vault path");
+            let result = col()
+                .key("vault-result")
+                .w(inside)
+                .pb(12.)
+                .gap(8.)
+                .child(line)
+                .child(row().w_full().center_y().justify_between().child(count).child(copy));
+            tools = tools.child(result);
+        }
         let bundle = if drawer.working == Some("btn-export-bundle") { "Exporting…" } else { "Export .pourpack bundle" };
         tools = tools.child(
             link(k, "btn-export-bundle", bundle, true, |s, tx| s.export_board("btn-export-bundle", Export::Bundle, tx))

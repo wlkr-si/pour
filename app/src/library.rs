@@ -130,6 +130,7 @@ pub struct Board {
     pub smart: Option<Smart>,
     pub slug: String,
     pub title: String,
+    pub description: String,
     #[serde(alias = "handle")]
     pub owner: String,
     pub palette: Vec<Swatch>,
@@ -237,6 +238,21 @@ pub fn home() -> PathBuf {
     std::env::var_os("POUR_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".pour"))
 }
 
+pub fn valid_name(name: &str) -> bool {
+    (1..=64).contains(&name.len())
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_".contains(&b))
+}
+
+pub fn feature_error(error: String, action: &str) -> String {
+    if matches!(error.as_str(), "Unsupported socket command" | "Unknown board command") || error.starts_with("Unknown option") {
+        format!("Update Pour and restart the daemon to {action}.")
+    } else {
+        error
+    }
+}
+
 pub fn request(socket: &Path, args: &[&str]) -> Option<Value> {
     call(socket, args).ok()
 }
@@ -269,6 +285,8 @@ pub fn call(socket: &Path, args: &[&str]) -> Result<Value, String> {
 fn exchange(socket: &Path, args: &[&str]) -> Option<Value> {
     let mut stream = UnixStream::connect(socket).ok()?;
     let timeout = Some(Duration::from_secs(match args.first().copied().unwrap_or_default() {
+        "save" if args.get(1) == Some(&"--from-list") => 300,
+        "board" if args.get(1) == Some(&"edit") => 60,
         "stats" | "cluster" | "related" | "tag" | "section" | "palette" | "diff" | "sync" | "following" | "doctor" | "snapshot" | "flow"
         | "dedupe" | "sheet" | "styleguide" | "follow" | "repour" | "discover" | "save" | "bundle" => 20,
         _ => 4,
@@ -320,7 +338,7 @@ pub fn original(socket: &Path, hash: &str, mime: &str) -> Option<Pixels> {
     })
 }
 
-fn thumbnail(root: &Path, owner: &str, hash: &str) -> Option<Pixels> {
+pub fn thumbnail(root: &Path, owner: &str, hash: &str) -> Option<Pixels> {
     if hash.len() != 64 || !hash.bytes().all(|c| c.is_ascii_hexdigit()) {
         return None;
     }

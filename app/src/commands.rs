@@ -21,6 +21,7 @@ enum Command {
     Minimap,
     Theme,
     Share,
+    EditBoard,
     Taxonomy,
     Palette,
     Taste,
@@ -107,9 +108,12 @@ impl Pour {
         for (n, name) in TABS.iter().enumerate() {
             add(format!("cmd-{}", name.to_lowercase()), &format!("Switch to {name}"), "View", Command::View(n));
         }
-        add("cmd-new-save".into(), "New save", "File or URL", Command::New(Dialog::Save));
+        add("cmd-new-save".into(), "New save", "File, URL or batch list", Command::New(Dialog::Save));
         add("cmd-select-mode".into(), if self.bulk.is_some() { "Exit Select mode" } else { "Select mode" }, "Wall", Command::Select);
         add("cmd-new-board".into(), "New board", "Create", Command::New(Dialog::Board));
+        if let Some(b) = self.editable_board() {
+            add("cmd-edit-board".into(), "Edit board", &self.boards[b].title, Command::EditBoard);
+        }
         add("cmd-smart-board".into(), "+ Smart board", "Create", Command::New(Dialog::Smart));
         add("cmd-taxonomy".into(), "Manage tags & sections", "Library", Command::Taxonomy);
         add("cmd-palette-studio".into(), "Palette studio", "Board", Command::Palette);
@@ -217,6 +221,7 @@ impl Pour {
             }
             Command::Theme => self.dark = Some(!k.dark),
             Command::Share => self.open_share(),
+            Command::EditBoard => self.open_board_editor(&palette.trigger),
             Command::Snapshots => self.open_snapshots(&palette.trigger),
             Command::Taxonomy => self.open_taxonomy(&palette.trigger),
             Command::Taste => self.open_taste(&palette.trigger),

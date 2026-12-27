@@ -1,7 +1,7 @@
 use crate::{
     Pour,
     brand::*,
-    library::{self, Board},
+    library::{self, Board, valid_name},
     studio::Studio,
     view::{button, field_rule, image, link},
 };
@@ -63,6 +63,15 @@ fn sample(board: Board, name: &str, note: &str, created_at: u64) -> (Info, Board
 }
 
 impl Samples {
+    pub fn rename(&mut self, old: &str, slug: &str) {
+        if let Some(mut versions) = self.0.remove(old) {
+            for (_, board) in &mut versions {
+                board.slug = slug.into();
+            }
+            self.0.insert(slug.into(), versions);
+        }
+    }
+
     pub fn count(&self, board: &Board) -> usize {
         self.0.get(&board.slug).map_or_else(|| if board.items.len() < 3 { 0 } else { 3 }, Vec::len)
     }
@@ -93,13 +102,6 @@ impl Samples {
             })
             .collect()
     }
-}
-
-fn valid_name(name: &str) -> bool {
-    (1..=64).contains(&name.len())
-        && !name.starts_with('-')
-        && !name.ends_with('-')
-        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_".contains(&b))
 }
 
 fn load(socket: &Path, slug: &str) -> Result<Vec<Entry>, String> {

@@ -42,6 +42,8 @@ pub fn library() -> (Vec<Board>, Vec<Board>) {
         .into_iter()
         .map(|title| Board { title: title.into(), visibility: "public".into(), slug: title.to_lowercase().replace(' ', "-"), ..Default::default() })
         .collect();
+    boards[0].description = "Light on water, from first train to blue hour.".into();
+    boards[0].tags = vec!["Landscape".into(), "Light".into()];
     let mut art = vec![];
     for (id, (title, b, h, p)) in SAVES.into_iter().enumerate() {
         let slug = title.to_lowercase().replace(',', "").replace('é', "e").replace(' ', "-");

@@ -1,5 +1,5 @@
 use crate::{
-    Pour, activity,
+    Pour, activity, board,
     brand::*,
     cluster, diff, duplicates, health, palette, profile, snapshots, taste, taxonomy,
     view::{link, notice},
@@ -13,6 +13,7 @@ pub enum Studio {
     Health(Option<health::Report>),
     Activity(activity::Timeline),
     Profile(Box<profile::Editor>),
+    Board(Box<board::Editor>),
     Snapshots(Box<snapshots::Timeline>),
     Taxonomy(Box<taxonomy::Manager>),
     Palette(Box<palette::Studio>),
@@ -45,7 +46,15 @@ impl Pour {
         if self.busy
             && matches!(
                 self.studio,
-                Some(Studio::Profile(_) | Studio::Snapshots(_) | Studio::Taxonomy(_) | Studio::Palette(_) | Studio::Taste(_) | Studio::Cluster(_))
+                Some(
+                    Studio::Profile(_)
+                        | Studio::Board(_)
+                        | Studio::Snapshots(_)
+                        | Studio::Taxonomy(_)
+                        | Studio::Palette(_)
+                        | Studio::Taste(_)
+                        | Studio::Cluster(_)
+                )
             )
         {
             return;
@@ -115,6 +124,7 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
         Studio::Taste(_) => ("taste", "Library taste"),
         Studio::Cluster(_) => ("cluster", "Cluster board"),
         Studio::Profile(editor) => return profile::view(s, editor, k, h),
+        Studio::Board(editor) => return board::view(s, editor, k, h),
     };
     let mut panel = col()
         .key(format!("{key}-studio"))
@@ -196,7 +206,7 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
         Studio::Cluster(c) => cluster::view(s, c, k, width, h - 128.),
         Studio::Palette(p) => palette::view(s, p, k, width, h - 128., now),
         Studio::Snapshots(t) => snapshots::view(s, t, k, width, h - 128.),
-        Studio::Activity(_) | Studio::Health(_) | Studio::Profile(_) => unreachable!(),
+        Studio::Activity(_) | Studio::Health(_) | Studio::Profile(_) | Studio::Board(_) => unreachable!(),
     };
     panel = panel.child(body);
     if !s.busy && !s.message.is_empty() {

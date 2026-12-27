@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 mod activity;
 mod art;
+mod board;
 mod brand;
 mod cluster;
 mod commands;
@@ -57,6 +58,7 @@ enum Dialog {
     Note,
     Follow,
     Save,
+    Batch,
     Tag,
     Move,
     AddStep,
@@ -252,7 +254,7 @@ impl Pour {
         if self.busy {
             return;
         }
-        if matches!(dialog, Dialog::Note | Dialog::Save | Dialog::Move | Dialog::Tag) && self.read_only() {
+        if matches!(dialog, Dialog::Note | Dialog::Save | Dialog::Batch | Dialog::Move | Dialog::Tag) && self.read_only() {
             self.message = "Smart boards are read-only. Choose an original board.".into();
             return;
         }
@@ -291,7 +293,7 @@ impl Pour {
         if self.busy || name.is_empty() {
             return;
         }
-        if self.dialog == Some(Dialog::Save) {
+        if matches!(self.dialog, Some(Dialog::Save | Dialog::Batch)) {
             self.save_picture(name);
             return;
         }

@@ -200,9 +200,12 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
     if matches!(d, Dialog::AddStep | Dialog::Move) {
         return curate::picker(s, k, d, h);
     }
+    let save = matches!(d, Dialog::Save | Dialog::Batch);
+    let batch = d == Dialog::Batch;
     let (title, input, placeholder, send, trigger) = match d {
         Dialog::Tag => ("Add tags", "bulk-tags", "Tags, separated by commas", "Add tags", "bulk-tag"),
         Dialog::Save => ("New save", "save-source", "Image path or URL", "Save", "btn-new-save"),
+        Dialog::Batch => ("New save", "save-list-path", "File list (.txt)", "Save list", "btn-new-save"),
         Dialog::Move | Dialog::AddStep => unreachable!(),
         Dialog::Smart => ("New smart board", "smart-name", "Board name", "Create smart board", "toggle-boards"),
         Dialog::Board => ("New board", "board-name", "Board name", "Create", "btn-new-board"),
@@ -210,13 +213,14 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
         Dialog::Follow => ("Follow node", "node-input", "@handle or node URL", "Follow", "follow-node"),
     };
     let invalid = !s.message.is_empty();
-    let field = text_input(&s.draft, font("body"))
+    let field = text_input(&s.draft, font(if batch { "code" } else { "body" }))
         .key(input)
         .label(placeholder)
         .w_full()
         .color(k.ink)
         .selection_color(k.selected)
-        .placeholder(if d == Dialog::Save { "" } else { placeholder }, k.soft)
+        .placeholder(if save { "" } else { placeholder }, k.soft)
+        .disabled(s.busy)
         .on_edit(|s: &mut Pour| &mut s.draft)
         .on_input_change(|s: &mut Pour, _| s.message.clear())
         .on_submit(|s: &mut Pour, tx| {
@@ -227,14 +231,14 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
     let field = field_rule(field, s, k, input, invalid);
     let field = if d == Dialog::Note { field.h(96.).return_inserts_newline(true).indent_with_tab(false) } else { field.h(36.).single_line() };
     let mut head = row().w_full().center_y().justify_between().gap(12.).child(label(title, "heading", k.ink));
-    if matches!(d, Dialog::Note | Dialog::Save) {
+    if d == Dialog::Note || save {
         let board = s.writable_board().map_or("Inbox", |b| s.boards[b].title.as_str());
         head = head.child(label(format!("In {board}"), "body", k.soft).min_w(0.).truncate());
     }
     let labeled = |title: &str, field: El| col().w_full().gap(2.).child(label(title, "caption", k.soft)).child(field);
     let mut form = col()
         .key(match d {
-            Dialog::Save => "save-modal",
+            Dialog::Save | Dialog::Batch => "save-modal",
             Dialog::Smart => "smart-modal",
             _ => "composer",
         })
@@ -250,18 +254,40 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
         .scroll(ScrollSpec::default())
         .px(shared("dialog", "padding"))
         .py(shared("dialog", "padding"))
-        .gap(if d == Dialog::Save { 16. } else { 24. })
+        .gap(if save { 16. } else { 24. })
         .fill(k.raised)
         .radius(shared("radius", "panel"))
         .border(1., k.strong)
-        .child(head)
-        .child(if d == Dialog::Save { labeled(placeholder, field) } else { field });
-    if matches!(d, Dialog::Note | Dialog::Save) {
+        .child(head);
+    if save {
+        let mut modes = row().gap(24.).role("tablist").label("Save mode");
+        for (mode, key, name) in [(Dialog::Save, "save-single", "Single"), (Dialog::Batch, "save-batch", "Batch list")] {
+            let active = mode == d;
+            let mut tab = link(k, key, name, active, move |s, tx| {
+                if !s.busy {
+                    s.dialog = Some(mode);
+                    s.message.clear();
+                    tx.focus(if mode == Dialog::Batch { "save-list-path" } else { "save-source" }, false);
+                }
+            })
+            .role("tab")
+            .disabled(s.busy);
+            if active {
+                tab = tab.border_sides([0., 0., 2., 0.], k.ink);
+            }
+            modes = modes.child(tab);
+        }
+        form = form.child(modes).child(labeled(placeholder, field));
+    } else {
+        form = form.child(field);
+    }
+    if d == Dialog::Note || save {
         let extra = |edit: &TextEdit, key: &'static str, name: &str, bind: fn(&mut Pour) -> &mut TextEdit| {
             let field = text_input(edit, font("body"))
                 .key(key.to_owned())
                 .label(name.to_owned())
-                .placeholder(if d == Dialog::Save { String::new() } else { name.to_owned() }, k.soft)
+                .placeholder(if save { String::new() } else { name.to_owned() }, k.soft)
+                .disabled(s.busy)
                 .w_full()
                 .h(36.)
                 .single_line()
@@ -271,13 +297,18 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
                 .on_input_change(|s: &mut Pour, _| s.message.clear())
                 .on_submit(|s: &mut Pour, _| s.submit());
             let field = field_rule(field, s, k, key, false);
-            if d == Dialog::Save { labeled(name, field) } else { field }
+            if save { labeled(name, field) } else { field }
         };
-        if d == Dialog::Save {
-            form = form
-                .child(extra(&s.title, "save-title", "Title", |s| &mut s.title))
-                .child(extra(&s.tags, "save-tags", "Tags, separated by commas", |s| &mut s.tags))
-                .child(extra(&s.note_section, "save-section", "Section", |s| &mut s.note_section));
+        if save {
+            if !batch {
+                form = form.child(extra(&s.title, "save-title", "Title", |s| &mut s.title));
+            }
+            form = form.child(extra(&s.tags, "save-tags", "Tags, separated by commas", |s| &mut s.tags)).child(extra(
+                &s.note_section,
+                "save-section",
+                "Section",
+                |s| &mut s.note_section,
+            ));
         } else {
             form = form.child(extra(&s.author, "note-author", "Author (optional)", |s| &mut s.author)).child(extra(
                 &s.note_section,
@@ -347,7 +378,7 @@ pub fn boards(s: &Pour, k: Theme) -> El {
 fn board_menu(s: &Pour, k: Theme, w: f32, h: f32) -> El {
     let width = 368.;
     let smart = s.active_board().is_some_and(|b| s.boards[b].smart());
-    let mut list = col().key("board-list").w_full().max_h((h - 232.).min(408.)).scroll(ScrollSpec::default()).gap(4.).child(
+    let mut list = col().key("board-list").w_full().max_h((h - 264.).min(408.)).scroll(ScrollSpec::default()).gap(4.).child(
         link(k, "board-all", "All saves", s.board.is_none(), |s, _| {
             s.select_board(None);
             s.message.clear();
@@ -388,26 +419,29 @@ fn board_menu(s: &Pour, k: Theme, w: f32, h: f32) -> El {
         }
         list = list.child(entry.child(line));
     }
-    let actions = row()
+    let pair = || row().w_full().justify_between().center_y();
+    let mut edit = pair().child(link(k, "btn-smart-board", "+ Smart board", true, |s, _| s.open_dialog(Dialog::Smart)));
+    if s.editable_board().is_some() {
+        edit = edit.child(link(k, "btn-edit-board", "Edit board", true, |s, _| s.open_board_editor("toggle-boards")).disabled(s.busy));
+    }
+    let actions = col()
         .w_full()
-        .justify_between()
-        .center_y()
         .px(12.)
         .pt(4.)
         .border_sides([1., 0., 0., 0.], k.line)
-        .child(link(k, "btn-smart-board", "+ Smart board", true, |s, _| s.open_dialog(Dialog::Smart)))
-        .child(link(k, "board-snapshots", "Snapshots", !smart, |s, _| s.open_snapshots("toggle-boards")).disabled(smart || s.busy))
-        .child(link(k, "btn-dedupe", "Find duplicates", false, |s, _| s.open_duplicates()));
-    let actions = col().w_full().child(actions).child(
-        row()
-            .w_full()
-            .justify_between()
-            .px(12.)
-            .child(link(k, "board-taxonomy", "Manage tags & sections", false, |s, _| s.open_taxonomy("toggle-boards")).disabled(s.busy))
-            .child(link(k, "board-cluster", "Cluster board", !smart, |s, _| s.open_cluster("toggle-boards")).disabled(s.busy || smart)),
-    );
+        .child(edit)
+        .child(
+            pair()
+                .child(link(k, "btn-dedupe", "Find duplicates", false, |s, _| s.open_duplicates()))
+                .child(link(k, "board-snapshots", "Snapshots", !smart, |s, _| s.open_snapshots("toggle-boards")).disabled(smart || s.busy)),
+        )
+        .child(
+            pair()
+                .child(link(k, "board-taxonomy", "Manage tags & sections", false, |s, _| s.open_taxonomy("toggle-boards")).disabled(s.busy))
+                .child(link(k, "board-cluster", "Cluster board", !smart, |s, _| s.open_cluster("toggle-boards")).disabled(s.busy || smart)),
+        );
     let actions = if smart {
-        col().w_full().gap(4.).child(actions).child(label("Smart boards are read-only.", "caption", k.soft).px(12.).pb(4.))
+        col().w_full().gap(4.).child(actions).child(label("Saves on smart boards are read-only.", "caption", k.soft).px(12.).pb(4.))
     } else {
         actions
     };
@@ -939,7 +973,13 @@ pub fn view(s: &Pour, cx: &mut Cx<Pour>) -> El {
     let g = Grid::new(w);
     let mut root = col().key("window").label(TABS[s.page]).w_full().h_full().fill(k.bg);
     if let Some(studio) = &s.studio
-        && !matches!(studio, crate::studio::Studio::Activity(_) | crate::studio::Studio::Health(_) | crate::studio::Studio::Profile(_))
+        && !matches!(
+            studio,
+            crate::studio::Studio::Activity(_)
+                | crate::studio::Studio::Health(_)
+                | crate::studio::Studio::Profile(_)
+                | crate::studio::Studio::Board(_)
+        )
     {
         return root.child(crate::studio::view(s, studio, k, cx));
     }
