@@ -77,10 +77,14 @@ async function recordClip({id = crypto.randomUUID(), route, payload, port}, stat
   const {board} = payload
   const svg = route === "clip" && (/^data:image\/svg\+xml/i.test(payload.data_url) || /\.svg(?:[?#]|$)/i.test(payload.url))
   const kind = route === "note" ? "quote" : svg ? "svg" : route
+  const source = route === "flow" ? (await currentTab().catch(() => null))?.url : payload.source_url
+  const page = /^https?:\/\//i.test(source || "") && new URL(source)
+  const privateText = /bearer(?:\s|%20)+|authorization\s*:|data:image\/|<svg\b|[a-f0-9]{64}/i
+  const url = page && !privateText.test(page.pathname) ? page.origin + page.pathname : ""
   const text = (route === "note" ? payload.text : payload.title) || ""
-  const title = /bearer\s+|authorization\s*:|data:image\/|<svg\b|[a-f0-9]{64}/i.test(text)
+  const title = privateText.test(text) || /https?:\/\/\S*[?#]/i.test(text)
     ? "Untitled" : text.trim().replace(/\s+/g, " ").slice(0, 120)
-  const clip = {id, kind, title, board, port, status, at:Date.now()}
+  const clip = {id, kind, title, board, port, url, status, at:Date.now()}
   const next = [clip, ...recentClips.filter(item => item.id !== id)].slice(0, recentLimit)
   await store.set({...changes, recentClips:next})
 }

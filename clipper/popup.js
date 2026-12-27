@@ -4,6 +4,7 @@ let usable = false
 let working = false
 let sourceTab, harvestedTab, savingImages = false
 let boards = [], selectedBoard, siteKey
+let recentClips = [], pageUrl, libraryPort
 let guidePreview, inspecting = false
 let harvestKind = "images"
 const stepFields = [
@@ -93,10 +94,39 @@ async function loadPreview() {
 function selectedColors() {
   return Array.from($("guide-colors").querySelectorAll(":checked"), input => input.value)
 }
+function sortedSizes(values) {
+  return [...values].sort((a, b) => parseFloat(a) - parseFloat(b))
+}
+function guideCSS({styleguide, roles}) {
+  const lines = [":root {"]
+  function numbered(name, values) {
+    values.forEach((value, index) => lines.push("  --" + name + "-" + (index + 1) + ": " + value + ";"))
+  }
+  numbered("color", selectedColors())
+  for (const role of ["display", "body", "mono"]) {
+    if (roles[role]) lines.push("  --font-" + role + ": " + roles[role].replaceAll("<", "\\3c ") + ";")
+  }
+  numbered("space", sortedSizes(styleguide.spacing))
+  numbered("radius", sortedSizes(styleguide.radii))
+  return lines.join("\n") + "\n}\n"
+}
+let cssTimer
+$("copy-css").onclick = async () => {
+  const button = $("copy-css")
+  clearTimeout(cssTimer)
+  try {
+    await navigator.clipboard.writeText(guideCSS(guidePreview))
+    button.textContent = "Copied CSS"
+  } catch {
+    button.textContent = "Copy failed"
+  }
+  cssTimer = setTimeout(() => { button.textContent = "Copy CSS" }, 1800)
+}
 function updateGuide() {
   const count = selectedColors().length
   if (guidePreview) $("guide-status").textContent = count + " of " + guidePreview.styleguide.colors.length + " colors"
   $("guide").disabled = !$("board").value || inspecting || Boolean(guidePreview && !count)
+  $("copy-css").disabled = inspecting || !count
 }
 function renderGuide({styleguide, roles}) {
   for (const hex of styleguide.colors) {
@@ -128,8 +158,7 @@ function renderGuide({styleguide, roles}) {
   token("Body", firstFamily(roles.body))
   token("Mono", firstFamily(roles.mono))
   for (const [label, key] of [["Type scale", "type_scale"], ["Spacing", "spacing"], ["Radius", "radii"]]) {
-    const sizes = [...styleguide[key]].sort((a, b) => parseFloat(a) - parseFloat(b))
-    token(label, sizes.join("  ·  "))
+    token(label, sortedSizes(styleguide[key]).join("  ·  "))
   }
 }
 async function toggleGuide() {
@@ -137,7 +166,7 @@ async function toggleGuide() {
   const open = panel.hidden
   panel.hidden = !open
   $("toggle-guide").setAttribute("aria-expanded", open)
-  if (open) panel.append($("guide"))
+  if (open) $("guide-actions").prepend($("guide"))
   else $("harvest").before($("guide"))
   primaryCapture()
   if (!open || guidePreview || inspecting) return
@@ -374,7 +403,14 @@ function recentRow({kind, title, board, port, status}) {
   row.append(badge, name, state, target)
   return row
 }
+function updateClippedEarlier() {
+  const board = $("board").value
+  $("clipped-earlier").hidden = !pageUrl || !recentClips.some(clip =>
+    clip.status === "saved" && clip.port === libraryPort && clip.board === board && clip.url === pageUrl)
+}
 function renderRecent(clips) {
+  recentClips = clips
+  updateClippedEarlier()
   $("recent-list").replaceChildren(...clips.map(recentRow))
   $("recent-empty").hidden = Boolean(clips.length)
   $("clear-recent").hidden = $("recent-clips").hidden || !clips.length
@@ -405,6 +441,7 @@ function filterBoards() {
   if (!matches.length) picker.add(new Option("No matching boards", ""))
   picker.disabled = $("actions").disabled = !matches.length
   $("clear-filter").hidden = !$("board-filter").value
+  updateClippedEarlier()
   updateQuote()
   updateGuide()
 }
@@ -463,7 +500,10 @@ async function load() {
   $("connection").textContent = "Connecting…"
   $("connection").classList.remove("online")
   const {port = 4190, token, board, flow, lastMessage, siteBoards = []} = await store.get(["port", "token", "board", "flow", "lastMessage", "siteBoards"])
-  siteKey = sourceTab && port + "/" + new URL(sourceTab.url).hostname
+  const page = sourceTab && new URL(sourceTab.url)
+  pageUrl = page && page.origin + page.pathname
+  libraryPort = port
+  siteKey = page && port + "/" + page.hostname
   const remembered = siteBoards.find(site => site.siteKey === siteKey)?.board
   $("port").value = port
   $("token").placeholder = token ? "Saved on this device" : "Paste your token"

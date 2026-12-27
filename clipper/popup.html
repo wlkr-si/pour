@@ -41,10 +41,14 @@
         <p id="guide-status" role="status"></p>
         <div id="guide-colors" role="group" aria-label="Include colors"></div>
         <dl id="guide-tokens"></dl>
+        <div class="row" id="guide-actions">
+          <button id="copy-css" aria-live="polite" disabled>Copy CSS</button>
+        </div>
       </div>
     </section>
     <div class="row">
       <label for="board">Save to</label>
+      <span id="clipped-earlier" role="status" hidden>Clipped earlier</span>
       <div class="row" id="board-search" hidden>
         <input id="board-filter" type="search" aria-label="Filter boards" aria-controls="board" placeholder="Filter boards" autocomplete="off">
         <button id="clear-filter" hidden>Clear</button>
