@@ -297,8 +297,19 @@ pub const RESTART_SERVICE: &str =
     "An earlier version of Pour is running. Restart the local service to finish upgrading. Current work will finish first.";
 
 fn earlier_service(version: &str) -> bool {
-    let Some((series, patch)) = version.rsplit_once('.') else { return false };
-    matches!(series, "0.1" | "0.2") && patch.parse::<u32>().is_ok()
+    fn release(version: &str) -> Option<[u32; 3]> {
+        let mut fields = version.split('.');
+        let mut numbers = [0; 3];
+        for number in &mut numbers {
+            let field = fields.next()?;
+            *number = field.parse().ok()?;
+            if field != number.to_string() {
+                return None;
+            }
+        }
+        fields.next().is_none().then_some(numbers)
+    }
+    matches!((release(version), release(env!("CARGO_PKG_VERSION"))), (Some(old), Some(current)) if old >= [0, 1, 0] && old < current)
 }
 
 fn check_service(socket: &Path) -> Result<(), String> {
