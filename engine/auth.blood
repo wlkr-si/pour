@@ -13,7 +13,11 @@ priv fn create_secret(path: str, value: str) needs { std.sys.Fs } fails { std.sy
 }
 
 priv fn pipe(program: str, args: Vec<str>, input: str) -> str needs { World } fails { Problem, std.sys.IoError } {
-    let child = std.sys.spawn_stdin(std.sys.Command { program: program.clone(), args: args.clone(), cwd: "", stdout: .Capture, stderr: .Null, timeout_ns: 18_000_000_000 })?
+    timed_pipe(program,args,input,18_000_000_000)?
+}
+
+priv fn timed_pipe(program: str, args: Vec<str>, input: str, timeout: u64) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let child = std.sys.spawn_stdin(std.sys.Command { program: program.clone(), args: args.clone(), cwd: "", stdout: .Capture, stderr: .Null, timeout_ns: timeout })?
     if (try child.write_all(input)).is_err() {
         std.sys.PipeChild.abort(move child)
         fail failed("Unable to send request")

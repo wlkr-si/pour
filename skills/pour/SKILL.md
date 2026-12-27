@@ -8,6 +8,8 @@ Run `pour status --json` to identify the library and `pour describe --json` for 
 - Browse with `pour board list --json` and `pour board show BOARD --json`. Reuse returned slugs and item IDs.
 - Find references with `pour search "checkout" --tag onboarding --kind flow --json`, `pour search --color '#dc1f3a' --json` or `pour similar ID --json`. Lower distances are closer.
 - Group saves with `--section NAME`. Use `pour note "Text" --author Name --board BOARD` for quotes and `pour board cover BOARD ID` to feature a save. Search with `--mood warm`, `--sort hue` or `--color '#dc1f3a,#f7f5f2'`.
+- Capture an ordered flow and merged styles with `pour crawl URL --board BOARD --flow FLOW --routes /,/pricing --mobile` or MCP `crawl_flow`. Omit routes for same-origin discovery (5 pages by default, 12 maximum). Dry runs still visit pages.
+- Compare local or followed boards with `pour diff BOARD @handle/board --json` or MCP `diff_boards`. Use `pour sync` to refresh the offline cache first if needed.
 - Inspect steps with `pour flow show BOARD FLOW --json`. Read screen names, captions and interactions in order.
 - Save a trusted local file or URL with `pour save SOURCE --board BOARD --tags print,editorial --json`. For design tokens use `pour styleguide FILE --board BOARD --json`.
 - Watch only a chosen directory with `pour watch DIR --board BOARD --timeout 30` or use `--once` for existing files. Capture a public page with `pour clip-url URL --board BOARD --styleguide --flow FLOW` or MCP `clip_url`. Captures use an isolated browser and never sign in.

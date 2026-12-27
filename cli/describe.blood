@@ -29,6 +29,8 @@ priv fn describe() -> str {
         command("board purge","SLUG","--yes",true),
         command("save","FILE_OR_URL","--board SLUG [--title TEXT] [--tags CSV] [--source-url URL] [--kind styleguide] [--section NAME]",true),
         command("watch","DIR","--board SLUG [--tags CSV] [--section NAME] [--once] [--timeout SEC]",true),
+        command("crawl","URL","--board SLUG --flow SLUG [--routes PATH_CSV] [--pages NUMBER] [--mobile]",true),
+        command("diff","BOARD_A BOARD_B","",false),
         command("clip-url","URL","--board SLUG [--flow SLUG] [--styleguide] [--title TEXT] [--tags CSV] [--section NAME] [--headless]",true),
         command("note","TEXT","--board SLUG [--author TEXT] [--tags CSV] [--source-url URL] [--section NAME]",true),
         command("styleguide","FILE_OR_URL","--board SLUG [--title TEXT] [--tags CSV] [--source-url URL]",true),

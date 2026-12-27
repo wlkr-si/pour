@@ -60,6 +60,18 @@ Watch polls the chosen folder every 200 ms, skipping links, hidden files and sub
 
 `clip-url` and MCP `clip_url` take a 1440 × 960 viewport screenshot in a fresh headless Chromium profile. Add `--styleguide` for computed colors, fonts, sizes, radii and spacing. `--flow` creates or appends a step. Dry runs still load the page. Install Node 22+ and Chromium, or set `POUR_CHROMIUM` to the browser executable. Keep `engine/capture.mjs` with the binary tree or set `POUR_CAPTURE_ADAPTER` to its path. Capture accepts public HTTP(S) pages on standard ports over IPv4, or an explicit localhost or 127.0.0.1 page for local development. Local pages load same-origin resources only. Requests are limited to 128 GETs and 32 MB total. Pages requiring login, interaction or slow scripts may be incomplete.
 
+## Capture and compare flows
+
+```sh
+pour crawl https://example.org --board studio --flow first-visit --pages 3
+pour crawl https://example.org --board studio --flow mobile --routes /,/pricing --mobile
+pour diff studio @gallery/studio --json
+```
+
+Crawl follows same-origin links in discovery order or visits the listed paths in order. It captures 1440 × 900 screens (390 × 844 with `--mobile`), titles, URL captions and a combined guide. A changed flow needs a new slug. Dry runs still load pages. All requests stay on the starting origin, including assets and redirects. The default is five pages, the limit is twelve, and timeouts are 14 seconds per page and 72 seconds overall. For a local test only, set `POUR_CRAWL_TEST_ORIGIN` to the exact loopback origin including port.
+
+Diff compares local slugs and offline follow references. It reports nearest swatches in both directions in OkLab units, font and type scale changes, flow and step counts, and shared, removed and added visual SHA-256 hashes. Use `pour sync` to refresh the cache. MCP exposes `crawl_flow` and `diff_boards`.
+
 ## Manage the collection
 
 ```sh

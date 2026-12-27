@@ -189,3 +189,24 @@ pub fn repour(root: str, a: Args) -> str needs { World } fails { Problem, std.sy
     }
     reply(changed,a.dry,"board",std.json.encode(b))
 }
+
+priv fn comparison_board(root: str, ref: str) -> pour.Board needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if !ref.starts_with("@") { return board(root,ref)? }
+    let parts = ref.split("/")
+    if parts.len() != 2 { fail usage("Use a local board slug or @handle/board") }
+    let name = follow_name(parts[0][1..parts[0].len()].clone())?
+    let slug = valid(parts[1])?
+    let dir = "$root/following/$name"
+    if !cached(dir)?.boards.contains(slug) { fail missing("Board is absent from the follow cache. Run pour sync.") }
+    let raw = read("$dir/boards/$slug.json")?
+    let b = std.json.decode<pour.Board>(raw) ?? { fail failed("Damaged board cache") }
+    if b.slug != slug || b.visibility != "public" { fail refused("Invalid cached board") }
+    b
+}
+
+priv fn diff_boards(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if a.words.len() != 3 { fail usage("Choose two boards to compare") }
+    let left = comparison_board(root,a.word(1))?
+    let right = comparison_board(root,a.word(2))?
+    reply(false,false,"diff",std.json.encode(pour.diff(left,right)))
+}

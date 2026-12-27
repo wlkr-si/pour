@@ -14,6 +14,8 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"search_by_color",description:"Find local references closest to all comma-separated hex colors in OkLab.",required:["color"],optional:["board","tag","kind","section","mood","sort"] },
         Tool { name:"get_flow",description:"Read a board's ordered screen IDs, names, captions and interactions.",required:["board","slug"] },
         Tool { name:"save_item",description:"Save a trusted file path or HTTP(S) URL into a board. Use comma-separated tags and optional kind styleguide.",required:["source","board"],optional:["title","source_url","tags","kind","section","dry_run"] },
+        Tool { name:"crawl_flow",description:"Capture up to 12 same-origin screens and a merged style guide. Use comma-separated paths for routes.",required:["url","board","flow"],optional:["routes","pages","mobile","dry_run"] },
+        Tool { name:"diff_boards",description:"Compare two local or cached @handle/board references.",required:["board_a","board_b"] },
         Tool { name:"clip_url",description:"Capture a public page with isolated headless Chromium. Optionally extract computed styles or append a flow step.",required:["url","board"],optional:["title","tags","section","flow","styleguide","headless","dry_run"] },
         Tool { name:"save_note",description:"Save a quote or typography note on a board.",required:["text","board"],optional:["author","source_url","tags","section","dry_run"] },
         Tool { name:"board_cover",description:"Select a picture or note as a board cover.",required:["board","item_id"],optional:["dry_run"] },
@@ -31,7 +33,7 @@ priv fn tool_list() -> str {
         fields.append_move(tool.optional.clone())
         let props: Vec<str> = []
         for key in fields {
-            let kind = if key == "dry_run" || key == "styleguide" || key == "headless" { "boolean" } else { "string" }
+            let kind = if key == "dry_run" || key == "styleguide" || key == "headless" || key == "mobile" { "boolean" } else if key == "pages" { "integer" } else { "string" }
             props.push("\"$key\":{\"type\":\"$kind\"}")
         }
         let schema = "{\"type\":\"object\",\"properties\":{${std.text.join(props,",")}},\"required\":${std.json.encode(tool.required)},\"additionalProperties\":false}"
@@ -54,9 +56,12 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
     for i in 0..keys.len() {
         let key = keys[i].clone()
         if !tool.required.contains(key) && !tool.optional.contains(key) { fail pour.engine.usage("Unknown argument $key") }
-        if key == "styleguide" || key == "headless" {
+        if key == "styleguide" || key == "headless" || key == "mobile" {
             let enabled = values[i].as_bool() ?? { fail pour.engine.usage("$key must be boolean") }
             if enabled { a.opts.insert("--$key","true") }
+        } else if key == "pages" {
+            if !values[i].is_number() { fail pour.engine.usage("pages must be an integer") }
+            a.opts.insert("--pages",values[i].encode())
         } else if key == "dry_run" { a.dry = values[i].as_bool() ?? { fail pour.engine.usage("dry_run must be boolean") } }
         else {
             let value = values[i].as_str() ?? { fail pour.engine.usage("$key must be a string") }
@@ -78,6 +83,8 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
             if !["","save","styleguide"].any({ k => k == a.get("kind") }) { fail pour.engine.usage("Save kind must be save or styleguide") }
             ["save",a.get("source")]
         },
+        "crawl_flow" => ["crawl",a.get("url")],
+        "diff_boards" => ["diff",a.get("board-a"),a.get("board-b")],
         "clip_url" => ["clip-url",a.get("url")],
         "save_note" => ["note",a.get("text")],
         "board_cover" => ["board","cover",a.get("board"),a.get("item-id")],

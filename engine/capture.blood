@@ -1,10 +1,10 @@
 namespace pour.engine
 
 @derive(std.Json)
-priv struct CaptureInput { url: str, styleguide: bool }
+priv struct CaptureInput { url: str, styleguide: bool, pages: u64 = 0, routes: str = "", mobile: bool = false }
 
 @derive(std.Json)
-priv struct Capture { title: str, data: str, styleguide: Option<pour.StyleGuide> = .None }
+priv struct Capture { url: str = "", title: str, data: str, styleguide: Option<pour.StyleGuide> = .None }
 
 priv fn store_capture(root: str, a: Args, shot: Capture, png: [u8]) -> str needs { World } fails { Problem, std.sys.IoError } {
     if !a.dry && std.sys.Fs.exists("$root/.dirty")? { rebuild(root)? }
@@ -35,6 +35,46 @@ priv fn store_capture(root: str, a: Args, shot: Capture, png: [u8]) -> str needs
     "{\"changed\":$changed,\"dry_run\":${a.dry},\"item\":${std.json.encode(saved.item)},\"styleguide\":$guide,\"flow\":${std.json.encode(slug)}}"
 }
 
+@derive(std.Json)
+priv struct Crawl { screens: Vec<Capture>, styleguide: pour.StyleGuide }
+
+priv fn store_crawl(root: str, a: Args, result: Crawl) -> str needs { World } fails { Problem, std.sys.IoError } {
+    if !a.dry && std.sys.Fs.exists("$root/.dirty")? { rebuild(root)? }
+    let b = board(root,a.get("board"))?
+    let slug = valid(a.get("flow"))?
+    let steps: Vec<pour.FlowStep> = []
+    let images: Vec<Vec<u8>> = []
+    for shot in result.screens {
+        let png = std.enc.base64_decode_vec(shot.data,.Standard) ?? { fail failed("Invalid screenshot") }
+        let title = if shot.title.trim().is_empty() { shot.url.clone() } else { shot.title.trim() }
+        steps.push(pour.FlowStep { item_id:pour.short(pour.digest(png)),screen_name:title,caption:shot.url.clone() })
+        images.push(png)
+    }
+    let flow = pour.Flow { id:"${b.slug}-$slug",slug:slug.clone(),title:slug.clone(),steps }
+    let existing = false
+    for f in b.flows {
+        if f.slug != slug { continue }
+        if std.json.encode(f) != std.json.encode(flow) { fail refused("Flow already exists. Choose a new flow slug.") }
+        existing = true
+    }
+    let opts = Args { dry:a.dry }
+    let changed = !existing
+    for i in 0..images.len() {
+        opts.opts.insert("--title",flow.steps[i].screen_name.clone())
+        opts.opts.insert("--source-url",flow.steps[i].caption.clone())
+        let saved = stage_item(root,mut b,opts,images[i],.None)?
+        changed = changed || saved.changed
+    }
+    opts.opts.insert("--kind","styleguide")
+    opts.opts.insert("--title","$slug · Style guide")
+    opts.opts.insert("--source-url",a.word(1))
+    let guide = stage_item(root,mut b,opts,std.json.encode(result.styleguide),.None)?
+    changed = changed || guide.changed
+    if !existing { b.flows.push(flow.clone()) }
+    if changed && !a.dry { persist(root,b)? }
+    "{\"changed\":$changed,\"dry_run\":${a.dry},\"flow\":${std.json.encode(flow)},\"styleguide\":${std.json.encode(guide.item)}}"
+}
+
 priv fn clip_url(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
     let url = a.word(1)
     if !http_url(url) || url.len() > 8192 || url.contains("\\") { fail usage("Use an HTTP or HTTPS page URL") }
@@ -45,6 +85,23 @@ priv fn clip_url(root: str, a: Args) -> str needs { World } fails { Problem, std
     let adapter = std.sys.Env.var("POUR_CAPTURE_ADAPTER") ?? "$base/engine/capture.mjs"
     if !std.sys.Fs.exists(adapter)? { fail missing("Set POUR_CAPTURE_ADAPTER to engine/capture.mjs") }
     let input = CaptureInput { url,styleguide:a.opts.contains("--styleguide") }
+    if a.word(0) == "crawl" {
+        let _ = valid(a.get("flow"))?
+        input.pages = std.num.parse_u64(a.opt("pages","5")) ?? { fail usage("Use 1 to 12 pages") }
+        if input.pages == 0 || input.pages > 12 { fail usage("Use 1 to 12 pages") }
+        input.routes = a.get("routes")
+        if a.opts.contains("--routes") {
+            let paths = input.routes.split(",")
+            if paths.len() > input.pages || paths.any({ p => !p.starts_with("/") || p.starts_with("//") || p.contains("\\") || p.len() > 8192 }) { fail usage("Use same-origin paths within the page limit") }
+        }
+        input.styleguide = true
+        input.mobile = a.opts.contains("--mobile")
+        let raw = timed_pipe("node",[adapter],std.json.encode(input),78_000_000_000) ?? { fail refused("Crawl blocked or timed out. Use a public HTTP(S) origin and reachable same-origin routes.") }
+        let result = std.json.decode<Crawl>(raw) ?? { fail failed("Invalid crawl response") }
+        if result.screens.is_empty() || result.screens.len() > input.pages { fail failed("Invalid page count") }
+        if a.dry { return store_crawl(root,a,result)? }
+        return std.sys.Fs.with_lock("$root/.lock",.ExclusiveNonBlocking,|| -> str { store_crawl(root,a,result)? })?
+    }
     let raw = pipe("node",[adapter],std.json.encode(input)) ?? { fail refused("Page unavailable or blocked. Check Node 22+, POUR_CHROMIUM and the public URL.") }
     let shot = std.json.decode<Capture>(raw) ?? { fail failed("Invalid browser capture") }
     if input.styleguide && shot.styleguide.is_none() { fail failed("Could not extract styles") }
