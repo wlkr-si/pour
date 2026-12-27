@@ -1,0 +1,504 @@
+#![forbid(unsafe_code)]
+mod art;
+mod brand;
+mod demo;
+mod gallery;
+mod library;
+mod phone;
+mod screens;
+mod spatial;
+mod view;
+use library::Board;
+use rune::{App, AppHandle, AppSpec, Key, KeyEvent, TextEdit, Titlebar, Tx};
+use std::{
+    cell::OnceCell,
+    os::unix::{fs::DirBuilderExt, net::UnixStream},
+    path::PathBuf,
+};
+
+const TABS: [&str; 4] = ["Wall", "Pinboard", "Flows", "Discover"];
+const FONTS: &[&[u8]] = &[
+    include_bytes!("../assets/fonts/geist-400.ttf"),
+    include_bytes!("../assets/fonts/geist-500.ttf"),
+    include_bytes!("../assets/fonts/geist-mono-400.ttf"),
+];
+
+#[derive(Clone, Copy, PartialEq)]
+struct Pick {
+    remote: bool,
+    b: usize,
+    i: usize,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Dialog {
+    Board,
+    Follow,
+}
+
+struct Pour {
+    page: usize,
+    socket: PathBuf,
+    demo: bool,
+    scene: bool,
+    handle: AppHandle<Pour>,
+    boards: Vec<Board>,
+    network: Vec<Board>,
+    board: Option<usize>,
+    query: TextEdit,
+    draft: TextEdit,
+    dialog: Option<Dialog>,
+    dark: Option<bool>,
+    searching: bool,
+    show_boards: bool,
+    scrolled: bool,
+    lightbox: bool,
+    original: Option<rune::Pixels>,
+    copied: Option<(String, i64)>,
+    similar: Option<String>,
+    request_id: u64,
+    snap: bool,
+    matches: Option<Vec<(String, String)>>,
+    filter: Option<String>,
+    selection: Option<Pick>,
+    wall: gallery::Explorer,
+    discover: gallery::Explorer,
+    saves: OnceCell<Vec<Pick>>,
+    covers: OnceCell<Vec<gallery::Cover>>,
+    zoom: f32,
+    pan: [f32; 2],
+    flow: usize,
+    following: bool,
+    feed_color: Option<&'static str>,
+    busy: bool,
+    message: String,
+}
+
+impl Pour {
+    fn new(handle: AppHandle<Self>, socket: PathBuf, page: usize, scene: bool) -> Self {
+        let data = if scene { None } else { library::load(&socket, page == 3) };
+        let demo = data.is_none();
+        let (boards, network) = data.unwrap_or_else(demo::library);
+        Self {
+            page,
+            socket,
+            handle,
+            demo,
+            scene,
+            boards,
+            network,
+            board: None,
+            query: TextEdit::new(""),
+            draft: TextEdit::new(""),
+            dialog: None,
+            dark: None,
+            searching: false,
+            show_boards: false,
+            scrolled: false,
+            lightbox: false,
+            original: None,
+            copied: None,
+            similar: None,
+            request_id: 0,
+            snap: false,
+            matches: None,
+            filter: None,
+            selection: None,
+            wall: Default::default(),
+            discover: Default::default(),
+            saves: OnceCell::new(),
+            covers: OnceCell::new(),
+            zoom: 1.,
+            pan: [0., 0.],
+            flow: 0,
+            following: false,
+            feed_color: None,
+            busy: false,
+            message: String::new(),
+        }
+    }
+    fn go(&mut self, page: usize) {
+        self.dialog = None;
+        self.show_boards = false;
+        self.scrolled = false;
+        self.searching = false;
+        self.clear_search();
+        self.close_preview();
+        let entering_feed = page == 3 && self.page != 3 && !self.demo;
+        self.page = page;
+        if entering_feed {
+            self.change(vec![], |_| {});
+        }
+        self.message.clear();
+    }
+    fn select_board(&mut self, b: Option<usize>) {
+        self.wall.center();
+        self.saves.take();
+        self.covers.take();
+        self.board = b;
+        self.selection = None;
+        self.pan = [0., 0.];
+        self.zoom = 1.;
+    }
+    fn open_dialog(&mut self, dialog: Dialog) {
+        self.draft = TextEdit::new("");
+        self.message.clear();
+        self.dialog = Some(dialog);
+    }
+    fn close_dialog(&mut self) {
+        if !self.busy {
+            self.dialog = None;
+            self.message.clear();
+        }
+    }
+    fn board_created(&mut self, index: usize) {
+        self.go(0);
+        self.select_board(Some(index));
+        self.show_boards = true;
+    }
+    fn submit(&mut self) {
+        let name = self.draft.text.trim().to_string();
+        if self.busy || name.is_empty() {
+            return;
+        }
+        if self.dialog == Some(Dialog::Follow) {
+            self.change(vec!["follow".into(), name], |s| {
+                s.dialog = None;
+                s.following = true;
+                s.message = "Following".into()
+            });
+            return;
+        }
+        let slug = name.to_ascii_lowercase().split(|c: char| !c.is_ascii_alphanumeric()).filter(|x| !x.is_empty()).collect::<Vec<_>>().join("-");
+        if slug.is_empty() || slug.len() > 80 {
+            self.message = "Use a shorter name with letters or numbers".into();
+            return;
+        }
+        if let Some(i) = self.boards.iter().position(|b| b.slug == slug) {
+            self.board_created(i);
+        } else if self.demo {
+            self.boards.push(Board { slug, title: name, ..Default::default() });
+            self.board_created(self.boards.len() - 1);
+        } else {
+            self.change(vec!["board".into(), "create".into(), slug.clone(), "--title".into(), name], move |s| {
+                if let Some(i) = s.boards.iter().position(|b| b.slug == slug) {
+                    s.board_created(i)
+                } else {
+                    s.message = "Couldn’t confirm board".into()
+                }
+            });
+        }
+    }
+    fn close_preview(&mut self) {
+        self.lightbox = false;
+        self.original = None;
+    }
+    fn preview(&mut self, p: Pick) {
+        self.lightbox = true;
+        self.original = None;
+        if self.demo || p.remote {
+            return;
+        }
+        let item = self.item(p);
+        let (hash, mime, socket, handle) = (item.hash.clone(), item.mime.clone(), self.socket.clone(), self.handle.clone());
+        std::thread::spawn(move || {
+            if let Some(pixels) = library::original(&socket, &hash, &mime) {
+                handle.update(move |s, tx| {
+                    if s.lightbox && s.selection == Some(p) && s.item(p).hash == hash {
+                        s.original = Some(pixels);
+                        tx.instant();
+                    }
+                });
+            }
+        });
+    }
+    fn copy(&mut self, key: &str, value: String, tx: &mut Tx) {
+        let until = tx.unix_ms() + brand::shared("motion", "copiedStay") as i64;
+        tx.copy(value);
+        self.copied = Some((key.into(), until));
+        tx.wake_at_unix(until);
+    }
+    fn clear_search(&mut self) {
+        self.query = TextEdit::new("");
+        self.set_filter(None);
+    }
+    fn set_filter(&mut self, color: Option<String>) {
+        self.saves.take();
+        self.selection = None;
+        self.matches = None;
+        self.similar = None;
+        self.request_id += 1;
+        self.filter = color;
+        if !self.demo
+            && let Some(hex) = self.filter.clone()
+        {
+            self.request_results(vec!["search".into(), "--color".into(), hex]);
+        }
+    }
+    fn find_similar(&mut self, p: Pick) {
+        self.go(0);
+        self.select_board(None);
+        let target = self.item(p);
+        let mut ranking = self
+            .visible()
+            .into_iter()
+            .filter(|q| self.item(*q).id != target.id)
+            .map(|q| (self.item(q).distance(target), q))
+            .filter(|(d, _)| d.is_finite())
+            .collect::<Vec<_>>();
+        ranking.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let id = target.id.clone();
+        self.similar = Some(target.title.clone());
+        self.matches = Some(ranking.into_iter().map(|(_, q)| (self.group(q).slug.clone(), self.item(q).id.clone())).collect());
+        if !self.demo && !p.remote {
+            self.request_results(vec!["similar".into(), id]);
+        }
+    }
+    fn request_results(&self, args: Vec<String>) {
+        let (handle, socket, request_id) = (self.handle.clone(), self.socket.clone(), self.request_id);
+        std::thread::spawn(move || {
+            let Some(v) = library::request(&socket, &args.iter().map(String::as_str).collect::<Vec<_>>()) else { return };
+            let Some(results) = v["results"].as_array() else { return };
+            let ids = results.iter().filter_map(|hit| Some((hit["board"].as_str()?.to_owned(), hit["item"]["id"].as_str()?.to_owned()))).collect();
+            handle.update(move |s, tx| {
+                if s.request_id == request_id {
+                    tx.instant();
+                    s.saves.take();
+                    s.matches = Some(ids);
+                }
+            });
+        });
+    }
+    fn saves(&self) -> &[Pick] {
+        self.saves.get_or_init(|| self.visible())
+    }
+    fn visible(&self) -> Vec<Pick> {
+        let q = if self.filter.is_some() { String::new() } else { self.query.text.trim().to_lowercase() };
+        let c = self.filter.as_deref().and_then(rune::hex);
+        let mut out = vec![];
+        if let (0, Some(ids)) = (self.page, &self.matches) {
+            for (slug, id) in ids {
+                if let Some(b) = self.boards.iter().position(|board| board.slug == *slug)
+                    && self.board.is_none_or(|v| v == b)
+                    && let Some(i) = self.boards[b].items.iter().position(|it| it.id == *id && it.matches(&q, None))
+                {
+                    out.push(Pick { b, i, remote: false });
+                }
+            }
+            return out;
+        }
+        for (b, board) in self.boards.iter().enumerate() {
+            if self.board.is_some_and(|n| n != b) {
+                continue;
+            }
+            for (i, item) in board.items.iter().enumerate() {
+                if self.page == 1 || item.matches(&q, c) {
+                    out.push(Pick { remote: false, b, i })
+                }
+            }
+        }
+        if self.demo && self.board.is_none() {
+            out.sort_by_key(|p| self.item(*p).poster);
+        }
+        out
+    }
+    fn group(&self, p: Pick) -> &Board {
+        if p.remote { &self.network[p.b] } else { &self.boards[p.b] }
+    }
+    fn item(&self, p: Pick) -> &library::Item {
+        &self.group(p).items[p.i]
+    }
+    fn key(&self, p: Pick) -> String {
+        format!("{}-{}", self.group(p).slug, self.item(p).id)
+    }
+    fn reset(&mut self) {
+        self.clear_search();
+        self.searching = false;
+        self.select_board(None);
+    }
+    fn change(&mut self, args: Vec<String>, done: impl FnOnce(&mut Self) + Send + 'static) {
+        if self.busy {
+            return;
+        }
+        let discover = self.page == 3;
+        self.busy = true;
+        self.message.clear();
+        let (handle, socket) = (self.handle.clone(), self.socket.clone());
+        std::thread::spawn(move || {
+            let ok = args.is_empty() || library::request(&socket, &args.iter().map(String::as_str).collect::<Vec<_>>()).is_some();
+            let data = ok.then(|| library::load(&socket, discover)).flatten();
+            handle.update(move |s, tx| {
+                tx.instant();
+                s.busy = false;
+                if let Some((boards, network)) = data {
+                    let slug = s.board.and_then(|i| s.boards.get(i)).map(|b| b.slug.clone());
+                    s.boards = boards;
+                    s.network = network;
+                    s.covers.take();
+                    s.board = slug.and_then(|slug| s.boards.iter().position(|b| b.slug == slug));
+                    s.demo = false;
+                    s.clear_search();
+                    s.selection = None;
+                    s.close_preview();
+                    s.flow = 0;
+                    done(s);
+                } else {
+                    s.message = match args.first().map(String::as_str) {
+                        Some("follow") => "Couldn’t confirm follow",
+                        Some("repour") => "Couldn’t confirm repour",
+                        Some("board") => "Couldn’t confirm board",
+                        _ => "Library unavailable",
+                    }
+                    .into();
+                }
+            });
+        });
+    }
+    fn save_position(&mut self, p: Pick, origin: [f32; 2], position: [f32; 2]) {
+        let (handle, socket) = (self.handle.clone(), self.socket.clone());
+        let slug = self.group(p).slug.clone();
+        let id = self.item(p).id.clone();
+        self.busy = true;
+        std::thread::spawn(move || {
+            let response = library::request(&socket, &["pin", &slug, &id, "--x", &position[0].to_string(), "--y", &position[1].to_string()]);
+            handle.update(move |s, tx| {
+                tx.instant();
+                s.busy = false;
+                if response.is_none() {
+                    let item = &mut s.boards[p.b].items[p.i];
+                    item.x = Some(origin[0]);
+                    item.y = Some(origin[1]);
+                    s.message = "Pin position not confirmed".into();
+                } else {
+                    s.message.clear();
+                }
+            });
+        });
+    }
+    fn follow(&mut self, b: usize) {
+        let who = self.network[b].owner.clone();
+        if self.demo {
+            self.covers.take();
+            for board in &mut self.network {
+                if board.owner == who {
+                    board.following = true;
+                }
+            }
+        } else {
+            let node = &self.network[b].node_url;
+            self.change(vec!["follow".into(), if node.is_empty() { format!("@{who}") } else { node.clone() }], |s| s.message = "Following".into());
+        }
+    }
+    fn destination(&self) -> Option<usize> {
+        self.board.or_else(|| self.boards.iter().position(|b| b.slug == "inbox")).or_else(|| (!self.boards.is_empty()).then_some(0))
+    }
+    fn already_saved(&self, b: usize, i: usize) -> bool {
+        self.destination().is_some_and(|dest| {
+            self.boards[dest].items.iter().any(|it| {
+                if self.demo { it.id == format!("repour-{b}-{i}") } else { it.hash == self.network[b].items[i].hash && !it.hash.is_empty() }
+            })
+        })
+    }
+    fn repour(&mut self, b: usize, index: Option<usize>) {
+        let Some(target) = self.destination() else {
+            self.go(0);
+            self.open_dialog(Dialog::Board);
+            self.message = "Create a local board first".into();
+            return;
+        };
+        let dest = self.boards[target].slug.clone();
+        let board = &self.network[b];
+        if self.demo {
+            for (i, source) in board.items.iter().enumerate() {
+                if index.is_some_and(|n| n != i) || self.already_saved(b, i) {
+                    continue;
+                }
+                let mut item = source.clone();
+                item.id = format!("repour-{b}-{i}");
+                item.x = None;
+                item.y = None;
+                self.boards[target].items.push(item)
+            }
+            self.saves.take();
+            self.covers.take();
+            self.message = format!("Saved to {}", self.boards[target].title);
+        } else {
+            let mut reference = format!("@{}/{}", board.owner.trim_start_matches('@'), board.slug);
+            if let Some(i) = index {
+                reference.push('/');
+                reference.push_str(&board.items[i].id);
+            }
+            self.change(vec!["repour".into(), reference, "--into".into(), dest], |s| s.message = "Saved to library".into());
+        }
+    }
+}
+
+fn keys(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
+    match e.key {
+        Key::Command('w') => tx.close_window(),
+        Key::Escape if s.dialog.is_some() => s.close_dialog(),
+        Key::Escape if s.lightbox => s.close_preview(),
+        _ if s.dialog.is_some() => return false,
+        Key::Escape if s.selection.is_some() => s.selection = None,
+        Key::Escape if s.searching => s.reset(),
+        Key::Escape if s.page == 3 && s.feed_color.is_some() => s.filter_feed(None, tx),
+        Key::Escape if s.show_boards => s.show_boards = false,
+        Key::Text(ref ch) if ch == "/" && !tx.text_focused() && !s.lightbox => {
+            s.go(0);
+            s.searching = true;
+            tx.focus("search-input", false);
+        }
+        Key::Command(n @ '1'..='4') => s.go(n as usize - '1' as usize),
+        Key::Command('f') => {
+            s.go(0);
+            s.searching = true;
+            tx.focus("search-input", true);
+        }
+        Key::Escape if s.page == 0 => s.reset(),
+        _ if matches!(s.page, 0 | 3) && !tx.text_focused() => return gallery::key(s, &e.key, tx),
+        _ => return false,
+    }
+    tx.instant();
+    true
+}
+
+fn main() {
+    rune::set_app_id("si.wlkr.pour");
+    let run = library::home().join("run");
+    let mut socket = run.join("pour.sock");
+    let mut page = 0;
+    let usage = || -> ! {
+        eprintln!("Expected --page wall|pinboard|flows|discover or --socket PATH");
+        std::process::exit(2)
+    };
+    let mut given = std::env::args().skip(1);
+    let mut args = vec![];
+    while let Some(arg) = given.next() {
+        match arg.as_str() {
+            "--socket" => socket = given.next().unwrap_or_else(|| usage()).into(),
+            "--page" => {
+                let name = given.next().unwrap_or_default();
+                page = TABS.iter().position(|t| t.eq_ignore_ascii_case(&name)).unwrap_or_else(|| usage());
+            }
+            _ => args.push(arg),
+        }
+    }
+    let scene = args.iter().any(|a| a == "--scene" || a.starts_with("--scene="));
+    if !args.iter().any(|a| a.starts_with("--inspect-socket")) && !rune::tooling::Args::parse_from(args.clone()).headless() {
+        let door = run.join("window.sock");
+        if std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&run).is_ok() && UnixStream::connect(&door).is_err() {
+            args.extend(["--inspect-socket".to_string(), door.display().to_string()]);
+        }
+    }
+    let spec = AppSpec::<Pour> {
+        min_size: Some((760., 540.)),
+        fonts: FONTS,
+        families: ("Geist", "Geist Mono"),
+        on_key: Some(keys),
+        scenes: &[("wall", |s| s.go(0)), ("pinboard", |s| s.go(1)), ("flows", |s| s.go(2)), ("discover", |s| s.go(3))],
+        ..AppSpec::without_init("Pour", (1280., 800.), view::view)
+    };
+    let app = App::new(spec).args(args).titlebar(Titlebar::new(brand::shared("header", "height"))).open_inactive();
+    let handle = app.handle();
+    app.init(move || Pour::new(handle, socket, page, scene)).run();
+}

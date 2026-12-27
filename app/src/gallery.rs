@@ -1,0 +1,482 @@
+use crate::{
+    Pick, Pour,
+    brand::*,
+    library::Swatch,
+    spatial::{Camera, Card},
+    view::{action, image, link},
+};
+use rune::{Cursor, Drag, El, GrowthSpec, Key, Phase, ScrollSpec, Tx, col, el, row};
+use std::collections::HashSet;
+
+#[derive(Default)]
+pub struct Explorer {
+    camera: Camera,
+    pointer: [f32; 2],
+    dragged: bool,
+    list: bool,
+    row: usize,
+    hovered: Option<(i64, i64, usize)>,
+    focused: Option<(i64, i64, usize)>,
+}
+
+impl Explorer {
+    pub fn center(&mut self) {
+        self.camera.x = 0.;
+        self.camera.y = 0.;
+        self.row = 0;
+    }
+
+    fn clicked(&self, tx: &Tx) -> bool {
+        self.list || !self.dragged || tx.press_point().is_none()
+    }
+
+    fn zoom(&mut self, factor: f32) {
+        self.camera.magnify(factor, self.pointer);
+    }
+}
+
+pub struct Cover {
+    board: usize,
+    pictures: Vec<usize>,
+    strip: std::cell::OnceCell<rune::Pixels>,
+    saved: bool,
+    first_follow: bool,
+}
+
+impl Pour {
+    fn explorer(&self) -> &Explorer {
+        if self.page == 3 { &self.discover } else { &self.wall }
+    }
+
+    fn explorer_mut(&mut self) -> &mut Explorer {
+        if self.page == 3 { &mut self.discover } else { &mut self.wall }
+    }
+
+    pub fn filter_feed(&mut self, color: Option<&'static str>, tx: &mut Tx) {
+        self.feed_color = color;
+        self.covers.take();
+        self.discover.center();
+        self.selection = None;
+        tx.scroll_to_instant("discover-stream", 0., 0.);
+    }
+
+    pub fn covers(&self) -> &[Cover] {
+        self.covers.get_or_init(|| {
+            let filter = self.feed_color.and_then(rune::hex);
+            let mut unfollowed = true;
+            let saved_hashes: HashSet<_> = self.destination().into_iter().flat_map(|b| &self.boards[b].items).map(|it| it.hash.as_str()).collect();
+            self.network
+                .iter()
+                .enumerate()
+                .filter(|(_, b)| !self.following || b.following)
+                .filter(|(_, b)| {
+                    filter.is_none_or(|c| crate::library::matches_color(&b.palette, c) || b.items.iter().any(|it| it.matches("", Some(c))))
+                })
+                .map(|(b, board)| {
+                    let first_follow = !board.following && std::mem::take(&mut unfollowed);
+                    let saved = !board.items.is_empty()
+                        && board.item_count <= board.items.len()
+                        && board.items.iter().enumerate().all(|(i, it)| {
+                            if self.demo { self.already_saved(b, i) } else { !it.hash.is_empty() && saved_hashes.contains(it.hash.as_str()) }
+                        });
+                    let pictures = board.items.iter().enumerate().filter(|(_, it)| it.pixels.is_some()).take(3).map(|(i, _)| i).collect();
+                    Cover { board: b, pictures, saved, first_follow, strip: Default::default() }
+                })
+                .collect()
+        })
+    }
+
+    fn length(&self) -> usize {
+        if self.page == 3 { self.covers().len() } else { self.saves().len() }
+    }
+
+    fn entry(&self, index: usize) -> Pick {
+        if self.page == 3 {
+            let cover = &self.covers()[index];
+            Pick { remote: true, b: cover.board, i: cover.pictures.first().copied().unwrap_or(0) }
+        } else {
+            self.saves()[index]
+        }
+    }
+
+    fn inspect(&mut self, p: Pick, tx: &mut Tx) {
+        self.selection = Some(p);
+        tx.scroll_to_instant("inspector-drawer", 0., 0.);
+    }
+}
+
+pub fn key(s: &mut Pour, key: &Key, tx: &mut Tx) -> bool {
+    let back = matches!(key, Key::Left | Key::Up);
+    let arrow = back || matches!(key, Key::Right | Key::Down);
+    let next = |i: usize, count: usize| if back { i.saturating_sub(1) } else { (i + 1).min(count - 1) };
+    if arrow && let Some(p) = s.selection {
+        let p = if p.remote {
+            Pick { i: next(p.i, s.group(p).items.len()), ..p }
+        } else {
+            let items = s.saves();
+            let Some(current) = items.iter().position(|q| *q == p) else { return false };
+            items[next(current, items.len())]
+        };
+        s.inspect(p, tx);
+        if s.lightbox {
+            s.preview(p);
+        }
+        if s.explorer().list && !p.remote {
+            tx.scroll_into_view(format!("save-{}", s.key(p)));
+        }
+    } else if s.lightbox || s.length() == 0 {
+        return false;
+    } else if s.explorer().list {
+        if !arrow {
+            return false;
+        }
+        let i = next(s.explorer().row.min(s.length() - 1), s.length());
+        s.explorer_mut().row = i;
+        tx.scroll_into_view(format!("entry-{i}"));
+        tx.focus(format!("entry-{i}"), true);
+    } else {
+        let explorer = s.explorer_mut();
+        match key {
+            Key::Left => explorer.camera.pan(144., 0.),
+            Key::Right => explorer.camera.pan(-144., 0.),
+            Key::Up => explorer.camera.pan(0., 144.),
+            Key::Down => explorer.camera.pan(0., -144.),
+            Key::Text(ch) if ch == "+" || ch == "=" => explorer.zoom(1.25),
+            Key::Text(ch) if ch == "-" => explorer.zoom(0.8),
+            Key::Text(ch) if ch == "0" => explorer.camera = Camera::default(),
+            Key::Command('+' | '=') => explorer.zoom(1.25),
+            Key::Command('-') => explorer.zoom(0.8),
+            Key::Command('0') => explorer.camera = Camera::default(),
+            _ => return false,
+        }
+    }
+    tx.instant();
+    true
+}
+
+fn drag(s: &mut Pour, d: &mut Drag, tx: &mut Tx) {
+    let e = s.explorer_mut();
+    if d.phase == Phase::Down {
+        e.dragged = false;
+        d.data_xy = [0., 0.];
+    } else if d.cancelled() {
+        e.camera.pan(-d.data_xy[0], -d.data_xy[1]);
+    } else if e.dragged || d.dx.hypot(d.dy) > 6. {
+        e.dragged = true;
+        e.camera.pan(d.dx - d.data_xy[0], d.dy - d.data_xy[1]);
+        d.data_xy = [d.dx, d.dy];
+    }
+    tx.instant();
+}
+
+fn target(el: El, key: String, name: &str, p: Pick) -> El {
+    el.key(key)
+        .label(name)
+        .role("button")
+        .focusable(true)
+        .on_press(move |s: &mut Pour, tx: &mut Tx| {
+            if s.explorer().clicked(tx) {
+                tx.instant();
+                s.inspect(p, tx);
+            }
+        })
+        .click_slop(6.)
+        .on_drag(drag)
+}
+
+fn hud(s: &Pour, k: Theme, w: f32, h: f32) -> El {
+    let e = s.explorer();
+    let mut bar = row().key("spatial-controls").label("View controls").h(40.).px(4.).center_y().fill(k.raised).border(1., k.strong).radius(20.);
+    let control = |key: &'static str, name: &'static str, text: &str, width, f: fn(&mut Explorer)| {
+        action(key, name, move |s, _| f(s.explorer_mut()))
+            .size(width, 32.)
+            .radius(16.)
+            .hover_fill(k.tint)
+            .press_fill(k.pressed)
+            .child(label(text, if width == 32. { "heading" } else { "caption" }, k.ink).a11y_hidden())
+    };
+    let width = if e.list { 80. } else { 240. };
+    if !e.list {
+        bar = bar
+            .child(control("spatial-zoom-out", "Zoom out", "−", 32., |e| e.zoom(0.8)))
+            .child(control("spatial-zoom-reset", "Reset zoom", &format!("{:.0}%", e.camera.zoom * 100.), 52., |e| e.camera = Camera::default()))
+            .child(control("spatial-zoom-in", "Zoom in", "+", 32., |e| e.zoom(1.25)))
+            .child(control("spatial-center", "Center", "Center", 64., Explorer::center))
+            .child(el().size(1., 16.).fill(k.line));
+    }
+    let toggle = if e.list { "Canvas" } else { "List" };
+    bar.w(width).absolute(w - width - 24., h - 64.).child(
+        action("spatial-mode-toggle", toggle, |s, tx| {
+            let e = s.explorer_mut();
+            e.list = !e.list;
+            e.row = 0;
+            e.pointer = [0., 0.];
+            s.scrolled = false;
+            if s.explorer().list {
+                tx.focus("entry-0", true);
+            }
+        })
+        .h(32.)
+        .grow(1.)
+        .radius(16.)
+        .hover_fill(k.tint)
+        .press_fill(k.pressed)
+        .child(label(toggle, "caption", k.ink).a11y_hidden()),
+    )
+}
+
+pub fn explore(s: &Pour, k: Theme, w: f32, h: f32) -> El {
+    let explorer = s.explorer();
+    let community = s.page == 3;
+    let key = if community { "discover-stream" } else { "wall-scroll" };
+    let outer = el().size(w, h);
+    if explorer.list {
+        let entries = col().key("spatial-list").w_full().growth(GrowthSpec::default()).virtual_rows(
+            s.length(),
+            104.,
+            |_: &Pour, i| format!("entry-{i}").into(),
+            move |s: &Pour, i| list_row(s, k, i, w),
+        );
+        let list = col()
+            .key(key)
+            .size(w, h)
+            .pb(80.)
+            .scroll(ScrollSpec::default())
+            .on_scroll_offset_state(|s: &mut Pour, pos, _| s.scrolled = pos.offset[1] > 0.)
+            .child(entries);
+        return outer.child(list).child(hud(s, k, w, h));
+    }
+    let cam = explorer.camera;
+    let cards = cam.cards([w, h], s.length(), community, |i| {
+        let p = s.entry(i);
+        if community { s.group(p).items.get(p.i).map_or(0.86, |it| 0.68 + 0.42 * it.aspect().min(1.8)) } else { s.item(p).aspect() }
+    });
+    let mut canvas = el()
+        .key("spatial-canvas")
+        .label(format!("{} cards rendered · {} results · camera {:.1}, {:.1} · {:.1}% zoom", cards.len(), s.length(), cam.x, cam.y, cam.zoom * 100.))
+        .size(w, h)
+        .clip_rounded(0.)
+        .cursor(Cursor::Grab)
+        .on_drag(drag)
+        .on_pointer_move_local(move |s: &mut Pour, p, tx| {
+            s.explorer_mut().pointer = [p.x - w / 2., p.y - h / 2.];
+            tx.live_only();
+        })
+        .on_wheel(move |s: &mut Pour, e, tx| {
+            let explorer = s.explorer_mut();
+            explorer.pointer = [e.x - w / 2., e.y - h / 2.];
+            if e.mods.cmd || e.mods.ctrl {
+                explorer.zoom((e.dy / 200.).exp());
+            } else {
+                explorer.camera.pan(e.dx, e.dy);
+            }
+            tx.instant();
+            true
+        })
+        .on_magnify(move |s: &mut Pour, e, tx| {
+            let explorer = s.explorer_mut();
+            explorer.pointer = [e.x - w / 2., e.y - h / 2.];
+            explorer.zoom(1. + e.delta);
+            tx.instant();
+            true
+        });
+    let caption = w >= shared("wall", "captionFrom") && cam.zoom >= 0.8;
+    let mut seen = HashSet::with_capacity(cards.len());
+    for card in cards {
+        let (x, y, i) = card.location;
+        let suffix = if seen.insert(card.item) { String::new() } else { format!("-at-{x}-{y}-{i}") };
+        let tile = if community { collage(s, k, card, &suffix) } else { save(s, k, card, &suffix, caption) };
+        canvas = canvas.child(tile.absolute(card.x, card.y));
+    }
+    outer.key(key).child(canvas).child(hud(s, k, w, h))
+}
+
+fn save(s: &Pour, k: Theme, card: Card, suffix: &str, caption: bool) -> El {
+    let Card { item: index, w, h, .. } = card;
+    let p = s.saves()[index];
+    let item = s.item(p);
+    let selected = s.selection == Some(p) && suffix.is_empty();
+    let photo = image(item, w, h, k);
+    let frame = if caption { el().size(w, h).child(photo) } else { photo };
+    let mut tile = target(frame, format!("save-{}{suffix}", s.key(p)), &item.title, p).a11y_selected(selected);
+    if selected {
+        tile = tile.outline(2., 3., k.focus);
+    }
+    let loc = card.location;
+    if caption {
+        tile = tile
+            .on_hover_change(move |s: &mut Pour, active, tx| {
+                if active || s.wall.hovered == Some(loc) {
+                    s.wall.hovered = active.then_some(loc);
+                }
+                tx.instant();
+            })
+            .on_focus_change(move |s: &mut Pour, active, tx| {
+                if active || s.wall.focused == Some(loc) {
+                    s.wall.focused = (active && tx.focus_visible()).then_some(loc);
+                }
+                tx.instant();
+            });
+    }
+    if caption && (s.wall.hovered == Some(loc) || s.wall.focused == Some(loc)) {
+        let dots = item.palette.iter().take(5).fold(row().gap(4.), |r, c| r.child(el().size(8., 8.).radius(4.).fill(rgb(&c.hex)).border(1., k.edge)));
+        tile = tile.child(
+            row()
+                .absolute(0., h + 6.)
+                .size(w, 16.)
+                .center_y()
+                .justify_between()
+                .gap(8.)
+                .child(label(&item.title, "caption", k.soft).min_w(0.).truncate())
+                .child(dots),
+        );
+    }
+    tile
+}
+
+fn palette(colors: &[Swatch], k: Theme, w: f32, h: f32) -> El {
+    let mut strip = row().size(w, h).label("OkLab palette").fill(k.tint);
+    for sw in colors.iter().take(5) {
+        strip = strip.child(el().grow(1.).h(h).fill(rgb(&sw.hex)).border(1., k.edge));
+    }
+    strip
+}
+
+fn social(s: &Pour, k: Theme, cover: &Cover, copy: &str, w: f32) -> El {
+    let b = cover.board;
+    let board = &s.network[b];
+    let suffix = if b == 0 { String::new() } else { format!("-{}-{}", board.owner, board.slug) };
+    let pannable = |control: El| if s.discover.list { control } else { control.click_slop(6.).on_drag(drag) };
+    let mut head = row().size(w, 32.).center_y().justify_between().gap(8.).child(label(&board.title, "heading", k.ink).truncate().min_w(0.));
+    if !board.items.is_empty() || !board.following {
+        let saved = cover.saved;
+        head = head.child(pannable(
+            link(k, format!("btn-repour{suffix}{copy}"), if saved { "Saved" } else { "Repour" }, !saved, move |s, tx| {
+                if s.discover.clicked(tx) {
+                    s.repour(b, None);
+                }
+            })
+            .h(32.)
+            .disabled(saved),
+        ));
+    }
+    let handle = format!("@{}", board.owner.trim_start_matches('@'));
+    let follow = if board.following {
+        label("Following", "body", k.soft)
+    } else {
+        let key = if cover.first_follow { "btn-follow".to_string() } else { format!("btn-follow{suffix}") };
+        pannable(
+            action(format!("{key}{copy}"), format!("Follow {handle}"), move |s, tx| {
+                if s.discover.clicked(tx) {
+                    s.follow(b);
+                }
+            })
+            .h(32.)
+            .child(label("Follow", "label", k.ink)),
+        )
+    };
+    let by = row().size(w, 32.).center_y().gap(8.).justify_between().child(label(handle, "body", k.soft).min_w(0.).truncate()).child(follow);
+    col().size(w, 64.).child(head).child(by)
+}
+
+fn collage(s: &Pour, k: Theme, card: Card, copy: &str) -> El {
+    let Card { item: index, w, h, .. } = card;
+    let cover = &s.covers()[index];
+    let b = cover.board;
+    let board = &s.network[b];
+    let zoom = s.discover.camera.zoom;
+    let captions = w >= 196. && h >= 176. && zoom >= 0.72;
+    let bar = (zoom * 10.).clamp(3., 14.);
+    let gap = (zoom * 4.).clamp(1., 6.);
+    let high = h - bar - gap - if captions { 68. } else { 0. };
+    let colors = if board.palette.is_empty() { board.items.first().map(|it| it.palette.as_slice()).unwrap_or_default() } else { &board.palette };
+    let mut tile = el().size(w, h).label(&board.title).key(format!("collage-{}-{}{copy}", board.owner, board.slug));
+    if cover.pictures.is_empty() {
+        let swatches = palette(colors, k, w, high);
+        let frame = if board.items.is_empty() {
+            swatches
+        } else {
+            let p = Pick { b, i: 0, remote: true };
+            target(swatches, format!("remote-{}-{}{copy}", board.owner, s.key(p)), &board.title, p)
+        };
+        tile = tile.child(frame);
+    }
+    for (n, &i) in cover.pictures.iter().enumerate() {
+        let p = Pick { b, i, remote: true };
+        let item = s.item(p);
+        let large = w * 0.60 - gap / 2.;
+        let small = w - large - gap;
+        let band = (high - gap) / 2.;
+        let (x, y, iw, ih) = match (n, cover.pictures.len()) {
+            (_, 1) => (0., 0., w, high),
+            (0, _) => (0., 0., large, high),
+            (_, 2) => (large + gap, 0., small, high),
+            _ => (large + gap, (n - 1) as f32 * (band + gap), small, band),
+        };
+        let key = format!("remote-{}-{}{copy}", board.owner, s.key(p));
+        tile = tile.child(target(image(item, iw, ih, k), key, &item.title, p).absolute(x, y));
+    }
+    if !colors.is_empty() {
+        let pixels = cover.strip.get_or_init(|| {
+            let bytes = colors.iter().take(5).flat_map(|sw| rgb(&sw.hex).premul_srgb(1.).map(|c| (c * 255.).round() as u8)).collect();
+            rune::Pixels::from_rgba(colors.len().min(5) as u32, 1, bytes)
+        });
+        tile = tile.child(
+            el().label("OkLab palette")
+                .absolute(0., high + gap)
+                .size(w, bar)
+                .pixels(pixels)
+                .image_filter(rune::ImageFilter::Nearest)
+                .border(1., k.edge),
+        );
+    }
+    if captions {
+        tile = tile.child(social(s, k, cover, copy, w).absolute(0., h - 64.));
+    }
+    tile
+}
+
+fn list_row(s: &Pour, k: Theme, index: usize, w: f32) -> El {
+    let p = s.entry(index);
+    let board = s.group(p);
+    let margin = Grid::new(w).margin;
+    let mut line = row().size(w, 104.).center_y().px(margin).gap(24.).hover_fill(k.tint).focusable(true).role("button").on_focus_change(
+        move |s: &mut Pour, active, _| {
+            if active {
+                s.explorer_mut().row = index;
+            }
+        },
+    );
+    if let Some(it) = board.items.get(p.i) {
+        let name = if p.remote { &board.title } else { &it.title };
+        let key = if p.remote { format!("remote-{}-{}", board.owner, s.key(p)) } else { format!("save-{}", s.key(p)) };
+        let pic = action(key, name, move |s, tx| s.inspect(p, tx)).focusable(false).child(image(it, 104., 80., k));
+        line = line
+            .label(name)
+            .on_press(move |s: &mut Pour, tx: &mut Tx| s.inspect(p, tx))
+            .on_key(move |s: &mut Pour, event, tx| {
+                if tx.key_on_focused() && event.key == Key::Enter {
+                    s.inspect(p, tx);
+                    tx.instant();
+                    return true;
+                }
+                false
+            })
+            .child(pic);
+        if !p.remote {
+            return line
+                .child(
+                    col()
+                        .gap(4.)
+                        .min_w(0.)
+                        .grow(1.)
+                        .child(label(name, "heading", k.ink).truncate())
+                        .child(label(&board.title, "body", k.soft).truncate()),
+                )
+                .child(palette(&it.palette, k, 180., 24.));
+        }
+    } else {
+        line = line.label(&board.title).child(palette(&board.palette, k, 104., 80.));
+    }
+    line.child(social(s, k, &s.covers()[index], "", w - margin * 2. - 128.))
+}

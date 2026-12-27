@@ -1,0 +1,228 @@
+use rune::{Color, Pixels};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    io::{BufRead, BufReader, Read, Write},
+    os::unix::net::UnixStream,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+#[derive(Default, Clone, Deserialize)]
+#[serde(default)]
+pub struct Swatch {
+    pub hex: String,
+}
+
+#[derive(Default, Clone, Deserialize)]
+#[serde(default)]
+pub struct Item {
+    pub id: String,
+    pub title: String,
+    pub hash: String,
+    pub mime: String,
+    pub width: u32,
+    pub height: u32,
+    pub source_url: String,
+    pub tags: Vec<String>,
+    pub palette: Vec<Swatch>,
+    pub styleguide: Value,
+    pub x: Option<f32>,
+    pub y: Option<f32>,
+    #[serde(skip)]
+    pub pixels: Option<Pixels>,
+    #[serde(skip)]
+    pub poster: Option<usize>,
+}
+
+#[derive(Default, Clone, Deserialize)]
+#[serde(default)]
+pub struct Step {
+    pub item_id: String,
+    pub screen_name: String,
+    pub caption: String,
+    pub interaction: String,
+}
+
+#[derive(Default, Clone, Deserialize)]
+#[serde(default)]
+pub struct Flow {
+    pub slug: String,
+    pub title: String,
+    pub app_name: String,
+    pub steps: Vec<Step>,
+}
+
+#[derive(Default, Clone, Deserialize)]
+#[serde(default)]
+pub struct Board {
+    pub slug: String,
+    pub title: String,
+    #[serde(alias = "handle")]
+    pub owner: String,
+    pub palette: Vec<Swatch>,
+    pub thumbnails: Vec<String>,
+    pub item_count: usize,
+    pub tags: Vec<String>,
+    pub node_url: String,
+    pub items: Vec<Item>,
+    pub flows: Vec<Flow>,
+    #[serde(skip)]
+    pub following: bool,
+}
+
+impl Item {
+    pub fn aspect(&self) -> f32 {
+        if self.width == 0 || self.height == 0 { 1.0 } else { self.height as f32 / self.width as f32 }
+    }
+
+    pub fn distance(&self, target: &Item) -> f32 {
+        let colors = self.palette.iter().filter_map(|sw| rune::hex(&sw.hex)).map(|c| c.to_oklab()).collect::<Vec<_>>();
+        let mut distance = 0.;
+        let mut count = 0;
+        for sample in target.palette.iter().filter_map(|sw| rune::hex(&sw.hex)) {
+            let lab = sample.to_oklab();
+            distance += colors.iter().map(|c| (0..3).map(|i| (c[i] - lab[i]).powi(2)).sum::<f32>()).fold(f32::INFINITY, f32::min);
+            count += 1;
+        }
+        if count == 0 { f32::INFINITY } else { distance / count as f32 }
+    }
+
+    pub fn matches(&self, query: &str, color: Option<Color>) -> bool {
+        (query.is_empty()
+            || self.title.to_lowercase().contains(query)
+            || self.tags.iter().any(|t| t.to_lowercase().contains(query))
+            || self.source_url.to_lowercase().contains(query))
+            && color.is_none_or(|color| matches_color(&self.palette, color))
+    }
+}
+
+pub fn matches_color(palette: &[Swatch], color: Color) -> bool {
+    let target = color.to_oklab();
+    palette.iter().filter_map(|s| rune::hex(&s.hex)).any(|c| {
+        let p = c.to_oklab();
+        (0..3).map(|i| (p[i] - target[i]).powi(2)).sum::<f32>() <= 0.14_f32.powi(2)
+    })
+}
+
+pub fn home() -> PathBuf {
+    std::env::var_os("POUR_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".pour"))
+}
+
+pub fn request(socket: &Path, args: &[&str]) -> Option<Value> {
+    let mut stream = UnixStream::connect(socket).ok()?;
+    let timeout = Some(Duration::from_secs(if matches!(args.first(), Some(&"follow" | &"repour" | &"discover")) { 20 } else { 4 }));
+    stream.set_write_timeout(timeout).ok()?;
+    stream.set_read_timeout(timeout).ok()?;
+    writeln!(stream, "{}", json!({"args":args})).ok()?;
+    let mut response = String::new();
+    BufReader::new(stream.take(64 * 1024 * 1024)).read_line(&mut response).ok()?;
+    let v: Value = serde_json::from_str(&response).ok()?;
+    (v.get("error").is_none() && v.get("ok") != Some(&Value::Bool(false)) && v.get("code").is_none()).then_some(v)
+}
+
+pub fn root(socket: &Path) -> PathBuf {
+    socket.parent().filter(|dir| dir.ends_with("run")).and_then(Path::parent).map(Path::to_owned).unwrap_or_else(home)
+}
+
+pub fn original(socket: &Path, hash: &str, mime: &str) -> Option<Pixels> {
+    if hash.len() != 64 || !hash.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let root = root(socket);
+    let ext = match mime {
+        "image/jpeg" => "jpg",
+        "image/png" => "png",
+        "image/gif" => "gif",
+        "image/svg+xml" => "svg",
+        "image/webp" => "webp",
+        _ => "",
+    };
+    let paths = [root.join("blobs").join(&hash[..2]).join(format!("{hash}.{ext}")), root.join("thumbs").join(format!("{hash}_960.png"))];
+    paths.into_iter().find_map(|path| {
+        let bytes = std::fs::read(path).ok()?;
+        let (w, h, rgba) = if mime == "image/svg+xml" && bytes.starts_with(b"<") {
+            rune::image::svg_rgba(&bytes, 4096)
+        } else {
+            rune::image::raster_rgba_contain(&bytes, 4096, 4096, rune::image::ImageLimits::new())
+        }
+        .ok()?;
+        Some(Pixels::from_rgba(w, h, rgba))
+    })
+}
+
+fn thumbnail(root: &Path, owner: &str, hash: &str) -> Option<Pixels> {
+    if hash.len() != 64 || !hash.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let name = owner.trim_start_matches('@');
+    if !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        return None;
+    }
+    let paths = [
+        root.join("following").join(name).join("thumbs").join(format!("{hash}.png")),
+        root.join("discover").join(name).join("thumbs").join(format!("{hash}.png")),
+        root.join("thumbs").join(format!("{hash}_400.png")),
+        root.join("thumbs").join(format!("{hash}_960.png")),
+    ];
+    paths.into_iter().find_map(|p| {
+        let data = std::fs::read(p).ok()?;
+        let (w, h, bytes) = rune::image::png_rgba_bytes_srgb(&data)?;
+        Some(Pixels::from_rgba(w, h, bytes))
+    })
+}
+
+pub fn load(socket: &Path, discover: bool) -> Option<(Vec<Board>, Vec<Board>)> {
+    let root = root(socket);
+    let read = |args: &[&str]| -> Option<Vec<Board>> {
+        let mut v = request(socket, args)?;
+        let mut boards: Vec<Board> = serde_json::from_value(v["boards"].take()).ok()?;
+
+        for b in &mut boards {
+            b.owner = b.owner.trim_start_matches('@').to_owned();
+            if b.items.is_empty() {
+                for url in b.thumbnails.iter().take(6) {
+                    let hash = url.rsplit('/').next().unwrap_or_default().trim_end_matches(".png");
+                    if hash.len() != 64 || !hash.bytes().all(|c| c.is_ascii_hexdigit()) {
+                        continue;
+                    }
+                    b.items.push(Item {
+                        id: hash[..16].into(),
+                        hash: hash.into(),
+                        title: b.title.clone(),
+                        tags: b.tags.clone(),
+                        palette: b.palette.iter().take(5).cloned().collect(),
+                        source_url: format!("{}/b/{}/", b.node_url, b.slug),
+                        ..Default::default()
+                    });
+                }
+            }
+            for item in &mut b.items {
+                item.pixels = thumbnail(&root, &b.owner, &item.hash);
+                if (item.width == 0 || item.height == 0)
+                    && let Some(pixels) = &item.pixels
+                {
+                    (item.width, item.height) = pixels.size();
+                }
+            }
+            if !b.thumbnails.is_empty() && b.items.iter().any(|i| i.pixels.is_some()) {
+                b.items.retain(|it| it.pixels.is_some());
+            }
+        }
+        Some(boards)
+    };
+    let local = read(&["board", "list"])?;
+    let listings = discover.then(|| read(&["discover", "--cache"])).flatten();
+    let mut network = read(&["following"]).unwrap_or_default();
+    for b in &mut network {
+        b.following = true;
+    }
+    if let Some(discover) = listings {
+        for b in discover {
+            if !network.iter().any(|a| a.owner == b.owner && a.slug == b.slug) {
+                network.push(b);
+            }
+        }
+    }
+    Some((local, network))
+}

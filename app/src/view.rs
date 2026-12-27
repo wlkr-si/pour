@@ -1,0 +1,535 @@
+use crate::{Dialog, Pick, Pour, TABS, brand::*, gallery, library::Item, screens};
+use rune::{Cx, El, Icon, ScrollSpec, SurfaceFit, TextEdit, Tx, col, el, icon, row, text, text_input};
+
+static THEME: Icon = Icon {
+    name: "theme",
+    view: 20.,
+    body: r#"<circle cx="10" cy="10" r="7.5" stroke="currentColor" stroke-width="1.5" fill="none"/><path fill="currentColor" d="M10 2.5a7.5 7.5 0 0 0 0 15z"/>"#,
+};
+static RELOAD: Icon =
+    Icon { name: "refresh", view: 20., body: r#"<path stroke="currentColor" stroke-width="1.5" fill="none" d="M17 9a7 7 0 1 0 -1 5M17 3v6h-6"/>"# };
+
+pub fn action(key: impl Into<String>, name: impl Into<String>, f: impl Fn(&mut Pour, &mut Tx) + 'static) -> El {
+    row().key(key.into()).label(name.into()).role("button").focusable(true).center().on_press(move |s: &mut Pour, tx: &mut Tx| {
+        tx.instant();
+        f(s, tx)
+    })
+}
+
+pub fn link(k: Theme, key: impl Into<String>, name: &str, active: bool, f: impl Fn(&mut Pour, &mut Tx) + 'static) -> El {
+    action(key, name, f)
+        .h(shared("control", "height"))
+        .hover_group()
+        .a11y_selected(active)
+        .child(label(name, "label", if active { k.ink } else { k.soft }).group_color(k.ink).a11y_hidden())
+}
+
+pub fn button(k: Theme, key: impl Into<String>, name: &str, filled: bool, f: impl Fn(&mut Pour, &mut Tx) + 'static) -> El {
+    let [rest, hover, pressed, ink] = k.action;
+    let btn = action(key, name, f).px(shared("control", "padX")).h(shared("control", "height")).radius(shared("radius", "control"));
+    if filled {
+        btn.fill(rest).hover_fill(hover).press_fill(pressed).child(label(name, "label", ink).a11y_hidden())
+    } else {
+        btn.hover_fill(k.tint).press_fill(k.pressed).child(label(name, "label", k.ink).a11y_hidden())
+    }
+}
+
+fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
+    let w = cx.window_width();
+    let compact = w < 900.;
+    let gap = shared("header", if compact { "linkGapPhone" } else { "linkGap" });
+    let mut left = row().center_y().gap(shared("header", if compact { "nameGapPhone" } else { "nameGap" })).child(logo(k));
+    let mut right = row().gap(gap).center_y();
+    if s.searching {
+        let input = text_input(&s.query, rune::TextStyle { weight: 400., tracking: 0., ..font("heading") })
+            .key("search-input")
+            .label("Search library")
+            .on_key_preview(|s: &mut Pour, event, tx| {
+                if event.key != rune::Key::Escape {
+                    return false;
+                }
+                s.reset();
+                tx.blur();
+                tx.instant();
+                true
+            })
+            .single_line()
+            .color(k.ink)
+            .selection_color(k.selected)
+            .no_focus_ring()
+            .placeholder("A word, a tag or a colour", k.soft)
+            .on_edit(|s: &mut Pour| &mut s.query)
+            .on_input_change(|s: &mut Pour, tx| {
+                s.wall.center();
+                let q = s.query.text.trim();
+                s.set_filter((q.len() == 7 && rune::hex(q).is_some()).then(|| q.to_string()));
+                tx.instant();
+                tx.scroll_to_instant("wall-scroll", 0., 0.);
+            })
+            .grow(1.)
+            .min_w(0.);
+        let mut field = row().w(shared("search", "fieldWidth").min(w - 280.)).h(36.).center_y().border_sides([0., 0., 2., 0.], k.ink).child(input);
+        if !s.query.text.is_empty() {
+            field = field.child(link(k, if s.filter.is_some() { "clear-color" } else { "clear-search" }, "Clear", false, |s, tx| {
+                s.clear_search();
+                tx.focus("search-input", false);
+            }));
+        }
+        left = left.child(field);
+        right = right.child(link(k, "close-search", "Close", true, |s, _| s.reset()));
+    } else {
+        let mut tabs = row().gap(gap).center_y().role("tablist").label("Views");
+        for (n, name) in TABS.iter().enumerate() {
+            if w < 600. && n == 1 {
+                continue;
+            }
+            tabs = tabs.child(link(k, format!("tab-{}", name.to_lowercase()), name, n == s.page, move |s, _| s.go(n)).role("tab"));
+        }
+        left = left.child(tabs);
+        if !s.scene && !compact {
+            right = right.child(
+                action("refresh-library", "Refresh library", |s, _| s.change(vec![], |_| {}))
+                    .size(36., 36.)
+                    .radius(6.)
+                    .hover_fill(k.tint)
+                    .press_fill(k.pressed)
+                    .child(icon(&RELOAD, 16.).color(k.soft)),
+            );
+        }
+        if s.page == 0 {
+            let title = s.board.map_or("All saves", |b| s.boards[b].title.as_str());
+            right = right.child(
+                action("toggle-boards", "Choose board", |s, _| s.show_boards = !s.show_boards)
+                    .h(36.)
+                    .gap(8.)
+                    .hover_group()
+                    .a11y_selected(s.show_boards)
+                    .child(
+                        label(title, "label", if s.board.is_some() { k.ink } else { k.soft })
+                            .max_w(if compact { 80. } else { 160. })
+                            .truncate()
+                            .group_color(k.ink),
+                    )
+                    .child(label(if s.show_boards { "−" } else { "⌄" }, "body", k.soft)),
+            );
+        }
+        right = right.child(link(k, "search-input", "Search", false, |s, tx| {
+            s.go(0);
+            s.searching = true;
+            tx.focus("search-input", false)
+        }));
+        if w >= 600. {
+            right = right.child(link(k, "btn-new-board", "+ Board", true, |s, _| s.open_dialog(Dialog::Board)));
+        }
+        right = right.child(
+            action("btn-theme", if k.dark { "Switch to Paper" } else { "Switch to Obsidian" }, move |s, _| s.dark = Some(!k.dark))
+                .size(36., 36.)
+                .radius(6.)
+                .hover_fill(k.tint)
+                .press_fill(k.pressed)
+                .child(icon(&THEME, 20.).color(k.ink)),
+        );
+    }
+    row()
+        .h(shared("header", "height"))
+        .w_full()
+        .pl((cx.chrome_insets().leading + 12.).max(g.margin))
+        .pr(g.margin)
+        .justify_between()
+        .center_y()
+        .window_drag()
+        .child(left)
+        .child(right)
+}
+
+fn dialog(s: &Pour, k: Theme, d: Dialog) -> El {
+    let (title, input, placeholder, send, trigger) = match d {
+        Dialog::Board => ("New board", "board-name", "Board name", "Create", "btn-new-board"),
+        Dialog::Follow => ("Follow node", "node-input", "@handle or node URL", "Follow", "follow-node"),
+    };
+    let invalid = !s.message.is_empty();
+    let field = text_input(&s.draft, font("body"))
+        .key(input)
+        .label(placeholder)
+        .w_full()
+        .h(36.)
+        .single_line()
+        .color(k.ink)
+        .selection_color(k.selected)
+        .placeholder(placeholder, k.soft)
+        .on_edit(|s: &mut Pour| &mut s.draft)
+        .on_input_change(|s: &mut Pour, _| s.message.clear())
+        .on_submit(|s: &mut Pour, tx| {
+            tx.instant();
+            s.submit()
+        })
+        .no_focus_ring()
+        .autofocus()
+        .border_sides([0., 0., 2., 0.], if invalid { k.danger } else { k.ink });
+    let mut form = col()
+        .key("composer")
+        .label(title)
+        .role("dialog")
+        .modal_tx(true, |s: &mut Pour, tx| {
+            tx.instant();
+            s.close_dialog()
+        })
+        .focus_return(trigger)
+        .w(shared("dialog", "width"))
+        .px(shared("dialog", "padding"))
+        .py(shared("dialog", "padding"))
+        .gap(24.)
+        .fill(k.raised)
+        .radius(shared("radius", "panel"))
+        .border(1., k.strong)
+        .child(label(title, "heading", k.ink))
+        .child(field);
+    if invalid {
+        form = form.child(label(&s.message, "body", k.danger).role("alert"));
+    }
+    let disabled = s.busy || s.draft.text.trim().is_empty();
+    let submit = if disabled {
+        action("submit-draft", send, |_, _| {}).disabled(true).px(14.).h(36.).child(label(if s.busy { "Saving…" } else { send }, "label", k.disabled))
+    } else {
+        button(k, "submit-draft", send, true, |s, _| s.submit())
+    };
+    let buttons = row()
+        .w_full()
+        .justify_end()
+        .gap(8.)
+        .child(button(k, "cancel-draft", "Cancel", false, |s, _| s.close_dialog()).disabled(s.busy))
+        .child(submit);
+    el().absolute(0., 0.).w_full().h_full().fill(k.scrim).center().child(form.child(buttons))
+}
+
+pub fn boards(s: &Pour, k: Theme) -> El {
+    let mut r = row().min_w(0.).shrink().scroll_x().scroll_x_wheel(true).center_y().gap(24.).child(link(
+        k,
+        "board-all",
+        "All saves",
+        s.board.is_none(),
+        |s, _| {
+            s.select_board(None);
+            s.show_boards = false;
+        },
+    ));
+    for (i, b) in s.boards.iter().enumerate() {
+        r = r.child(link(k, format!("board-{}", b.slug), &b.title, s.board == Some(i), move |s, _| {
+            s.select_board(Some(i));
+            s.show_boards = false;
+        }));
+    }
+    r
+}
+
+pub fn colors(s: &Pour, k: Theme) -> El {
+    let mut r = row().key("color-filter").label("Filter by color").center_y().gap(4.);
+    for hex in ["#ef5446", "#f69c53", "#e7cc66", "#8db373", "#48b9aa", "#5387da", "#8c70df", "#de82a6", "#f2ede0", "#898989", "#17171a"] {
+        let active = if s.page == 3 { s.feed_color } else { s.filter.as_deref() } == Some(hex);
+        let mut button = action(format!("color-filter-{}", &hex[1..]), format!("Filter {hex}"), move |s, tx| {
+            if s.page == 3 {
+                s.filter_feed((!active).then_some(hex), tx);
+            } else if active {
+                s.clear_search();
+                s.wall.center();
+            } else {
+                s.search_color(hex, tx)
+            }
+        })
+        .size(20., 20.)
+        .radius(10.)
+        .hover_fill(k.pressed)
+        .a11y_selected(active)
+        .child(el().size(12., 12.).radius(6.).fill(rgb(hex)).border(1., k.edge));
+        if active {
+            button = button.border(1., k.ink);
+        }
+        r = r.child(button);
+    }
+    r
+}
+
+impl Pour {
+    fn search_color(&mut self, hex: &str, tx: &mut Tx) {
+        self.go(0);
+        self.select_board(None);
+        self.searching = true;
+        self.query = TextEdit::new(hex);
+        self.set_filter(Some(hex.into()));
+        tx.scroll_to_instant("wall-scroll", 0., 0.);
+    }
+}
+
+pub fn image(item: &Item, w: f32, h: f32, k: Theme) -> El {
+    let tile = el().size(w, h).clip_rounded(0.).border(1., k.edge);
+    let Some(pixels) = &item.pixels else {
+        return tile.fill(k.tint).child(label(&item.title, "caption", k.soft).truncate().max_w((w - 24.).max(0.)).absolute(12., (h - 28.).max(0.)));
+    };
+    let mut tile = tile.pixels_fit(pixels, SurfaceFit::Fill);
+    if matches!(item.poster, Some(1 | 6 | 12)) && h > w * 0.83 {
+        let (title, series, c) = match item.poster {
+            Some(1) => ("Forma", "08     /     STUDI SONORI", rgb("#1C1515")),
+            Some(6) => ("phase", "FIELD RECORDINGS    01", rgb("#E9EDF7")),
+            _ => ("Échos", "LYON     /     N° 032", rgb("#241FAE")),
+        };
+        let face = |size: f32, style| rune::TextStyle { size, line_height: size * 1.1, tracking: -size * 0.04, ..font(style) };
+        tile = tile
+            .child(text(title).font(face(w * 0.226, "heading")).color(c).absolute(w * 0.055, 0.))
+            .child(text(series).font(face(w * 0.039, "code")).color(c).absolute(w * 0.07, h - w * 0.1));
+    }
+    tile
+}
+
+fn wall(s: &Pour, k: Theme, width: f32, mut height: f32, g: Grid) -> El {
+    let mut page = col().w_full().h_full();
+    if s.show_boards || s.searching {
+        height -= 48.;
+        page = page.child(row().w_full().h(48.).px(g.margin).gap(24.).justify_between().center_y().child(boards(s, k)).child(colors(s, k)));
+    }
+    if let Some(title) = &s.similar {
+        height -= 48.;
+        page = page.child(
+            row()
+                .w_full()
+                .h(48.)
+                .px(g.margin)
+                .gap(24.)
+                .center_y()
+                .child(label(format!("Similar to {title}"), "heading", k.ink).max_w(width * 0.6).truncate())
+                .child(link(k, "clear-similar", "Clear", false, |s, _| s.reset())),
+        );
+    }
+    let top = shared("wall", "topGap");
+    if s.saves().is_empty() {
+        let mut blank = col().px(g.margin).pt(top).gap(12.);
+        let message = if s.filter.is_some() {
+            "Nothing in that colour yet.".into()
+        } else if !s.query.text.is_empty() {
+            format!("No {} yet.", s.query.text.trim())
+        } else if s.similar.is_some() {
+            "No similar saves yet.".into()
+        } else {
+            "No saves yet.".into()
+        };
+        blank = blank.child(label(message, "heading", k.ink).max_w(width - g.margin * 2.).truncate());
+        if s.searching || s.similar.is_some() {
+            blank = blank.child(link(k, "reset-filters", "Clear", false, |s, _| s.reset()));
+        }
+        return page.child(blank);
+    }
+    page.child(gallery::explore(s, k, width, height))
+}
+
+fn brief(s: &Pour, p: Pick) -> String {
+    let item = s.item(p);
+    let board = s.group(p);
+    let mut lines = vec![item.title.clone(), format!("Board: {}", board.title)];
+    if !board.owner.is_empty() {
+        lines.push(format!("By @{}", board.owner));
+    }
+    if !item.source_url.is_empty() {
+        lines.push(format!("Source: {}", item.source_url));
+    }
+    if item.width > 0 && item.height > 0 {
+        lines.push(format!("Size: {} × {} px", item.width, item.height));
+    }
+    if !item.tags.is_empty() {
+        lines.push(format!("Tags: {}", item.tags.join(", ")));
+    }
+    if !item.palette.is_empty() {
+        lines.push(format!("Palette: {}", item.palette.iter().map(|sw| sw.hex.as_str()).collect::<Vec<_>>().join(" ")));
+    }
+    if let Some(style) = item.styleguide.as_object() {
+        for (key, value) in style {
+            lines.push(format!("{}: {}", key.replace('_', " "), value));
+        }
+    }
+    lines.join("\n")
+}
+
+fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, now: i64) -> El {
+    let item = s.item(p);
+    let board = s.group(p);
+    let copied = |key: &str| s.copied.as_ref().is_some_and(|(id, until)| id == key && *until > now);
+    let pad = shared("inspector", "padding");
+    let inner = w - pad * 2.;
+    let pw = inner.min(280. / item.aspect());
+    let head = row()
+        .w_full()
+        .h(shared("inspector", "barHeight"))
+        .justify_between()
+        .center_y()
+        .child(link(k, "btn-lightbox", "Full size", false, move |s, _| s.preview(p)))
+        .child(link(k, "close-inspector", "Close", false, |s, _| s.selection = None));
+    let preview = action("preview-image", "View full picture", move |s, _| s.preview(p)).w(inner).child(image(item, pw, pw * item.aspect(), k));
+    let body = col()
+        .key("inspector-drawer")
+        .label("Inspector")
+        .w(w)
+        .h_full()
+        .fill(k.raised)
+        .border_sides([1., 0., 0., 1.], k.line)
+        .px(pad)
+        .pb(pad)
+        .scroll(ScrollSpec::default())
+        .child(head)
+        .child(preview);
+    let mut contents = col().w(inner).pt(16.).gap(16.).child(label(&item.title, "heading", k.ink).wrap().max_w(inner));
+    if !board.owner.is_empty() {
+        contents = contents.child(label(format!("@{}", board.owner), "body", k.soft));
+    }
+    if !item.palette.is_empty() {
+        let count = item.palette.len().min(shared("palette", "swatches") as usize);
+        let cell = inner / count as f32;
+        let mut strip = row().w(inner).label("OkLab palette");
+        for (n, swatch) in item.palette.iter().take(count).enumerate() {
+            let hex = swatch.hex.to_lowercase();
+            let color = rgb(&hex);
+            let filter = hex.clone();
+            let sample = action(format!("swatch-{n}"), format!("Filter Wall by {hex}"), move |s, tx| s.search_color(&filter, tx))
+                .size(cell, shared("palette", "inspectorHeight"))
+                .fill(color)
+                .border(1., k.edge);
+            let key = format!("palette-copy-{n}");
+            let code = if copied(&key) { "Copied" } else { hex.trim_start_matches('#') }.to_string();
+            let copy = action(key.clone(), format!("Copy {hex}"), move |s, tx| s.copy(&key, hex.clone(), tx))
+                .size(cell, 24.)
+                .hover_group()
+                .child(label(code, "code", k.soft).group_color(k.ink));
+            strip = strip.child(col().w(cell).gap(4.).child(sample).child(copy));
+        }
+        contents = contents.child(strip);
+    }
+    let field = |title: &str, content: El| row().w(inner).gap(8.).child(label(title, "body", k.soft).w(48.)).child(content);
+    let value = |name: &str, v: String| field(name, label(v, "body", k.ink).max_w(inner - 56.).wrap());
+    if !item.source_url.is_empty() {
+        let url = item.source_url.clone();
+        let domain = url.split_once("://").map_or(url.as_str(), |(_, rest)| rest).split('/').next().unwrap_or_default();
+        let name = if copied("copy-source") { "Copied" } else { domain }.to_string();
+        contents = contents.child(field(
+            "From",
+            action("copy-source", format!("Copy {url}"), move |s, tx| s.copy("copy-source", url.clone(), tx))
+                .child(label(name, "body", k.ink).max_w(inner - 56.).truncate()),
+        ));
+    }
+    contents = contents.child(value("Board", board.title.clone()));
+    if !item.tags.is_empty() {
+        contents = contents.child(value("Tags", item.tags.join(", ")));
+    }
+    if item.width > 0 && item.height > 0 {
+        contents = contents.child(value("Size", format!("{} × {} px", item.width, item.height)));
+    }
+    let mut actions = row().w_full().gap(24.).center_y();
+    if p.remote {
+        contents = contents.child(button(k, "repour-item", "Repour", true, move |s, _| s.repour(p.b, Some(p.i))));
+    }
+    actions = actions
+        .child(link(k, "btn-similar", "Find similar", true, move |s, tx| {
+            s.find_similar(p);
+            tx.scroll_to_instant("wall-scroll", 0., 0.);
+        }))
+        .child(link(k, "btn-copy-brief", if copied("btn-copy-brief") { "Copied" } else { "Copy brief" }, true, move |s, tx| {
+            s.copy("btn-copy-brief", brief(s, p), tx)
+        }));
+    contents = contents.child(actions);
+    for flow in s.boards.iter().filter(|b| s.demo || (!p.remote && b.slug == board.slug)).flat_map(|b| &b.flows) {
+        if flow.steps.iter().any(|step| step.item_id == item.id) {
+            contents = contents.child(value("Flow", flow.title.clone()));
+        }
+    }
+    if let Some(style) = item.styleguide.as_object().filter(|style| !style.is_empty()) {
+        contents = contents.child(label("Style guide", "heading", k.ink));
+        for (name, val) in style {
+            let values = val.as_array().into_iter().flatten().filter_map(|x| x.as_str()).collect::<Vec<_>>().join("  ");
+            if !values.is_empty() {
+                contents = contents.child(
+                    col().gap(4.).child(label(name.replace('_', " "), "caption", k.soft)).child(label(values, "body", k.ink).max_w(inner).wrap()),
+                );
+            }
+        }
+    }
+    body.child(contents)
+}
+
+fn lightbox(s: &Pour, k: Theme, p: Pick, width: f32, height: f32) -> El {
+    let item = s.item(p);
+    let w = (width - 96.).min((height - 128.) / item.aspect());
+    let h = w * item.aspect();
+    let pic = if let Some(original) = &s.original {
+        el().size(w, h).pixels_fit(original, SurfaceFit::Fit).border(1., k.edge)
+    } else {
+        image(item, w, h, k)
+    };
+    col()
+        .absolute(0., 0.)
+        .w_full()
+        .h_full()
+        .key("lightbox")
+        .label(&item.title)
+        .role("dialog")
+        .fill(k.bg)
+        .modal_tx(false, |s: &mut Pour, tx| {
+            tx.instant();
+            s.close_preview()
+        })
+        .focus_return("btn-lightbox")
+        .center()
+        .child(
+            row()
+                .absolute(0., 0.)
+                .w_full()
+                .h(64.)
+                .px(48.)
+                .center_y()
+                .justify_between()
+                .child(label(&item.title, "heading", k.ink).max_w(width - 200.).truncate())
+                .child(link(k, "close-lightbox", "Close", true, |s, _| s.close_preview()).autofocus()),
+        )
+        .child(action("dismiss-preview", "Return to inspector", |s, _| s.close_preview()).child(pic))
+}
+
+pub fn view(s: &Pour, cx: &mut Cx<Pour>) -> El {
+    let k = Theme::new(s.dark.unwrap_or_else(|| cx.system_dark()));
+    cx.focus_ring(shared("stroke", "focus"), shared("stroke", "focusOffset"), k.focus);
+    let w = cx.window_width();
+    let height = cx.window_height();
+    let h = height - shared("header", "height");
+    let g = Grid::new(w);
+    let page = match s.page {
+        0 => wall(s, k, w, h, g),
+        1 => screens::pinboard(s, k, w, h),
+        2 => screens::flows(s, k, w),
+        _ => screens::discover(s, k, w, h),
+    };
+    let mut body = row().w_full().h(h).child(page);
+    if let Some(p) = s.selection {
+        let dw = if w < shared("inspector", "pageBelow") { w } else { g.column + tier("inspector", w)["extra"].as_f64().unwrap() as f32 };
+        body = body.child(drawer(s, k, p, dw, cx.unix_ms()).absolute(w - dw, 0.));
+    }
+    let mut root = col().key("window").label(TABS[s.page]).w_full().h_full().fill(k.bg).child(bar(s, k, cx, g)).child(body);
+    if s.scrolled {
+        root = root.child(el().absolute(0., 63.).w_full().h(1.).fill(k.line));
+    }
+    if let Some(d) = s.dialog {
+        root = root.child(dialog(s, k, d));
+    } else if let Some(p) = s.selection
+        && s.lightbox
+    {
+        root = root.child(lightbox(s, k, p, w, height));
+    } else if s.busy || !s.message.is_empty() {
+        let msg = if s.busy { "Syncing…" } else { &s.message };
+        root = root.child(
+            row().absolute(0., height - 68.).w_full().center().child(
+                action("dismiss-notice", msg, |s, _| s.message.clear())
+                    .role("status")
+                    .h(44.)
+                    .px(16.)
+                    .radius(10.)
+                    .fill(k.raised)
+                    .border(1., k.strong)
+                    .child(label(msg, "body", k.ink)),
+            ),
+        );
+    }
+    root
+}
