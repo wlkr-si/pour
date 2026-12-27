@@ -10,11 +10,18 @@ Open [@atelier](https://pour.sh/@atelier), choose **Objects in color**, and look
 
 On an Apple silicon Mac running macOS 15 or later, unzip Pour, move it to Applications, and open it. Drop an image on the Wall or choose **Create a board**. The library works offline without an account. **Discover** lets you follow a creator and **Repour** copies an item or board to your library with its source.
 
-To bring browser saves to the Mac, choose **Export JSON** in Saved. Drop `pour-references.json` on the Wall or choose **⌘K → Import from web**. Review the boards, then choose **Import to private boards**. Pour retrieves the originals from their public sites. If Saved offers numbered parts, download and import each in order. Keep the files to retry unavailable items. Your follows stay in the browser.
+To bring one browser board to the Mac, open it in Saved and choose **Share board → Download JSON**. To take all your boards, choose **Export JSON** on the Saved overview. Drop the file on the Wall or choose **⌘K → Import from web**. Review the boards, then choose **Import to private boards**. Pour retrieves the originals from their public sites. If Saved offers numbered parts, download and import each in order. Keep the files to retry unavailable items. Your follows stay in the browser.
+
+## Give an agent something to look at
+
+An agent used the yellow chair from *The Bedroom* to make [this interactive catalogue](https://pour.sh/chair). Try the three paint finishes. The painting, credit and an example prompt are under the chair.
+
+- **On the web**, open one Saved board and choose **Share board → Copy brief**. Review the links and credits before pasting them into a chat.
+- **On the Mac**, choose **Share → Export Markdown with originals** and give your agent the whole exported folder. It contains a Markdown guide, the board’s files and any flows in order. To share just the text, choose **Copy text brief for an agent**.
 
 ## Share a board
 
-A [handle](https://pour.sh/claim) gives you a profile you can share immediately. Connect your site when you have something to show. Choose the boards to publish, review the originals and captions, then [serve your library or export a static site](docs/self-hosting.md). Your site hosts the files. The registry verifies ownership, resolves your handle and lists public boards.
+A [handle](https://pour.sh/claim) gives you a profile you can share immediately. Connect your site when you have something to show. On your Mac, choose **Share → Review for publishing** and check the originals, captions and flows. **Publish this board** makes the board public in your library. A running site can serve it immediately. You can also [export a static site](docs/self-hosting.md) and upload the folder to your host. The registry verifies ownership, resolves your handle and lists public boards.
 
 Open a published board or picture and choose **Share** to copy the link or a brief for an agent. For a private collection, connect a trusted local client to `pour mcp`. Try asking it to “find three references with the same blue, explain how each one uses it, and cite the originals.”
 

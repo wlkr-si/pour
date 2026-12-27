@@ -75,7 +75,7 @@ JSON text is UTF-8. `string[]` is an array of strings, `number` is a floating-po
 
 | Field | Type, default and meaning |
 | --- | --- |
-| `id` | String, first 16 characters of `hash` |
+| `id` | String of 16 lowercase hexadecimal digits, unique on the board. See item identity below. |
 | `kind` | String, `save`, `note` or `styleguide` |
 | `title` | String |
 | `hash` | String, SHA-256 of the original blob |
@@ -93,6 +93,10 @@ JSON text is UTF-8. `string[]` is an array of strings, `number` is a floating-po
 | `source` | Nullable attribution object, default `null`. A repour records four strings, `handle`, `node_url`, `board_slug` and `item_id`. |
 | `original_source` | Optional attribution with the same four fields as `source`. When copying a repour, `source` names the immediate creator and `original_source` retains the earliest credit supplied by the public board. Pour never follows this credit to fetch media. |
 | `created_at` | `uint64`, default `0` |
+
+**Item identity.** Use each item's `id` for links and flow steps. Use the full `hash` for its original and previews. The usual ID is the first 16 characters of the hash. Two creators can use the same image, so a board may hold several distinct references to one file. A credit is identified by its source node URL, board slug, source item ID and file hash. A new title or handle does not create a second reference to the same source.
+
+When an existing record occupies the usual ID, a credited item can instead use the first 16 lowercase hexadecimal digits of the SHA-256 digest of the compact UTF-8 JSON array `[source.node_url,source.board_slug,source.item_id,hash]`. Existing references keep their IDs, including after the first item is removed. Read these boards or their archives with Pour 0.3.0 or later. Earlier versions reject boards containing the alternative IDs.
 
 | MIME type | File extension in caches and bundles |
 | --- | --- |
@@ -171,6 +175,8 @@ Registry profiles have `handle`, `node_url` and `display_name` strings, `verifie
 
 A listing carries `handle`, `node_url`, `slug`, `title` and `description` strings, with `domain_alias` and `bio` omitted when empty. Each listing also carries the manifest's optional `sheets` boolean, including in `/api/discover`. When true, the node advertises board contact sheets at `/b/<slug>/sheet.png`. `tags`, `kinds` and `thumbnails` are string arrays. `palette` is a `Swatch[]`. `item_count`, `flow_count`, `updated_at` and `repours` are `uint64`. The index uses the node's `updated_at` for each listing, adds `flow` to `kinds` when a board has flows, and includes up to six thumbnail URLs with the cover first when it has a thumbnail. It merges board and flow tags and stops adding item tags once the list reaches 256. It collects up to 256 distinct-enough, positive-weight colors, accepting a new swatch when its nearest OkLab distance is greater than 0.01.
 
+The optional `thumbnail_ids` array identifies the items in `thumbnails`, in the same order. Two items with different IDs can have the same preview URL. If the IDs are absent, older listings use the first 16 characters of each file hash. Skip misaligned previews and use the board manifest for the full list of items.
+
 Discovery matches exact `tag` and `kind` values. `color` is a percent-encoded `#rrggbb` matched within OkLab distance 0.14. `q` is a case-insensitive ASCII substring over the handle, domain alias, bio, title, description and tags. Results sort by descending repour count, then descending `updated_at`. `sort=recent` sorts only by descending `updated_at`. Discovery computes repour counts from stored external item attributions by source origin and board slug.
 
 The owner places the returned `claim_token` in the node's `/.well-known/pour.json`, then calls verify with the origin. The registry requires the manifest to decode with protocol 1 and match the reserved handle, normalized origin and challenge exactly. It checks profile fields, including a 280-byte bio limit, valid pinned slugs and a full HTTP(S) website URL when present. It fetches each listed board, checks that its slug matches and that it is public, and rejects duplicate boards. The limits are 100 public boards, 8,000,000 bytes per fetched JSON document, and 32,000,000 aggregate bytes of board JSON. Before fetching each board, the registry stops if at least 12 seconds have elapsed since verification started. A successful refresh replaces the listing. A failed refresh leaves the previous verified listing available from lookup and discovery. `pour registry refresh --all` skips nodes it cannot reindex.
@@ -244,7 +250,7 @@ A version 1 bundle carries one regular board in a single-disk ZIP archive. The r
 | 1 | `board.json`, UTF-8 board JSON |
 | 2 | `flows/<flow-slug>.json` for each embedded flow, in board order. The bytes must exactly match the reference encoder's compact Flow JSON in schema order (`id`, `slug`, `title`, `app_name`, `tags`, `steps`, then `source_digest` when nonempty). Step fields are encoded in order `item_id`, `caption`, `interaction`, `screen_name`. Include the default fields. |
 | 3 | Optional `design.md`, UTF-8 |
-| 4 | For each item in board order, `blobs/<first-two-hash-characters>/<hash>.<ext>`, then `thumbs/<hash>_400.png` and `thumbs/<hash>_960.png` in that order. Omit both previews for a style guide. |
+| 4 | For the first occurrence of each distinct file hash in board order, `blobs/<first-two-hash-characters>/<hash>.<ext>`, then `thumbs/<hash>_400.png` and `thumbs/<hash>_960.png` in that order. Omit both previews for a style guide. |
 
 Original bytes must hash to `Item.hash`. A style guide blob must decode to the same `StyleGuide` as the item's embedded object. Previews must probe as PNGs of their declared width under the 16,000,000-pixel cap. Their archive checksums come from the manifest.
 

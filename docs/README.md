@@ -6,8 +6,10 @@
 
 - [Discover](https://pour.sh/discover) shows published boards. Follow a creator to see their boards in Following. Choose **Save** on a picture or board and give the collection a name. [Saved](https://pour.sh/discover?view=saved) belongs to this browser.
 - On the Mac, **Repour** makes a local copy with attribution. Choose a private destination or start with Inbox. Open **Flows** to see screens in sequence.
+- To bring one board to your Mac, open it in Saved and choose **Share board → Download JSON**. Choose **Copy brief** to give an agent its links and credits instead.
 - To bring a whole browser collection into Pour, [export your links from Saved and preview them on the Mac](https://pour.sh/docs/#from-web). If you download several parts, import each file in turn. A retry keeps the copies you already have.
-- Share a single reference from its creator’s site or pass a board to an agent using the [agent guide](https://pour.sh/docs/agents.html). Review what the board contains before sending it anywhere.
+- In the Mac app, choose **Share → Export Markdown with originals** and save the folder. Give the whole folder to your agent so it can see the images and read the steps in each flow. [Try the chair study](https://pour.sh/chair) or [read the agent guide](https://pour.sh/docs/agents.html).
+- To publish just one board, use **Share → Review for publishing** on your Mac. Read the preview before confirming. You can serve the board from your own site or [export a static folder](self-hosting.md).
 
 ## Work with a local library
 

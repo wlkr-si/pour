@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Install Pour, build a board, capture a flow and share your library from your own domain.">
+  <meta name="description" content="Start a private board on Mac, bring in browser saves, turn screenshots into a flow for an agent and publish a board when you’re ready.">
   <title>Quickstart — Pour</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles/site.css">
@@ -28,18 +28,40 @@
     </nav>
     <article>
       <h1>Quickstart</h1>
-      <p>Start with one picture. You can build a whole library offline without choosing a handle or creating an account.</p>
-      <h2 id="install">Install Pour</h2>
-      <p><a href="/download/mac">Download Pour for Mac</a> (Apple silicon, macOS 15 or later). Unzip Pour, move it to Applications and open it. Drop a picture on the Wall to start a private library. To browse without installing, visit <a href="/discover">Discover</a> and save boards to <a href="/discover?view=saved">Saved</a> in this browser.</p>
-      <p>To follow the Terminal examples below or <a href="/docs/agents.html#mcp">connect an agent</a>, install the command-line tools.</p>
+      <p>Your Mac library works offline without a handle or an account. Start with a picture, <a href="#from-web" data-key="guide-from-web">bring in browser saves</a> or <a href="#publish" data-key="guide-publish">publish a board</a>.</p>
+      <h2 id="install">Start on your Mac</h2>
+      <p><a href="/download/mac" data-key="guide-download">Download Pour for Mac</a> (Apple silicon, macOS 15 or later). Unzip Pour, move it to Applications and open it.</p>
+      <p>Drop a picture on the Wall or choose <strong>Create a board</strong>, enter a name and choose <strong>Create</strong>. Boards start private. Drag in more pictures or use <strong>+ Save</strong> for a file or URL.</p>
+      <p>In <strong>Discover</strong>, choose <strong>Follow</strong> to see a creator’s boards in <strong>Following</strong>. Choose <strong>Repour</strong> to keep your own copy on a private board.</p>
+      <h2 id="flow">Turn screenshots into a flow</h2>
+      <p>Drop two screenshots on the same board, one before a click and one after. On the Wall, choose <strong>Select</strong>, click the screens in order and choose <strong>New flow</strong>.</p>
+      <p>In <strong>Flows</strong>, select a step. Use <strong>Move left</strong> or <strong>Move right</strong> to change the order. Choose <strong>Edit step</strong>, name the screen, add a caption about what happens next and choose <strong>Save</strong>.</p>
+      <h3 id="flow-handoff">Give an agent the screenshots</h3>
+      <p>Choose <strong>Share</strong> → <strong>Export Markdown with originals</strong>. Use <strong>Save As…</strong> to keep a copy and <strong>Show in Finder</strong> to review it. The folder includes the entire board, even if you started from one flow.</p>
+      <p>Give your agent access to the folder. Ask it to open the linked screenshots in the order shown in the <strong>Flows</strong> table. The adjacent <strong>Copy text brief for an agent</strong> action copies the full <code>DESIGN.md</code> text without the pictures.</p>
+      <h2 id="from-web">Bring in browser saves</h2>
+      <p>Browse <a href="/discover" data-key="guide-discover">Discover</a> without installing Pour. Choose <strong>Follow</strong> for a creator or <strong>Save</strong> to keep a link on a board. Your <a href="/discover?view=following" data-key="guide-following">Following</a> list and saved links stay in this browser.</p>
+      <p>Open a board in <a href="/discover?view=saved" data-key="guide-saved">Saved</a> and choose <strong>Share board</strong>. For an agent, review the links and credits, choose <strong>Copy brief</strong> and paste it into your chat. <a href="/chair" data-key="guide-chair">See what an agent made from one painting.</a></p>
+      <p>For just this board, choose <strong>Download JSON</strong>. For all boards and follows, use <strong>Export JSON</strong> on the Saved page.</p>
+      <p>In Pour for Mac, drop the file on the Wall or press <kbd>⌘K</kbd> and choose <strong>Import from web</strong> → <strong>Choose file…</strong>. Check the preview and choose <strong>Import to private boards</strong>. Pour downloads copies from the creators’ sites. It doesn’t import follows.</p>
+      <p>Import numbered parts one at a time, in order. Keep the files to retry unavailable links.</p>
+      <h2 id="publish">Publish one board</h2>
+      <p>On your Mac, open the board and choose <strong>Share</strong> → <strong>Review for publishing</strong>. Check the board name, notes, captions, sources, flows and any design brief. Original files can include camera and location data.</p>
+      <p>Choose <strong>Publish this board</strong> to make just this board public in your library. A running Pour server can show it and future edits immediately. Pour doesn’t upload a site automatically.</p>
+      <h3 id="site-folder">Make a site folder</h3>
+      <p>In <strong>Share</strong>, choose <strong>Export this board as a static site</strong> or <strong>Export all public boards as a static site</strong>. Both create a folder on your Mac.</p>
+      <p>Connecting a domain is a separate step. Follow the <a href="/docs/protocol.html#claim" data-key="guide-claim">setup instructions for your handle</a> before exporting. Once you <a href="#static" data-key="guide-static">upload the files</a> to your host, return to Pour and choose <strong>Verify site</strong>.</p>
+      <h3 id="withdraw">Take a board down</h3>
+      <p>Choose <strong>Share</strong> → <strong>Make private…</strong> and confirm <strong>Make private</strong>. Pour stops serving that board and leaves it out of future site exports. Remove any uploaded copy from your host separately. Earlier exports and other people’s copies remain.</p>
+      <h2 id="terminal">Optional Terminal tools</h2>
+      <p>To run the examples below or <a href="/docs/agents.html#mcp" data-key="guide-mcp">connect an agent</a> over MCP, install the command-line tools.</p>
       <pre id="install-command"><code>curl -fsSL https://pour.sh/install | sh</code></pre>
       <p>Make sure <code>~/.local/bin</code> is on your shell’s <code>PATH</code>. For a local build, use the <a href="https://github.com/wlkr-si/pour#build-and-verify">source build instructions</a>.</p>
-      <h3 id="from-web">Bring your browser saves to the Mac</h3>
-      <p>In <a href="/discover?view=saved">Saved</a>, choose <strong>Export JSON</strong>. Drop <code>pour-references.json</code> on the Wall in Pour for Mac, or press <kbd>⌘K</kbd> and choose <strong>Import from web</strong>. The preview shows your board names and reference counts.</p>
-      <p>Choose <strong>Import to private boards</strong> to download copies from the creators’ sites. If you see numbered parts, download and import each in order. Pour puts them back on the same boards. Keep the files to retry any unavailable links. Your list of followed creators stays in the browser.</p>
+      <h3>Import browser saves in Terminal</h3>
+      <p>Use the filename from <a href="#from-web" data-key="guide-import">Saved</a>. The first command previews the import.</p>
       <pre id="import-web"><code>pour import ./pour-references.json --from pour --dry-run --json
 pour import ./pour-references.json --from pour --json</code></pre>
-      <h2>Make your first board</h2>
+      <h3>Create a board in Terminal</h3>
       <p>Run these commands from a folder with an image in it. Replace <code>poster.png</code> with its filename.</p>
       <pre id="create-board"><code>pour init
 pour board create studio --title "Studio references"
@@ -159,8 +181,7 @@ pour theme studio --out studio-theme.png --theme dark</code></pre>
       <pre id="smart-photos"><code>pour board create wide --smart --orientation landscape --camera Leica --min-width 1600</code></pre>
       <h3>Work in the desktop app</h3>
       <p>On the Wall, press <kbd>?</kbd> to open Rune’s keyboard shortcuts overlay and <kbd>Escape</kbd> to close it. Press <kbd>⌘K</kbd> on Mac to find a command.</p>
-      <p>Use <strong>+ Save</strong> for a file or URL. On the Wall, use the minimap to jump across the canvas and <strong>Compare</strong> to see two saves side by side.</p>
-      <p>Choose <strong>Select</strong> to tag or move several saves together, or turn selected screens into a flow. In <strong>Flows</strong>, reorder screens and edit their names and captions. Open <strong>Share</strong> to export a bundle or <a href="/docs/agents.html#tokens">copy design tokens</a>.</p>
+      <p>Use the minimap to jump across the canvas and <strong>Compare</strong> to see two saves side by side. Choose <strong>Select</strong> to tag or move several saves together or <a href="#flow" data-key="guide-flow">make a flow</a>. Open <strong>Share</strong> to export a bundle or <a href="/docs/agents.html#tokens">copy design tokens</a>.</p>
       <p>In Rune’s command menu, choose <strong>+ Smart board</strong> to save a set of rules. Use <strong>Find duplicates</strong> to review similar saves side by side, <strong>Diff two boards</strong> to compare their pictures and palettes, or <strong>Library health</strong> to check files, previews and the index.</p>
       <h3 id="studios">Rune’s Taxonomy and Palette studios</h3>
       <p>Choose <strong>Manage tags &amp; sections</strong> in the command menu. Select a name to see its saves, or choose <strong>Rename</strong> and enter a new name. <strong>Preview rename</strong> shows how many saves and boards will change. Review the counts before choosing <strong>Confirm rename</strong>.</p>
@@ -253,8 +274,8 @@ pour backup verify library.pourbackup</code></pre>
       <h2 id="profile">Introduce your library</h2>
       <p>Choose a display name, add a short bio and link to your website. List board slugs in the order you want them to appear under <strong>Featured</strong>. Only public boards appear on your profile.</p>
       <pre id="edit-profile"><code>pour profile --display-name "Studio" --bio "Studies in paper and ink." --website https://art.example --pin-boards studio</code></pre>
-      <h2 id="publish">Preview a public board</h2>
-      <p>Check the originals and source URLs first. Once you publish a board, both are included in the site. The default server listens only on your computer.</p>
+      <h2 id="preview">Preview a public board in a browser</h2>
+      <p><a href="#publish" data-key="guide-review">Review the board</a> before running these commands. They make it public in your library and start a server that listens only on your computer by default.</p>
       <pre id="serve-board"><code>pour board publish studio
 pour serve --port 4190</code></pre>
       <p>Open <code>http://127.0.0.1:4190/b/studio/</code> in a browser. The board’s social preview is at <code>/b/studio/og.png</code>. The node’s preview is at <code>/og.png</code>. Stop the server with Control-C. When you’re ready, <a href="#static">export the public site</a> and <a href="/docs/protocol.html#claim">connect your handle</a>.</p>
@@ -301,8 +322,9 @@ pour serve --port 4190</code></pre>
       <p>Run the command in your local library. Use <code>--theme dark</code> for Obsidian. Review the PNG for private saves before sharing.</p>
       <pre id="export-digest"><code>pour digest --days 7 --out digest.png --theme light</code></pre>
       <h2 id="static">Export a static site</h2>
-      <p>Choose a new or empty directory. Upload its contents to the root of your own site, including the hidden <code>.well-known</code> folder. Run the export again whenever you want to publish changes.</p>
+      <p>Use the <a href="#site-folder" data-key="guide-folder">site folder from your Mac</a> or run this command to export all public boards to a new or empty folder. Add <code>--board studio</code> to export just that public board.</p>
       <pre id="export-site"><code>pour export --static public-site --strip-exif</code></pre>
+      <p>Upload the folder’s contents to the root of your own site, including the hidden <code>.well-known</code> folder. Export and upload again to publish changes.</p>
       <p>Add <code>--with-sheets</code> to include a profile Taste Card and a moodboard and Taste Card for each public board.</p>
       <p><code>--strip-exif</code> removes EXIF from exported JPEGs and hides camera details in board manifests. Captions remain public. <a href="/docs/protocol.html#exif">Check other file formats for location data</a> before sharing.</p>
       <p>The <a href="https://github.com/wlkr-si/pour/blob/main/docs/self-hosting.md">self-hosting guide</a> covers release installation, a Linux service, GitHub Pages and Cloudflare Pages.</p>

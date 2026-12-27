@@ -36,7 +36,7 @@ pour board create SLUG [--smart] [--query TEXT] [--orientation portrait|landscap
 pour board edit SLUG [--title TEXT] [--description TEXT] [--tags CSV] [--rename NEW-SLUG] [--dry-run]
 pour board show SLUG
 pour board cover SLUG ITEM_ID
-pour board publish SLUG [--visibility private|unlisted|public]
+pour board publish SLUG [--visibility private|unlisted|public] [--dry-run] [--if-revision REVISION]
 pour pin BOARD ITEM_ID --x NUMBER --y NUMBER
 ```
 
@@ -45,6 +45,8 @@ pour pin BOARD ITEM_ID --x NUMBER --y NUMBER
 `history` returns `events` newest first. Each event has `ts` in Unix milliseconds, `action`, `board`, `target` and `detail`. The default limit is 50 and the allowed range is 1–500. A board filter includes moves into that board. Dry runs do not add events.
 
 `board list` returns `boards`. Create, edit, show, cover, publish and pin return `board`. `board publish` defaults to `public`. Smart boards are private, read-only searches across regular boards. For example, `pour board create leica --smart --orientation landscape --camera leica --min-width 100` combines all three filters. Minimum width is in pixels.
+
+Use `board publish SLUG --visibility public --dry-run --json` for a review. Check `current_visibility`, the proposed `board`, its original files and any `design_md`. Confirm the same command with `--if-revision REVISION` in place of `--dry-run`. To withdraw a board, use `private` for both steps. Each revision covers the library, board content, current visibility, requested visibility and brief. Restoring identical content can restore the same revision. If confirmation returns `refused`, check a fresh preview. If a write returns a `warning`, inspect the saved `board.visibility` before running `pour reindex` to refresh the search index. Without a revision, a valid command applies immediately.
 
 `board edit` requires at least one edit flag and works on regular and smart boards. Omit fields to keep their current values. Pass an empty description or tag list to clear that field. Use `--rename` to change the slug. The destination slug must be free in both the live library and board trash. The rename moves snapshots and item trash, updates profile pins and the search index, and changes the board's public URL. The response includes `changed`, `dry_run` and `board` with the resulting fields.
 
@@ -214,7 +216,9 @@ pour reindex
 
 Taxonomy lists return `tags` or `sections`. Renames report `boards_updated` and `items_updated`. Tag edits return changed `ids`. `move` returns `id` and can report `cleared_cover` and `removed_steps` from the source board.
 
-`copy` adds a save, note or style guide to another regular board using the same item ID and original blob. It preserves the source item, cover and flow steps. Use `--section` to set the destination section. The response includes `id`, `changed` and `dry_run`. A repeat reports `changed: false` and leaves the destination item's metadata intact.
+`copy` adds a save, note or style guide to another regular board using the same original file. It preserves the source item, cover and flow steps. Use `--section` to set the destination section. The response includes `id`, `changed` and `dry_run`. A repeat reports `changed: false` and leaves the destination item's metadata intact.
+
+When two creators publish the same file, Pour stores one original and preserves both credits. If the destination needs a different item ID, `copy` and `move` return the requested `id` plus the new `destination_id`. Use the destination ID for subsequent edits there. If an uncredited file conflicts with an existing credit, the command refuses the transfer and keeps both boards intact. Use Pour 0.3.0 or later to open boards and archives with these [distinct item IDs](protocol.md#item).
 
 Delete moves a board or item to trash. Restore brings it back. Purge permanently removes its trash record. `dedupe` returns visual `clusters` for review. `doctor` checks the library and can repair previews and the index with `--fix`. `gc` previews by default and reports `orphan_blobs`, `orphan_thumbs`, `reclaimable_bytes` and `deleted`. `reindex` rebuilds `index.sqlite`.
 
@@ -246,7 +250,7 @@ A `.pourbackup` archive contains private library data including boards, referenc
 | `backup verify` | `ok: true`, `changed: false`, `dry_run: false`, integer counts for `boards`, `snapshots`, `blobs` and `files`, and `restored_to: ""`. Verification checks the archive and referenced originals. |
 | `backup restore` | `ok: true`, `changed: true`, `dry_run`, the same counts as verify, and `restored_to` (destination path). A dry run verifies the archive and destination without writing files. |
 
-A `.pourpack` bundle transfers one board. Import uses a private destination board and accepts `--into` to choose its slug. In `bundle create`, `-o` is an alias for `--out`. `merge` reads another initialized library and can select one board or all regular boards.
+A `.pourpack` bundle transfers one board. Import uses a private destination board and accepts `--into` to choose its slug. In `bundle create`, `-o` is an alias for `--out`. `merge` reads another initialized library and can select one board or all regular boards. It keeps local edits, matches each credited save by source and file, and updates imported covers and flow steps to use the destination IDs.
 
 ## Board audits and offline handoff
 
@@ -295,7 +299,7 @@ The response includes `changed`, `dry_run`, `directory`, `boards` (an array of s
 
 ```text
 pour serve [--port NUMBER] [--public]
-pour export --static DIRECTORY [--strip-exif] [--with-sheets]
+pour export --static DIRECTORY [--board SLUG] [--strip-exif] [--with-sheets] [--dry-run]
 pour follow HANDLE_DOMAIN_OR_URL [--mirror] [--registry URL] [--handle NAME]
 pour starter-pack create --out FILE.json --title TEXT [--description TEXT] [--handles CSV] [--replace] [--dry-run]
 pour starter-pack follow FILE.json [--mirror] [--dry-run]
@@ -308,9 +312,14 @@ pour registry refresh [--all] [--handle NAME] [--registry URL]
 pour claim HANDLE [--node-url URL] [--registry URL]
 pour verify HANDLE [--node-url URL] [--registry URL]
 pour discover [QUERY] [--registry URL] [--color #rrggbb] [--tag TAG] [--kind save|flow|styleguide] [--sort recent|trending] [--cache]
+pour discover --status [--registry URL]
 ```
 
 The node and registry listen on loopback by default, on ports 4190 and 4191 respectively. `--public` binds on all interfaces where allowed. The node serves light 1600 × 900 Taste Cards at `/taste.png` for the public library and `/b/SLUG/taste.png` for each public board. Static export writes a public site and supports EXIF stripping. `--with-sheets` includes the same Taste Cards and a contact sheet per public board. See the [HTTP protocol](protocol.md) for published artifacts and registry routes.
+
+To export only one already-public local board, add `--board SLUG`. Check the dry run first. The selected slug must appear as `board` and as the sole entry in `boards`. An older helper may ignore the selection, so stop if either field is missing. Omitting the selector exports every public board. Export keeps the library’s existing visibility settings.
+
+An unfiltered `discover --cache` saves the listings for offline browsing. `discover --status` reads the last saved listing for the selected registry without contacting it. It takes no query, filters or `--cache` option. Refresh online to follow or repour. Search results do not replace the offline listing.
 
 Discovery and handle lookups use `https://pour.sh` by default. Set `POUR_REGISTRY` for another registry, or pass `--registry URL` to override it for one command. Without either override, `claim`, `verify` and single-handle `registry refresh` use the local development registry at `http://127.0.0.1:4191`. Pour refuses to send `POUR_SESSION` to an implicit destination. Direct node origins and domain aliases skip registry lookup.
 

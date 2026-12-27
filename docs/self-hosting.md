@@ -11,6 +11,14 @@ export PATH="$HOME/.local/bin:$PATH"
 
 The installer verifies the archive against the release's SHA-256 manifest before switching the active release. Set `POUR_VERSION` in the installer process to select a GitHub release tag.
 
+## Choose what to share on a Mac
+
+Open the board and choose **Share → Review for publishing**. Review every image, note, link and flow. Check for private details in the originals, including embedded metadata. **Publish this board** changes the board’s visibility in the local library. If you already serve this library, people can see it and later edits immediately. Otherwise, choose a hosting method below.
+
+**Export this board as a static site** builds a folder for the selected public board. **Export all public boards as a static site** includes every public board in that library. Use **Save As** to put the folder where you want, and **Show in Finder** to inspect it. Upload only the site folder. Keep your source library private.
+
+To stop sharing, choose **Make private…**, review the change and confirm. A live node stops serving the board. To update a static copy, replace the previously deployed site and remove old files from the host. Copies already downloaded by other people can remain.
+
 ## 1. Run a creator node
 
 Use a separate publishing library, replace the example hostname with your own and add the boards you want to share. This example uses a local image at `./reference.png`.
@@ -65,11 +73,14 @@ curl -fsS https://node.example.com/b/studio/sheet.png -o studio.png
 
 ## 2. Deploy a static node
 
-Publish the boards and set the profile in the publishing library first. Export into a new or empty directory.
+Publish the boards and set the profile in the publishing library first. Export into a new or empty directory. To publish only the `studio` board, check that the preview returns `"board":"studio"` and `"boards":["studio"]` before continuing.
 
 ```sh
-pour export --static public --strip-exif --with-sheets
+pour export --static public --board studio --strip-exif --with-sheets --dry-run --json
+pour export --static public --board studio --strip-exif --with-sheets --json
 ```
+
+Omit `--board studio` from both commands to include all public boards.
 
 `--strip-exif` clears camera fields in board records, removes JPEG APP1 and APP13 metadata from exported copies and recalculates affected hashes. `--with-sheets` writes board contact sheets at `/b/<board>/sheet.png` and board Taste Cards at `/b/<board>/taste.png`. It writes `/taste.png` when the export has at least one public board and advertises `"sheets": true` in `/.well-known/pour.json`. Static nodes serve those files directly. oEmbed requires a live node.
 
