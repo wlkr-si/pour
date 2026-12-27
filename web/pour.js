@@ -37,6 +37,14 @@ function http(value) {
   } catch {}
   return ""
 }
+function creditLink(value) {
+  const address = http(value)
+  if (!address) return
+  const url = new URL(address)
+  if (/[?#]/.test(address) || !url.hostname.includes(".") || /(?:^|\.)(localhost|local|internal|test)\.?$/.test(url.hostname) ||
+      /^[\d.]+$/.test(url.hostname) || url.hostname.startsWith("[")) return
+  return address
+}
 function profileWebsite(raw) {
   if (typeof raw !== "string" || !/^https?:\/\//i.test(raw) || /[\s\\]/.test(raw)) return
   const address = http(raw)
@@ -854,6 +862,11 @@ window.PourSocial = (() => {
       ref.board_url === ref.node_url + "/b/" + ref.board_slug + "/" &&
       (ref.item_id == null || validItem(ref.item_id) && validHash(ref.hash))
   }
+  function sourceFields(value, onItem) {
+    const address = http(value)
+    const source_url = creditLink(address)
+    return {source_url, source_on_item:!source_url && (onItem === true || !!address) ? true : undefined}
+  }
   function read() {
     const raw = localStorage.getItem(key)
     if (raw === null) return {format:"pour-references", version:1, following:[], boards:[]}
@@ -862,6 +875,9 @@ window.PourSocial = (() => {
         !Array.isArray(saved.following) || !saved.following.every(item => validHandle(item?.handle) && base(item.node_url)) ||
         !Array.isArray(saved.boards) || !saved.boards.every(board => validItem(board?.id) && typeof board.title === "string" &&
           Array.isArray(board.references) && board.references.every(validReference))) throw Error(storageError)
+    for (const board of saved.boards) {
+      for (const ref of board.references) Object.assign(ref, sourceFields(ref.source_url, ref.source_on_item))
+    }
     return saved
   }
   function snapshot() {
@@ -967,10 +983,13 @@ window.PourSocial = (() => {
       return {handle:source.handle, node_url:node, board_slug:source.board_slug, item_id:source.item_id}
     }
     const original = credit(item.original_source)
+    const note = kind === "note" && typeof item.note === "string" && item.note.trim() ? item.note : undefined
+    const author = kind === "note" && typeof item.author === "string" && item.author.trim() ? item.author : undefined
     ref.item_id = id
     return {...ref, kind, title:item.title || id, item_url:sourceLink(ref), hash, width, height, source:credit(item.source),
       ...(original ? {original_source:original} : {}),
-      source_url:http(item.source_url) || undefined, mime:item.mime, colors:item.styleguide ? colors(Object.values(item.styleguide.colors || {})).slice(0, 8) : undefined}
+      note, author, ...sourceFields(item.source_url), mime:item.mime,
+      colors:item.styleguide ? colors(Object.values(item.styleguide.colors || {})).slice(0, 8) : undefined}
   }
   function preview(ref, large = false) {
     if (ref.kind === "styleguide") {

@@ -1841,10 +1841,10 @@ button.picture-link:not(:disabled):is(:hover, :active) { background: transparent
 
 .community-page .saved-heading { min-width: 0; flex: 1 1 210px }
 .community-page .saved-heading + button { flex: none }
-#saved-share { width: min(600px, 100%); gap: 12px }
+#saved-share { width: min(600px, 100%); grid-template-columns: minmax(0, 1fr); gap: 12px }
 #saved-share .row > :first-child { min-width: 0 }
 #saved-share .row:first-child { align-items: start }
-#saved-share .row:first-child button { margin-right: -12px }
+#saved-share .row:first-child button { margin-right: -12px; white-space: nowrap }
 #saved-share #saved-scope { margin-top: 4px }
 #saved-strip { display: flex; gap: 6px; margin-block: 4px }
 #saved-strip > * {
