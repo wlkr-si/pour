@@ -33,7 +33,7 @@ Use the interpreter's JavaScript subset. `node --check SCRIPT.js` checks syntax,
 
 ## Shipped recipes
 
-The examples use the Atelier and Mono demo boards.
+Pour ships 20 confined recipes. The examples use the Atelier and Mono demo boards.
 
 | Recipe | Output | Example |
 | --- | --- | --- |
@@ -41,10 +41,13 @@ The examples use the Atelier and Mono demo boards.
 | `tailwind.js` | Tailwind v4 `@theme` declarations | `pour recipe mono-design-system recipes/tailwind.js --out theme.css` |
 | `rune.js` | Rune palette function | `pour recipe mono-design-system recipes/rune.js --out palette.rs` |
 | `swiftui.js` | SwiftUI color palette | `pour recipe mono-design-system recipes/swiftui.js --out PourPalette.swift` |
+| `ios-uikit.js` | SwiftUI `PourPalette` with automatic UIKit and AppKit appearance colors and numbered swatches | `pour recipe mono-design-system recipes/ios-uikit.js --out PourDynamicPalette.swift` |
 | `screens.js` | JSON list of saves used in flows | `pour recipe mobile-onboarding-flow recipes/screens.js --out screens.json` |
 | `figma-tokens.js` | Tokens Studio legacy single-file JSON with a `board` set for colors, typography, radii, and spacing | `pour recipe mono-design-system recipes/figma-tokens.js --out tokens.json` |
 | `flutter.js` | Material 3 `PourTheme` with swatch constants, `colorScheme()`, and `themeData()` | `pour recipe mono-design-system recipes/flutter.js --out pour_theme.dart` |
+| `android-compose.js` | Kotlin Material 3 color schemes with AA ink pairing and numbered swatches | `pour recipe mono-design-system recipes/android-compose.js --out Color.kt` |
 | `markdown.js` | Moodboard with sections, image saves, and attributed quotes | `pour recipe editorial-objects recipes/markdown.js --out "$library/moodboard.md"` |
+| `changelog-md.js` | PR-ready design changelog with palette contrast, typography, grouped references, attributed quotes, and ordered flows | `pour recipe mobile-onboarding-flow recipes/changelog-md.js --out design-changelog.md` |
 | `contrast-audit.js` | JSON with every unique pair of palette swatches and its contrast rating | `pour recipe editorial-objects recipes/contrast-audit.js --out contrast.json` |
 | `flow-audit.js` | Markdown review with the app name and ordered steps for each multi-screen flow | `pour recipe mobile-onboarding-flow recipes/flow-audit.js --out flow-review.md` |
 | `svg-palette.js` | Standalone 800 px SVG with the board title, color swatches, and text contrast ratings | `pour recipe editorial-objects recipes/svg-palette.js --out palette.svg` |
@@ -68,6 +71,12 @@ The accessibility report rates each ranked swatch against Paper and Obsidian and
 The contrast grid reserves two of its eight slots for Paper and Obsidian and fills the other slots with the highest-ranked distinct board colors. Read the foreground across the top and the background down the left. Cell labels show ratios to two decimal places, and the SVG cell titles preserve the unrounded values used for grading. `AA+` means AA for large text and `—` marks ratios below 3:1.
 
 Import `palette`, `theme`, and `typography` directly from the generated TypeScript module. `palette` contains ranked `swatches` and captured `guide` colors. `theme.light` and `theme.dark` share an accent with AA ink, using a qualifying board swatch, a guide color, or Pour olive in that order. `typography` carries captured font families and type-scale entries, including size, line height, weight, and family where available.
+
+Use `PourPalette.surface`, `surfaceRaised`, `ink`, `inkSoft`, `accent`, `accentInk`, and `border` in SwiftUI on iOS 15+ and macOS 12+. These roles resolve for the current appearance. The numbered `swatch1` onward preserve the original ranked colors in both appearances. The `swiftui.js` exporter also defines `PourPalette`, so choose one of the two Swift exports per module.
+
+Use `PourLightColors` or `PourDarkColors` from `pour.theme` as the `colorScheme` in Compose `MaterialTheme`. The schemes derive accents from the board, adjust their tones for each appearance, and pair them with text inks that meet 4.5:1. `PourSwatch1` onward expose the original ranked colors. [Material 3 color roles](https://developer.android.com/reference/kotlin/androidx/compose/material3/ColorScheme)
+
+Paste the generated changelog into a pull request description. It includes each save's rationale when present, captured typography, attributed quotes, and flow steps in board order. Sections appear when the board has content for them.
 
 ### Reimport a Markdown moodboard
 
