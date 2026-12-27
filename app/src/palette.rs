@@ -107,21 +107,26 @@ impl Sample {
         [l, c, h]
     }
 
+    pub fn lightness(self) -> f64 {
+        self.lab[0]
+    }
+
+    pub fn contrast(self, reference: [u8; 3]) -> f64 {
+        let y = luminance(self.rgb);
+        let other = luminance(reference);
+        (y.max(other) + 0.05) / (y.min(other) + 0.05)
+    }
+
     fn specimen(self) -> Specimen {
         let [l, c, h] = self.lch();
-        let y = luminance(self.rgb);
-        let contrast = |reference| {
-            let other = luminance(reference);
-            (y.max(other) + 0.05) / (y.min(other) + 0.05)
-        };
         Specimen {
             hex: self.hex(),
             l,
             c,
             h,
             mood: self.mood().into(),
-            contrast_paper: contrast([247, 246, 243]),
-            contrast_obsidian: contrast([11, 11, 12]),
+            contrast_paper: self.contrast([247, 246, 243]),
+            contrast_obsidian: self.contrast([11, 11, 12]),
         }
     }
 }
@@ -331,6 +336,7 @@ fn swatch(s: &Pour, sample: &Specimen, k: Theme, n: usize, width: f32, height: f
 pub fn modes(p: &Studio, k: Theme, busy: bool) -> El {
     row()
         .gap(24.)
+        .child(link(k, "palette-audit", "Audit", false, |s, _| s.open_audit("palette-audit")).disabled(busy || p.board.is_none()))
         .child(link(k, "palette-mode-specimen", "Specimen", !p.harmonies, |s, _| s.palette_mode(false)).disabled(busy))
         .child(link(k, "palette-mode-harmonies", "Harmonies", p.harmonies, |s, _| s.palette_mode(true)).disabled(busy))
 }

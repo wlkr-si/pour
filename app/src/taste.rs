@@ -305,17 +305,6 @@ fn moods(k: Theme, data: &Stats, width: f32) -> El {
     list
 }
 
-fn size(bytes: u64) -> String {
-    let mut n = bytes as f64;
-    for unit in ["B", "KB", "MB", "GB", "TB"] {
-        if n < 1000. || unit == "TB" {
-            return if unit == "B" { format!("{bytes} B") } else { format!("{n:.1} {unit}") };
-        }
-        n /= 1000.;
-    }
-    unreachable!()
-}
-
 pub fn view(s: &Pour, t: &Taste, k: Theme, width: f32, height: f32, now: i64) -> El {
     let mut page = col().key("taste-overview").w(width).h(height).pt(16.).pb(32.).scroll(ScrollSpec::default());
     let Some(data) = &t.stats else { return page.child(label("Reading library…", "body", k.soft)) };
@@ -337,7 +326,10 @@ pub fn view(s: &Pour, t: &Taste, k: Theme, width: f32, height: f32, now: i64) ->
     for (title, n) in [("Portrait", o.portrait), ("Landscape", o.landscape), ("Square", o.square)] {
         dimensions = dimensions.child(line(k, title, format!("{n}  ·  {}", percent(n, o.portrait + o.landscape + o.square))));
     }
-    let storage = data.bytes.as_ref().map_or_else(|| if s.demo { "In memory".into() } else { "—".into() }, |v| size(v.blobs + v.thumbs + v.mirrored));
+    let storage = data
+        .bytes
+        .as_ref()
+        .map_or_else(|| if s.demo { "In memory".into() } else { "—".into() }, |v| library::byte_size(v.blobs + v.thumbs + v.mirrored));
     dimensions = dimensions.child(label("Storage", "heading", k.ink).mt(16.).mb(8.)).child(line(k, "Media", storage));
     let ranked_rows = data.top_tags.len().max(data.top_cameras.len()).max(data.top_domains.len()).max(5);
     let strip_height = (height - 344. - 24. * ranked_rows as f32).clamp(120., 300.);

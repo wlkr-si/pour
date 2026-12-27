@@ -24,6 +24,7 @@ enum Command {
     EditBoard,
     Taxonomy,
     Palette,
+    Audit,
     Taste,
     Cluster,
     Harmonies,
@@ -118,6 +119,7 @@ impl Pour {
         }
         add("cmd-smart-board".into(), "+ Smart board", "Create", Command::New(Dialog::Smart));
         add("cmd-taxonomy".into(), "Manage tags & sections", "Library", Command::Taxonomy);
+        add("cmd-audit".into(), "Board audit", "Accessibility and design", Command::Audit);
         add("cmd-palette-studio".into(), "Palette studio", "Board", Command::Palette);
         add("cmd-taste".into(), "Library taste", "Stats", Command::Taste);
         add("cmd-cluster".into(), "Cluster board", if self.read_only() { "Read-only smart board" } else { "Sections" }, Command::Cluster);
@@ -230,6 +232,7 @@ impl Pour {
             Command::Taxonomy => self.open_taxonomy(&palette.trigger),
             Command::Taste => self.open_taste(&palette.trigger),
             Command::Cluster => self.open_cluster(&palette.trigger),
+            Command::Audit => self.open_audit(&palette.trigger),
             Command::Palette => self.open_palette(&palette.trigger),
             Command::Harmonies => self.open_harmonies(&palette.trigger),
             Command::Shortcuts => self.shortcuts = Some(palette.trigger),

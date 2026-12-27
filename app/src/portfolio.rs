@@ -3,7 +3,7 @@ use crate::{
     brand::*,
     library, share,
     studio::Studio,
-    view::{action, button, link},
+    view::{button, link},
 };
 use rune::{El, Tx, col, row};
 use std::path::{Path, PathBuf};
@@ -64,29 +64,10 @@ pub fn view(s: &Pour, k: Theme, now: i64, width: f32, busy: bool, edited: bool) 
     let export = button(k, "btn-export-portfolio", name, false, move |s, tx| s.export_portfolio(dark, tx))
         .border(1., if disabled { k.line } else { k.strong })
         .disabled(disabled);
-    let mut themes = row().role("radiogroup").label("Portfolio theme").gap(4.).center_y();
-    for (key, name, value) in [("portfolio-dark", "Dark", true), ("portfolio-light", "Light", false)] {
-        let active = dark == value;
-        let mut option = action(key, name, move |s, _| {
-            if dark != value {
-                s.portfolio.dark = Some(value);
-                s.portfolio.result = None;
-            }
-        })
-        .role("radio")
-        .checked(active)
-        .disabled(busy || state.working)
-        .px(10.)
-        .h(32.)
-        .radius(shared("radius", "control"))
-        .hover_fill(k.tint)
-        .press_fill(k.pressed)
-        .child(label(name, "label", if active { k.ink } else { k.soft }).a11y_hidden());
-        if active {
-            option = option.fill(k.selected);
-        }
-        themes = themes.child(option);
-    }
+    let themes = share::theme_picker(k, "portfolio", "Portfolio theme", dark, busy || state.working, |s, value| {
+        s.portfolio.dark = Some(value);
+        s.portfolio.result = None;
+    });
     let panel = col().key("portfolio-export").w(width).gap(8.).child(row().w_full().center_y().justify_between().child(export).child(themes));
     let result = if s.demo {
         label("Connect to your library to export a portfolio poster.", "body", k.soft).role("status")

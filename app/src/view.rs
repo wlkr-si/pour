@@ -27,6 +27,19 @@ pub fn quiet_link(k: Theme, key: &'static str, name: &str, disabled: bool, f: im
     }
 }
 
+pub fn radio(k: Theme, key: impl Into<String>, name: &str, active: bool, f: impl Fn(&mut Pour, &mut Tx) + 'static) -> El {
+    let control = action(key, name, f)
+        .role("radio")
+        .checked(active)
+        .h(32.)
+        .px(10.)
+        .radius(shared("radius", "control"))
+        .hover_fill(k.tint)
+        .press_fill(k.pressed)
+        .child(label(name, "label", if active { k.ink } else { k.soft }).a11y_hidden());
+    if active { control.fill(k.selected) } else { control }
+}
+
 pub fn button(k: Theme, key: impl Into<String>, name: &str, filled: bool, f: impl Fn(&mut Pour, &mut Tx) + 'static) -> El {
     let [rest, hover, pressed, ink] = k.action;
     let btn = action(key, name, f).px(shared("control", "padX")).h(shared("control", "height")).radius(shared("radius", "control"));
@@ -970,6 +983,11 @@ fn lightbox(s: &Pour, k: Theme, p: Pick, width: f32, height: f32) -> El {
 pub fn view(s: &Pour, cx: &mut Cx<Pour>) -> El {
     let k = Theme::new(s.dark.unwrap_or_else(|| cx.system_dark()));
     cx.focus_ring(shared("stroke", "focus"), shared("stroke", "focusOffset"), k.focus);
+    let root = workspace(s, k, cx);
+    if let Some(audit) = &s.audit { root.child(crate::audit::view(s, audit, k, cx.window_width(), cx.window_height())) } else { root }
+}
+
+fn workspace(s: &Pour, k: Theme, cx: &Cx<Pour>) -> El {
     let w = cx.window_width();
     let height = cx.window_height();
     let h = height - shared("header", "height");

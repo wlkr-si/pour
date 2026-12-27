@@ -4,7 +4,7 @@ use crate::{
     library::{self, Board},
     palette::{Sample as ColorSample, library_colors},
     profile::Profile,
-    view::{action, image, link},
+    view::{action, image, link, radio},
 };
 use rune::{El, ScrollSpec, Tx, col, el, row};
 use std::{
@@ -13,16 +13,35 @@ use std::{
     process::Command,
 };
 
+mod html;
+
+pub fn theme_picker(k: Theme, prefix: &str, title: &str, dark: bool, busy: bool, set: impl Fn(&mut Pour, bool) + Copy + 'static) -> El {
+    let mut themes = row().role("radiogroup").label(title).gap(4.).center_y();
+    for (name, value) in [("Dark", true), ("Light", false)] {
+        let active = dark == value;
+        let key = format!("{prefix}-{}", name.to_lowercase());
+        let option = radio(k, key, name, active, move |s, _| {
+            if !active {
+                set(s, value);
+            }
+        });
+        themes = themes.child(option.disabled(busy));
+    }
+    themes
+}
+
 #[derive(Default)]
 pub struct Drawer {
     pub board: Option<usize>,
     profile: Profile,
     related: Vec<Related>,
     working: Option<&'static str>,
+    started: i64,
     bundle: Option<PathBuf>,
     sheet: Option<PathBuf>,
     poster: Option<PathBuf>,
     guide: Option<PathBuf>,
+    html: html::State,
     vault: Option<(PathBuf, u64)>,
     error: Option<&'static str>,
 }
@@ -193,6 +212,7 @@ fn pack_boards(boards: &[Board]) -> impl Iterator<Item = &Board> {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Export {
+    Html { dark: bool },
     Guide { dark: bool },
     Poster,
     Sheet,
@@ -204,6 +224,7 @@ enum Export {
 }
 
 enum Output {
+    Html(Result<html::Receipt, String>),
     Copy(String),
     Bundle(PathBuf),
     Vault(PathBuf, u64),
@@ -226,6 +247,7 @@ fn export(socket: &Path, slug: &str, format: Export, now: i64, demo: Option<&[Bo
         }
     };
     match format {
+        Export::Html { dark } => Some(Output::Html(html::export(socket, slug, dark, now))),
         Export::Vault => {
             let dir = root.join("exports");
             let path = dir.join("vault-now");
@@ -361,6 +383,9 @@ impl Pour {
         if self.busy || self.share.as_ref().is_some_and(|d| d.working.is_some()) {
             return;
         }
+        if matches!(format, Export::Html { .. }) && self.demo {
+            return;
+        }
         if format == Export::Library && self.demo && !self.scene {
             self.message = "Connect to your library to copy all boards.".into();
             tx.scroll_into_view("share-status");
@@ -403,7 +428,9 @@ impl Pour {
             .then(|| if format == Export::Library { pack_boards(&self.boards).map(sample_board).collect() } else { vec![sample_board(board)] });
         let slug = board.slug.clone();
         let Some(drawer) = &mut self.share else { return };
-        if format == Export::Poster {
+        if matches!(format, Export::Html { .. }) {
+            drawer.html.result = None;
+        } else if format == Export::Poster {
             drawer.poster = None;
         } else if format == Export::Vault {
             drawer.vault = None;
@@ -415,16 +442,24 @@ impl Pour {
         self.copied = None;
         self.message.clear();
         let (handle, socket, now) = (self.handle.clone(), self.socket.clone(), tx.unix_ms());
+        drawer.started = now;
         std::thread::spawn(move || {
             let result = export(&socket, &slug, format, now, demo.as_deref(), flow.as_deref());
             handle.update(move |s, tx| {
                 let Some(drawer) = &mut s.share else { return };
-                if drawer.working != Some(key) || drawer.board != Some(index) {
+                if drawer.working != Some(key) || drawer.board != Some(index) || drawer.started != now {
                     return;
                 }
                 drawer.working = None;
                 tx.instant();
                 match result {
+                    Some(Output::Html(result)) => {
+                        if result.is_ok() && tx.focused() == Some(key) {
+                            tx.focus("btn-copy-html-path", true);
+                        }
+                        drawer.html.result = Some(result);
+                        tx.scroll_into_view("html-result");
+                    }
                     Some(Output::Copy(text)) => s.copy(key, text, tx),
                     Some(Output::Vault(path, assets)) => {
                         drawer.vault = Some((path, assets));
@@ -579,10 +614,6 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
         .key("share-drawer")
         .label("Share and export")
         .role("dialog")
-        .modal_tx(true, |s: &mut Pour, tx| {
-            s.share = None;
-            tx.instant()
-        })
         .focus_return("btn-share")
         .fill(k.raised)
         .border_sides([1., 0., 0., 1.], k.line)
@@ -591,6 +622,12 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
         .scroll(ScrollSpec::default())
         .gap(16.)
         .child(head);
+    if s.audit.is_none() {
+        panel = panel.modal_tx(true, |s: &mut Pour, tx| {
+            s.share = None;
+            tx.instant()
+        });
+    }
     if let Some(board) = board {
         let mut summary = col().w(inside).gap(12.);
         let pictures = board.cover_indices().take(3).collect::<Vec<_>>();
@@ -625,7 +662,14 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
     let mut links = col().w(inside).gap(8.);
     let busy = drawer.working.is_some() || s.busy || s.portfolio.working;
     if remote.is_none() && board.is_some() {
-        links = links.child(link(k, "btn-edit-board", "Edit board", true, |s, _| s.open_board_editor("btn-share")).justify_start().disabled(busy));
+        links = links.child(
+            row()
+                .w_full()
+                .center_y()
+                .gap(24.)
+                .child(link(k, "btn-edit-board", "Edit board", true, |s, _| s.open_board_editor("btn-share")).disabled(busy))
+                .child(link(k, "btn-audit", "Audit board", true, |s, _| s.open_audit("btn-audit")).disabled(busy)),
+        );
     }
     if follow.is_empty() {
         links = links.child(label("No public address", "body", k.soft));
@@ -644,6 +688,9 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
         }
     }
     panel = panel.child(links);
+    if remote.is_none() && board.is_some() {
+        panel = panel.child(html::view(s, drawer, k, now, inside, busy));
+    }
     if remote.is_none() {
         panel = panel.child(crate::portfolio::view(s, k, now, inside, busy, false));
     }

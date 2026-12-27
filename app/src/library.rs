@@ -238,6 +238,17 @@ pub fn home() -> PathBuf {
     std::env::var_os("POUR_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".pour"))
 }
 
+pub fn byte_size(bytes: u64) -> String {
+    let mut n = bytes as f64;
+    for unit in ["B", "KB", "MB", "GB", "TB"] {
+        if n < 1000. || unit == "TB" {
+            return if unit == "B" { format!("{bytes} B") } else { format!("{n:.1} {unit}") };
+        }
+        n /= 1000.;
+    }
+    unreachable!()
+}
+
 pub fn valid_name(name: &str) -> bool {
     (1..=64).contains(&name.len())
         && !name.starts_with('-')
@@ -246,7 +257,7 @@ pub fn valid_name(name: &str) -> bool {
 }
 
 pub fn feature_error(error: String, action: &str) -> String {
-    if matches!(error.as_str(), "Unsupported socket command" | "Unknown board command")
+    if matches!(error.as_str(), "Unsupported socket command" | "Unknown board command" | "Only token exports are available over the socket")
         || error.starts_with("Unknown option")
         || error.starts_with("Unknown command")
     {
@@ -289,6 +300,7 @@ fn exchange(socket: &Path, args: &[&str]) -> Option<Value> {
     let mut stream = UnixStream::connect(socket).ok()?;
     let timeout = Some(Duration::from_secs(match args.first().copied().unwrap_or_default() {
         "starter-pack" => 300,
+        "audit" | "export" => 60,
         "portfolio" | "trash" | "item" => 20,
         "board" if args.get(1) == Some(&"restore") => 20,
         "save" if args.get(1) == Some(&"--from-list") => 300,

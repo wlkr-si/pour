@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 mod activity;
 mod art;
+mod audit;
 mod board;
 mod brand;
 mod cluster;
@@ -94,6 +95,7 @@ struct Pour {
     field_focus: Option<&'static str>,
     dark: Option<bool>,
     commands: Option<commands::Palette>,
+    audit: Option<audit::Studio>,
     shortcuts: Option<String>,
     comparison: Option<compare::Pair>,
     share: Option<share::Drawer>,
@@ -171,6 +173,7 @@ impl Pour {
             field_focus: None,
             dark: None,
             commands: None,
+            audit: None,
             shortcuts: None,
             comparison: None,
             share: None,
@@ -771,6 +774,7 @@ impl Pour {
 
 fn shortcuts(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
     if tx.text_focused()
+        || s.audit.is_some()
         || s.studio.is_some()
         || s.commands.is_some()
         || s.dialog.is_some()
@@ -809,6 +813,8 @@ fn shortcuts(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
 fn keys(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
     match e.key {
         Key::Command('w') => tx.close_window(),
+        Key::Escape if s.audit.is_some() => s.audit = None,
+        _ if s.audit.is_some() => return false,
         Key::Escape if s.shortcuts.is_some() => s.shortcuts = None,
         _ if s.shortcuts.is_some() => return false,
         Key::Escape if s.studio.is_some() => s.dismiss_studio(tx),

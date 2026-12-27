@@ -132,22 +132,20 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
         Studio::Starter(editor) => return starter::view(s, editor, k, h, now),
         Studio::Trash(bin) => return trash::view(s, bin, k, w, h),
     };
-    let mut panel = col()
-        .key(format!("{key}-studio"))
-        .role("dialog")
-        .label(title)
-        .modal_tx(true, |s: &mut Pour, tx: &mut Tx| {
+    let mut panel = col().key(format!("{key}-studio")).role("dialog").label(title).focus_return(match studio {
+        Studio::Snapshots(t) => t.trigger.as_str(),
+        Studio::Taxonomy(t) => t.trigger.as_str(),
+        Studio::Palette(p) => p.trigger.as_str(),
+        Studio::Taste(t) => t.trigger.as_str(),
+        Studio::Cluster(c) => c.trigger.as_str(),
+        _ => "btn-command",
+    });
+    if s.audit.is_none() {
+        panel = panel.modal_tx(true, |s: &mut Pour, tx: &mut Tx| {
             s.dismiss_studio(tx);
             tx.instant();
-        })
-        .focus_return(match studio {
-            Studio::Snapshots(t) => t.trigger.as_str(),
-            Studio::Taxonomy(t) => t.trigger.as_str(),
-            Studio::Palette(p) => p.trigger.as_str(),
-            Studio::Taste(t) => t.trigger.as_str(),
-            Studio::Cluster(c) => c.trigger.as_str(),
-            _ => "btn-command",
         });
+    }
     let close = link(k, format!("{key}-close"), "Close", false, |s, _| s.close_studio()).autofocus();
     if matches!(studio, Studio::Health(_) | Studio::Activity(_)) {
         let width = w.min(408.);
