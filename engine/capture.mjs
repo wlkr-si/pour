@@ -184,7 +184,7 @@ async function capture(child) {
 const executable = process.env.POUR_CHROMIUM || ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium', '/usr/bin/chromium', '/usr/bin/google-chrome', '/usr/bin/chromium-browser'].find(existsSync) || 'chromium'
 const dir = mkdtempSync(join(tmpdir(), 'pour-clip-'))
 const child = spawn(executable, [
-  '--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-extensions', '--disable-sync',
+  '--headless=new', '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-extensions', '--disable-sync',
   '--disable-quic', '--disable-gpu', '--disable-breakpad', '--disable-crash-reporter', '--disable-dev-shm-usage', '--remote-debugging-pipe',
   '--user-data-dir=' + dir, '--proxy-server=http://unreachable.invalid:1', '--proxy-bypass-list=<-loopback>', '--host-resolver-rules=MAP * ~NOTFOUND',
   '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', 'about:blank'
