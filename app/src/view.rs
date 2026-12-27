@@ -1,11 +1,6 @@
-use crate::{Dialog, Pick, Pour, TABS, brand::*, gallery, library::Item, screens};
+use crate::{Dialog, Pick, Pour, TABS, brand::*, commands, compare, gallery, library::Item, screens, share};
 use rune::{Cx, El, Icon, ScrollSpec, SurfaceFit, TextEdit, Tx, col, el, icon, row, text, text_input};
 
-static THEME: Icon = Icon {
-    name: "theme",
-    view: 20.,
-    body: r#"<circle cx="10" cy="10" r="7.5" stroke="currentColor" stroke-width="1.5" fill="none"/><path fill="currentColor" d="M10 2.5a7.5 7.5 0 0 0 0 15z"/>"#,
-};
 static RELOAD: Icon =
     Icon { name: "refresh", view: 20., body: r#"<path stroke="currentColor" stroke-width="1.5" fill="none" d="M17 9a7 7 0 1 0 -1 5M17 3v6h-6"/>"# };
 
@@ -45,6 +40,10 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
             .key("search-input")
             .label("Search library")
             .on_key_preview(|s: &mut Pour, event, tx| {
+                if event.key == rune::Key::Command('k') {
+                    s.open_commands(tx);
+                    return true;
+                }
                 if event.key != rune::Key::Escape {
                     return false;
                 }
@@ -85,7 +84,7 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
             tabs = tabs.child(link(k, format!("tab-{}", name.to_lowercase()), name, n == s.page, move |s, _| s.go(n)).role("tab"));
         }
         left = left.child(tabs);
-        if !s.scene && !compact {
+        if !s.scene && w >= 1160. {
             right = right.child(
                 action("refresh-library", "Refresh library", |s, _| s.change(vec![], |_| {}))
                     .size(36., 36.)
@@ -105,7 +104,13 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
                     .a11y_selected(s.show_boards)
                     .child(
                         label(title, "label", if s.board.is_some() { k.ink } else { k.soft })
-                            .max_w(if compact { 80. } else { 160. })
+                            .max_w(if compact {
+                                76.
+                            } else if w < 1160. {
+                                112.
+                            } else {
+                                160.
+                            })
                             .truncate()
                             .group_color(k.ink),
                     )
@@ -119,17 +124,20 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
             s.searching = true;
             tx.focus("search-input", false)
         }));
-        if w >= 600. {
+        right = right.child(link(k, "btn-share", "Share", false, |s, _| s.open_share()));
+        if w >= 980. {
             right = right.child(link(k, "btn-new-note", "+ Note", false, |s, _| s.open_dialog(Dialog::Note)));
+        }
+        if w >= 880. {
             right = right.child(link(k, "btn-new-board", "+ Board", true, |s, _| s.open_dialog(Dialog::Board)));
         }
         right = right.child(
-            action("btn-theme", if k.dark { "Switch to Paper" } else { "Switch to Obsidian" }, move |s, _| s.dark = Some(!k.dark))
-                .size(36., 36.)
+            action("btn-command", "Command palette", |s, tx| s.open_commands(tx))
+                .size(44., 32.)
                 .radius(6.)
                 .hover_fill(k.tint)
                 .press_fill(k.pressed)
-                .child(icon(&THEME, 20.).color(k.ink)),
+                .child(label("⌘ K", "label", k.soft).a11y_hidden()),
         );
     }
     row()
@@ -359,11 +367,11 @@ pub fn image(item: &Item, w: f32, h: f32, k: Theme) -> El {
     tile
 }
 
-fn pill(k: Theme, key: String, name: &str, active: bool, f: impl Fn(&mut Pour, &mut Tx) + 'static) -> El {
+fn filter_button(k: Theme, key: String, name: &str, active: bool, f: impl Fn(&mut Pour, &mut Tx) + 'static) -> El {
     let chip = action(key, name, f)
         .h(28.)
         .px(10.)
-        .radius(14.)
+        .radius(6.)
         .a11y_selected(active)
         .hover_fill(k.tint)
         .press_fill(k.pressed)
@@ -371,10 +379,10 @@ fn pill(k: Theme, key: String, name: &str, active: bool, f: impl Fn(&mut Pour, &
     if active { chip.fill(k.pressed) } else { chip }
 }
 
-fn section_pill(s: &Pour, k: Theme, key: String, name: &str) -> El {
+fn section_button(s: &Pour, k: Theme, key: String, name: &str) -> El {
     let active = s.section.as_deref() == Some(name);
     let section = name.to_owned();
-    pill(k, key, name, active, move |s, tx| {
+    filter_button(k, key, name, active, move |s, tx| {
         if s.page != 0 {
             s.go(0);
         }
@@ -386,9 +394,9 @@ fn section_pill(s: &Pour, k: Theme, key: String, name: &str) -> El {
 
 fn filters(s: &Pour, k: Theme, g: Grid) -> El {
     let mut moods = row().key("mood-filter").label("Filter by mood").center_y().gap(2.);
-    for (mood, name) in [("warm", "Warm"), ("cool", "Cool"), ("dark", "Dark"), ("light", "Light"), ("vivid", "Vivid"), ("muted", "Muted")] {
+    for (mood, name) in crate::MOODS {
         let active = s.mood == Some(mood);
-        moods = moods.child(pill(k, format!("mood-{mood}"), name, active, move |s, tx| {
+        moods = moods.child(filter_button(k, format!("mood-{mood}"), name, active, move |s, tx| {
             s.mood = (!active).then_some(mood);
             s.apply_filters();
             Pour::reflow(tx);
@@ -409,14 +417,14 @@ fn filters(s: &Pour, k: Theme, g: Grid) -> El {
         let mut choices =
             row().key("filter-by-section").label("Filter by section").min_w(0.).shrink().scroll_x().scroll_x_wheel(true).gap(4.).center_y();
         for name in sections {
-            choices = choices.child(section_pill(s, k, format!("section-{name}"), name));
+            choices = choices.child(section_button(s, k, format!("section-{name}"), name));
         }
         bar = bar.child(el().size(1., 16.).fill(k.line)).child(choices);
     }
     bar
 }
 
-fn wall(s: &Pour, k: Theme, width: f32, mut height: f32, g: Grid) -> El {
+fn wall(s: &Pour, k: Theme, width: f32, mut height: f32, g: Grid, reduced: bool) -> El {
     let mut page = col().w_full().h_full();
     height -= 48.;
     page = page.child(filters(s, k, g));
@@ -457,7 +465,7 @@ fn wall(s: &Pour, k: Theme, width: f32, mut height: f32, g: Grid) -> El {
         }
         return page.child(blank);
     }
-    page.child(gallery::explore(s, k, width, height))
+    page.child(gallery::explore(s, k, width, height, reduced))
 }
 
 fn brief(s: &Pour, p: Pick) -> String {
@@ -500,13 +508,17 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, now: i64) -> El {
     let pad = shared("inspector", "padding");
     let inner = w - pad * 2.;
     let pw = inner.min(280. / item.aspect());
-    let head = row()
-        .w_full()
-        .h(shared("inspector", "barHeight"))
-        .justify_between()
-        .center_y()
-        .child(link(k, "btn-lightbox", "Full size", false, move |s, _| s.preview(p)))
-        .child(link(k, "close-inspector", "Close", false, |s, _| s.selection = None));
+    let mut head = row().w_full().h(shared("inspector", "barHeight")).justify_between().center_y().child(link(
+        k,
+        "btn-lightbox",
+        "Full size",
+        false,
+        move |s, _| s.preview(p),
+    ));
+    if s.can_compare(p) {
+        head = head.child(link(k, "btn-compare", "Compare", true, move |s, _| s.compare(p)));
+    }
+    head = head.child(link(k, "close-inspector", "Close", false, |s, _| s.selection = None));
     let preview = action("preview-image", if item.kind == "note" { "Read full note" } else { "View full picture" }, move |s, _| s.preview(p))
         .w(inner)
         .child(image(item, pw, pw * item.aspect(), k));
@@ -528,9 +540,9 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, now: i64) -> El {
     }
     if !item.section.is_empty() {
         let badge = if p.remote {
-            row().center().h(28.).px(10.).radius(14.).child(label(&item.section, "caption", k.soft).max_w(160.).truncate())
+            row().center().h(28.).px(10.).radius(6.).child(label(&item.section, "caption", k.soft).max_w(160.).truncate())
         } else {
-            section_pill(s, k, "inspector-section".into(), &item.section)
+            section_button(s, k, "inspector-section".into(), &item.section)
         };
         contents = contents.child(row().gap(8.).center_y().child(label("Section", "body", k.soft)).child(badge.border(1., k.line)));
     }
@@ -678,11 +690,12 @@ pub fn view(s: &Pour, cx: &mut Cx<Pour>) -> El {
     let height = cx.window_height();
     let h = height - shared("header", "height");
     let g = Grid::new(w);
+    let reduced = cx.is_reduced_motion() || cx.system_reduced_motion();
     let page = match s.page {
-        0 => wall(s, k, w, h, g),
+        0 => wall(s, k, w, h, g, reduced),
         1 => screens::pinboard(s, k, w, h),
         2 => screens::flows(s, k, w),
-        _ => screens::discover(s, k, w, h),
+        _ => screens::discover(s, k, w, h, reduced),
     };
     let mut body = row().w_full().h(h).child(page);
     if let Some(p) = s.selection {
@@ -693,7 +706,13 @@ pub fn view(s: &Pour, cx: &mut Cx<Pour>) -> El {
     if s.scrolled {
         root = root.child(el().absolute(0., 63.).w_full().h(1.).fill(k.line));
     }
-    if let Some(d) = s.dialog {
+    if let Some(palette) = &s.commands {
+        root = root.child(commands::view(palette, k, w, height));
+    } else if let Some(pair) = &s.comparison {
+        root = root.child(compare::view(s, pair, k, w, height, cx.unix_ms()));
+    } else if let Some(drawer) = &s.share {
+        root = root.child(share::view(s, drawer, k, w, h, cx.unix_ms()));
+    } else if let Some(d) = s.dialog {
         root = root.child(dialog(s, k, d));
     } else if let Some(p) = s.selection
         && s.lightbox

@@ -11,6 +11,8 @@ use std::collections::HashSet;
 #[derive(Default)]
 pub struct Explorer {
     camera: Camera,
+    travel: Option<Travel>,
+    map: std::cell::RefCell<Option<Map>>,
     pointer: [f32; 2],
     dragged: bool,
     list: bool,
@@ -19,8 +21,40 @@ pub struct Explorer {
     focused: Option<(i64, i64, usize)>,
 }
 
+struct Map {
+    camera: Camera,
+    count: usize,
+    dark: bool,
+    pixels: rune::Pixels,
+}
+
+struct Travel {
+    start: Camera,
+    end: Camera,
+    at: f64,
+}
+
+pub fn poll(s: &mut Pour, now: f64, tx: &mut Tx) -> bool {
+    let e = s.explorer_mut();
+    let Some(travel) = &e.travel else { return false };
+    let t = ((now - travel.at) * 1000. / f64::from(shared("motion", "travel"))).clamp(0., 1.);
+    if t >= 1. {
+        e.camera = travel.end;
+        e.travel = None;
+    } else {
+        let progress = f64::from(rune::Easing::cubic(0.2, 0., 0., 1.).eval(t as f32));
+        e.camera.x = travel.start.x + (travel.end.x - travel.start.x) * progress;
+        e.camera.y = travel.start.y + (travel.end.y - travel.start.y) * progress;
+        tx.wake_at(now + 1. / 120.);
+    }
+    tx.instant();
+    true
+}
+
 impl Explorer {
     pub fn center(&mut self) {
+        self.map.take();
+        self.travel = None;
         self.camera.x = 0.;
         self.camera.y = 0.;
         self.row = 0;
@@ -31,6 +65,7 @@ impl Explorer {
     }
 
     fn zoom(&mut self, factor: f32) {
+        self.travel = None;
         self.camera.magnify(factor, self.pointer);
     }
 }
@@ -50,6 +85,30 @@ impl Pour {
 
     fn explorer_mut(&mut self) -> &mut Explorer {
         if self.page == 3 { &mut self.discover } else { &mut self.wall }
+    }
+
+    pub fn toggle_layout(&mut self, tx: &mut Tx) {
+        let e = self.explorer_mut();
+        e.travel = None;
+        e.list = !e.list;
+        e.row = 0;
+        e.pointer = [0., 0.];
+        if e.list {
+            tx.focus("entry-0", true);
+        }
+        self.scrolled = false;
+    }
+
+    pub fn position_canvas(&mut self, scale: Option<f32>) {
+        self.scrolled = false;
+        let e = self.explorer_mut();
+        e.list = false;
+        e.travel = None;
+        if let Some(z) = scale {
+            e.camera.zoom = z;
+        } else {
+            e.center();
+        }
     }
 
     pub fn filter_feed(&mut self, color: Option<&'static str>, tx: &mut Tx) {
@@ -136,6 +195,7 @@ pub fn key(s: &mut Pour, key: &Key, tx: &mut Tx) -> bool {
         tx.focus(format!("entry-{i}"), true);
     } else {
         let explorer = s.explorer_mut();
+        explorer.travel = None;
         match key {
             Key::Left => explorer.camera.pan(144., 0.),
             Key::Right => explorer.camera.pan(-144., 0.),
@@ -156,6 +216,7 @@ pub fn key(s: &mut Pour, key: &Key, tx: &mut Tx) -> bool {
 
 fn drag(s: &mut Pour, d: &mut Drag, tx: &mut Tx) {
     let e = s.explorer_mut();
+    e.travel = None;
     if d.phase == Phase::Down {
         e.dragged = false;
         d.data_xy = [0., 0.];
@@ -186,46 +247,102 @@ fn target(el: El, key: String, name: &str, p: Pick) -> El {
 
 fn hud(s: &Pour, k: Theme, w: f32, h: f32) -> El {
     let e = s.explorer();
-    let mut bar = row().key("spatial-controls").label("View controls").h(40.).px(4.).center_y().fill(k.raised).border(1., k.strong).radius(20.);
+    let mut bar = row().key("spatial-controls").label("View controls").h(40.).px(4.).center_y().fill(k.raised).border(1., k.strong).radius(10.);
     let control = |key: &'static str, name: &'static str, text: &str, width, f: fn(&mut Explorer)| {
         action(key, name, move |s, _| f(s.explorer_mut()))
             .size(width, 32.)
-            .radius(16.)
+            .radius(6.)
             .hover_fill(k.tint)
             .press_fill(k.pressed)
             .child(label(text, if width == 32. { "heading" } else { "caption" }, k.ink).a11y_hidden())
     };
-    let width = if e.list { 80. } else { 240. };
+    let width = if e.list { 80. } else { 288. };
     if !e.list {
         bar = bar
             .child(control("spatial-zoom-out", "Zoom out", "−", 32., |e| e.zoom(0.8)))
-            .child(control("spatial-zoom-reset", "Reset zoom", &format!("{:.0}%", e.camera.zoom * 100.), 52., |e| e.camera = Camera::default()))
+            .child(control("spatial-zoom-reset", "Reset zoom", &format!("{:.0}%", e.camera.zoom * 100.), 52., |e| {
+                e.travel = None;
+                e.camera = Camera::default();
+            }))
             .child(control("spatial-zoom-in", "Zoom in", "+", 32., |e| e.zoom(1.25)))
             .child(control("spatial-center", "Center", "Center", 64., Explorer::center))
-            .child(el().size(1., 16.).fill(k.line));
+            .child(el().size(1., 16.).fill(k.line))
+            .child(
+                action("btn-minimap", if s.minimap { "Hide minimap" } else { "Show minimap" }, |s, _| s.minimap = !s.minimap)
+                    .a11y_selected(s.minimap)
+                    .size(48., 32.)
+                    .radius(6.)
+                    .hover_fill(k.tint)
+                    .press_fill(k.pressed)
+                    .child(label("Map", "caption", if s.minimap { k.ink } else { k.soft }).a11y_hidden()),
+            );
     }
-    let toggle = if e.list { "Canvas" } else { "List" };
+    let toggle = if e.list { "Spatial" } else { "List" };
     bar.w(width).absolute(w - width - 24., h - 64.).child(
-        action("spatial-mode-toggle", toggle, |s, tx| {
-            let e = s.explorer_mut();
-            e.list = !e.list;
-            e.row = 0;
-            e.pointer = [0., 0.];
-            s.scrolled = false;
-            if s.explorer().list {
-                tx.focus("entry-0", true);
-            }
-        })
-        .h(32.)
-        .grow(1.)
-        .radius(16.)
-        .hover_fill(k.tint)
-        .press_fill(k.pressed)
-        .child(label(toggle, "caption", k.ink).a11y_hidden()),
+        action("spatial-mode-toggle", toggle, Pour::toggle_layout)
+            .h(32.)
+            .grow(1.)
+            .radius(6.)
+            .hover_fill(k.tint)
+            .press_fill(k.pressed)
+            .child(label(toggle, "caption", k.ink).a11y_hidden()),
     )
 }
 
-pub fn explore(s: &Pour, k: Theme, w: f32, h: f32) -> El {
+fn minimap(s: &Pour, k: Theme, [w, h]: [f32; 2], aspect: impl Fn(usize) -> f32, reduced: bool) -> El {
+    const W: f32 = 136.;
+    const H: f32 = 88.;
+    let cam = s.explorer().camera;
+    let scale = (1. / 28_f32).min(cam.zoom * (W / w).min(H / h) * 0.55);
+    let anchor = |v: f64, size: f32| {
+        let step = f64::from(size * 0.3 / scale);
+        (v / step).round() * step
+    };
+    let map = Camera { x: anchor(cam.x, W), y: anchor(cam.y, H), zoom: scale };
+    let mut cache = s.explorer().map.borrow_mut();
+    let count = s.length();
+    if cache.as_ref().is_none_or(|c| c.camera != map || c.count != count || c.dark != k.dark) {
+        let cards = map.cards([W, H], count, s.page == 3, aspect);
+        let color = |c: rune::Color| c.premul_srgb(1.).map(|v| (v * 255.).round() as u8);
+        let mut data = color(k.raised).repeat((4. * W * H) as usize);
+        let ink = color(k.selected);
+        for card in cards {
+            let edge = |v: f32, limit: f32| (2. * v).round().clamp(12., 2. * limit - 12.) as usize;
+            let left = edge(card.x, W);
+            let right = edge(card.x + card.w, W);
+            for y in edge(card.y, H)..edge(card.y + card.h, H) {
+                let offset = y * (2. * W) as usize;
+                data.as_chunks_mut::<4>().0[offset + left..offset + right].fill(ink);
+            }
+        }
+        let pixels = rune::Pixels::from_rgba((W * 2.) as u32, (H * 2.) as u32, data);
+        *cache = Some(Map { camera: map, count, dark: k.dark, pixels });
+    }
+    let vw = w * scale / cam.zoom;
+    let vh = h * scale / cam.zoom;
+    let x = (W - vw) * 0.5 + (cam.x - map.x) as f32 * scale;
+    let y = (H - vh) * 0.5 + (cam.y - map.y) as f32 * scale;
+    action("spatial-minimap", "Move canvas to point on map", move |s, tx| {
+        let e = s.explorer_mut();
+        let (x, y) = tx.press_point().map_or((W / 2., H / 2.), |p| (p.x, p.y));
+        let end = Camera { x: map.x + f64::from((x - W / 2.) / scale), y: map.y + f64::from((y - H / 2.) / scale), zoom: e.camera.zoom };
+        if reduced {
+            e.camera = end;
+            e.travel = None;
+        } else {
+            e.travel = Some(Travel { start: e.camera, end, at: tx.clock() });
+            tx.wake_at(tx.clock());
+        }
+    })
+    .absolute(24., h - H - 24.)
+    .size(W, H)
+    .pixels(&cache.as_ref().unwrap().pixels)
+    .clip_rounded(10.)
+    .border(1., k.strong)
+    .child(el().key("minimap-viewport").label("Viewport").absolute(x, y).size(vw, vh).border(1., k.ink))
+}
+
+pub fn explore(s: &Pour, k: Theme, w: f32, h: f32, reduced: bool) -> El {
     let explorer = s.explorer();
     let community = s.page == 3;
     let key = if community { "discover-stream" } else { "wall-scroll" };
@@ -247,10 +364,11 @@ pub fn explore(s: &Pour, k: Theme, w: f32, h: f32) -> El {
         return outer.child(list).child(hud(s, k, w, h));
     }
     let cam = explorer.camera;
-    let cards = cam.cards([w, h], s.length(), community, |i| {
+    let aspect = |i| {
         let p = s.entry(i);
         if community { s.group(p).items.get(p.i).map_or(0.86, |it| 0.68 + 0.42 * it.aspect().min(1.8)) } else { s.item(p).aspect() }
-    });
+    };
+    let cards = cam.cards([w, h], s.length(), community, aspect);
     let mut canvas = el()
         .key("spatial-canvas")
         .label(format!("{} cards rendered · {} results · camera {:.1}, {:.1} · {:.1}% zoom", cards.len(), s.length(), cam.x, cam.y, cam.zoom * 100.))
@@ -264,6 +382,7 @@ pub fn explore(s: &Pour, k: Theme, w: f32, h: f32) -> El {
         })
         .on_wheel(move |s: &mut Pour, e, tx| {
             let explorer = s.explorer_mut();
+            explorer.travel = None;
             explorer.pointer = [e.x - w / 2., e.y - h / 2.];
             if e.mods.cmd || e.mods.ctrl {
                 explorer.zoom((e.dy / 200.).exp());
@@ -275,6 +394,7 @@ pub fn explore(s: &Pour, k: Theme, w: f32, h: f32) -> El {
         })
         .on_magnify(move |s: &mut Pour, e, tx| {
             let explorer = s.explorer_mut();
+            explorer.travel = None;
             explorer.pointer = [e.x - w / 2., e.y - h / 2.];
             explorer.zoom(1. + e.delta);
             tx.instant();
@@ -288,7 +408,11 @@ pub fn explore(s: &Pour, k: Theme, w: f32, h: f32) -> El {
         let tile = if community { collage(s, k, card, &suffix) } else { save(s, k, card, &suffix, caption) };
         canvas = canvas.child(tile.absolute(card.x, card.y));
     }
-    outer.key(key).child(canvas).child(hud(s, k, w, h))
+    let mut outer = outer.key(key).child(canvas).child(hud(s, k, w, h));
+    if s.minimap {
+        outer = outer.child(minimap(s, k, [w, h], aspect, reduced));
+    }
+    outer
 }
 
 fn save(s: &Pour, k: Theme, card: Card, suffix: &str, caption: bool) -> El {

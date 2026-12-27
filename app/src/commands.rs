@@ -1,0 +1,290 @@
+use crate::{
+    Dialog, MOODS, Pour, TABS,
+    brand::*,
+    screens,
+    view::{action, link},
+};
+use rune::{El, GrowthSpec, Key, ScrollSpec, TextEdit, Tx, col, row, text_input};
+
+#[derive(Clone, Copy)]
+enum Command {
+    View(usize),
+    New(Dialog),
+    Board(usize),
+    Flow(usize),
+    Section(usize),
+    Mood(&'static str),
+    Layout,
+    Center,
+    Zoom(u16),
+    Minimap,
+    Theme,
+    Share,
+    Refresh,
+}
+
+struct Choice {
+    key: String,
+    name: String,
+    detail: String,
+    terms: String,
+    command: Command,
+}
+
+pub struct Palette {
+    input: TextEdit,
+    choices: Vec<Choice>,
+    results: Vec<usize>,
+    active: usize,
+    trigger: String,
+}
+
+fn score(query: &str, words: &str) -> Option<usize> {
+    if let Some(pos) = words.find(query) {
+        return Some(pos);
+    }
+    let mut chars = words.chars().enumerate();
+    let mut weight = 100;
+    let mut last = None;
+    for c in query.chars().filter(|c| !c.is_whitespace()) {
+        let (pos, _) = chars.find(|&(_, ch)| c == ch)?;
+        weight += match last {
+            Some(prev) if pos == prev + 1 => 0,
+            Some(prev) => pos - prev + 4,
+            None => pos,
+        };
+        last = Some(pos);
+    }
+    Some(weight)
+}
+
+impl Palette {
+    fn filter(&mut self, tx: &mut Tx) {
+        let query = self.input.text.trim().to_lowercase();
+        let mut ranked: Vec<_> = self
+            .choices
+            .iter()
+            .enumerate()
+            .filter_map(|(i, c)| {
+                let rank = score(&query, &c.terms)?;
+                let rank =
+                    if let Command::View(tab) = c.command { rank.min(score(&query, &TABS[tab].to_lowercase()).unwrap_or(usize::MAX)) } else { rank };
+                Some((rank, i))
+            })
+            .collect();
+        ranked.sort_unstable();
+        self.results = ranked.into_iter().map(|(_, i)| i).collect();
+        self.active = 0;
+        tx.scroll_to_instant("cmd-results", 0., 0.);
+        tx.instant();
+    }
+
+    fn choice(&self, n: usize) -> &Choice {
+        &self.choices[self.results[n]]
+    }
+}
+
+impl Pour {
+    pub fn open_commands(&mut self, tx: &mut Tx) {
+        let mut choices = vec![];
+        let mut add = |key: String, name: &str, detail: &str, command| {
+            choices.push(Choice { key, name: name.into(), detail: detail.into(), terms: format!("{name} {detail}").to_lowercase(), command });
+        };
+        for (n, name) in TABS.iter().enumerate() {
+            add(format!("cmd-{}", name.to_lowercase()), &format!("Switch to {name}"), "View", Command::View(n));
+        }
+        add("cmd-new-board".into(), "New board", "Create", Command::New(Dialog::Board));
+        add("cmd-new-note".into(), "New note", "Create", Command::New(Dialog::Note));
+        add("cmd-layout".into(), "Toggle Spatial / List", "Canvas", Command::Layout);
+        add("cmd-center".into(), "Center canvas", "Canvas", Command::Center);
+        for percent in [50, 100, 150] {
+            add(format!("cmd-zoom-{percent}"), &format!("Zoom {percent}%"), "Canvas", Command::Zoom(percent));
+        }
+        add("cmd-minimap".into(), if self.minimap { "Hide minimap" } else { "Show minimap" }, "Canvas", Command::Minimap);
+        add("btn-theme".into(), "Switch theme", "Paper / Obsidian", Command::Theme);
+        add("cmd-share".into(), "Open Share / Export", "Board", Command::Share);
+        add("cmd-refresh".into(), "Refresh Discover", "Community", Command::Refresh);
+        for (mood, title) in MOODS {
+            add(format!("cmd-mood-{mood}"), title, "Mood", Command::Mood(mood));
+        }
+        let mut flow = 0;
+        for (b, board) in self.boards.iter().enumerate() {
+            add(format!("cmd-board-{}", board.slug), &board.title, "Board", Command::Board(b));
+            for f in &board.flows {
+                let detail = if f.app_name.is_empty() { "Flow".to_string() } else { format!("Flow · {}", f.app_name) };
+                add(format!("cmd-flow-{}-{}", board.slug, f.slug), &f.title, &detail, Command::Flow(flow));
+                flow += 1;
+            }
+            let sections: std::collections::BTreeSet<_> = board.items.iter().map(|it| &it.section).filter(|v| !v.is_empty()).collect();
+            for section in sections {
+                add(format!("cmd-section-{}-{section}", board.slug), section, &format!("Section · {}", board.title), Command::Section(b));
+            }
+        }
+        let trigger = tx.focused().unwrap_or("btn-command").to_string();
+        self.commands = Some(Palette { input: TextEdit::new(""), results: (0..choices.len()).collect(), choices, active: 0, trigger });
+        tx.focus("cmd-input", false);
+        tx.instant();
+    }
+
+    fn execute(&mut self, n: usize, k: Theme, w: f32, h: f32, tx: &mut Tx) {
+        let Some(palette) = self.commands.take() else { return };
+        let choice = palette.choice(n);
+        tx.blur();
+        tx.instant();
+        match choice.command {
+            Command::View(n) => self.go(n),
+            Command::New(dialog) => self.open_dialog(dialog),
+            Command::Board(b) | Command::Section(b) => {
+                self.go(0);
+                self.select_board(Some(b));
+                if matches!(choice.command, Command::Section(_)) {
+                    self.section = Some(choice.name.clone());
+                    self.apply_filters();
+                }
+                tx.scroll_to_instant("wall-scroll", 0., 0.);
+            }
+            Command::Flow(i) => {
+                self.go(2);
+                self.flow = i;
+                tx.scroll_to_instant("flow-strip", 0., 0.);
+            }
+            Command::Mood(mood) => {
+                self.go(0);
+                self.mood = Some(mood);
+                self.apply_filters();
+                tx.scroll_to_instant("wall-scroll", 0., 0.);
+            }
+            Command::Layout | Command::Minimap => {
+                if !matches!(self.page, 0 | 3) {
+                    self.go(0);
+                }
+                if matches!(choice.command, Command::Layout) {
+                    self.toggle_layout(tx);
+                } else {
+                    self.minimap = !self.minimap;
+                }
+            }
+            Command::Center | Command::Zoom(_) => {
+                let scale = if let Command::Zoom(percent) = choice.command { Some(percent as f32 / 100.) } else { None };
+                if self.page == 1 {
+                    if let Some(scale) = scale {
+                        screens::zoom(self, scale / self.zoom, w / 2., (h - 128.) / 2.);
+                    } else {
+                        self.pan = [0., 0.];
+                    }
+                } else {
+                    if self.page == 2 {
+                        self.go(0);
+                    }
+                    self.position_canvas(scale);
+                }
+            }
+            Command::Theme => self.dark = Some(!k.dark),
+            Command::Share => self.open_share(),
+            Command::Refresh => self.refresh_discover(),
+        }
+    }
+}
+
+const ROW: f32 = 40.;
+
+pub fn view(palette: &Palette, k: Theme, w: f32, h: f32) -> El {
+    let width = (w - 64.).clamp(240., 536.);
+    let rows = ((h - 192.) / ROW).clamp(2., 9.) as usize;
+    let input = text_input(&palette.input, font("heading"))
+        .key("cmd-input")
+        .label("Search commands")
+        .single_line()
+        .autofocus()
+        .no_focus_ring()
+        .placeholder("Search boards, flows and actions", k.soft)
+        .color(k.ink)
+        .selection_color(k.selected)
+        .min_w(0.)
+        .grow(1.)
+        .on_edit(|s: &mut Pour| &mut s.commands.as_mut().unwrap().input)
+        .on_input_change(|s: &mut Pour, tx| s.commands.as_mut().unwrap().filter(tx))
+        .on_key_preview(move |s: &mut Pour, e, tx| {
+            let Some(p) = &mut s.commands else { return false };
+            let count = p.results.len();
+            match e.key {
+                Key::Escape | Key::Command('k') => s.commands = None,
+                Key::Up | Key::Down if count > 0 => {
+                    p.active = if e.key == Key::Up { (p.active + count - 1) % count } else { (p.active + 1) % count };
+                    tx.scroll_to_instant("cmd-results", 0., p.active.saturating_sub(rows / 2).min(count.saturating_sub(rows)) as f32 * ROW);
+                }
+                Key::Enter if count > 0 => {
+                    let active = p.active;
+                    s.execute(active, k, w, h, tx);
+                }
+                _ => return false,
+            }
+            tx.instant();
+            true
+        });
+    let count = palette.results.len();
+    let results = if count == 0 {
+        row().h(ROW).px(12.).center_y().child(label("No matches", "body", k.soft).role("status"))
+    } else {
+        let entries = col().w_full().growth(GrowthSpec::default()).virtual_rows(
+            count,
+            ROW,
+            |s: &Pour, i| s.commands.as_ref().unwrap().choice(i).key.as_str().into(),
+            move |s: &Pour, i| {
+                let p = s.commands.as_ref().unwrap();
+                let c = p.choice(i);
+                let active = p.active == i;
+                let item = action(&c.key, format!("{} · {}", c.name, c.detail), move |s, tx| s.execute(i, k, w, h, tx))
+                    .role("option")
+                    .a11y_selected(active)
+                    .focusable(false)
+                    .w_full()
+                    .h(ROW)
+                    .px(12.)
+                    .gap(16.)
+                    .justify_between()
+                    .radius(6.)
+                    .hover_fill(k.tint)
+                    .press_fill(k.pressed)
+                    .child(label(&c.name, "body", k.ink).min_w(0.).truncate().a11y_hidden())
+                    .child(label(&c.detail, "caption", k.soft).max_w(width * 0.4).truncate().a11y_hidden());
+                if active { item.fill(k.pressed) } else { item }
+            },
+        );
+        col()
+            .key("cmd-results")
+            .role("listbox")
+            .label(format!("Selected · {}", palette.choice(palette.active).name))
+            .scroll(ScrollSpec::default())
+            .w_full()
+            .h(count.min(rows) as f32 * ROW)
+            .child(entries)
+    };
+    let panel = col()
+        .key("cmd-palette")
+        .role("dialog")
+        .label("Command palette")
+        .modal_tx(true, |s: &mut Pour, tx| {
+            s.commands = None;
+            tx.instant()
+        })
+        .focus_return(&palette.trigger)
+        .w(width)
+        .px(12.)
+        .py(12.)
+        .gap(12.)
+        .radius(shared("radius", "panel"))
+        .fill(k.raised)
+        .border(1., k.strong)
+        .child(row().w_full().px(12.).child(
+            row().w_full().h(44.).center_y().gap(12.).border_sides([0., 0., 2., 0.], k.ink).child(input).child(link(
+                k,
+                "cmd-close",
+                "Close",
+                false,
+                |s, _| s.commands = None,
+            )),
+        ))
+        .child(results);
+    col().absolute(0., 0.).w_full().h_full().items_center().pt((h * 0.19).min(160.)).fill(k.scrim).child(panel)
+}

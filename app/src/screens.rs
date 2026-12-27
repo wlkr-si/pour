@@ -1,7 +1,7 @@
 use crate::{Dialog, Pick, Pour, brand::*, gallery, view::*};
 use rune::{Drag, El, Phase, ScrollSpec, col, el, row};
 
-fn zoom(s: &mut Pour, f: f32, cx: f32, cy: f32) {
+pub fn zoom(s: &mut Pour, f: f32, cx: f32, cy: f32) {
     let z = (s.zoom * f).clamp(0.2, 4.);
     for (offset, center) in s.pan.iter_mut().zip([cx, cy]) {
         *offset = center + (*offset - center) * z / s.zoom;
@@ -192,7 +192,7 @@ pub fn flows(s: &Pour, k: Theme, width: f32) -> El {
     page.child(strip)
 }
 
-pub fn discover(s: &Pour, k: Theme, width: f32, height: f32) -> El {
+pub fn discover(s: &Pour, k: Theme, width: f32, height: f32, reduced: bool) -> El {
     let g = Grid::new(width);
     let mut tabs = row().gap(24.).px(g.margin).h(64.).center_y().w_full();
     for (on, title) in [(false, "Community"), (true, "Following")] {
@@ -223,7 +223,7 @@ pub fn discover(s: &Pour, k: Theme, width: f32, height: f32) -> El {
             k.ink,
         ))
     } else {
-        gallery::explore(s, k, width, height - 64.)
+        gallery::explore(s, k, width, height - 64., reduced)
     };
     col().w_full().h_full().child(tabs).child(content)
 }

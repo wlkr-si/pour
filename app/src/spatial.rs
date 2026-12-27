@@ -4,7 +4,7 @@ const PER_BAND: usize = 9;
 const PER_TILE: usize = 3 * PER_BAND;
 const CENTER_OUT: [usize; PER_TILE] = [13, 4, 22, 2, 24, 12, 14, 26, 23, 1, 0, 11, 15, 3, 20, 7, 19, 6, 17, 9, 8, 18, 5, 21, 16, 25, 10];
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Camera {
     pub x: f64,
     pub y: f64,

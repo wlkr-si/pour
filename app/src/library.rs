@@ -65,6 +65,7 @@ pub struct Flow {
 #[derive(Default, Clone, Deserialize)]
 #[serde(default)]
 pub struct Board {
+    pub visibility: String,
     pub slug: String,
     pub title: String,
     #[serde(alias = "handle")]
@@ -228,7 +229,7 @@ fn thumbnail(root: &Path, owner: &str, hash: &str) -> Option<Pixels> {
     })
 }
 
-pub fn load(socket: &Path, discover: bool) -> Option<(Vec<Board>, Vec<Board>)> {
+pub fn load(socket: &Path, discover: bool) -> Option<(Vec<Board>, Vec<Board>, bool)> {
     let root = root(socket);
     let read = |args: &[&str]| -> Option<Vec<Board>> {
         let mut v = request(socket, args)?;
@@ -276,6 +277,7 @@ pub fn load(socket: &Path, discover: bool) -> Option<(Vec<Board>, Vec<Board>)> {
     for b in &mut network {
         b.following = true;
     }
+    let offline = discover && listings.is_none();
     if let Some(discover) = listings {
         for b in discover {
             if !network.iter().any(|a| a.owner == b.owner && a.slug == b.slug) {
@@ -283,5 +285,5 @@ pub fn load(socket: &Path, discover: bool) -> Option<(Vec<Board>, Vec<Board>)> {
             }
         }
     }
-    Some((local, network))
+    Some((local, network, offline))
 }

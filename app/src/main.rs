@@ -1,11 +1,14 @@
 #![forbid(unsafe_code)]
 mod art;
 mod brand;
+mod commands;
+mod compare;
 mod demo;
 mod gallery;
 mod library;
 mod phone;
 mod screens;
+mod share;
 mod spatial;
 mod view;
 use library::Board;
@@ -17,6 +20,7 @@ use std::{
 };
 
 const TABS: [&str; 4] = ["Wall", "Pinboard", "Flows", "Discover"];
+const MOODS: [(&str, &str); 6] = [("warm", "Warm"), ("cool", "Cool"), ("dark", "Dark"), ("light", "Light"), ("vivid", "Vivid"), ("muted", "Muted")];
 const FONTS: &[&[u8]] = &[
     include_bytes!("../assets/fonts/geist-400.ttf"),
     include_bytes!("../assets/fonts/geist-500.ttf"),
@@ -52,6 +56,11 @@ struct Pour {
     note_section: TextEdit,
     dialog: Option<Dialog>,
     dark: Option<bool>,
+    commands: Option<commands::Palette>,
+    comparison: Option<compare::Pair>,
+    share: Option<share::Drawer>,
+    export: Option<PathBuf>,
+    minimap: bool,
     searching: bool,
     show_boards: bool,
     scrolled: bool,
@@ -84,7 +93,10 @@ impl Pour {
     fn new(handle: AppHandle<Self>, socket: PathBuf, page: usize, scene: bool) -> Self {
         let data = if scene { None } else { library::load(&socket, page == 3) };
         let demo = data.is_none();
-        let (boards, network) = data.unwrap_or_else(demo::library);
+        let (boards, network, offline) = data.unwrap_or_else(|| {
+            let (boards, network) = demo::library();
+            (boards, network, false)
+        });
         Self {
             page,
             socket,
@@ -100,6 +112,11 @@ impl Pour {
             note_section: TextEdit::new(""),
             dialog: None,
             dark: None,
+            commands: None,
+            comparison: None,
+            share: None,
+            export: None,
+            minimap: true,
             searching: false,
             show_boards: false,
             scrolled: false,
@@ -125,10 +142,12 @@ impl Pour {
             following: false,
             feed_color: None,
             busy: false,
-            message: String::new(),
+            message: if offline { "Discover unavailable".into() } else { String::new() },
         }
     }
     fn go(&mut self, page: usize) {
+        self.commands = None;
+        self.share = None;
         self.dialog = None;
         self.show_boards = false;
         self.scrolled = false;
@@ -271,12 +290,16 @@ impl Pour {
         });
     }
     fn close_preview(&mut self) {
+        self.comparison = None;
         self.lightbox = false;
         self.original = None;
     }
     fn preview(&mut self, p: Pick) {
         self.lightbox = true;
         self.original = None;
+        self.load_original(p);
+    }
+    fn load_original(&self, p: Pick) {
         if self.demo || p.remote || self.item(p).kind == "note" {
             return;
         }
@@ -285,7 +308,15 @@ impl Pour {
         std::thread::spawn(move || {
             if let Some(pixels) = library::original(&socket, &hash, &mime) {
                 handle.update(move |s, tx| {
-                    if s.lightbox && s.selection == Some(p) && s.item(p).hash == hash {
+                    if s.boards.get(p.b).and_then(|board| board.items.get(p.i)).is_none_or(|it| it.hash != hash) {
+                        return;
+                    }
+                    if let Some(pair) = &mut s.comparison
+                        && let Some(i) = pair.picks.iter().position(|&q| q == p)
+                    {
+                        pair.originals[i] = Some(pixels);
+                        tx.instant();
+                    } else if s.lightbox && s.selection == Some(p) {
                         s.original = Some(pixels);
                         tx.instant();
                     }
@@ -429,11 +460,22 @@ impl Pour {
             handle.update(move |s, tx| {
                 tx.instant();
                 s.busy = false;
-                if let Some((boards, network)) = data {
+                if let Some((boards, mut network, offline)) = data {
                     let slug = s.board.and_then(|i| s.boards.get(i)).map(|b| b.slug.clone());
+                    s.commands = None;
+                    s.share = None;
                     s.boards = boards;
                     s.sections.take();
+                    if offline {
+                        for board in s.network.drain(..).filter(|b| !b.following) {
+                            if !network.iter().any(|b| b.slug == board.slug && b.owner == board.owner) {
+                                network.push(board);
+                            }
+                        }
+                        s.message = "Discover unavailable".into();
+                    }
                     s.network = network;
+                    s.discover.center();
                     s.covers.take();
                     s.board = slug.and_then(|slug| s.boards.iter().position(|b| b.slug == slug));
                     s.demo = false;
@@ -538,9 +580,13 @@ impl Pour {
 fn keys(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
     match e.key {
         Key::Command('w') => tx.close_window(),
+        Key::Escape if s.commands.is_some() => s.commands = None,
+        Key::Escape if s.comparison.is_some() => s.comparison = None,
+        Key::Escape if s.share.is_some() => s.share = None,
         Key::Escape if s.dialog.is_some() => s.close_dialog(),
         Key::Escape if s.lightbox => s.close_preview(),
-        _ if s.dialog.is_some() => return false,
+        _ if s.dialog.is_some() || s.commands.is_some() || s.comparison.is_some() || s.share.is_some() => return false,
+        Key::Command('k') if !s.lightbox => s.open_commands(tx),
         Key::Escape if s.selection.is_some() => s.selection = None,
         Key::Escape if s.searching => s.reset(),
         Key::Escape if s.page == 3 && s.feed_color.is_some() => s.filter_feed(None, tx),
@@ -597,6 +643,7 @@ fn main() {
         fonts: FONTS,
         families: ("Geist", "Geist Mono"),
         on_key: Some(keys),
+        poll: Some(gallery::poll),
         scenes: &[("wall", |s| s.go(0)), ("pinboard", |s| s.go(1)), ("flows", |s| s.go(2)), ("discover", |s| s.go(3))],
         ..AppSpec::without_init("Pour", (1280., 800.), view::view)
     };
