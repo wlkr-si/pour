@@ -1,5 +1,48 @@
 namespace pour.engine
 
+priv fn note_with_metadata(text: str, author: str, metadata: str) -> str fails { Problem } {
+    note_art(text,author)?.replace("</svg>","<metadata>${escape(metadata)}</metadata></svg>")
+}
+
+priv fn local_bookmark(art: str) -> str {
+    art.replace("</svg>","<metadata>local bookmark</metadata></svg>")
+}
+
+priv fn save_link(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    if a.words.len() != 2 || a.yes || !a.steps.is_empty() || a.opts.keys_view().any({ k => k != "--board" && k != "--title" && k != "--caption" }) {
+        fail usage("Use link URL [--board SLUG] [--title TEXT] [--caption TEXT]")
+    }
+    let url = a.word(1)
+    if url.len() > 8192 || !md_link_target(url) { fail usage("Use an HTTP or HTTPS URL without credentials (up to 8192 bytes)") }
+    let authority = url.split("/")[2].split("?")[0].split("#")[0].clone()
+    if authority.starts_with(".") || authority.contains("..") || authority.ends_with(":") { fail usage("Use a valid host and port") }
+    let label = a.get("title").trim()
+    let title = if label.is_empty() { url.clone() } else { label }
+    let opts = Args { words:["note",title.clone()],dry:a.dry }
+    opts.opts.insert("--board",a.opt("board","inbox"))
+    opts.opts.insert("--require-private","true")
+    opts.opts.insert("--source-url",url.clone())
+    opts.opts.insert("--title",title.clone())
+    opts.opts.insert("--caption",a.get("caption"))
+    let b = destination_board(root,opts,"board")?
+    if a.get("caption").len() > pour.CAPTION_LIMIT { fail usage("Keep item captions within 2048 bytes") }
+    let art = note_with_metadata(title,"",url)?
+    for it in b.items {
+        if it.kind != "note" || it.source_url != url || !it.author.is_empty() || it.source.is_some() || it.original_source.is_some() { continue }
+        let original = note_with_metadata(it.note,"",url) ?? { continue }
+        if it.hash == pour.digest(original) || it.hash == pour.digest(local_bookmark(original)) {
+            return reply(false,a.dry,"item",std.json.encode(it))
+        }
+    }
+    let hash = pour.digest(art)
+    if b.items.any({ it => it.hash == hash }) {
+        art = local_bookmark(art)
+        let local_hash = pour.digest(art)
+        if b.items.any({ it => it.hash == local_hash }) { fail refused("This bookmark already exists with separate credit") }
+    }
+    ingest(root,mut b,opts,art,.None)?
+}
+
 priv fn tag_end(html: str, start: u64) -> u64 fails { Problem } {
     let quote: u8 = 0
     for i in start..html.len() {
@@ -65,7 +108,7 @@ priv fn bookmarks(html: str, mut rows: Vec<Incoming>) fails { Problem } {
             "/a" if active == "a" => {
                 active = ""
                 let url = attribute(attrs,"href")
-                if !http_url(url) || url.contains("\\") || url.len() > 8192 || (try http.parse_url(url)).is_err() { continue }
+                if url.len() > 8192 || !md_link_target(url) { continue }
                 let title = std.text.join(std.text.split_whitespace(xml.decode(label.replace("&nbsp;"," ")))," ")
                 let tags = [s.clone() for s in stack if !s.is_empty()]
                 let section = std.text.join(tags,"/")

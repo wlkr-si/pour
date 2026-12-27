@@ -9,12 +9,16 @@ priv fn md_tokens(mut text: str, name: str, values: Vec<str>) {
 }
 
 priv fn md_link_target(url: str) -> bool {
-    if !http_url(url) || url.contains("\\") || url.contains("<") || url.contains(">") || (try http.parse_url(url)).is_err() { return false }
-    if url.split("/")[2].split("?")[0].split("#")[0].contains("@") { return false }
+    if !http_url(url) || url.contains("\\") || url.contains("<") || url.contains(">") { return false }
+    let authority = url.split("/")[2].split("?")[0].split("#")[0].clone()
+    if authority.is_empty() || !authority.is_ascii() || authority.contains("@") { return false }
+    let encoded: str = ""
     for c in url.chars() {
         if c < 32 || (c >= 127 && c <= 159) || std.text.is_whitespace(c) { return false }
+        if c < 128 { encoded.push_scalar(c) }
+        else { std.url.encode_component(mut encoded,std.text.from_scalar(c)) }
     }
-    true
+    (try http.parse_url(encoded)).is_ok()
 }
 
 priv fn md_link(mut text: str, label: str, url: str) {

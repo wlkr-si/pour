@@ -209,10 +209,10 @@ priv fn attribution(text: str) -> str {
     ""
 }
 
-priv fn quote_row(lines: Vec<str>, section: str, byline: str, mut rows: Vec<Incoming>) fails { Problem } {
+priv fn quote_row(lines: Vec<str>, section: str, byline: str, vault_board: bool, mut rows: Vec<Incoming>) fails { Problem } {
     let text = std.text.join(lines,"\n").trim()
     let author = byline.clone()
-    if author.is_empty() {
+    if author.is_empty() && !vault_board {
         for separator in [" — "," -- "] {
             if (try std.text.rsplit_once(text,separator)) is .Ok(parts) {
                 author = parts.after.trim()
@@ -261,11 +261,13 @@ priv fn markdown(raw: str, dir: str, mut rows: Vec<Incoming>) needs { std.sys.Fs
         let body = if quoted { line[1..line.len()].trim() } else { line.clone() }
         if vault && quoted { body = xml.decode(body) }
         if !quote.is_empty() {
-            let author = attribution(body)
+            let author = if vault_board && (gap || !quoted) { "" } else { attribution(body) }
             if !quoted || gap || !author.is_empty() {
-                quote_row(quote,section,author,mut rows)?
+                let index = rows.len()
+                quote_row(quote,section,author,vault_board,mut rows)?
                 quote = []
-                if !author.is_empty() { continue }
+                if vault_board && rows.len() > index { target = .Some(index) }
+                if !author.is_empty() { pending = target; continue }
             }
         }
         gap = false
@@ -275,7 +277,7 @@ priv fn markdown(raw: str, dir: str, mut rows: Vec<Incoming>) needs { std.sys.Fs
             let source = "Source · <"
             let credit = "Credit · "
             if line.starts_with(credit) {
-                if target is .Some(i) && rows[i].author.is_empty() {
+                if target is .Some(i) && !rows[i].file.is_empty() && rows[i].author.is_empty() {
                     rows[i].author = xml.decode(line[credit.len()..line.len()])
                     pending = .Some(i)
                 }
@@ -327,7 +329,7 @@ priv fn markdown(raw: str, dir: str, mut rows: Vec<Incoming>) needs { std.sys.Fs
             pos = close+1
         }
     }
-    quote_row(quote,section,"",mut rows)?
+    quote_row(quote,section,"",vault_board,mut rows)?
 }
 
 priv fn style_import(a: Args) -> bool {
@@ -413,7 +415,7 @@ priv fn import_board(root: str, a: Args) -> str needs { World } fails { Problem,
             let text = if row.note.is_empty() { row.name.clone() } else { row.note.clone() }
             opts.words = ["note",text.clone()]
             let metadata = if feed { "${std.json.encode(row.name)} ${row.url}" } else { row.url.clone() }
-            let art = note_art(text,row.author)?.replace("</svg>","<metadata>${escape(metadata)}</metadata></svg>")
+            let art = note_with_metadata(text,row.author,metadata)?
             bytes = std.slice.to_vec(art)
         } else {
             bytes = disk_bytes(row.file,PART_LIMIT)?

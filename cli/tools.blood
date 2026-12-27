@@ -68,6 +68,7 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"search_by_color",description:"Find local references closest to all comma-separated hex colors in OkLab.",required:["color"],optional:["board","tag","kind","section","mood","sort"] },
         Tool { name:"get_flow",description:"Read a board's ordered screen IDs, names, captions and interactions.",required:["board","slug"] },
         Tool { name:"save_item",description:"Save a trusted file path or HTTP(S) URL into a board. Omit board for private Inbox. Use comma-separated tags and optional kind styleguide.",required:["source"],optional:["board","title","caption","source_url","tags","kind","section","dry_run"] },
+        Tool { name:"save_link",description:"Save an HTTP(S) URL as a private bookmark without contacting the site. Omit board for private Inbox. Preview with dry_run.",required:["url"],optional:["board","title","caption","dry_run"] },
         Tool { name:"crawl_flow",description:"Capture up to 12 same-origin screens and a merged style guide. Use comma-separated paths for routes.",required:["url","board","flow"],optional:["routes","pages","mobile","dry_run"] },
         Tool { name:"diff_boards",description:"Compare local or cached @handle/board references. Supply out for a 2400px PNG poster in light or dark.",required:["board_a","board_b"],optional:["out","theme","replace","dry_run"] },
         Tool { name:"clip_url",description:"Capture a public page with isolated headless Chromium. Optionally extract computed styles or append a flow step.",required:["url","board"],optional:["title","tags","section","flow","styleguide","headless","dry_run"] },
@@ -262,6 +263,7 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
             if !["","save","styleguide"].any({ k => k == a.get("kind") }) { fail pour.engine.usage("Save kind must be save or styleguide") }
             ["save",a.get("source")]
         },
+        "save_link" => ["link",a.opts.remove("--url") ?? ""],
         "crawl_flow" => ["crawl",a.get("url")],
         "diff_boards" => ["diff",a.get("board-a"),a.get("board-b")],
         "clip_url" => ["clip-url",a.get("url")],
