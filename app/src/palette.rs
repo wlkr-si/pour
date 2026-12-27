@@ -10,14 +10,26 @@ use rune::{El, ScrollSpec, Tx, col, el, row};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
+mod cards;
+mod contrast;
 mod harmony;
+mod vision;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Specimen,
+    Harmonies,
+    Card(cards::Kind),
+}
 
 pub struct Studio {
     pub trigger: String,
     board: Option<usize>,
     colors: Vec<Specimen>,
     file: Option<PathBuf>,
-    harmonies: bool,
+    mode: Mode,
+    cvd: cards::State,
+    contrast: cards::State,
     harmony: harmony::State,
 }
 
@@ -100,7 +112,7 @@ impl Sample {
         }
     }
 
-    fn lch(self) -> [f64; 3] {
+    pub fn lch(self) -> [f64; 3] {
         let [l, a, b] = self.lab;
         let c = a.hypot(b);
         let h = if c < 0.000001 { 0. } else { b.atan2(a).to_degrees().rem_euclid(360.) };
@@ -182,9 +194,13 @@ pub fn samples<'a, const COUNT: usize>(items: impl Iterator<Item = &'a Item> + C
 }
 
 pub fn library_colors<'a>(items: impl Iterator<Item = &'a Item> + Clone) -> Vec<Sample> {
-    let mut colors = samples::<6>(items);
+    visible::<6>(items)
+}
+
+pub fn visible<'a, const COUNT: usize>(items: impl Iterator<Item = &'a Item> + Clone) -> Vec<Sample> {
+    let mut colors = samples::<COUNT>(items);
     colors.retain(|c| c.mass > 0);
-    colors.sort_by(|a, b| a.lab[0].total_cmp(&b.lab[0]));
+    colors.sort_by(|a, b| a.lab[0].total_cmp(&b.lab[0]).then(a.rgb.cmp(&b.rgb)));
     colors
 }
 
@@ -219,14 +235,14 @@ fn export(socket: &Path, slug: &str, now: i64) -> Result<PathBuf, String> {
 
 impl Pour {
     pub fn open_palette(&mut self, trigger: &str) {
-        self.start_palette(trigger, false);
+        self.start_palette(trigger, Mode::Specimen);
     }
 
     pub fn open_harmonies(&mut self, trigger: &str) {
-        self.start_palette(trigger, true);
+        self.start_palette(trigger, Mode::Harmonies);
     }
 
-    fn start_palette(&mut self, trigger: &str, harmonies: bool) {
+    fn start_palette(&mut self, trigger: &str, mode: Mode) {
         if self.busy {
             return;
         }
@@ -236,7 +252,9 @@ impl Pour {
             board,
             colors: vec![],
             file: None,
-            harmonies,
+            mode,
+            cvd: Default::default(),
+            contrast: Default::default(),
             harmony: Default::default(),
         })));
         let Some(board) = board else { return };
@@ -259,20 +277,23 @@ impl Pour {
         let Some(Panel::Palette(p)) = &mut self.studio else { return };
         p.harmony = harmony::State::new(&colors);
         p.colors = colors;
-        if p.harmonies {
+        if p.mode == Mode::Harmonies {
             self.match_harmony();
         }
     }
 
-    fn palette_mode(&mut self, harmonies: bool) {
+    fn palette_mode(&mut self, mode: Mode) {
         let Some(Panel::Palette(p)) = &mut self.studio else { return };
-        if p.harmonies == harmonies || self.busy {
+        if p.mode == mode || self.busy {
             return;
         }
-        p.harmonies = harmonies;
+        p.mode = mode;
         self.message.clear();
-        if harmonies {
-            self.match_harmony();
+        self.copied = None;
+        match mode {
+            Mode::Harmonies => self.match_harmony(),
+            Mode::Card(kind) => self.load_card(kind),
+            Mode::Specimen => {}
         }
     }
 
@@ -334,16 +355,24 @@ fn swatch(s: &Pour, sample: &Specimen, k: Theme, n: usize, width: f32, height: f
 }
 
 pub fn modes(p: &Studio, k: Theme, busy: bool) -> El {
-    row()
-        .gap(24.)
-        .child(link(k, "palette-audit", "Audit", false, |s, _| s.open_audit("palette-audit")).disabled(busy || p.board.is_none()))
-        .child(link(k, "palette-mode-specimen", "Specimen", !p.harmonies, |s, _| s.palette_mode(false)).disabled(busy))
-        .child(link(k, "palette-mode-harmonies", "Harmonies", p.harmonies, |s, _| s.palette_mode(true)).disabled(busy))
+    let mut tabs =
+        row().gap(24.).child(link(k, "palette-audit", "Audit", false, |s, _| s.open_audit("palette-audit")).disabled(busy || p.board.is_none()));
+    for (mode, key, name) in [
+        (Mode::Specimen, "specimen", "Specimen"),
+        (Mode::Harmonies, "harmonies", "Harmonies"),
+        (Mode::Card(cards::Kind::Cvd), "cvd", "Color vision"),
+        (Mode::Card(cards::Kind::Contrast), "contrast", "Contrast matrix"),
+    ] {
+        tabs = tabs.child(link(k, format!("palette-mode-{key}"), name, p.mode == mode, move |s, _| s.palette_mode(mode)).disabled(busy));
+    }
+    tabs
 }
 
 pub fn view(s: &Pour, p: &Studio, k: Theme, width: f32, height: f32, now: i64) -> El {
-    if p.harmonies {
-        return harmony::view(s, p, k, width, height, now);
+    match p.mode {
+        Mode::Harmonies => return harmony::view(s, p, k, width, height, now),
+        Mode::Card(kind) => return kind.view(s, p, k, width, height, now),
+        Mode::Specimen => {}
     }
     let mut body = col().key("palette-specimen").w(width).h(height).pb(32.).scroll(ScrollSpec::default());
     let Some(board) = p.board.map(|i| &s.boards[i]) else {

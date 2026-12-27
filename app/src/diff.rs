@@ -2,6 +2,7 @@ use crate::{
     Pour,
     brand::*,
     library::{self, Board, Item},
+    palette::{Sample, visible},
     share,
     studio::Studio,
     view::{action, button, image, link},
@@ -32,6 +33,39 @@ struct Report {
     saves: Changes,
     palette: Vec<Color>,
     reverse_palette: Vec<Color>,
+    #[serde(skip)]
+    similarity: Option<Similarity>,
+}
+
+#[derive(Deserialize)]
+struct Similarity {
+    similarity: f64,
+    delta_l: f64,
+    delta_c: f64,
+}
+
+impl Similarity {
+    fn demo(left: &Board, right: &Board) -> Option<Self> {
+        let a = visible::<5>(left.items.iter());
+        let b = visible::<5>(right.items.iter());
+        if a.is_empty() || b.is_empty() {
+            return None;
+        }
+        let distance = |from: &[Sample], to: &[Sample]| {
+            from.iter().map(|c| to.iter().map(|d| c.distance(d)).fold(f64::INFINITY, f64::min).sqrt()).sum::<f64>() / from.len() as f64
+        };
+        let mean = |colors: &[Sample], index: usize| colors.iter().map(|c| c.lch()[index]).sum::<f64>() / colors.len() as f64;
+        let d = (distance(&a, &b) + distance(&b, &a)) / 2.;
+        Some(Self { similarity: (1. - d / 0.5).clamp(0., 1.), delta_l: mean(&b, 0) - mean(&a, 0), delta_c: mean(&b, 1) - mean(&a, 1) })
+    }
+
+    fn summary(&self) -> String {
+        let delta = |v: f64| match (v * 100.).round() as i32 {
+            0 => "0%".into(),
+            n => format!("{n:+}%"),
+        };
+        format!("Palette similarity {:.0}%  ·  Lightness {}  ·  Chroma {}", self.similarity * 100., delta(self.delta_l), delta(self.delta_c))
+    }
 }
 
 fn identity(item: &Item) -> &str {
@@ -59,6 +93,7 @@ fn sample(left: &Board, right: &Board) -> Report {
         },
         palette: demo_palette(left),
         reverse_palette: demo_palette(right),
+        similarity: Similarity::demo(left, right),
     }
 }
 
@@ -188,7 +223,9 @@ impl Pour {
                     }
                     other => other?,
                 };
-                serde_json::from_value::<Report>(reply["diff"].take()).map_err(|_| "Couldn’t read board differences".into())
+                let mut report: Report = serde_json::from_value(reply["diff"].take()).map_err(|_| "Couldn’t read board differences")?;
+                report.similarity = library::request(socket, &["palette-diff", &a, &b]).and_then(|value| serde_json::from_value(value).ok());
+                Ok(report)
             },
             |s, report| {
                 if let Some(Studio::Diff(diff)) = &mut s.studio {
@@ -204,7 +241,8 @@ fn selector(s: &Pour, diff: &Comparison, k: Theme, side: usize, width: f32) -> E
     let board = source.board(s);
     let letter = ["A", "B"][side];
     let title = format!("Board {letter}  ·  {}", source.reference);
-    action(format!("diff-choose-{}", letter.to_ascii_lowercase()), format!("{title} · {}", board.title), move |s, tx| {
+    let change = if diff.choosing == Some(side) { "Cancel" } else { "Change" };
+    action(format!("diff-choose-{}", letter.to_ascii_lowercase()), format!("{title} {} {change}", board.title), move |s, tx| {
         if let Some(Studio::Diff(d)) = &mut s.studio {
             d.choosing = (d.choosing != Some(side)).then_some(side);
             tx.scroll_to_instant("diff-options", 0., 0.);
@@ -218,7 +256,7 @@ fn selector(s: &Pour, diff: &Comparison, k: Theme, side: usize, width: f32) -> E
     .border_sides([0., 0., 1., 0.], k.soft)
     .hover_group()
     .child(col().min_w(0.).grow(1.).gap(4.).child(label(title, "caption", k.soft).truncate()).child(label(&board.title, "heading", k.ink).truncate()))
-    .child(label(if diff.choosing == Some(side) { "Cancel" } else { "Change" }, "label", k.soft).group_color(k.ink))
+    .child(label(change, "label", k.soft).group_color(k.ink))
 }
 
 fn options(s: &Pour, diff: &Comparison, side: usize, k: Theme, w: f32, h: f32) -> El {
@@ -322,12 +360,16 @@ pub fn view(s: &Pour, diff: &Comparison, k: Theme, w: f32, h: f32, now: i64) -> 
     let [a, b] = diff.sides.map(|i| diff.choices[i].board(s));
     let space = if diff.file.is_some() { h - 60. } else { h };
     let height = ((space - 320.) / 2.).clamp(84., 182.);
-    body.child(
-        col()
-            .gap(12.)
-            .child(label("OkLab palettes", "body", k.soft))
-            .child(row().gap(48.).child(palette(&report.palette, k, width, "a")).child(palette(&report.reverse_palette, k, width, "b"))),
-    )
+    let mut heading = row().w(w).center_y().justify_between().child(label("OkLab palettes", "body", k.soft));
+    if let Some(data) = &report.similarity {
+        heading = heading.child(label(data.summary(), "label", k.ink).key("diff-palette-similarity"));
+    }
+    body.child(col().gap(12.).child(heading).child(row().gap(48.).child(palette(&report.palette, k, width, "a")).child(palette(
+        &report.reverse_palette,
+        k,
+        width,
+        "b",
+    ))))
     .child(row().w_full().gap(48.).child(strip(a, &report.saves.removed, "Only in A", "only-a", k, width, height)).child(strip(
         b,
         &report.saves.added,

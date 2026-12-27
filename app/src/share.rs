@@ -13,7 +13,8 @@ use std::{
     process::Command,
 };
 
-mod html;
+mod document;
+use document::Kind;
 
 pub fn theme_picker(k: Theme, prefix: &str, title: &str, dark: bool, busy: bool, set: impl Fn(&mut Pour, bool) + Copy + 'static) -> El {
     let mut themes = row().role("radiogroup").label(title).gap(4.).center_y();
@@ -41,7 +42,8 @@ pub struct Drawer {
     sheet: Option<PathBuf>,
     poster: Option<PathBuf>,
     guide: Option<PathBuf>,
-    html: html::State,
+    html: document::State,
+    pdf: document::State,
     vault: Option<(PathBuf, u64)>,
     error: Option<&'static str>,
 }
@@ -196,6 +198,24 @@ pub fn sample_command(boards: &[Board], args: &[&str]) -> Option<serde_json::Val
     with_sample(boards, |root| cli_result(root, args)).ok()
 }
 
+pub fn export_path(socket: &Path, name: &str) -> Result<PathBuf, String> {
+    let dir = library::root(socket).join("exports");
+    if dir.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
+        return Err("The exports folder must be a directory inside your library.".into());
+    }
+    let path = dir.join(name);
+    if path.parent() != Some(dir.as_path()) {
+        return Err("Invalid board name.".into());
+    }
+    Ok(path)
+}
+
+pub fn copy_path(s: &Pour, k: Theme, now: i64, key: &'static str, title: &str, file: &str) -> El {
+    let copied = s.copied.as_ref().is_some_and(|(id, until)| id == key && *until > now);
+    let path = file.to_owned();
+    link(k, key, if copied { "Copied" } else { "Copy path" }, true, move |s, tx| s.copy(key, path.clone(), tx)).label(format!("Copy {title} path"))
+}
+
 pub fn verified_png(path: &Path, reply: &serde_json::Value) -> bool {
     use std::io::Read;
     let mut magic = [0u8; 8];
@@ -212,7 +232,7 @@ fn pack_boards(boards: &[Board]) -> impl Iterator<Item = &Board> {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Export {
-    Html { dark: bool },
+    Document { kind: Kind, dark: bool },
     Guide { dark: bool },
     Poster,
     Sheet,
@@ -224,7 +244,7 @@ enum Export {
 }
 
 enum Output {
-    Html(Result<html::Receipt, String>),
+    Document(Kind, Result<document::Receipt, String>),
     Copy(String),
     Bundle(PathBuf),
     Vault(PathBuf, u64),
@@ -247,7 +267,7 @@ fn export(socket: &Path, slug: &str, format: Export, now: i64, demo: Option<&[Bo
         }
     };
     match format {
-        Export::Html { dark } => Some(Output::Html(html::export(socket, slug, dark, now))),
+        Export::Document { kind, dark } => Some(Output::Document(kind, kind.export(socket, slug, dark, now))),
         Export::Vault => {
             let dir = root.join("exports");
             let path = dir.join("vault-now");
@@ -383,7 +403,7 @@ impl Pour {
         if self.busy || self.share.as_ref().is_some_and(|d| d.working.is_some()) {
             return;
         }
-        if matches!(format, Export::Html { .. }) && self.demo {
+        if matches!(format, Export::Document { .. }) && self.demo {
             return;
         }
         if format == Export::Library && self.demo && !self.scene {
@@ -428,8 +448,8 @@ impl Pour {
             .then(|| if format == Export::Library { pack_boards(&self.boards).map(sample_board).collect() } else { vec![sample_board(board)] });
         let slug = board.slug.clone();
         let Some(drawer) = &mut self.share else { return };
-        if matches!(format, Export::Html { .. }) {
-            drawer.html.result = None;
+        if let Export::Document { kind, .. } = format {
+            kind.state_mut(drawer).result = None;
         } else if format == Export::Poster {
             drawer.poster = None;
         } else if format == Export::Vault {
@@ -453,12 +473,12 @@ impl Pour {
                 drawer.working = None;
                 tx.instant();
                 match result {
-                    Some(Output::Html(result)) => {
+                    Some(Output::Document(kind, result)) => {
                         if result.is_ok() && tx.focused() == Some(key) {
-                            tx.focus("btn-copy-html-path", true);
+                            tx.focus(kind.copy_key(), true);
                         }
-                        drawer.html.result = Some(result);
-                        tx.scroll_into_view("html-result");
+                        kind.state_mut(drawer).result = Some(result);
+                        tx.scroll_into_view(kind.result_key());
                     }
                     Some(Output::Copy(text)) => s.copy(key, text, tx),
                     Some(Output::Vault(path, assets)) => {
@@ -689,7 +709,9 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
     }
     panel = panel.child(links);
     if remote.is_none() && board.is_some() {
-        panel = panel.child(html::view(s, drawer, k, now, inside, busy));
+        for kind in [Kind::Html, Kind::Pdf] {
+            panel = panel.child(kind.view(s, drawer, k, now, inside, busy));
+        }
     }
     if remote.is_none() {
         panel = panel.child(crate::portfolio::view(s, k, now, inside, busy, false));

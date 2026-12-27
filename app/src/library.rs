@@ -257,8 +257,13 @@ pub fn valid_name(name: &str) -> bool {
 }
 
 pub fn feature_error(error: String, action: &str) -> String {
-    if matches!(error.as_str(), "Unsupported socket command" | "Unknown board command" | "Only token exports are available over the socket")
-        || error.starts_with("Unknown option")
+    if matches!(
+        error.as_str(),
+        "Unsupported socket command"
+            | "Unknown board command"
+            | "Only token exports are available over the socket"
+            | "Only token and single-file exports are available over the socket"
+    ) || error.starts_with("Unknown option")
         || error.starts_with("Unknown command")
     {
         format!("Update Pour and restart the daemon to {action}.")
@@ -300,7 +305,7 @@ fn exchange(socket: &Path, args: &[&str]) -> Option<Value> {
     let mut stream = UnixStream::connect(socket).ok()?;
     let timeout = Some(Duration::from_secs(match args.first().copied().unwrap_or_default() {
         "starter-pack" => 300,
-        "audit" | "export" => 60,
+        "audit" | "contrast" | "palette-diff" | "export" => 60,
         "portfolio" | "trash" | "item" => 20,
         "board" if args.get(1) == Some(&"restore") => 20,
         "save" if args.get(1) == Some(&"--from-list") => 300,
