@@ -12,6 +12,7 @@ use std::{
 #[serde(default)]
 pub struct Swatch {
     pub hex: String,
+    pub weight: f64,
     l: Option<f64>,
     a: f64,
     b: f64,
@@ -154,7 +155,7 @@ impl Board {
 
 impl Swatch {
     pub fn from_hex(hex: String) -> Self {
-        Self { hex, ..Default::default() }
+        Self { hex, weight: 1., ..Default::default() }
     }
 
     fn matches_mood(&self, mood: &str) -> bool {
@@ -241,16 +242,11 @@ pub fn call(socket: &Path, args: &[&str]) -> Result<Value, String> {
 
 fn exchange(socket: &Path, args: &[&str]) -> Option<Value> {
     let mut stream = UnixStream::connect(socket).ok()?;
-    let timeout = Some(Duration::from_secs(
-        if matches!(
-            args.first(),
-            Some(&"doctor" | &"snapshot" | &"flow" | &"dedupe" | &"sheet" | &"follow" | &"repour" | &"discover" | &"save" | &"bundle")
-        ) {
-            20
-        } else {
-            4
-        },
-    ));
+    let timeout = Some(Duration::from_secs(match args.first().copied().unwrap_or_default() {
+        "tag" | "section" | "palette" | "sync" | "following" | "doctor" | "snapshot" | "flow" | "dedupe" | "sheet" | "follow" | "repour"
+        | "discover" | "save" | "bundle" => 20,
+        _ => 4,
+    }));
     stream.set_write_timeout(timeout).ok()?;
     stream.set_read_timeout(timeout).ok()?;
     writeln!(stream, "{}", json!({"args":args})).ok()?;

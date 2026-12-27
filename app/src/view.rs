@@ -339,7 +339,7 @@ pub fn boards(s: &Pour, k: Theme) -> El {
 fn board_menu(s: &Pour, k: Theme, w: f32, h: f32) -> El {
     let width = 368.;
     let smart = s.active_board().is_some_and(|b| s.boards[b].smart());
-    let mut list = col().key("board-list").w_full().max_h((h - 184.).min(408.)).scroll(ScrollSpec::default()).gap(4.).child(
+    let mut list = col().key("board-list").w_full().max_h((h - 232.).min(408.)).scroll(ScrollSpec::default()).gap(4.).child(
         link(k, "board-all", "All saves", s.board.is_none(), |s, _| {
             s.select_board(None);
             s.message.clear();
@@ -389,6 +389,9 @@ fn board_menu(s: &Pour, k: Theme, w: f32, h: f32) -> El {
         .child(link(k, "btn-smart-board", "+ Smart board", true, |s, _| s.open_dialog(Dialog::Smart)))
         .child(link(k, "board-snapshots", "Snapshots", !smart, |s, _| s.open_snapshots("toggle-boards")).disabled(smart || s.busy))
         .child(link(k, "btn-dedupe", "Find duplicates", false, |s, _| s.open_duplicates()));
+    let actions = col().w_full().child(actions).child(
+        link(k, "board-taxonomy", "Manage tags & sections", false, |s, _| s.open_taxonomy("toggle-boards")).justify_start().px(12.).disabled(s.busy),
+    );
     let actions = if smart {
         col().w_full().gap(4.).child(actions).child(label("Smart boards are read-only.", "caption", k.soft).px(12.).pb(4.))
     } else {
@@ -598,6 +601,23 @@ fn wall(s: &Pour, k: Theme, width: f32, mut height: f32, g: Grid, reduced: bool)
             return page;
         }
     }
+    if let Some(tag) = &s.tag {
+        height -= 48.;
+        page = page.child(
+            row()
+                .w_full()
+                .h(48.)
+                .px(g.margin)
+                .gap(24.)
+                .center_y()
+                .child(label(format!("Tagged {tag}"), "heading", k.ink).max_w(width * 0.6).truncate())
+                .child(link(k, "clear-tag", "Clear", false, |s, tx| {
+                    s.tag = None;
+                    s.apply_filters();
+                    Pour::reflow(tx);
+                })),
+        );
+    }
     if let Some(title) = &s.similar {
         height -= 48.;
         page = page.child(
@@ -614,7 +634,7 @@ fn wall(s: &Pour, k: Theme, width: f32, mut height: f32, g: Grid, reduced: bool)
     let top = shared("wall", "topGap");
     if s.saves().is_empty() {
         let mut blank = col().px(g.margin).pt(top).gap(12.);
-        let message = if s.kind.is_some() || s.orientation.is_some() || s.mood.is_some() || s.section.is_some() {
+        let message = if s.kind.is_some() || s.orientation.is_some() || s.mood.is_some() || s.tag.is_some() || s.section.is_some() {
             "No matching saves.".into()
         } else if s.filter.is_some() {
             "Nothing in that colour yet.".into()
@@ -626,7 +646,7 @@ fn wall(s: &Pour, k: Theme, width: f32, mut height: f32, g: Grid, reduced: bool)
             "No saves yet.".into()
         };
         blank = blank.child(label(message, "heading", k.ink).max_w(width - g.margin * 2.).truncate());
-        if s.searching || s.similar.is_some() || s.mood.is_some() || s.section.is_some() {
+        if s.searching || s.similar.is_some() || s.mood.is_some() || s.tag.is_some() || s.section.is_some() {
             blank = blank.child(link(k, "reset-filters", "Clear", false, |s, _| s.reset()));
         }
         return page.child(blank);
@@ -836,7 +856,7 @@ fn lightbox(s: &Pour, k: Theme, p: Pick, width: f32, height: f32) -> El {
             .child(label(&item.note, "title", k.ink).wrap().w(width - 80.))
             .child(label(&item.author, "code", k.soft).wrap().w(width - 80.))
     } else if let Some(original) = &s.original {
-        el().size(w, h).pixels_fit(original, SurfaceFit::Fit).border(1., k.edge)
+        el().key("lightbox-file").role("image").label(&item.title).size(w, h).pixels_fit(original, SurfaceFit::Fit).border(1., k.edge)
     } else {
         image(item, w, h, k)
     };

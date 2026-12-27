@@ -292,7 +292,7 @@ impl Pour {
     }
 }
 
-fn copy_button(s: &Pour, k: Theme, now: i64, key: &'static str, title: &str, value: String, mono: bool) -> El {
+pub fn copy_button(s: &Pour, k: Theme, now: i64, key: &'static str, title: &str, value: String, mono: bool) -> El {
     let copied = s.copied.as_ref().is_some_and(|(id, until)| id == key && *until > now);
     let line = if let Some(handle) = value.strip_prefix("https://pour.sh/@").filter(|_| !mono) {
         row().grow(1.).min_w(0.).child(label("pour.sh/@", "label", k.soft)).child(label(handle, "label", k.ink).min_w(0.).truncate())
@@ -426,6 +426,8 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
     if remote.is_none()
         && let Some(board) = board
     {
+        tools =
+            tools.child(link(k, "btn-inspect-palette", "Inspect palette", true, |s, _| s.open_palette("btn-share")).justify_start().disabled(busy));
         let name = if board.smart() { "Snapshots · Smart boards are read-only" } else { "Snapshots" };
         tools = tools.child(
             link(k, "btn-snapshots", name, !board.smart(), |s, _| s.open_snapshots("btn-share")).justify_start().disabled(busy || board.smart()),

@@ -43,7 +43,7 @@ pub struct Timeline {
     note: TextEdit,
     entries: Option<Vec<Entry>>,
     plan: Option<Plan>,
-    pub trigger: &'static str,
+    pub trigger: String,
 }
 
 #[derive(Default)]
@@ -164,7 +164,7 @@ fn restore(socket: &Path, slug: &str, plan: &Plan) -> Result<String, String> {
 }
 
 impl Pour {
-    pub fn open_snapshots(&mut self, trigger: &'static str) {
+    pub fn open_snapshots(&mut self, trigger: &str) {
         if self.busy {
             return;
         }
@@ -183,7 +183,7 @@ impl Pour {
             return;
         }
         let slug = self.boards[b].slug.clone();
-        self.start_studio(Studio::Snapshots(Box::new(Timeline { slug: slug.clone(), trigger, ..Default::default() })));
+        self.start_studio(Studio::Snapshots(Box::new(Timeline { slug: slug.clone(), trigger: trigger.into(), ..Default::default() })));
         if self.scene {
             let entries = self.sample_snapshots.entries(&self.boards[b]);
             self.timeline().entries = Some(entries);
@@ -317,7 +317,7 @@ impl Pour {
     }
 }
 
-fn timestamp(ms: u64) -> String {
+pub fn timestamp(ms: u64) -> String {
     let Ok(date) = rune_time::CivilDateTime::from_unix_millis(ms as i64) else { return "Unknown date".into() };
     let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][date.month as usize - 1];
     format!("{month} {}, {}  ·  {:02}:{:02} UTC", date.day, date.year, date.hour, date.minute)

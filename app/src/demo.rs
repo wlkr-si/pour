@@ -61,6 +61,13 @@ pub fn library() -> (Vec<Board>, Vec<Board>) {
             width: 480,
             height: h,
             source_url: format!("https://studio.example/works/{slug}"),
+            section: match id {
+                1 | 6 | 8 | 12 => "Print",
+                2 | 4 | 7 | 11 => "Studies",
+                3 | 5 | 9 | 13 | 14 => "Places",
+                _ => "",
+            }
+            .into(),
             tags: vec![boards[b].title.clone(), ["Landscape", "Poster", "Still life", "Interiors"][b].into()],
             palette: p.into_iter().map(|hex| Swatch::from_hex(format!("#{hex:06X}"))).collect(),
             pixels: Some(art::render(id, &p, 480, h)),

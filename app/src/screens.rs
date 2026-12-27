@@ -142,6 +142,7 @@ pub fn discover(s: &Pour, k: Theme, width: f32, height: f32, reduced: bool) -> E
     for (on, title) in [(false, "Community"), (true, "Following")] {
         tabs = tabs.child(link(k, format!("feed-{}", title.to_lowercase()), title, on == s.following, move |s, tx| {
             s.following = on;
+            s.refresh_peers();
             s.filter_feed(s.feed_color, tx);
         }));
     }
@@ -153,6 +154,12 @@ pub fn discover(s: &Pour, k: Theme, width: f32, height: f32, reduced: bool) -> E
         && width >= 900.
     {
         tabs = tabs.child(el().grow(1.)).child(label(format!("Repour to {}", s.boards[dest].title), "body", k.soft).max_w(width * 0.32).truncate());
+    }
+    let mut page = col().w_full().h_full().child(tabs);
+    let mut available = height - 64.;
+    if s.following && !s.peers.is_empty() {
+        page = page.child(crate::peers::view(s, k, width, g.margin));
+        available -= crate::peers::HEIGHT;
     }
     let content = if s.covers().is_empty() {
         col().key("discover-stream").px(g.margin).pt(16.).child(label(
@@ -167,7 +174,7 @@ pub fn discover(s: &Pour, k: Theme, width: f32, height: f32, reduced: bool) -> E
             k.ink,
         ))
     } else {
-        gallery::explore(s, k, width, height - 64., reduced)
+        gallery::explore(s, k, width, available, reduced)
     };
-    col().w_full().h_full().child(tabs).child(content)
+    page.child(content)
 }

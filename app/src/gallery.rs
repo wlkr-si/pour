@@ -179,18 +179,24 @@ pub fn key(s: &mut Pour, key: &Key, tx: &mut Tx) -> bool {
     let arrow = back || matches!(key, Key::Right | Key::Down);
     let next = |i: usize, count: usize| if back { i.saturating_sub(1) } else { (i + 1).min(count - 1) };
     if arrow && let Some(p) = s.selection {
-        let p = if p.remote {
+        let p = if s.lightbox && s.page == 2 {
+            let Some(pick) = s.step_preview(back, tx) else { return true };
+            pick
+        } else if p.remote {
             Pick { i: next(p.i, s.group(p).items.len()), ..p }
         } else {
             let items = s.saves();
             let Some(current) = items.iter().position(|q| *q == p) else { return false };
             items[next(current, items.len())]
         };
+        if s.selection == Some(p) {
+            return true;
+        }
         s.inspect(p, tx);
         if s.lightbox {
             s.preview(p);
         }
-        if s.explorer().list && !p.remote {
+        if s.page == 0 && s.wall.list {
             tx.scroll_into_view(format!("save-{}", s.key(p)));
         }
     } else if s.lightbox || s.length() == 0 {

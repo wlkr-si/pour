@@ -1,0 +1,131 @@
+use crate::{Pour, brand::*, library, snapshots, view::link};
+use rune::{El, Tx, col, row};
+use serde::Deserialize;
+
+pub const HEIGHT: f32 = 108.;
+
+#[derive(Default, Deserialize)]
+pub struct Peer {
+    handle: String,
+    node_url: String,
+    synced_at: u64,
+    items: u64,
+    mirror: bool,
+    mirrored_blobs: u64,
+    mirrored_bytes: u64,
+    last_error: String,
+}
+
+impl Peer {
+    fn status(&self) -> String {
+        if !self.last_error.is_empty() {
+            "Offline cached".into()
+        } else if self.mirror {
+            let n = self.mirrored_blobs;
+            format!("Mirrored · {n} {} · {:.1} MB", if n == 1 { "save" } else { "saves" }, self.mirrored_bytes as f64 / 1_000_000.)
+        } else {
+            "Synced · thumbs only".into()
+        }
+    }
+}
+
+impl Pour {
+    pub fn refresh_peers(&mut self) {
+        if self.page != 3 || !self.following {
+            return;
+        }
+        if self.scene {
+            for b in self.network.iter().filter(|b| b.following) {
+                if self.peers.iter().any(|peer| peer.handle == b.owner) {
+                    continue;
+                }
+                let mut peer = Peer {
+                    handle: b.owner.clone(),
+                    items: b.items.len() as u64,
+                    synced_at: 1798211100000 - self.peers.len() as u64 * 3_600_000,
+                    ..Default::default()
+                };
+                match b.owner.as_str() {
+                    "mira" => {
+                        peer.mirror = true;
+                        peer.mirrored_blobs = peer.items;
+                        peer.mirrored_bytes = 6_200_000;
+                    }
+                    "noa" => peer.last_error = "Offline".into(),
+                    _ => {}
+                }
+                self.peers.push(peer);
+            }
+        } else if !self.demo {
+            let (handle, socket, id) = (self.handle.clone(), self.socket.clone(), self.request_id);
+            std::thread::spawn(move || {
+                let peers = library::request(&socket, &["following", "--status"])
+                    .and_then(|mut v| serde_json::from_value(v["peers"].take()).ok())
+                    .unwrap_or_default();
+                handle.update(move |s, tx| {
+                    if s.page == 3 && s.following && s.request_id == id {
+                        s.peers = peers;
+                        tx.instant();
+                    }
+                });
+            });
+        }
+    }
+
+    fn sync_peer(&mut self, handle: &str, mirror: bool, tx: &mut Tx) {
+        if self.busy {
+            return;
+        }
+        let Some(peer) = self.peers.iter().find(|p| p.handle == handle) else { return };
+        if self.scene {
+            for p in self.peers.iter_mut().filter(|p| !mirror || p.handle == handle) {
+                p.last_error.clear();
+                p.synced_at = tx.unix_ms() as u64;
+                if mirror {
+                    p.mirror = true;
+                    p.mirrored_blobs = p.items;
+                    p.mirrored_bytes = p.items * 1_450_000;
+                }
+            }
+        } else if !self.demo {
+            let args = if mirror {
+                let node = if peer.node_url.is_empty() { format!("@{handle}") } else { peer.node_url.clone() };
+                vec!["follow".into(), node, "--mirror".into()]
+            } else {
+                vec!["sync".into()]
+            };
+            self.change(args, |_| {});
+        }
+    }
+}
+
+pub fn view(s: &Pour, k: Theme, width: f32, margin: f32) -> El {
+    let gap = 48.;
+    let cell = ((width - 2. * margin + gap) / 3. - gap).max(300.);
+    let mut strip = row().key("following-status").label("Following status").w(width).h(HEIGHT).px(margin).gap(gap).scroll_x().scroll_x_wheel(true);
+    for peer in &s.peers {
+        let handle = &peer.handle;
+        let mut head = row().w_full().center_y().justify_between().gap(12.).child(label(format!("@{handle}"), "heading", k.ink).min_w(0.).truncate());
+        if peer.synced_at > 0 {
+            head = head.child(label(snapshots::timestamp(peer.synced_at), "caption", k.soft));
+        }
+        let who = handle.clone();
+        let mut buttons = row().h(36.).center_y().gap(24.).child(
+            link(k, format!("sync-{handle}"), "Sync", false, move |s, tx| s.sync_peer(&who, false, tx))
+                .label(format!("Sync all followed creators, including @{handle}"))
+                .disabled(s.busy),
+        );
+        if !peer.mirror {
+            let who = handle.clone();
+            buttons = buttons.child(
+                link(k, format!("mirror-{handle}"), "Mirror offline", false, move |s, tx| s.sync_peer(&who, true, tx))
+                    .label(format!("Mirror @{handle} offline"))
+                    .disabled(s.busy),
+            );
+        }
+        strip = strip.child(
+            col().key(format!("peer-{handle}")).w(cell).gap(4.).child(head).child(label(peer.status(), "body", k.soft).role("status")).child(buttons),
+        );
+    }
+    strip
+}

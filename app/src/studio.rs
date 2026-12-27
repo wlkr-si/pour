@@ -1,7 +1,7 @@
 use crate::{
     Pour,
     brand::*,
-    diff, duplicates, health, profile, snapshots,
+    diff, duplicates, health, palette, profile, snapshots, taxonomy,
     view::{link, notice},
 };
 use rune::{El, Tx, col, row};
@@ -13,6 +13,8 @@ pub enum Studio {
     Health(Option<health::Report>),
     Profile(Box<profile::Editor>),
     Snapshots(Box<snapshots::Timeline>),
+    Taxonomy(Box<taxonomy::Manager>),
+    Palette(palette::Studio),
 }
 
 impl Pour {
@@ -27,7 +29,7 @@ impl Pour {
     }
 
     pub fn close_studio(&mut self) {
-        if self.busy && matches!(self.studio, Some(Studio::Profile(_) | Studio::Snapshots(_))) {
+        if self.busy && matches!(self.studio, Some(Studio::Profile(_) | Studio::Snapshots(_) | Studio::Taxonomy(_) | Studio::Palette(_))) {
             return;
         }
         self.studio = None;
@@ -40,6 +42,14 @@ impl Pour {
         &mut self,
         work: impl FnOnce(&Path) -> Result<T, String> + Send + 'static,
         done: impl FnOnce(&mut Self, T) + Send + 'static,
+    ) {
+        self.studio_request_tx(work, move |s, _, value| done(s, value));
+    }
+
+    pub fn studio_request_tx<T: Send + 'static>(
+        &mut self,
+        work: impl FnOnce(&Path) -> Result<T, String> + Send + 'static,
+        done: impl FnOnce(&mut Self, &mut Tx, T) + Send + 'static,
     ) {
         if self.busy {
             return;
@@ -65,7 +75,7 @@ impl Pour {
                     return;
                 }
                 match result {
-                    Ok(value) => done(s, value),
+                    Ok(value) => done(s, tx, value),
                     Err(message) if s.undo.is_some() => s.message.push_str(&format!(". {message}")),
                     Err(message) => s.message = message,
                 }
@@ -81,6 +91,8 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
         Studio::Diff(_) => ("diff", "Diff two boards"),
         Studio::Health(_) => ("doctor", "Library health"),
         Studio::Snapshots(_) => ("snapshots", "Snapshots"),
+        Studio::Taxonomy(_) => ("taxonomy", "Manage tags & sections"),
+        Studio::Palette(_) => ("palette", "Palette studio"),
         Studio::Profile(editor) => return profile::view(s, editor, k, h),
     };
     let mut panel = col()
@@ -91,7 +103,12 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
             s.close_studio();
             tx.instant();
         })
-        .focus_return(if let Studio::Snapshots(t) = studio { t.trigger } else { "btn-command" });
+        .focus_return(match studio {
+            Studio::Snapshots(t) => t.trigger.as_str(),
+            Studio::Taxonomy(t) => t.trigger.as_str(),
+            Studio::Palette(p) => p.trigger.as_str(),
+            _ => "btn-command",
+        });
     let close = link(k, format!("{key}-close"), "Close", false, |s, _| s.close_studio()).autofocus();
     if let Studio::Health(report) = studio {
         let width = w.min(408.);
@@ -130,6 +147,8 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
     let body = match studio {
         Studio::Duplicates(review) => duplicates::view(s, review, k, width, h - 128.),
         Studio::Diff(diff) => diff::view(s, diff, k, width, h - 128.),
+        Studio::Taxonomy(t) => taxonomy::view(s, t, k, width, h - 128.),
+        Studio::Palette(p) => palette::view(s, p, k, width, h - 128., now),
         Studio::Snapshots(t) => snapshots::view(s, t, k, width, h - 128.),
         Studio::Health(_) | Studio::Profile(_) => unreachable!(),
     };

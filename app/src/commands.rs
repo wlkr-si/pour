@@ -21,6 +21,8 @@ enum Command {
     Minimap,
     Theme,
     Share,
+    Taxonomy,
+    Palette,
     Profile,
     Snapshots,
     Duplicates,
@@ -104,6 +106,8 @@ impl Pour {
         add("cmd-select-mode".into(), if self.bulk.is_some() { "Exit Select mode" } else { "Select mode" }, "Wall", Command::Select);
         add("cmd-new-board".into(), "New board", "Create", Command::New(Dialog::Board));
         add("cmd-smart-board".into(), "+ Smart board", "Create", Command::New(Dialog::Smart));
+        add("cmd-taxonomy".into(), "Manage tags & sections", "Library", Command::Taxonomy);
+        add("cmd-palette-studio".into(), "Palette studio", "Board", Command::Palette);
         add("cmd-dedupe".into(), "Find duplicates", "Library", Command::Duplicates);
         add("cmd-diff".into(), "Diff two boards", "Library", Command::Diff);
         add("cmd-doctor".into(), "Library health", "Maintenance", Command::Health);
@@ -141,7 +145,7 @@ impl Pour {
                 add(format!("cmd-section-{}-{section}", board.slug), section, &format!("Section · {}", board.title), Command::Section(b));
             }
         }
-        let trigger = tx.focused().unwrap_or("btn-command").to_string();
+        let trigger = tx.focused().unwrap_or(if self.searching { "search-input" } else { "btn-command" }).to_string();
         self.commands = Some(Palette { input: TextEdit::new(""), results: (0..choices.len()).collect(), choices, active: 0, trigger });
         tx.focus("cmd-input", false);
         tx.instant();
@@ -203,7 +207,9 @@ impl Pour {
             }
             Command::Theme => self.dark = Some(!k.dark),
             Command::Share => self.open_share(),
-            Command::Snapshots => self.open_snapshots("btn-command"),
+            Command::Snapshots => self.open_snapshots(&palette.trigger),
+            Command::Taxonomy => self.open_taxonomy(&palette.trigger),
+            Command::Palette => self.open_palette(&palette.trigger),
             Command::Profile => self.open_profile("btn-command"),
             Command::Duplicates => self.open_duplicates(),
             Command::Diff => self.open_diff(),

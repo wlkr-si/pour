@@ -1,5 +1,5 @@
 use crate::{
-    Dialog, Pour,
+    Dialog, Pick, Pour,
     brand::*,
     library::{self, Board, Flow, Step},
     view::{action, button, field_rule, image, link},
@@ -29,6 +29,29 @@ impl Pour {
                 .unwrap_or(&self.boards[b])
         } else {
             &self.boards[b]
+        }
+    }
+
+    fn flow_pick(&self, source: &Board, id: &str) -> Option<Pick> {
+        self.pick(&source.slug, id).or_else(|| {
+            if !self.demo {
+                return None;
+            }
+            self.boards.iter().find_map(|board| self.pick(&board.slug, id))
+        })
+    }
+
+    pub fn step_preview(&mut self, back: bool, tx: &mut Tx) -> Option<Pick> {
+        let (b, flow) = self.current_flow()?;
+        let source = self.flow_source(b, flow);
+        let mut index = self.step;
+        loop {
+            index = if back { index.checked_sub(1)? } else { index + 1 };
+            let step = flow.steps.get(index)?;
+            if let Some(p) = self.flow_pick(source, &step.item_id) {
+                self.choose_step(index, tx);
+                return Some(p);
+            }
         }
     }
 
@@ -339,14 +362,7 @@ pub fn view(s: &Pour, k: Theme, width: f32, height: f32) -> El {
         );
     }
     let source = s.flow_source(b, flow);
-    let lookup = |id: &str| {
-        s.pick(&source.slug, id).or_else(|| {
-            if !s.demo {
-                return None;
-            }
-            s.boards.iter().find_map(|board| s.pick(&board.slug, id))
-        })
-    };
+    let lookup = |id: &str| s.flow_pick(source, id);
     let aspect = |step: &Step| if step.demo_screen.is_some() { 2.08 } else { lookup(&step.item_id).map_or(1., |p| s.item(p).aspect()) };
     let first = flow.steps.first().map_or(1., aspect);
     let t = tier("flow", width);

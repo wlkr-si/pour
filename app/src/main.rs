@@ -11,6 +11,8 @@ mod flows;
 mod gallery;
 mod health;
 mod library;
+mod palette;
+mod peers;
 mod phone;
 mod profile;
 mod screens;
@@ -20,6 +22,7 @@ mod smart;
 mod snapshots;
 mod spatial;
 mod studio;
+mod taxonomy;
 mod view;
 use library::Board;
 use rune::{App, AppHandle, AppSpec, Key, KeyEvent, TextEdit, Titlebar, Tx};
@@ -103,6 +106,7 @@ struct Pour {
     matches: Option<Vec<(String, String)>>,
     filter: Option<String>,
     mood: Option<&'static str>,
+    tag: Option<String>,
     section: Option<String>,
     selection: Option<Pick>,
     wall: gallery::Explorer,
@@ -114,6 +118,7 @@ struct Pour {
     pan: [f32; 2],
     flow: usize,
     following: bool,
+    peers: Vec<peers::Peer>,
     feed_color: Option<&'static str>,
     busy: bool,
     message: String,
@@ -174,6 +179,7 @@ impl Pour {
             matches: None,
             filter: None,
             mood: None,
+            tag: None,
             section: None,
             selection: None,
             wall: Default::default(),
@@ -185,6 +191,7 @@ impl Pour {
             pan: [0., 0.],
             flow: 0,
             following: false,
+            peers: vec![],
             feed_color: None,
             busy: false,
             message: if offline { "Discover unavailable".into() } else { String::new() },
@@ -220,7 +227,8 @@ impl Pour {
         let switching_smart = self.read_only() || b.is_some_and(|i| self.boards[i].smart());
         self.board = b;
         self.sections.take();
-        if self.section.take().is_some() || self.searching || self.mood.is_some() || self.matches.is_some() || switching_smart {
+        let tagged = self.tag.take().is_some();
+        if self.section.take().is_some() || tagged || self.searching || self.mood.is_some() || self.matches.is_some() || switching_smart {
             self.apply_filters();
         }
         self.selection = None;
@@ -411,6 +419,7 @@ impl Pour {
     }
     fn clear_search(&mut self) {
         self.query = TextEdit::new("");
+        self.tag = None;
         self.section = None;
         self.mood = None;
         self.kind = None;
@@ -441,6 +450,7 @@ impl Pour {
                 ("--orientation", self.orientation),
                 ("--color", self.filter.as_deref()),
                 ("--mood", self.mood),
+                ("--tag", self.tag.as_deref()),
                 ("--section", self.section.as_deref()),
             ] {
                 if let Some(v) = value {
@@ -520,6 +530,7 @@ impl Pour {
                         && self.kind.is_none_or(|kind| kind == item.kind)
                         && self.orientation.is_none_or(|value| search::oriented(item, value))
                         && self.mood.is_none_or(|m| item.matches_mood(m))
+                        && self.tag.as_ref().is_none_or(|tag| item.tags.contains(tag))
                         && self.section.as_ref().is_none_or(|v| item.section == *v))
                 {
                     out.push(Pick { remote: false, b, i })
@@ -636,6 +647,7 @@ impl Pour {
                     s.editor = None;
                 }
                 s.bulk = selected.map(|ids| ids.into_iter().filter_map(|(slug, id)| s.pick(&slug, &id)).collect());
+                s.refresh_peers();
                 match result {
                     Ok(value) => done(s, tx, value, true),
                     Err(error) => s.message = error,
@@ -733,6 +745,37 @@ impl Pour {
     }
 }
 
+fn shortcuts(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
+    if tx.text_focused()
+        || s.studio.is_some()
+        || s.commands.is_some()
+        || s.dialog.is_some()
+        || s.comparison.is_some()
+        || s.share.is_some()
+        || s.show_boards
+    {
+        return false;
+    }
+    match &e.key {
+        Key::Left | Key::Right if s.lightbox => return gallery::key(s, &e.key, tx),
+        Key::Text(ch) if ch == " " && e.mods == rune::Mods::NONE && s.selection.is_some() => {
+            if !tx.key_repeat() {
+                if s.lightbox {
+                    s.close_preview();
+                } else if let Some(p) = s.selection {
+                    s.preview(p);
+                }
+            }
+        }
+        Key::Command('s') if e.mods.shift && !e.mods.alt && !s.lightbox && s.active_board().is_some_and(|i| !s.boards[i].smart()) => {
+            s.open_snapshots(tx.focused().unwrap_or(if s.searching { "search-input" } else { "btn-command" }));
+        }
+        _ => return false,
+    }
+    tx.instant();
+    true
+}
+
 fn keys(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
     match e.key {
         Key::Command('w') => tx.close_window(),
@@ -807,7 +850,7 @@ fn main() {
         scenes: &[("wall", |s| s.go(0)), ("pinboard", |s| s.go(1)), ("flows", |s| s.go(2)), ("discover", |s| s.go(3))],
         ..AppSpec::without_init("Pour", (1280., 800.), view::view)
     };
-    let app = App::new(spec).args(args).titlebar(Titlebar::new(brand::shared("header", "height"))).open_inactive();
+    let app = App::new(spec).on_key_capture(shortcuts).args(args).titlebar(Titlebar::new(brand::shared("header", "height"))).open_inactive();
     let handle = app.handle();
     app.init(move || Pour::new(handle, socket, page, scene)).run();
 }
