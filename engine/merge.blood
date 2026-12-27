@@ -38,7 +38,6 @@ priv fn combine_flow(mut b: pour.Board, incoming: pour.Flow, mut info: Applied) 
         let variant = old.clone()
         variant.slug = original.clone()
         variant.id = f.id.clone()
-        if variant.source_digest.is_empty() { variant.source_digest = f.source_digest.clone() }
         if std.json.encode(variant) == std.json.encode(f) { return }
     }
     let n: u64 = 0
