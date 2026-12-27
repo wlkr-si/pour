@@ -54,6 +54,7 @@ pub fn button(k: Theme, key: impl Into<String>, name: &str, filled: bool, f: imp
 fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
     let w = cx.window_width();
     let compact = w < 1160.;
+    let welcome = s.welcome();
     let gap = if w < 900. { 12. } else { shared("header", if compact { "linkGapPhone" } else { "linkGap" }) };
     let mut left = row().center_y().gap(shared("header", if compact { "nameGapPhone" } else { "nameGap" })).child(logo(k));
     let mut right = row().gap(gap).center_y();
@@ -112,7 +113,7 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
         left = left.child(tabs);
         if !s.scene && w >= 1220. {
             right = right.child(
-                action("refresh-library", "Refresh library", |s, _| s.change(vec![], |_| {}))
+                action("refresh-library", "Refresh library", Pour::retry_library)
                     .size(36., 36.)
                     .radius(6.)
                     .hover_fill(k.tint)
@@ -123,11 +124,11 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
         if s.read_only() && w >= 840. {
             right = right.child(label("Read-only", "caption", k.soft));
         }
-        if s.page == 0 && w >= 840. {
+        if s.page == 0 && !welcome && w >= 840. {
             right =
                 right.child(link(k, "btn-select-mode", if s.bulk.is_some() { "Done" } else { "Select" }, s.bulk.is_some(), |s, _| s.toggle_bulk()));
         }
-        if s.page == 0 {
+        if s.page == 0 && !s.boards.is_empty() {
             let title = if w < 840. { "Boards" } else { s.board.map_or("All saves", |b| s.boards[b].title.as_str()) };
             right = right.child(
                 action("toggle-boards", format!("Choose board · {title}"), |s, _| s.show_boards = !s.show_boards)
@@ -144,15 +145,19 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
                     .child(label(if s.show_boards { "−" } else { "⌄" }, "body", k.soft).a11y_hidden()),
             );
         }
-        right = right.child(link(k, "search-input", "Search", false, |s, tx| s.open_search(tx, false)));
-        right = right.child(link(k, "btn-share", "Share", false, |s, _| s.open_share("btn-share")));
-        if w >= 1040. && !s.read_only() {
+        if !s.boards.is_empty() {
+            right = right.child(link(k, "search-input", "Search", false, |s, tx| s.open_search(tx, false)));
+        }
+        if !s.boards.is_empty() || s.selection.is_some_and(|p| p.remote) {
+            right = right.child(link(k, "btn-share", "Share", false, |s, _| s.open_share("btn-share")));
+        }
+        if w >= 1040. && !s.read_only() && !s.boards.is_empty() {
             right = right.child(link(k, "btn-new-note", "+ Note", false, |s, _| s.open_dialog(Dialog::Note, "btn-new-note")));
         }
-        if w >= 940. {
+        if w >= 940. && !(welcome && s.boards.is_empty()) {
             right = right.child(link(k, "btn-new-board", "+ Board", true, |s, _| s.open_dialog(Dialog::Board, "btn-new-board")));
         }
-        if !s.read_only() {
+        if !s.read_only() && !welcome {
             right = right.child(link(k, "btn-new-save", "+ Save", true, |s, _| s.open_dialog(Dialog::Save, "btn-new-save")));
         }
         right = right.child(
@@ -195,8 +200,28 @@ pub fn field_rule(field: El, s: &Pour, k: Theme, key: &'static str, invalid: boo
     )
 }
 
+pub fn composer(s: &Pour, k: Theme, key: &'static str, title: &str, h: f32, width: f32) -> El {
+    col()
+        .key(key)
+        .label(title)
+        .role("dialog")
+        .modal_tx(true, |s: &mut Pour, tx| {
+            tx.instant();
+            s.close_dialog()
+        })
+        .focus_return(&s.layer_trigger)
+        .w(width)
+        .max_h(h - 32.)
+        .scroll(ScrollSpec::default())
+        .px(shared("dialog", "padding"))
+        .py(shared("dialog", "padding"))
+        .fill(k.raised)
+        .radius(shared("radius", "panel"))
+        .border(1., k.strong)
+}
+
 fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
-    if matches!(d, Dialog::AddStep | Dialog::Move | Dialog::Copy) {
+    if s.choosing_draft_board() || matches!(d, Dialog::AddStep | Dialog::Move | Dialog::Copy) {
         return curate::picker(s, k, d, h);
     }
     let save = matches!(d, Dialog::Save | Dialog::Batch | Dialog::Tokens);
@@ -204,6 +229,7 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
     let tokens = d == Dialog::Tokens;
     let promote = d == Dialog::SaveSearch;
     let (title, input, placeholder, send) = match d {
+        Dialog::WebImport => return crate::references::view(s, k, h),
         Dialog::Tag => ("Add tags", "bulk-tags", "Tags, separated by commas", "Add tags"),
         Dialog::Save => ("New save", "save-source", "Image path or URL", "Save"),
         Dialog::Batch => ("New save", "save-list-path", "File list (.txt)", "Save list"),
@@ -238,35 +264,28 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
     if promote {
         head = head.child(label(if s.demo { "Private · Demo" } else { "Private" }, "caption", k.soft));
     }
-    if d == Dialog::Note || save {
-        let board = (if tokens { s.token_board() } else { s.writable_board() }).map_or("Inbox", |b| s.boards[b].title.as_str());
-        head = head.child(label(format!("In {board}"), "body", k.soft).min_w(0.).truncate());
+    let stale = (d == Dialog::Note || save) && s.draft_targets.is_some() && s.destination().is_err();
+    if stale {
+        head = head.child(
+            button(k, "draft-destination", "Choose a board", true, |s, _| {
+                if let Some(targets) = &mut s.draft_targets {
+                    targets.choosing = true;
+                }
+            })
+            .disabled(s.busy),
+        );
+    } else if d == Dialog::Note || save {
+        head = head.child(label(format!("In {}", s.destination_name()), "body", k.soft).min_w(0.).truncate());
     }
     let labeled = |title: &str, field: El| col().w_full().gap(2.).child(label(title, "caption", k.soft)).child(field);
-    let mut form = col()
-        .key(match d {
-            Dialog::Save | Dialog::Batch | Dialog::Tokens => "save-modal",
-            Dialog::Smart => "smart-modal",
-            Dialog::SaveSearch => "save-smart-modal",
-            _ => "composer",
-        })
-        .label(title)
-        .role("dialog")
-        .modal_tx(true, |s: &mut Pour, tx| {
-            tx.instant();
-            s.close_dialog()
-        })
-        .focus_return(&s.layer_trigger)
-        .w(if d == Dialog::Smart { 520. } else { shared("dialog", "width") })
-        .max_h(h - 32.)
-        .scroll(ScrollSpec::default())
-        .px(shared("dialog", "padding"))
-        .py(shared("dialog", "padding"))
-        .gap(if save || promote { 16. } else { 24. })
-        .fill(k.raised)
-        .radius(shared("radius", "panel"))
-        .border(1., k.strong)
-        .child(head);
+    let key = match d {
+        Dialog::Save | Dialog::Batch | Dialog::Tokens => "save-modal",
+        Dialog::Smart => "smart-modal",
+        Dialog::SaveSearch => "save-smart-modal",
+        _ => "composer",
+    };
+    let width = if d == Dialog::Smart { 520. } else { shared("dialog", "width") };
+    let mut form = composer(s, k, key, title, h, width).gap(if save || promote { 16. } else { 24. }).child(head);
     if save {
         let mut modes = row().gap(24.).role("tablist").label("Save mode");
         for (mode, key, name, field_key) in [
@@ -289,7 +308,13 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
             }
             modes = modes.child(tab);
         }
-        form = form.child(modes).child(labeled(placeholder, field));
+        let source = row()
+            .w_full()
+            .center_y()
+            .justify_between()
+            .child(label(placeholder, "caption", k.soft))
+            .child(link(k, "save-choose-file", "Choose file…", true, Pour::choose_file).disabled(s.busy));
+        form = form.child(modes).child(col().w_full().child(source).child(field));
     } else if promote {
         let slug = text_input(&s.promotion.slug, font("code"))
             .key("save-smart-slug")
@@ -359,18 +384,34 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
     if invalid {
         form = form.child(label(&s.message, "body", k.danger).role("alert").wrap().max_w(350.));
     }
-    let disabled = s.busy || s.draft.text.trim().is_empty() || (promote && (s.promotion.matches.is_none() || invalid));
+    let disabled = s.busy || stale || s.draft.text.trim().is_empty() || (promote && (s.promotion.matches.is_none() || invalid));
     let submit = if disabled {
         action("submit-draft", send, |_, _| {}).disabled(true).px(14.).h(36.).child(label(if s.busy { "Saving…" } else { send }, "label", k.disabled))
     } else {
         button(k, "submit-draft", send, true, |s, _| s.submit())
     };
-    let buttons = row()
-        .w_full()
-        .justify_end()
-        .gap(8.)
-        .child(button(k, "cancel-draft", "Cancel", false, |s, _| s.close_dialog()).disabled(s.busy))
-        .child(submit);
+    let mut buttons = row().w_full().justify_end().gap(8.);
+    let url = s.draft.text.trim();
+    if d == Dialog::Save && !s.demo && (url.starts_with("https://") || url.starts_with("http://")) {
+        match &s.capture {
+            Some(Ok(())) => {
+                buttons = buttons
+                    .child(
+                        link(k, "capture-page", "Capture page", false, |s, _| s.submit_save(s.draft.text.trim().to_owned(), true))
+                            .disabled(s.busy || stale),
+                    )
+                    .child(el().grow(1.));
+            }
+            result => {
+                let text = match result {
+                    Some(Err(error)) => error.as_str(),
+                    _ => "Checking page capture…",
+                };
+                form = form.child(label(text, "caption", k.soft).key("capture-status").role("status").max_w(336.).wrap());
+            }
+        }
+    }
+    let buttons = buttons.child(button(k, "cancel-draft", "Cancel", false, |s, _| s.close_dialog()).disabled(s.busy)).child(submit);
     el().absolute(0., 0.).w_full().h_full().fill(k.scrim).center().child(form.child(buttons))
 }
 
@@ -413,17 +454,24 @@ pub fn boards(s: &Pour, k: Theme) -> El {
 fn board_menu(s: &Pour, k: Theme, w: f32, h: f32) -> El {
     let width = 368.;
     let smart = s.active_board().is_some_and(|b| s.boards[b].smart());
-    let mut list = col().key("board-list").w_full().max_h((h - 300.).min(408.)).scroll(ScrollSpec::default()).gap(4.).child(
-        link(k, "board-all", "All saves", s.board.is_none(), |s, _| {
-            s.select_board(None);
-            s.message.clear();
-            s.show_boards = false;
-        })
-        .justify_start()
-        .px(12.),
-    );
+    let destination = s.page == 3;
+    let mut list = col().key("board-list").w_full().max_h((h - 300.).min(408.)).scroll(ScrollSpec::default()).gap(4.);
+    if !destination || !s.boards.iter().any(|b| b.slug == "inbox") {
+        list = list.child(
+            link(k, "board-all", if destination { "Inbox" } else { "All saves" }, s.board.is_none(), |s, _| {
+                s.select_board(None);
+                s.message.clear();
+                s.show_boards = false;
+            })
+            .justify_start()
+            .px(12.),
+        );
+    }
     for (i, board) in s.boards.iter().enumerate() {
-        let active = s.board == Some(i);
+        if destination && !board.private_destination() && !s.demo {
+            continue;
+        }
+        let active = if destination { s.writable_board() == Some(i) } else { s.board == Some(i) };
         let mut line = col().min_w(0.).grow(1.).gap(2.).child(label(&board.title, "label", k.ink).truncate().a11y_hidden());
         let mut name = board.title.clone();
         if let Some(spec) = &board.smart {
@@ -454,6 +502,34 @@ fn board_menu(s: &Pour, k: Theme, w: f32, h: f32) -> El {
         }
         list = list.child(entry.child(line));
     }
+    if destination {
+        return col()
+            .absolute(w - width - Grid::new(w).margin, 116.)
+            .w(width)
+            .key("repour-picker")
+            .label("Repour to a private board")
+            .role("dialog")
+            .modal_tx(true, |s: &mut Pour, tx| {
+                s.show_boards = false;
+                tx.instant();
+            })
+            .focus_return("repour-destination")
+            .fill(k.raised)
+            .border(1., k.strong)
+            .radius(10.)
+            .px(8.)
+            .py(8.)
+            .gap(8.)
+            .child(list)
+            .child(
+                link(k, "new-repour-board", "Create a private board", true, |s, _| {
+                    s.show_boards = false;
+                    s.open_dialog(Dialog::Board, "repour-destination")
+                })
+                .justify_start()
+                .px(12.),
+            );
+    }
     let pair = || row().w_full().justify_between().center_y();
     let mut edit = pair().child(link(k, "btn-smart-board", "+ Smart board", true, |s, _| s.open_dialog(Dialog::Smart, "toggle-boards")));
     if s.editable_board().is_some() {
@@ -475,7 +551,15 @@ fn board_menu(s: &Pour, k: Theme, w: f32, h: f32) -> El {
                 .child(link(k, "board-taxonomy", "Manage tags & sections", false, |s, _| s.open_taxonomy("toggle-boards")).disabled(s.busy))
                 .child(link(k, "board-cluster", "Cluster board", !smart, |s, _| s.open_cluster("toggle-boards")).disabled(s.busy || smart)),
         )
-        .child(link(k, "board-trash", "Trash", false, |s, _| s.open_trash("toggle-boards")).justify_start().disabled(s.busy));
+        .child({
+            let mut line = pair();
+            if !s.demo {
+                line = line.child(
+                    link(k, "board-import-web", "Import from web", true, |s, _| s.open_dialog(Dialog::WebImport, "toggle-boards")).disabled(s.busy),
+                );
+            }
+            line.child(link(k, "board-trash", "Trash", false, |s, _| s.open_trash("toggle-boards")).disabled(s.busy))
+        });
     let actions = if smart {
         col().w_full().gap(4.).child(actions).child(label("Saves on smart boards are read-only.", "caption", k.soft).px(12.).pb(4.))
     } else {
@@ -687,7 +771,71 @@ fn filters(s: &Pour, k: Theme, g: Grid) -> El {
     bar
 }
 
+impl Pour {
+    fn welcome(&self) -> bool {
+        self.page == 0
+            && !self.demo
+            && !self.searching
+            && !self.read_only()
+            && !self.has_search()
+            && self.similar.is_none()
+            && self.saves().is_empty()
+    }
+}
+
+fn welcome(s: &Pour, k: Theme, width: f32, height: f32, margin: f32) -> El {
+    static PAINTING: std::sync::LazyLock<rune::Pixels> = std::sync::LazyLock::new(|| {
+        let bytes = include_bytes!("../../site/bedroom.jpg");
+        let (w, h, pixels) = rune::image::raster_rgba_contain(bytes, 1686, 1320, rune::image::ImageLimits::new()).expect("The Bedroom");
+        rune::Pixels::from_rgba(w, h, pixels)
+    });
+    let first = s.boards.is_empty();
+    let gap = (width * 0.06).clamp(32., 96.);
+    let inner = (width - margin * 2.).min(1360.);
+    let picture = (inner * 0.57).min(inner - gap - 288.).min((height - 100.) * 1686. / 1320.);
+    let copy = (inner - gap - picture).min(464.);
+    let figure = col()
+        .w(picture)
+        .gap(12.)
+        .child(
+            el().key("welcome-art")
+                .label("The Bedroom by Vincent van Gogh")
+                .size(picture, picture * 1320. / 1686.)
+                .pixels(&PAINTING)
+                .border(1., k.edge),
+        )
+        .child(label("Vincent van Gogh, The Bedroom, 1889", "caption", k.soft));
+    let title = if first { "Start a collection" } else { s.board.map_or("Your wall", |b| &s.boards[b].title) };
+    let heading = if copy >= 450. && !first {
+        "display"
+    } else if copy >= 360. {
+        "displaySmall"
+    } else {
+        "title"
+    };
+    let mut actions = row().gap(20.).center_y();
+    if first {
+        actions = actions.child(button(k, "btn-new-board", "Create a board", true, |s, _| s.open_dialog(Dialog::Board, "btn-new-board")));
+    }
+    actions = actions.child(button(k, "btn-new-save", "Save an image", !first, |s, _| s.open_dialog(Dialog::Save, "btn-new-save")));
+    let intro =
+        if first { "Drop an image here or make a board. Your library stays on this device." } else { "Drop an image here or choose one to save." };
+    let words = col()
+        .w(copy)
+        .gap(16.)
+        .child(label(title, heading, k.ink).max_w(copy).truncate())
+        .child(label(intro, "body", k.soft).max_w(copy.min(336.)).wrap())
+        .child(actions.mt(8.))
+        .child(col().child(link(k, "welcome-discover", "Browse community boards →", false, |s, _| s.refresh_discover()).justify_start()).child(
+            link(k, "welcome-import-web", "Import from web", false, |s, _| s.open_dialog(Dialog::WebImport, "welcome-import-web")).justify_start(),
+        ));
+    row().key("welcome").label("Start collecting").size(width, height).center().gap(gap).child(figure).child(words)
+}
+
 fn wall(s: &Pour, k: Theme, width: f32, mut height: f32, g: Grid, reduced: bool) -> El {
+    if s.welcome() {
+        return welcome(s, k, width, height, g.margin);
+    }
     let mut page = col().w_full().h_full();
     height -= 48.;
     page = page.child(filters(s, k, g));
@@ -791,6 +939,14 @@ fn brief(s: &Pour, p: Pick) -> String {
     }
     if !board.owner.is_empty() {
         lines.push(format!("By @{}", board.owner));
+    }
+    for (credit, _, source) in item.credits() {
+        let mut reference = format!("{credit} @{}/{}", source.handle, source.board_slug);
+        if !source.item_id.is_empty() {
+            reference.push('/');
+            reference.push_str(&source.item_id);
+        }
+        lines.push(reference);
     }
     if !item.source_url.is_empty() {
         lines.push(format!("Source: {}", item.source_url));
@@ -954,6 +1110,18 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, h: f32, now: i64) -> El {
     }
     let field = |title: &str, content: El| row().w(inner).gap(8.).child(label(title, "body", k.soft).w(48.)).child(content);
     let value = |name: &str, v: String| field(name, label(v, "body", k.ink).max_w(inner - 56.).wrap());
+    for (title, key, source) in item.credits() {
+        let url = source.url();
+        let credit = if copied(key) { "Copied".into() } else { format!("@{}/{}", source.handle, source.board_slug) };
+        let width = if key == "copy-original" { 64. } else { 48. };
+        contents = contents.child(
+            row().w(inner).gap(8.).child(label(title, "body", k.soft).w(width)).child(
+                action(key, format!("Copy {url}"), move |s, tx| s.copy(key, url.clone(), tx))
+                    .min_h(24.)
+                    .child(label(credit, "body", k.ink).max_w(inner - width - 8.).truncate()),
+            ),
+        );
+    }
     if !item.source_url.is_empty() {
         let url = item.source_url.clone();
         let domain = url.split_once("://").map_or(url.as_str(), |(_, rest)| rest).split('/').next().unwrap_or_default();
@@ -975,7 +1143,16 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, h: f32, now: i64) -> El {
     }
     let mut actions = row().w_full().gap(24.).center_y();
     if p.remote {
-        contents = contents.child(button(k, "repour-item", "Repour", true, move |s, _| s.repour(p.b, Some(p.i))));
+        let saved = s.already_saved(p.b, p.i);
+        let name = if saved { "Saved" } else { "Repour" };
+        let mut buttons = row()
+            .center_y()
+            .gap(20.)
+            .child(button(k, "repour-item", name, !saved, move |s, _| s.repour(p.b, Some(p.i))).disabled(saved || s.busy || s.transfer.is_some()));
+        if !board.following {
+            buttons = buttons.child(link(k, "follow-creator", "Follow", true, move |s, _| s.follow(p.b)).disabled(s.busy || s.transfer.is_some()));
+        }
+        contents = contents.child(buttons);
     }
     actions = actions
         .child(link(k, "btn-similar", "Find similar", true, move |s, tx| {
@@ -1079,6 +1256,23 @@ fn workspace(s: &Pour, k: Theme, cx: &Cx<Pour>) -> El {
     let h = height - shared("header", "height");
     let g = Grid::new(w);
     let mut root = col().key("window").label(TABS[s.page]).w_full().h_full().fill(k.bg);
+    if let Some(error) = &s.startup_error {
+        let restart = error == crate::library::RESTART_SERVICE;
+        let action = if s.busy {
+            "Opening…"
+        } else if restart {
+            "Restart service"
+        } else {
+            "Try again"
+        };
+        return root
+            .center()
+            .gap(16.)
+            .child(logo(k))
+            .child(label(if restart { "Finish updating Pour" } else { "Couldn’t open your library" }, "title", k.ink))
+            .child(label(error, "body", k.soft).key("library-error").role("alert").max_w((w - 64.).min(448.)).wrap())
+            .child(button(k, if restart { "restart-service" } else { "retry-library" }, action, true, Pour::retry_library).disabled(s.busy));
+    }
     if let Some(studio) = &s.studio
         && !matches!(
             studio,
@@ -1115,6 +1309,27 @@ fn workspace(s: &Pour, k: Theme, cx: &Cx<Pour>) -> El {
         };
         body = body.child(drawer(s, k, p, dw, h - top, cx.unix_ms()).absolute(w - dw, top));
     }
+    if s.page == 0 && !s.demo && s.dialog.is_none() && s.bulk.is_none() && s.studio.is_none() && s.share.is_none() && s.commands.is_none() {
+        body = body.on_drop_files(|s: &mut Pour, files, tx| {
+            if s.busy || s.dialog.is_some() {
+                return;
+            }
+            if let [path] = files {
+                if crate::references::is_export(path) {
+                    s.import_file(path);
+                } else if s.read_only() {
+                    s.message = "Smart boards are read-only. Choose an original board.".into();
+                } else {
+                    s.open_dialog(Dialog::Save, "btn-new-save");
+                    s.draft = TextEdit::new(path.to_string_lossy().as_ref());
+                    tx.focus("submit-draft", true);
+                }
+            } else {
+                s.message = "Drop one file at a time.".into();
+            }
+            tx.instant();
+        });
+    }
     root = root.child(bar(s, k, cx, g)).child(body);
     if s.scrolled {
         root = root.child(el().absolute(0., 63.).w_full().h(1.).fill(k.line));
@@ -1138,16 +1353,22 @@ fn workspace(s: &Pour, k: Theme, cx: &Cx<Pour>) -> El {
         && s.lightbox
     {
         root = root.child(lightbox(s, k, p, w, height));
-    } else if s.show_boards && !s.searching && s.page == 0 {
+    } else if s.show_boards && !s.searching && matches!(s.page, 0 | 3) {
         root = root.child(board_menu(s, k, w, height));
-    } else if (s.busy && s.saving_pin.is_none()) || !s.message.is_empty() {
+    } else if (s.busy && s.saving_pin.is_none()) || !s.message.is_empty() || s.transfer.is_some() {
         root = root.child(notice(s, k, w, height));
     }
     root
 }
 
 pub fn notice(s: &Pour, k: Theme, w: f32, height: f32) -> El {
-    let msg = if s.busy { "Syncing…" } else { &s.message };
+    let msg = if s.busy {
+        "Syncing…"
+    } else if s.message.is_empty() {
+        s.transfer.unwrap_or_default()
+    } else {
+        &s.message
+    };
     let mut notice = row().role("status").center_y().h(44.).px(16.).gap(16.).radius(10.).fill(k.raised).border(1., k.strong).child(
         action("dismiss-notice", format!("Dismiss · {msg}"), |s, _| {
             s.message.clear();

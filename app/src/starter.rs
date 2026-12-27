@@ -1,7 +1,7 @@
 use crate::{
     Pour,
     brand::*,
-    library,
+    library::{self, Staged},
     studio::Studio as Layer,
     view::{action, button, field_rule, link},
 };
@@ -9,9 +9,8 @@ use rune::{El, ScrollSpec, TextEdit, Tx, col, el, row, text_input};
 use serde::Deserialize;
 use std::{
     collections::HashSet,
-    fs::{self, OpenOptions},
-    io::{Read, Write},
-    os::unix::fs::OpenOptionsExt,
+    fs,
+    io::Write,
     path::{Path, PathBuf},
 };
 
@@ -68,25 +67,8 @@ struct Snapshot {
     bytes: Vec<u8>,
 }
 
-struct Staged(PathBuf);
-
-impl Drop for Staged {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-    }
-}
-
 fn read_pack(path: &Path) -> Result<Vec<u8>, String> {
-    let error = "Choose a local JSON file of up to 1 MB.";
-    if !fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.len() <= 1_000_000) {
-        return Err(error.into());
-    }
-    let mut bytes = Vec::new();
-    fs::File::open(path).map_err(|_| error)?.take(1_000_001).read_to_end(&mut bytes).map_err(|_| error)?;
-    if bytes.len() > 1_000_000 {
-        return Err(error.into());
-    }
-    Ok(bytes)
+    library::read_json(path, 1_000_000, "Choose a local JSON file of up to 1 MB.")
 }
 
 fn peers(socket: &Path) -> Result<Vec<Node>, String> {
@@ -96,15 +78,6 @@ fn peers(socket: &Path) -> Result<Vec<Node>, String> {
 
 fn send(socket: &Path, args: &[&str]) -> Result<serde_json::Value, String> {
     library::call(socket, args).map_err(|e| library::feature_error(e, "use starter packs"))
-}
-
-impl Staged {
-    fn reserve(socket: &Path, now: i64) -> Result<(Self, fs::File), String> {
-        let path = library::root(socket).join("run").join(format!("pack-{}-{now}.json", std::process::id()));
-        let path = std::path::absolute(path).map_err(|_| "Invalid library path.")?;
-        let file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).map_err(|_| "Couldn’t prepare the confirmed pack.")?;
-        Ok((Self(path), file))
-    }
 }
 
 impl Pack {

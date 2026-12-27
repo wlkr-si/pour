@@ -103,7 +103,7 @@ pub fn caption(s: &Pour, k: Theme, p: Pick, width: f32) -> El {
     )
 }
 
-fn local_path(source: &str) -> PathBuf {
+pub fn local_path(source: &str) -> PathBuf {
     match source.strip_prefix("~/") {
         Some(rest) => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(rest),
         None => PathBuf::from(source),
@@ -368,8 +368,10 @@ impl Pour {
         };
         let inspector = self.selection.map(|p| (self.group(p).slug.clone(), self.group(picks[0]).slug.clone(), self.item(p).id.clone()));
         let caption = self.caption.take();
-        let finish = move |s: &mut Pour, tx: &mut Tx, message: String, fresh: bool| {
-            s.finish_bulk();
+        let finish = move |s: &mut Pour, tx: &mut Tx, (message, retry): (String, bool), fresh: bool| {
+            if !retry {
+                s.finish_bulk();
+            }
             if let Some((view, from, id)) = inspector {
                 s.selection = s.pick(&from, &id).and_then(|source| {
                     if view == from {
@@ -383,8 +385,11 @@ impl Pour {
                     draft.pick = p;
                     s.caption = Some(draft);
                 }
-            } else {
+            } else if !retry {
                 tx.focus("btn-select-mode", true);
+            }
+            if retry {
+                tx.focus("copy-section", false);
             }
             s.message = if fresh { message } else { format!("{message} · Refresh the library") };
         };
@@ -401,16 +406,20 @@ impl Pour {
                 self.boards[b].items.push(item);
                 copied += 1;
             }
-            finish(self, tx, summary(copied, total - copied), true);
+            finish(self, tx, (summary(copied, total - copied), false), true);
             return;
         }
         let slug = self.boards[b].slug.clone();
+        let private = self.boards[b].private_destination();
         let targets = picks.iter().map(|&p| (self.group(p).slug.clone(), self.item(p).id.clone())).collect::<Vec<_>>();
         self.refresh_after(
             move |socket| {
                 let mut copied = 0;
                 for (from, id) in &targets {
                     let mut args = vec!["copy", id, "--from", from, "--to", &slug];
+                    if private {
+                        args.push("--require-private");
+                    }
                     if !section.is_empty() {
                         args.extend(["--section", &section]);
                     }
@@ -428,11 +437,11 @@ impl Pour {
                         Ok(false) => (),
                         Err(e) => {
                             let error = library::feature_error(e, "copy saves");
-                            return Ok(if copied == 0 { error } else { format!("Copied {copied} of {total}. {error}") });
+                            return Ok(if copied == 0 { (error, true) } else { (format!("Copied {copied} of {total}. {error}"), false) });
                         }
                     }
                 }
-                Ok(summary(copied, total - copied))
+                Ok((summary(copied, total - copied), false))
             },
             finish,
         );
@@ -465,13 +474,20 @@ impl Pour {
             self.select_board(Some(b));
             return;
         }
+        let private = self.boards[b].private_destination();
         self.update_library(
             move |socket| {
-                for (from, id) in &targets {
-                    library::call(socket, &["move", id, "--from", from, "--to", &slug, "--dry-run"])?;
-                }
-                for (from, id) in targets {
-                    library::call(socket, &["move", &id, "--from", &from, "--to", &slug])?;
+                for dry_run in [true, false] {
+                    for (from, id) in &targets {
+                        let mut args = vec!["move", id, "--from", from, "--to", &slug];
+                        if private {
+                            args.push("--require-private");
+                        }
+                        if dry_run {
+                            args.push("--dry-run");
+                        }
+                        library::call(socket, &args)?;
+                    }
                 }
                 Ok(slug)
             },
@@ -622,7 +638,37 @@ impl Pour {
         }
     }
 
-    pub fn submit_save(&mut self, source: String) {
+    pub fn choose_file(&mut self, tx: &mut Tx) {
+        let mode = self.dialog;
+        let options = if mode == Some(Dialog::WebImport) {
+            rune::FileDialogOptions { title: "Import from web".into(), ..Default::default() }
+                .filter("Pour references", &["json"])
+                .confirm_label("Preview")
+        } else {
+            rune::FileDialogOptions { title: "Save to Pour".into(), ..Default::default() }
+        };
+        tx.open_file(options, move |s: &mut Self, result, tx| {
+            if s.dialog != mode || s.busy {
+                return;
+            }
+            match result {
+                Ok(Some(path)) => {
+                    if mode == Some(Dialog::WebImport) || (mode == Some(Dialog::Save) && !s.demo && crate::references::is_export(&path)) {
+                        s.import_file(&path);
+                    } else {
+                        s.draft = TextEdit::new(path.to_string_lossy().as_ref());
+                        s.message.clear();
+                        tx.focus("submit-draft", true);
+                    }
+                }
+                Ok(None) => {}
+                Err(_) => s.message = "Couldn’t open the file picker. Enter the file path instead.".into(),
+            }
+            tx.instant();
+        });
+    }
+
+    pub fn submit_save(&mut self, source: String, capture: bool) {
         let batch = self.dialog == Some(Dialog::Batch);
         let mut title = if batch { String::new() } else { self.title.text.trim().to_owned() };
         let section = self.note_section.text.trim().to_owned();
@@ -655,7 +701,13 @@ impl Pour {
             };
             path.display().to_string()
         };
-        let dest = self.writable_board();
+        let dest = match self.destination() {
+            Ok(dest) => dest,
+            Err(error) => {
+                self.message = error.into();
+                return;
+            }
+        };
         let slug = dest.map_or_else(|| "inbox".to_owned(), |b| self.boards[b].slug.clone());
         if batch {
             self.save_list(source, slug, dest, tags.join(","), section);
@@ -698,39 +750,76 @@ impl Pour {
             self.inspector_trigger = "btn-new-save".into();
             return;
         }
-        self.update_library(
-            move |socket| {
-                if dest.is_none() {
-                    library::call(socket, &["board", "create", &slug, "--title", "Inbox"])?;
+        let private = dest.is_none_or(|i| self.boards[i].private_destination());
+        let work = move |socket: &std::path::Path| -> Result<_, String> {
+            let csv = tags.join(",");
+            let mut args = vec![if capture { "clip-url" } else { "save" }, &source, "--tags", &csv, "--section", &section];
+            if private {
+                args.push("--require-private");
+            }
+            if dest.is_some() {
+                args.extend(["--board", &slug]);
+            }
+            if !title.is_empty() {
+                args.extend(["--title", &title]);
+            }
+            let reply = if capture {
+                crate::share::cli_result(&library::root(socket), &args)?
+            } else if url {
+                library::remote_command(socket, &args)?
+            } else {
+                library::call(socket, &args)?
+            };
+            let id = reply["item"]["id"].as_str().ok_or("Couldn’t confirm the save")?.to_owned();
+            Ok((slug, id, reply["changed"] == true))
+        };
+        if !url {
+            self.update_library(work, Self::show_save);
+            return;
+        }
+        if self.busy || self.transfer.is_some() {
+            self.message = "Wait for the current transfer to finish before saving another URL.".into();
+            return;
+        }
+        let draft = [&self.draft, &self.title, &self.tags, &self.note_section].map(|edit| edit.text.clone());
+        let destination = self.draft_targets.take();
+        let page = self.page;
+        let board = self.board.map(|i| self.boards[i].slug.clone());
+        self.close_dialog();
+        self.background(
+            if capture { "Capturing page…" } else { "Saving URL…" },
+            move |socket| Ok(work(socket)),
+            move |s, tx, result, fresh| match result {
+                Err(error) => {
+                    s.dialog = Some(Dialog::Save);
+                    s.layer_trigger = if s.searching { "search-input" } else { "btn-new-save" }.into();
+                    s.draft_targets = destination;
+                    [s.draft, s.title, s.tags, s.note_section] = draft.map(|value| TextEdit::new(&value));
+                    s.message = error;
+                    tx.focus("save-source", false);
                 }
-                let csv = tags.join(",");
-                let mut args = vec![if url { "clip-url" } else { "save" }, &source, "--board", &slug, "--tags", &csv, "--section", &section];
-                if !title.is_empty() {
-                    args.extend(["--title", &title]);
+                Ok(_) if !fresh => (),
+                Ok((slug, _, changed)) if s.searching || s.page != page || s.board.map(|i| &s.boards[i].slug) != board.as_ref() => {
+                    let name = s.boards.iter().find(|b| b.slug == slug).map_or(&slug, |b| &b.title);
+                    s.message = if changed { format!("Saved to {name}") } else { format!("Already saved in {name}") };
                 }
-                let reply = if url {
-                    crate::share::cli(&library::root(socket), &args).ok_or("Couldn’t capture that page. Check the URL and Chromium.")?
-                } else {
-                    library::call(socket, &args)?
-                };
-                let id = reply["item"]["id"].as_str().ok_or("Couldn’t confirm the save")?.to_owned();
-                Ok((slug, id, reply["changed"] == true))
-            },
-            |s, tx, (slug, id, changed)| {
-                s.go(0);
-                s.selection = s.pick(&slug, &id);
-                if let Some(p) = s.selection {
-                    s.select_board(Some(p.b));
-                    s.inspect(p, "btn-new-save".into(), tx);
-                    tx.scroll_into_view(format!("save-{}", s.key(p)));
-                    if !changed {
-                        s.message = "Already saved".into();
-                    }
-                } else {
-                    s.message = "Couldn’t find that save on the board".into();
-                }
+                Ok(saved) => s.show_save(tx, saved),
             },
         );
+    }
+
+    fn show_save(&mut self, tx: &mut Tx, (slug, id, changed): (String, String, bool)) {
+        self.go(0);
+        if let Some(p) = self.pick(&slug, &id) {
+            self.select_board(Some(p.b));
+            self.inspect(p, "btn-new-save".into(), tx);
+            tx.scroll_into_view(format!("save-{}", self.key(p)));
+            if !changed {
+                self.message = "Already saved".into();
+            }
+        } else {
+            self.message = "Couldn’t find that save on the board".into();
+        }
     }
 
     pub fn token_board(&self) -> Option<usize> {
@@ -743,11 +832,13 @@ impl Pour {
     }
 
     fn import_tokens(&mut self, source: String, title: String, tags: String, section: String) {
-        let dest = self.token_board();
-        if self.read_only() || (dest.is_none() && self.boards.iter().any(|b| b.slug == "inbox")) {
-            self.message = "Smart boards are read-only. Choose an original board.".into();
-            return;
-        }
+        let dest = match self.destination() {
+            Ok(dest) => dest,
+            Err(error) => {
+                self.message = error.into();
+                return;
+            }
+        };
         let file = source.to_ascii_lowercase();
         let flag = match file.rsplit_once('.') {
             Some((_, "css")) if !file.contains("://") => "--css",
@@ -763,6 +854,9 @@ impl Pour {
         };
         let slug = dest.map_or_else(|| "inbox".to_owned(), |b| self.boards[b].slug.clone());
         let mut args = vec!["import".to_owned(), flag.into(), path.display().to_string(), "--board".into(), slug.clone()];
+        if !self.demo && dest.is_none_or(|i| self.boards[i].private_destination()) {
+            args.push("--require-private".into());
+        }
         for (key, value) in [("--title", title), ("--tags", tags), ("--section", section)] {
             if !value.is_empty() {
                 args.extend([key.into(), value]);
@@ -833,7 +927,13 @@ impl Pour {
     }
 
     fn save_list(&mut self, path: String, slug: String, dest: Option<usize>, tags: String, section: String) {
-        let args = ["save", "--from-list", &path, "--board", &slug, "--tags", &tags, "--section", &section].map(str::to_owned);
+        let mut args = vec!["save".to_owned(), "--from-list".into(), path, "--tags".into(), tags, "--section".into(), section];
+        if !self.demo && dest.is_none_or(|i| self.boards[i].private_destination()) {
+            args.push("--require-private".into());
+        }
+        if self.demo || dest.is_some() {
+            args.extend(["--board".into(), slug.clone()]);
+        }
         if self.demo {
             let Some(b) = dest else { return };
             self.busy = true;
@@ -867,12 +967,7 @@ impl Pour {
             return;
         }
         self.refresh_after(
-            move |socket| {
-                if dest.is_none() {
-                    library::call(socket, &["board", "create", &slug, "--title", "Inbox"])?;
-                }
-                Batch::read(library::command(socket, &args)).map(|counts| (slug, counts))
-            },
+            move |socket| Batch::read(library::command(socket, &args)).map(|counts| (slug, counts)),
             |s, tx, (slug, counts), fresh| {
                 s.go(0);
                 s.select_board(s.boards.iter().position(|b| b.slug == slug));
@@ -945,7 +1040,9 @@ pub fn bar(s: &Pour, k: Theme, height: f32, picks: &[Pick]) -> El {
 pub fn picker(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
     let adding = d == Dialog::AddStep;
     let copying = d == Dialog::Copy;
+    let choosing = s.choosing_draft_board();
     let (title, key) = match d {
+        _ if choosing => ("Choose a private board", "draft-board-picker"),
         Dialog::AddStep => ("Add step", "step-picker"),
         Dialog::Copy => ("Copy to board", "copy-picker"),
         _ => ("Move to board", "move-picker"),
@@ -975,7 +1072,17 @@ pub fn picker(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
         count += 1;
         line.child(label(title, "body", k.ink).min_w(0.).truncate().a11y_hidden())
     };
-    if adding {
+    if choosing {
+        for board in s.boards.iter().filter(|b| b.private_destination()) {
+            let slug = board.slug.clone();
+            list = list.child(option(
+                format!("draft-board-{slug}"),
+                &board.title,
+                board.cover_indices().next().map(|i| &board.items[i]),
+                Box::new(move |s, _| s.choose_draft_board(&slug)),
+            ));
+        }
+    } else if adding {
         if let Some((b, _)) = s.current_flow() {
             for (i, item) in s.boards[b].items.iter().enumerate().filter(|(_, it)| it.kind == "save") {
                 list = list.child(option(format!("add-step-{}", item.id), &item.title, Some(item), Box::new(move |s, tx| s.add_step(i, tx))));
@@ -984,16 +1091,17 @@ pub fn picker(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
     } else {
         let picks = if copying { sources.as_deref() } else { s.bulk.as_deref() }.unwrap_or_default();
         for (b, board) in s.boards.iter().enumerate().filter(|(b, board)| !board.smart() && picks.iter().any(|p| p.b != *b)) {
+            let title = if s.demo || board.private_destination() { board.title.clone() } else { format!("{} · {}", board.visibility, board.title) };
             if copying {
                 let n = board.items.len();
                 let name = if n == 1 { "1 save".into() } else { format!("{n} saves") };
                 let choice = option(
                     format!("copy-to-{}", board.slug),
-                    &board.title,
+                    &title,
                     board.cover_indices().next().map(|i| &board.items[i]),
                     Box::new(move |s, tx| s.copy_selection(b, tx)),
                 );
-                list = list.child(choice.label(format!("{} · {name}", board.title)).child(el().grow(1.)).child(label(name, "caption", k.soft)));
+                list = list.child(choice.label(format!("{title} · {name}")).child(el().grow(1.)).child(label(name, "caption", k.soft)));
                 continue;
             }
             let steps = picks
@@ -1003,19 +1111,21 @@ pub fn picker(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
                 .sum::<usize>();
             let mut choice = option(
                 format!("move-to-{}", board.slug),
-                &board.title,
+                &title,
                 board.cover_indices().next().map(|i| &board.items[i]),
                 Box::new(move |s, _| s.move_selection(b)),
             );
             if steps > 0 {
                 let note = if steps == 1 { "Removes 1 flow step".to_string() } else { format!("Removes {steps} flow steps") };
-                choice = choice.label(format!("{} · {note}", board.title)).child(label(note, "caption", k.danger));
+                choice = choice.label(format!("{title} · {note}")).child(label(note, "caption", k.danger));
             }
             list = list.child(choice);
         }
     }
     if count == 0 {
-        let empty = if adding {
+        let empty = if choosing {
+            "No private boards available."
+        } else if adding {
             "No screens on this board."
         } else if copying && sources.is_none() {
             "Couldn’t find the original board. Refresh the library."
@@ -1032,7 +1142,7 @@ pub fn picker(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
             s.close_dialog();
             tx.instant()
         })
-        .focus_return(&s.layer_trigger)
+        .focus_return(if choosing { "draft-destination" } else { &s.layer_trigger })
         .w(400.)
         .px(24.)
         .py(20.)
@@ -1046,7 +1156,7 @@ pub fn picker(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
                 .center_y()
                 .justify_between()
                 .child(label(title, "heading", k.ink))
-                .child(link(k, "picker-close", "Cancel", false, |s, _| s.close_dialog()).autofocus()),
+                .child(link(k, "picker-close", if choosing { "Back" } else { "Cancel" }, false, |s, _| s.close_dialog()).autofocus()),
         );
     if copying && count > 0 {
         let field = text_input(&s.draft, font("body"))
@@ -1075,7 +1185,11 @@ pub fn picker(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
         }
     }
     panel = panel.child(list);
-    if !s.message.is_empty() {
+    if choosing {
+        panel = panel.child(
+            link(k, "draft-refresh-boards", if s.busy { "Refreshing…" } else { "Refresh boards" }, true, Pour::retry_library).disabled(s.busy),
+        );
+    } else if !s.message.is_empty() {
         panel = panel.child(label(&s.message, "body", k.danger).max_w(350.).wrap().role("alert"));
     }
     el().absolute(0., 0.).w_full().h_full().fill(k.scrim).center().child(panel)

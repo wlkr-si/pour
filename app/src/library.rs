@@ -2,8 +2,9 @@ use rune::{Color, Pixels};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
+    fs::{self, OpenOptions},
     io::{BufRead, BufReader, Read, Write},
-    os::unix::net::UnixStream,
+    os::unix::{fs::OpenOptionsExt, net::UnixStream},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -16,6 +17,26 @@ pub struct Swatch {
     l: Option<f64>,
     a: f64,
     b: f64,
+}
+
+#[derive(Default, Clone, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Source {
+    pub handle: String,
+    pub board_slug: String,
+    pub node_url: String,
+    pub item_id: String,
+}
+
+impl Source {
+    pub fn url(&self) -> String {
+        let mut url = format!("{}/b/{}/", self.node_url.trim_end_matches('/'), self.board_slug);
+        if !self.item_id.is_empty() {
+            url.push_str("?item=");
+            url.push_str(&self.item_id);
+        }
+        url
+    }
 }
 
 #[derive(Default, Clone, Deserialize)]
@@ -37,6 +58,8 @@ pub struct Item {
     pub width: u32,
     pub height: u32,
     pub source_url: String,
+    pub source: Option<Source>,
+    pub original_source: Option<Source>,
     pub tags: Vec<String>,
     pub palette: Vec<Swatch>,
     pub styleguide: Value,
@@ -154,9 +177,19 @@ pub struct Board {
     pub flows: Vec<Flow>,
     #[serde(skip)]
     pub following: bool,
+    #[serde(skip)]
+    pub listed: bool,
 }
 
 impl Board {
+    pub fn listed_origin(&self) -> Option<&str> {
+        (self.listed && !self.node_url.is_empty()).then_some(self.node_url.as_str())
+    }
+
+    pub fn private_destination(&self) -> bool {
+        !self.smart() && matches!(self.visibility.as_str(), "private" | "local")
+    }
+
     pub fn smart(&self) -> bool {
         self.smart.is_some()
     }
@@ -204,6 +237,14 @@ impl Swatch {
 }
 
 impl Item {
+    pub fn credits(&self) -> impl Iterator<Item = (&'static str, &'static str, &Source)> {
+        let via = self.source.as_ref();
+        let original = self.original_source.as_ref().filter(|origin| via.is_some_and(|v| v != *origin));
+        [("Via", "copy-origin", via), ("Original", "copy-original", original)]
+            .into_iter()
+            .filter_map(|(label, key, credit)| credit.map(|value| (label, key, value)))
+    }
+
     pub fn lightness(&self) -> f64 {
         self.palette.first().and_then(Swatch::oklab).map_or(f64::INFINITY, |lab| lab[0])
     }
@@ -246,7 +287,53 @@ pub fn matches_color(palette: &[Swatch], color: Color) -> bool {
 }
 
 pub fn home() -> PathBuf {
-    std::env::var_os("POUR_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".pour"))
+    let home =
+        std::env::var_os("POUR_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".pour"));
+    std::path::absolute(&home).unwrap_or(home)
+}
+
+pub const RESTART_SERVICE: &str =
+    "An earlier version of Pour is running. Restart the local service to finish upgrading. Current work will finish first.";
+
+fn check_service(socket: &Path) -> Result<(), String> {
+    let reply = exchange(socket, &["version"]).ok_or("Couldn’t reach the local library service. Try again when it’s ready.")?;
+    match reply["version"].as_str() {
+        Some(env!("CARGO_PKG_VERSION")) => Ok(()),
+        Some(version) if version.starts_with("0.1.") => Err(RESTART_SERVICE.into()),
+        None if reply["message"] == "Unsupported socket command" => Err(RESTART_SERVICE.into()),
+        _ => Err("This library service needs a different version of Pour. Check for an app update.".into()),
+    }
+}
+
+pub fn connect(socket: &Path, managed: bool, restart: bool) -> Result<(Vec<Board>, Vec<Board>), String> {
+    if managed && restart && UnixStream::connect(socket).is_ok() && check_service(socket).is_err_and(|e| e == RESTART_SERVICE) {
+        let status = call(socket, &["status"])?;
+        if !status["version"].as_str().is_some_and(|v| v.starts_with("0.1.")) {
+            return Err("Couldn’t confirm the earlier version. Please try again.".into());
+        }
+        crate::share::cli_result(&root(socket), &["stop"])?;
+    }
+    if managed && UnixStream::connect(socket).is_err() {
+        let root = root(socket);
+        if !root.join("pour.json").try_exists().map_err(|_| "Check access to your library folder.")? {
+            if root.join("index.sqlite").exists() || root.join("boards").exists() {
+                return Err("Your library is missing pour.json. Restore it before opening Pour.".into());
+            }
+            crate::share::cli_result(&root, &["init"])?;
+        }
+        let reply = crate::share::cli_result(&root, &["start"])?;
+        if reply["running"] != true {
+            return Err("The local library service didn’t start.".into());
+        }
+    }
+    read_library(socket, managed)
+}
+
+pub fn read_library(socket: &Path, managed: bool) -> Result<(Vec<Board>, Vec<Board>), String> {
+    if managed {
+        check_service(socket)?;
+    }
+    load(socket).ok_or_else(|| "Couldn’t read the local library. Try again to reconnect.".into())
 }
 
 pub fn byte_size(bytes: u64) -> String {
@@ -315,8 +402,10 @@ pub fn pin(socket: &Path, slug: &str, id: &str, [x, y]: [f32; 2]) -> Result<(), 
     Ok(())
 }
 
+pub const UNAVAILABLE: &str = "Library unavailable";
+
 pub fn call(socket: &Path, args: &[&str]) -> Result<Value, String> {
-    let v = exchange(socket, args).ok_or("Library unavailable")?;
+    let v = exchange(socket, args).ok_or(UNAVAILABLE)?;
     if v.get("error").is_some() || (v.get("ok") == Some(&Value::Bool(false)) && args.first() != Some(&"doctor")) || v.get("code").is_some() {
         return Err(v["message"].as_str().unwrap_or("The library couldn’t complete that change").to_string());
     }
@@ -326,15 +415,17 @@ pub fn call(socket: &Path, args: &[&str]) -> Result<Value, String> {
 fn exchange(socket: &Path, args: &[&str]) -> Option<Value> {
     let mut stream = UnixStream::connect(socket).ok()?;
     let timeout = Some(Duration::from_secs(match args.first().copied().unwrap_or_default() {
-        "starter-pack" => 300,
+        "starter-pack" | "follow" | "repour" | "sync" | "discover" => 300,
+        "save" if args.get(1) == Some(&"--from-list") => 300,
+        "import" if args.windows(2).any(|pair| pair == ["--from", "pour"]) => 300,
+        "save" => 60,
         "audit" | "color" | "font" | "sample" | "theme" | "import" | "contrast" | "palette-diff" | "export" | "deck" | "digest" | "facets" => 60,
         "portfolio" | "trash" | "item" => 20,
         "board" if args.get(1) == Some(&"restore") => 20,
-        "save" if args.get(1) == Some(&"--from-list") => 300,
         "search" if args.contains(&"--save-smart") => 60,
         "board" if args.get(1) == Some(&"edit") => 60,
-        "stats" | "cluster" | "related" | "tag" | "section" | "palette" | "diff" | "sync" | "following" | "doctor" | "snapshot" | "flow"
-        | "dedupe" | "sheet" | "styleguide" | "follow" | "repour" | "discover" | "save" | "bundle" | "copy" => 20,
+        "stats" | "cluster" | "related" | "tag" | "section" | "palette" | "diff" | "following" | "doctor" | "snapshot" | "flow" | "dedupe"
+        | "sheet" | "styleguide" | "bundle" | "copy" => 20,
         _ => 4,
     }));
     stream.set_write_timeout(timeout).ok()?;
@@ -343,6 +434,35 @@ fn exchange(socket: &Path, args: &[&str]) -> Option<Value> {
     let mut response = String::new();
     BufReader::new(stream.take(64 * 1024 * 1024)).read_line(&mut response).ok()?;
     serde_json::from_str(&response).ok()
+}
+
+pub struct Staged(pub PathBuf);
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+pub fn read_json(path: &Path, limit: u64, error: &str) -> Result<Vec<u8>, String> {
+    if !fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.len() <= limit) {
+        return Err(error.into());
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(path).map_err(|_| error)?.take(limit + 1).read_to_end(&mut bytes).map_err(|_| error)?;
+    if bytes.len() as u64 > limit {
+        return Err(error.into());
+    }
+    Ok(bytes)
+}
+
+impl Staged {
+    pub fn reserve(socket: &Path, now: i64) -> Result<(Self, fs::File), String> {
+        let path = root(socket).join("run").join(format!("pack-{}-{now}.json", std::process::id()));
+        let path = std::path::absolute(path).map_err(|_| "Invalid library path.")?;
+        let file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).map_err(|_| "Couldn’t prepare the confirmed file.")?;
+        Ok((Self(path), file))
+    }
 }
 
 pub fn root(socket: &Path) -> PathBuf {
@@ -385,6 +505,10 @@ pub fn original(socket: &Path, hash: &str, mime: &str) -> Option<Pixels> {
 }
 
 pub fn thumbnail(root: &Path, owner: &str, hash: &str) -> Option<Pixels> {
+    sized_thumbnail(root, owner, hash, false)
+}
+
+fn sized_thumbnail(root: &Path, owner: &str, hash: &str, large: bool) -> Option<Pixels> {
     if hash.len() != 64 || !hash.bytes().all(|c| c.is_ascii_hexdigit()) {
         return None;
     }
@@ -392,12 +516,15 @@ pub fn thumbnail(root: &Path, owner: &str, hash: &str) -> Option<Pixels> {
     if name.starts_with('.') || name.ends_with('.') || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)) {
         return None;
     }
-    let paths = [
+    let mut paths = [
         root.join("following").join(name).join("thumbs").join(format!("{hash}.png")),
         root.join("discover").join(name).join("thumbs").join(format!("{hash}.png")),
         root.join("thumbs").join(format!("{hash}_400.png")),
         root.join("thumbs").join(format!("{hash}_960.png")),
     ];
+    if large {
+        paths.swap(2, 3);
+    }
     paths.into_iter().find_map(|p| {
         let data = std::fs::read(p).ok()?;
         let (w, h, bytes) = rune::image::png_rgba_bytes_srgb(&data)?;
@@ -405,65 +532,72 @@ pub fn thumbnail(root: &Path, owner: &str, hash: &str) -> Option<Pixels> {
     })
 }
 
-pub fn load(socket: &Path, discover: bool) -> Option<(Vec<Board>, Vec<Board>, bool)> {
-    let root = root(socket);
-    let read = |args: &[&str]| -> Option<Vec<Board>> {
-        let mut v = request(socket, args)?;
-        let mut boards: Vec<Board> = serde_json::from_value(v["boards"].take()).ok()?;
+fn read_boards(root: &Path, mut v: Value, local: bool) -> Option<Vec<Board>> {
+    let mut boards: Vec<Board> = serde_json::from_value(v["boards"].take()).ok()?;
 
-        for b in &mut boards {
-            b.owner = b.owner.trim_start_matches('@').to_owned();
-            if args[0] == "board" && b.smart() {
-                continue;
-            }
-            if b.items.is_empty() {
-                for url in b.thumbnails.iter().take(6) {
-                    let hash = url.rsplit('/').next().unwrap_or_default().trim_end_matches(".png");
-                    if hash.len() != 64 || !hash.bytes().all(|c| c.is_ascii_hexdigit()) {
-                        continue;
-                    }
-                    b.items.push(Item {
-                        id: hash[..16].into(),
-                        hash: hash.into(),
-                        title: b.title.clone(),
-                        tags: b.tags.clone(),
-                        palette: b.palette.iter().take(5).cloned().collect(),
-                        source_url: format!("{}/b/{}/", b.node_url, b.slug),
-                        ..Default::default()
-                    });
-                }
-            }
-            for item in &mut b.items {
-                if item.kind == "note" {
+    let large = local && boards.iter().flat_map(|b| &b.items).filter(|item| item.kind == "save").take(3).count() <= 2;
+    for b in &mut boards {
+        b.owner = b.owner.trim_start_matches('@').to_owned();
+        if local && b.smart() {
+            continue;
+        }
+        if b.items.is_empty() {
+            for url in b.thumbnails.iter().take(6) {
+                let hash = url.rsplit('/').next().unwrap_or_default().trim_end_matches(".png");
+                if hash.len() != 64 || !hash.bytes().all(|c| c.is_ascii_hexdigit()) {
                     continue;
                 }
-                item.pixels = thumbnail(&root, &b.owner, &item.hash);
-                if (item.width == 0 || item.height == 0)
-                    && let Some(pixels) = &item.pixels
-                {
-                    (item.width, item.height) = pixels.size();
-                }
-            }
-            if !b.thumbnails.is_empty() && b.items.iter().any(|i| i.pixels.is_some()) {
-                b.items.retain(|it| it.kind == "note" || it.pixels.is_some());
+                b.items.push(Item {
+                    id: hash[..16].into(),
+                    hash: hash.into(),
+                    title: b.title.clone(),
+                    tags: b.tags.clone(),
+                    palette: b.palette.iter().take(5).cloned().collect(),
+                    source_url: format!("{}/b/{}/", b.node_url, b.slug),
+                    ..Default::default()
+                });
             }
         }
-        Some(boards)
-    };
-    let mut local = read(&["board", "list"])?;
+        for item in &mut b.items {
+            if item.kind == "note" {
+                continue;
+            }
+            item.pixels = sized_thumbnail(root, &b.owner, &item.hash, large && item.kind == "save");
+            if (item.width == 0 || item.height == 0)
+                && let Some(pixels) = &item.pixels
+            {
+                (item.width, item.height) = pixels.size();
+            }
+        }
+        if !b.thumbnails.is_empty() && b.items.iter().any(|i| i.pixels.is_some()) {
+            b.items.retain(|it| it.kind == "note" || it.pixels.is_some());
+        }
+    }
+    Some(boards)
+}
+
+pub fn load(socket: &Path) -> Option<(Vec<Board>, Vec<Board>)> {
+    let root = root(socket);
+    let mut local = read_boards(&root, request(socket, &["board", "list"])?, true)?;
     crate::smart::resolve(&mut local, false);
-    let listings = discover.then(|| read(&["discover", "--cache"])).flatten();
-    let mut network = read(&["following"]).unwrap_or_default();
+    let mut network = request(socket, &["following"]).and_then(|v| read_boards(&root, v, false)).unwrap_or_default();
     for b in &mut network {
         b.following = true;
     }
-    let offline = discover && listings.is_none();
-    if let Some(discover) = listings {
-        for b in discover {
-            if !network.iter().any(|a| a.owner == b.owner && a.slug == b.slug) {
-                network.push(b);
-            }
-        }
+    Some((local, network))
+}
+
+pub fn discover(socket: &Path, managed: bool) -> Option<Vec<Board>> {
+    let root = root(socket);
+    let args = &["discover", "--cache"];
+    let listings = if managed { crate::share::cli(&root, args) } else { request(socket, args) }?;
+    let mut boards = read_boards(&root, listings, false)?;
+    for board in &mut boards {
+        board.listed = true;
     }
-    Some((local, network, offline))
+    Some(boards)
+}
+
+pub fn remote_command(socket: &Path, args: &[&str]) -> Result<Value, String> {
+    if socket == home().join("run/pour.sock") { crate::share::cli_result(&root(socket), args) } else { call(socket, args) }
 }

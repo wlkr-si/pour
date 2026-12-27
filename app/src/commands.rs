@@ -120,6 +120,9 @@ impl Pour {
             add("cmd-save-smart".into(), "Save as smart board", "Current search", Command::New(Dialog::SaveSearch));
         }
         add("cmd-new-save".into(), "New save", "File, URL, batch list or tokens", Command::New(Dialog::Save));
+        if !self.demo {
+            add("cmd-import-web".into(), "Import from web", "Saved · pour-references.json", Command::New(Dialog::WebImport));
+        }
         add("cmd-select-mode".into(), if self.bulk.is_some() { "Exit Select mode" } else { "Select mode" }, "Wall", Command::Select);
         add("cmd-new-board".into(), "New board", "Create", Command::New(Dialog::Board));
         if let Some(b) = self.editable_board() {

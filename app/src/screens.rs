@@ -327,41 +327,77 @@ pub fn discover(s: &Pour, k: Theme, width: f32, height: f32, reduced: bool) -> E
     for (on, title) in [(false, "Community"), (true, "Following")] {
         tabs = tabs.child(link(k, format!("feed-{}", title.to_lowercase()), title, on == s.following, move |s, tx| {
             s.following = on;
+            if !on {
+                s.load_discover();
+            }
             s.refresh_peers();
             s.filter_feed(s.feed_color, tx);
         }));
     }
     if !s.demo {
-        tabs = tabs.child(link(k, "follow-node", "Follow node", false, |s, _| s.open_dialog(Dialog::Follow, "follow-node")));
+        tabs = tabs
+            .child(link(k, "follow-node", "Follow node", false, |s, _| s.open_dialog(Dialog::Follow, "follow-node")).disabled(s.transfer.is_some()));
     }
     tabs = tabs
         .child(link(k, "btn-starter-packs", "Starter packs", false, |s, _| s.open_starter("btn-starter-packs")).disabled(s.busy))
         .child(colors(s, k));
-    if let Some(dest) = s.writable_board()
-        && width >= 900.
-    {
-        tabs = tabs
-            .child(el().grow(1.))
-            .child(label(format!("Repour to {}", s.boards[dest].title), "body", k.soft).min_w(0.).shrink().max_w(width * 0.32).truncate());
-    }
+    let title = if s.destination().is_ok() { format!("Repour to {}", s.destination_name()) } else { "Choose a board".into() };
+    let destination = action("repour-destination", &title, |s, _| s.show_boards = !s.show_boards)
+        .h(36.)
+        .gap(6.)
+        .min_w(0.)
+        .shrink()
+        .hover_group()
+        .a11y_selected(s.show_boards)
+        .disabled(s.busy)
+        .child(label(if width < 900. { s.destination_name() } else { title }, "label", k.soft).group_color(k.ink).min_w(0.).truncate())
+        .child(label("⌄", "body", k.soft).a11y_hidden());
+    tabs = tabs.child(el().grow(1.)).child(destination);
     let mut page = col().w_full().h_full().child(tabs);
     let mut available = height - 64.;
     if s.following && !s.peers.is_empty() {
         page = page.child(crate::peers::view(s, k, width, g.margin));
         available -= crate::peers::HEIGHT;
     }
+    if !s.following && !s.covers().is_empty() && (s.offline || s.discovering) {
+        let mut status = row().h(40.).gap(16.).px(g.margin).center_y();
+        if s.discovering {
+            status = status.child(label("Refreshing community boards…", "body", k.soft).role("status"));
+        } else {
+            status = status.child(label("Discover is offline. Showing cached boards.", "body", k.soft).role("status")).child(link(
+                k,
+                "retry-discover",
+                "Try again",
+                true,
+                |s, _| s.load_discover(),
+            ));
+        }
+        page = page.child(status);
+        available -= 40.;
+    }
     let content = if s.covers().is_empty() {
-        col().key("discover-stream").px(g.margin).pt(16.).child(label(
-            if s.feed_color.is_some() {
-                "Nothing in that colour yet."
-            } else if s.following {
-                "Nobody yet."
-            } else {
-                "No community boards yet."
-            },
-            "heading",
-            k.ink,
-        ))
+        let blank = col().key("discover-stream").size(width, available).center().gap(16.);
+        if s.feed_color.is_some() {
+            blank
+                .child(label("Nothing in that colour yet.", "heading", k.ink))
+                .child(link(k, "clear-feed-color", "All colours", true, |s, tx| s.filter_feed(None, tx)))
+        } else if s.following {
+            blank.child(label("Follow a creator to see their boards here.", "heading", k.ink)).child(button(
+                k,
+                "browse-community",
+                "Browse community",
+                true,
+                |s, _| s.refresh_discover(),
+            ))
+        } else if s.discovering {
+            blank.child(label("Finding community boards…", "heading", k.soft).key("discover-loading").role("status"))
+        } else {
+            let message = if s.offline { "Discover is offline." } else { "No community boards yet." };
+            blank
+                .child(label(message, "heading", k.ink).key("discover-empty").role("status"))
+                .child(button(k, "retry-discover", "Try again", true, |s, _| s.load_discover()))
+                .child(link(k, "back-to-wall", "Back to your wall", false, |s, _| s.go(0)))
+        }
     } else {
         gallery::explore(s, k, width, available, reduced)
     };

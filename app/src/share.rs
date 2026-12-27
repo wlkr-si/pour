@@ -8,7 +8,7 @@ use crate::{
 };
 use rune::{El, ScrollSpec, Tx, col, el, row};
 use std::{
-    os::unix::fs::DirBuilderExt,
+    os::unix::fs::{DirBuilderExt, PermissionsExt},
     path::{Path, PathBuf},
     process::Command,
 };
@@ -97,17 +97,96 @@ pub fn cli(root: &Path, args: &[&str]) -> Option<serde_json::Value> {
     cli_result(root, args).ok()
 }
 
-pub fn cli_result(root: &Path, args: &[&str]) -> Result<serde_json::Value, String> {
+fn helper_path() -> Result<PathBuf, String> {
     let unavailable = "Couldn’t find the Pour CLI.";
     let exe = std::env::current_exe().map_err(|_| unavailable)?;
     let dir = exe.parent().ok_or(unavailable)?;
-    let path = [dir.join("../Helpers/pour"), dir.join("pour"), dir.join("../../../build/pour")]
-        .into_iter()
-        .find(|p| p.is_file() && p.canonicalize().ok().as_ref() != Some(&exe))
-        .ok_or(unavailable)?;
-    let result = Command::new(path).args(args).arg("--json").env("POUR_HOME", root).output().map_err(|_| "Couldn’t run the Pour CLI.")?;
+    let path = if dir.ends_with("Contents/MacOS") {
+        dir.join("../Helpers/pour").canonicalize().map_err(|_| "The Pour helper is missing. Reinstall the app and try again.")?
+    } else {
+        [dir.join("pour"), dir.join("../../../build/pour")]
+            .into_iter()
+            .filter_map(|p| p.canonicalize().ok())
+            .find(|p| p.is_file() && p != &exe)
+            .ok_or(unavailable)?
+    };
+    Ok(path)
+}
+
+fn capture_adapter(helper: &Path) -> Result<PathBuf, String> {
+    let base = helper.parent().and_then(Path::parent).ok_or("Couldn’t locate Pour.")?;
+    let path = if base.ends_with("Contents") {
+        base.join("Resources/engine/capture.mjs")
+    } else {
+        std::env::var_os("POUR_CAPTURE_ADAPTER").map(PathBuf::from).unwrap_or_else(|| base.join("engine/capture.mjs"))
+    };
+    path.is_file().then_some(path).ok_or_else(|| "The page capture adapter is missing.".into())
+}
+
+fn helper_search_path() -> std::ffi::OsString {
+    let mut path = std::env::var_os("PATH").filter(|p| !p.is_empty()).unwrap_or_else(|| "/usr/bin:/bin:/usr/sbin:/sbin".into());
+    for extra in ["/opt/homebrew/bin", "/usr/local/bin"] {
+        if !std::env::split_paths(&path).any(|dir| dir == Path::new(extra)) {
+            path.push(":");
+            path.push(extra);
+        }
+    }
+    path
+}
+
+fn helper_command(program: &Path) -> Command {
+    let mut cmd = Command::new(program);
+    cmd.env_clear().env("PATH", helper_search_path());
+    for name in ["HOME", "TMPDIR", "LANG", "POUR_REGISTRY"] {
+        if let Some(value) = std::env::var_os(name) {
+            cmd.env(name, value);
+        }
+    }
+    cmd
+}
+
+pub fn capture_ready() -> Result<(), String> {
+    capture_adapter(&helper_path()?)?;
+    let executable = |p: &Path| p.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+    let browser = std::env::var_os("POUR_CHROMIUM").map_or_else(
+        || {
+            [
+                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                "/Applications/Chromium.app/Contents/MacOS/Chromium",
+                "/usr/bin/chromium",
+                "/usr/bin/google-chrome",
+                "/usr/bin/chromium-browser",
+            ]
+            .iter()
+            .any(|p| executable(Path::new(p)))
+                || std::env::split_paths(&helper_search_path()).any(|dir| executable(&dir.join("chromium")))
+        },
+        |p| executable(Path::new(&p)),
+    );
+    let node = helper_command(Path::new("node"))
+        .arg("--version")
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .and_then(|out| String::from_utf8(out.stdout).ok())
+        .and_then(|v| v.strip_prefix('v')?.split('.').next()?.parse::<usize>().ok())
+        .is_some_and(|major| major >= 22);
+    if browser && node { Ok(()) } else { Err("Page capture needs Node 22+ and Chrome or Chromium.".into()) }
+}
+
+pub fn cli_result(root: &Path, args: &[&str]) -> Result<serde_json::Value, String> {
+    let path = helper_path()?;
+    let mut cmd = helper_command(&path);
+    cmd.args(args).arg("--json").env("POUR_HOME", root).env("RUNE_OPEN_INACTIVE", "1");
+    if args.first() == Some(&"clip-url") {
+        cmd.env("POUR_CAPTURE_ADAPTER", capture_adapter(&path)?);
+        if let Some(executable) = std::env::var_os("POUR_CHROMIUM") {
+            cmd.env("POUR_CHROMIUM", executable);
+        }
+    }
+    let result = cmd.output().map_err(|_| "Couldn’t run the Pour CLI.")?;
     let reply: serde_json::Value = serde_json::from_slice(&result.stdout).map_err(|_| "Couldn’t read the Pour CLI response.")?;
-    if !result.status.success() {
+    if !result.status.success() || reply.get("code").is_some() || reply.get("error").is_some() || reply["ok"] == false {
         return Err(reply["message"].as_str().unwrap_or("The Pour CLI couldn’t complete this action.").into());
     }
     Ok(reply)
@@ -576,8 +655,8 @@ impl Pour {
         self.discover.center();
         let already_open = self.page == 3;
         self.go(3);
-        if already_open && !self.demo {
-            self.change(vec![], |_| {});
+        if already_open {
+            self.load_discover();
         }
     }
 }
@@ -684,8 +763,10 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
             "Sample"
         } else if public.is_some() {
             "Public"
+        } else if board.visibility == "unlisted" {
+            "Unlisted"
         } else {
-            "Local"
+            "Private"
         };
         panel = panel.child(
             summary.child(
@@ -701,19 +782,22 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
     }
     let mut links = col().w(inside).gap(8.);
     let busy = drawer.working.is_some() || s.busy || s.portfolio.working;
-    if remote.is_none() && board.is_some() {
+    let copied = |key: &str| s.copied.as_ref().is_some_and(|(id, until)| id == key && *until > now);
+    if remote.is_none() && board.is_some_and(|b| !b.smart() && !b.items.is_empty()) {
+        let name = if drawer.working == Some("btn-copy-design-brief") {
+            "Compiling…"
+        } else if copied("btn-copy-design-brief") {
+            "Copied DESIGN.md"
+        } else {
+            "Copy DESIGN.md for an agent"
+        };
         links = links.child(
-            row()
-                .w_full()
-                .center_y()
-                .gap(24.)
-                .child(link(k, "btn-edit-board", "Edit board", true, |s, _| s.open_board_editor("btn-share")).disabled(busy))
-                .child(link(k, "btn-audit", "Audit board", true, |s, _| s.open_audit("btn-audit")).disabled(busy)),
+            link(k, "btn-copy-design-brief", name, true, |s, tx| s.export_board("btn-copy-design-brief", Export::Design, tx))
+                .justify_start()
+                .disabled(busy),
         );
     }
-    if follow.is_empty() {
-        links = links.child(label("No public address", "body", k.soft));
-    } else {
+    if !follow.is_empty() && (board.is_none() || public.is_some()) {
         links = links.child(copy_button(s, k, now, "btn-copy-link", "link", url, false)).child(copy_button(
             s,
             k,
@@ -724,12 +808,13 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
             true,
         ));
         if let Some(reference) = repour {
-            links = links.child(copy_button(s, k, now, "btn-copy-repour", "repour command", format!("pour repour {reference} --into inbox"), true));
+            links = links.child(copy_button(s, k, now, "btn-copy-repour", "repour command", format!("pour repour {reference}"), true));
         }
     }
     panel = panel.child(links);
     if remote.is_none() && board.is_some() {
-        for kind in [Kind::Deck(drawer.format), Kind::Html, Kind::Slideshow, Kind::Pdf, Kind::Svg] {
+        panel = panel.child(label("Share a file", "heading", k.ink));
+        for kind in [Kind::Html, Kind::Pdf, Kind::Deck(drawer.format), Kind::Slideshow, Kind::Svg] {
             panel = panel.child(kind.view(s, drawer, k, now, inside, busy));
         }
     }
@@ -737,6 +822,16 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
         panel = panel.child(crate::portfolio::view(s, k, now, inside, busy, false));
     }
     let mut tools = col().w(inside).gap(4.);
+    if remote.is_none() && board.is_some() {
+        tools = tools.child(
+            row()
+                .w_full()
+                .center_y()
+                .gap(24.)
+                .child(link(k, "btn-edit-board", "Edit board", true, |s, _| s.open_board_editor("btn-share")).disabled(busy))
+                .child(link(k, "btn-audit", "Audit board", true, |s, _| s.open_audit("btn-audit")).disabled(busy)),
+        );
+    }
     if remote.is_none() && !drawer.related.is_empty() {
         let mut related = col().key("share-related").w(inside).label("Related boards").child(label("Related boards", "heading", k.ink).mb(4.));
         for entry in drawer.related.iter().take(4) {
@@ -788,7 +883,6 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
     }
     tools = tools.child(link(k, "btn-edit-profile", "Edit profile", true, |s, _| s.open_profile("btn-share")).justify_start().disabled(busy));
     tools = tools.child(link(k, "btn-diff", "Diff two boards", true, |s, _| s.open_diff("btn-share")).justify_start().disabled(busy));
-    let copied = |key: &str| s.copied.as_ref().is_some_and(|(id, until)| id == key && *until > now);
     if pack_boards(&s.boards).nth(1).is_some() {
         let key = "btn-copy-library-design";
         let name = if drawer.working == Some(key) {
@@ -849,18 +943,6 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
             tools = tools.child(copy_button(s, k, now, "btn-copy-bundle-path", "bundle path", path.display().to_string(), true));
         }
         if board.is_some_and(|b| !b.items.is_empty()) {
-            let name = if drawer.working == Some("btn-copy-design-brief") {
-                "Compiling…"
-            } else if copied("btn-copy-design-brief") {
-                "Copied DESIGN.md"
-            } else {
-                "Copy DESIGN.md brief"
-            };
-            tools = tools.child(
-                link(k, "btn-copy-design-brief", name, true, |s, tx| s.export_board("btn-copy-design-brief", Export::Design, tx))
-                    .justify_start()
-                    .disabled(busy),
-            );
             let mut formats = row().key("token-formats").label("Copy tokens").w_full().justify_between().center_y();
             for (format, key, name) in [
                 ("css", "btn-tokens-css", "CSS"),

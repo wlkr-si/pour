@@ -23,6 +23,7 @@ mod peers;
 mod phone;
 mod portfolio;
 mod profile;
+mod references;
 mod sample;
 mod screens;
 mod search;
@@ -69,16 +70,31 @@ enum Dialog {
     Save,
     Batch,
     Tokens,
+    WebImport,
     Tag,
     Move,
     Copy,
     AddStep,
 }
 
+struct DraftTargets {
+    regular: (String, bool),
+    tokens: (String, bool),
+    choosing: bool,
+}
+
+type FinishedTransfer = Box<dyn FnOnce(&mut Pour) + Send>;
+
 struct Pour {
     page: usize,
     socket: PathBuf,
     demo: bool,
+    managed: bool,
+    startup_error: Option<String>,
+    discovering: bool,
+    transfer: Option<&'static str>,
+    completed: Option<FinishedTransfer>,
+    offline: bool,
     scene: bool,
     handle: AppHandle<Pour>,
     boards: Vec<Board>,
@@ -101,6 +117,9 @@ struct Pour {
     caption: Option<curate::Caption>,
     note_section: TextEdit,
     dialog: Option<Dialog>,
+    web_import: Option<references::Review>,
+    draft_targets: Option<DraftTargets>,
+    capture: Option<Result<(), String>>,
     layer_trigger: String,
     inspector_trigger: String,
     search_trigger: String,
@@ -154,18 +173,27 @@ struct Pour {
 }
 
 impl Pour {
-    fn new(handle: AppHandle<Self>, socket: PathBuf, page: usize, scene: bool) -> Self {
-        let data = if scene { None } else { library::load(&socket, page == 3) };
-        let demo = data.is_none();
-        let (boards, network, offline) = data.unwrap_or_else(|| {
-            let (boards, network) = demo::library();
-            (boards, network, false)
-        });
-        Self {
+    fn new(handle: AppHandle<Self>, socket: PathBuf, page: usize, scene: bool, managed: bool) -> Self {
+        let mut startup_error = None;
+        let (boards, network) = if scene {
+            demo::library()
+        } else {
+            library::connect(&socket, managed, false).unwrap_or_else(|error| {
+                startup_error = Some(error);
+                Default::default()
+            })
+        };
+        let mut app = Self {
             page,
             socket,
             handle,
-            demo,
+            demo: scene,
+            managed,
+            startup_error,
+            discovering: false,
+            transfer: None,
+            completed: None,
+            offline: false,
             scene,
             boards,
             network,
@@ -187,6 +215,9 @@ impl Pour {
             caption: None,
             note_section: TextEdit::new(""),
             dialog: None,
+            web_import: None,
+            draft_targets: None,
+            capture: None,
             layer_trigger: String::new(),
             inspector_trigger: String::new(),
             search_trigger: "search-input".into(),
@@ -236,14 +267,139 @@ impl Pour {
             peers: vec![],
             feed_color: None,
             busy: false,
-            message: if offline { "Discover unavailable".into() } else { String::new() },
+            message: String::new(),
+        };
+        if page == 3 {
+            app.load_discover();
         }
+        app
     }
+
+    fn replace_library(&mut self, boards: Vec<Board>, network: Vec<Board>) {
+        let slug = self.board.map(|i| self.boards[i].slug.clone());
+        let flow = self.current_flow().map(|(b, f)| (self.boards[b].slug.clone(), f.slug.clone()));
+        let selected = self.bulk.as_ref().map(|ps| ps.iter().map(|&p| (self.group(p).slug.clone(), self.item(p).id.clone())).collect::<Vec<_>>());
+        self.commands = None;
+        self.share = None;
+        self.boards = boards;
+        self.refresh_network(network, true);
+        self.board = slug.as_ref().and_then(|slug| self.boards.iter().position(|b| &b.slug == slug));
+        if slug.is_some() && self.board.is_none() {
+            self.wall.center();
+        }
+        self.wall.invalidate();
+        if self.searching {
+            self.sections.take();
+            self.refresh_results();
+        } else {
+            self.clear_search();
+            self.select_board(self.board);
+        }
+        self.close_preview();
+        if let Some(i) = flow.and_then(|(board, slug)| self.flow_index(&board, &slug)) {
+            self.flow = i;
+            self.step = self.step.min(self.current_flow().unwrap().1.steps.len().saturating_sub(1));
+        } else {
+            self.flow = 0;
+            self.step = 0;
+            self.editor = None;
+        }
+        self.bulk = selected.map(|ids| ids.into_iter().filter_map(|(slug, id)| self.pick(&slug, &id)).collect());
+        self.refresh_peers();
+    }
+
+    fn retry_library(&mut self, tx: &mut Tx) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        let (handle, socket, managed) = (self.handle.clone(), self.socket.clone(), self.managed);
+        let restart = self.startup_error.as_deref() == Some(library::RESTART_SERVICE);
+        std::thread::spawn(move || {
+            let result = library::connect(&socket, managed, restart);
+            handle.update(move |s, tx| {
+                s.busy = false;
+                match result {
+                    Err(error) => s.startup_error = Some(error),
+                    Ok((boards, network)) => {
+                        let recovered = s.startup_error.take().is_some();
+                        s.replace_library(boards, network);
+                        if s.choosing_draft_board() {
+                            tx.focus("draft-refresh-boards", false);
+                        } else if s.dialog == Some(Dialog::WebImport) {
+                            if s.web_import.is_some() {
+                                s.message.clear();
+                            }
+                            tx.focus(if s.web_import.is_some() { "import-cancel" } else { "import-path" }, false);
+                        } else if let Some(dialog) = s.dialog {
+                            if s.message.is_empty() {
+                                s.message = "Reconnected. Check your draft before submitting.".into();
+                            }
+                            if dialog == Dialog::Save {
+                                tx.focus("save-source", false);
+                            }
+                        } else if recovered {
+                            s.message.clear();
+                            tx.focus(if s.searching { "search-input".into() } else { format!("tab-{}", TABS[s.page].to_lowercase()) }, false);
+                        } else if s.page == 3 && !s.following {
+                            s.load_discover();
+                        } else {
+                            s.message.clear();
+                        }
+                    }
+                }
+                tx.instant();
+            });
+        });
+        tx.instant();
+    }
+
+    fn refresh_network(&mut self, boards: Vec<Board>, following: bool) {
+        let inspecting = !following && self.selection.is_some_and(|p| p.remote);
+        let mut positions = std::collections::HashMap::new();
+        let mut slots = Vec::with_capacity(self.network.len());
+        for board in self.network.drain(..) {
+            positions.insert((board.owner.clone(), board.slug.clone()), slots.len());
+            slots.push((inspecting || board.following != following).then_some(board));
+        }
+        for board in boards {
+            let i = *positions.entry((board.owner.clone(), board.slug.clone())).or_insert_with(|| {
+                slots.push(None);
+                slots.len() - 1
+            });
+            if following || slots[i].is_none() {
+                slots[i] = Some(board);
+            }
+        }
+        self.network.extend(slots.into_iter().flatten());
+        self.covers.take();
+        self.discover.invalidate();
+    }
+
+    fn load_discover(&mut self) {
+        if self.demo || self.discovering || self.startup_error.is_some() {
+            return;
+        }
+        self.discovering = true;
+        let (handle, socket, managed) = (self.handle.clone(), self.socket.clone(), self.managed);
+        std::thread::spawn(move || {
+            let listings = library::discover(&socket, managed);
+            handle.update(move |s, tx| {
+                s.discovering = false;
+                s.offline = listings.is_none();
+                if let Some(boards) = listings {
+                    s.refresh_network(boards, false);
+                }
+                tx.instant();
+            });
+        });
+    }
+
     fn go(&mut self, page: usize) {
-        let entering_feed = page == 3 && self.page != 3 && !self.demo;
+        let entering_feed = page == 3 && self.page != 3;
         self.go_cached(page);
-        if entering_feed {
-            self.change(vec![], |_| {});
+        if entering_feed && !self.following {
+            self.load_discover();
         }
     }
 
@@ -268,10 +424,12 @@ impl Pour {
     fn select_board(&mut self, b: Option<usize>) {
         self.undo = None;
         self.bulk = None;
-        self.wall.center();
+        if self.board != b {
+            self.wall.center();
+        }
         self.saves.take();
         self.covers.take();
-        let switching_smart = self.read_only() || b.is_some_and(|i| self.boards[i].smart());
+        let switching_smart = self.board != b && (self.read_only() || b.is_some_and(|i| self.boards[i].smart()));
         self.board = b;
         self.sections.take();
         let tagged = self.tag.take().is_some();
@@ -290,6 +448,32 @@ impl Pour {
         if matches!(dialog, Dialog::Note | Dialog::Save | Dialog::Batch | Dialog::Tokens | Dialog::Move | Dialog::Tag) && self.read_only() {
             self.message = "Smart boards are read-only. Choose an original board.".into();
             return;
+        }
+        self.draft_targets = if matches!(dialog, Dialog::Note | Dialog::Save | Dialog::Batch | Dialog::Tokens) && !self.demo {
+            let target = |board: Option<usize>| {
+                board.map_or_else(|| ("inbox".into(), true), |i| (self.boards[i].slug.clone(), self.boards[i].private_destination()))
+            };
+            Some(DraftTargets { regular: target(self.writable_board()), tokens: target(self.token_board()), choosing: false })
+        } else {
+            None
+        };
+        if dialog == Dialog::Save && !self.demo && self.capture.is_none() {
+            let handle = self.handle.clone();
+            std::thread::spawn(move || {
+                let result = share::capture_ready();
+                handle.update(move |s, tx| {
+                    s.capture = Some(result);
+                    tx.instant();
+                });
+            });
+        }
+        if dialog == Dialog::WebImport {
+            if let Some(message) = self.transfer {
+                self.message = message.into();
+                return;
+            }
+            self.show_boards = false;
+            self.web_import = None;
         }
         if dialog == Dialog::Smart {
             self.criteria = Default::default();
@@ -316,16 +500,30 @@ impl Pour {
     }
     fn close_dialog(&mut self) {
         if !self.busy {
+            if let Some(targets) = &mut self.draft_targets
+                && targets.choosing
+            {
+                targets.choosing = false;
+                return;
+            }
+            self.web_import = None;
             self.dialog = None;
             self.message.clear();
         }
     }
     fn board_created(&mut self, index: usize) {
-        self.go(0);
+        if self.page == 3 && self.layer_trigger == "repour-destination" {
+            self.close_dialog();
+        } else {
+            self.go(0);
+        }
         self.select_board(Some(index));
-        self.show_boards = true;
     }
     fn submit(&mut self) {
+        if self.dialog == Some(Dialog::WebImport) {
+            self.preview_import();
+            return;
+        }
         if self.dialog == Some(Dialog::SaveSearch) {
             self.save_search();
             return;
@@ -335,7 +533,7 @@ impl Pour {
             return;
         }
         if matches!(self.dialog, Some(Dialog::Save | Dialog::Batch | Dialog::Tokens)) {
-            self.submit_save(name);
+            self.submit_save(name, false);
             return;
         }
         if self.dialog == Some(Dialog::Tag) {
@@ -347,11 +545,7 @@ impl Pour {
             return;
         }
         if self.dialog == Some(Dialog::Follow) {
-            self.change(vec!["follow".into(), name], |s| {
-                s.dialog = None;
-                s.following = true;
-                s.message = "Following".into()
-            });
+            self.follow_creator(name, None, true);
             return;
         }
         let slug = library::board_slug(&name);
@@ -361,8 +555,8 @@ impl Pour {
         }
         if self.dialog == Some(Dialog::Smart) {
             self.create_smart(slug, name);
-        } else if let Some(i) = self.boards.iter().position(|b| b.slug == slug) {
-            self.board_created(i);
+        } else if self.boards.iter().any(|b| b.slug == slug) {
+            self.message = "That board name is taken. Choose another name.".into();
         } else if self.demo {
             self.boards.push(Board { slug, title: name, ..Default::default() });
             self.board_created(self.boards.len() - 1);
@@ -377,7 +571,17 @@ impl Pour {
         }
     }
     fn save_note(&mut self, body: String) {
-        let Some(b) = self.writable_board() else { return };
+        let b = match self.destination() {
+            Ok(Some(b)) => b,
+            Ok(None) => {
+                self.message = "Choose a board for your note.".into();
+                return;
+            }
+            Err(error) => {
+                self.message = error.into();
+                return;
+            }
+        };
         let author = self.author.text.trim().to_owned();
         let section = self.note_section.text.trim().to_owned();
         if body.len() > 16384 || author.len() > 512 {
@@ -396,14 +600,15 @@ impl Pour {
             self.go(0);
             self.select_board(Some(b));
         } else {
-            self.change(
-                vec!["note".into(), body, "--board".into(), slug.clone(), "--author".into(), author, "--section".into(), section],
-                move |s| {
-                    s.go(0);
-                    s.select_board(s.boards.iter().position(|board| board.slug == slug));
-                    s.message = "Note saved".into();
-                },
-            );
+            let mut args = vec!["note".into(), body, "--board".into(), slug.clone(), "--author".into(), author, "--section".into(), section];
+            if self.boards[b].private_destination() {
+                args.push("--require-private".into());
+            }
+            self.change(args, move |s| {
+                s.go(0);
+                s.select_board(s.boards.iter().position(|board| board.slug == slug));
+                s.message = "Note saved".into();
+            });
         }
     }
     fn set_cover(&mut self, p: Pick) {
@@ -475,6 +680,9 @@ impl Pour {
         tx.wake_at_unix(until);
     }
     fn clear_search(&mut self) {
+        if self.has_search() || self.similar.is_some() {
+            self.wall.center();
+        }
         self.query = TextEdit::new("");
         self.camera = TextEdit::new("");
         self.min_width = TextEdit::new("");
@@ -483,17 +691,21 @@ impl Pour {
         self.mood = None;
         self.kind = None;
         self.orientation = None;
-        self.set_filter(None);
+        self.filter = None;
+        self.refresh_results();
     }
     fn set_filter(&mut self, color: Option<String>) {
         self.filter = color;
         self.apply_filters();
     }
     fn apply_filters(&mut self) {
+        self.wall.center();
+        self.refresh_results();
+    }
+    fn refresh_results(&mut self) {
         if let Some(picks) = &mut self.bulk {
             picks.clear();
         }
-        self.wall.center();
         self.saves.take();
         self.selection = None;
         self.caption = None;
@@ -516,6 +728,7 @@ impl Pour {
     fn find_similar(&mut self, p: Pick) {
         self.go(0);
         self.select_board(None);
+        self.wall.center();
         let target = self.item(p);
         let visual = target.kind == "save";
         let mut ranking = self
@@ -637,6 +850,60 @@ impl Pour {
         );
     }
 
+    fn background<T: Send + 'static>(
+        &mut self,
+        label: &'static str,
+        work: impl FnOnce(&std::path::Path) -> Result<T, String> + Send + 'static,
+        done: impl FnOnce(&mut Self, &mut Tx, T, bool) + Send + 'static,
+    ) {
+        if self.transfer.is_some() || self.busy {
+            return;
+        }
+        self.message.clear();
+        self.transfer = Some(label);
+        let (handle, socket) = (self.handle.clone(), self.socket.clone());
+        std::thread::spawn(move || {
+            let result = work(&socket);
+            handle.update(move |s, tx| {
+                s.completed = Some(Box::new(move |s| {
+                    s.transfer = None;
+                    s.refresh_after(move |_| result, done);
+                }));
+                s.finish_transfer(tx);
+                tx.instant();
+            });
+        });
+    }
+
+    fn finish_transfer(&mut self, tx: &mut Tx) -> bool {
+        if self.completed.is_none() {
+            return false;
+        }
+        if self.busy
+            || self.dialog.is_some()
+            || self.studio.is_some()
+            || self.commands.is_some()
+            || self.share.is_some()
+            || self.caption.is_some()
+            || self.editor.is_some()
+            || self.audit.is_some()
+            || self.bulk.is_some()
+            || self.shortcuts.is_some()
+            || self.undo.is_some()
+            || self.comparison.is_some()
+            || self.show_boards
+            || self.lightbox
+            || self.startup_error.is_some()
+        {
+            tx.wake_at_unix(tx.unix_ms() + 250);
+            return false;
+        }
+        if let Some(done) = self.completed.take() {
+            done(self);
+        }
+        true
+    }
+
     fn update_library<T: Send + 'static>(
         &mut self,
         work: impl FnOnce(&std::path::Path) -> Result<T, String> + Send + 'static,
@@ -657,13 +924,12 @@ impl Pour {
         if self.busy {
             return;
         }
-        let discover = self.page == 3;
         self.busy = true;
         self.message.clear();
-        let (handle, socket) = (self.handle.clone(), self.socket.clone());
+        let (handle, socket, managed) = (self.handle.clone(), self.socket.clone(), self.managed);
         std::thread::spawn(move || {
             let result = work(&socket);
-            let data = library::load(&socket, discover);
+            let data = library::read_library(&socket, managed);
             handle.update(move |s, tx| {
                 tx.instant();
                 s.busy = false;
@@ -673,43 +939,21 @@ impl Pour {
                     s.message = error;
                     return;
                 }
-                let Some((boards, mut network, offline)) = data else {
-                    s.message = "Couldn’t refresh the library. Check the daemon before retrying.".into();
-                    if let Ok(value) = result {
-                        done(s, tx, value, false);
-                    }
-                    return;
-                };
-                let slug = s.board.map(|i| s.boards[i].slug.clone());
-                let flow = s.current_flow().map(|(b, f)| (s.boards[b].slug.clone(), f.slug.clone()));
-                let selected = s.bulk.as_ref().map(|ps| ps.iter().map(|&p| (s.group(p).slug.clone(), s.item(p).id.clone())).collect::<Vec<_>>());
-                s.commands = None;
-                s.share = None;
-                s.boards = boards;
-                if offline {
-                    for board in s.network.drain(..).filter(|b| !b.following) {
-                        if !network.iter().any(|b| b.slug == board.slug && b.owner == board.owner) {
-                            network.push(board);
+                let (boards, network) = match data {
+                    Ok(data) => data,
+                    Err(error) => {
+                        if let Ok(value) = result {
+                            done(s, tx, value, false);
                         }
+                        if managed {
+                            s.startup_error = Some(error);
+                        } else {
+                            s.message = error;
+                        }
+                        return;
                     }
-                    s.message = "Discover unavailable".into();
-                }
-                s.network = network;
-                s.discover.center();
-                s.demo = false;
-                s.clear_search();
-                s.select_board(slug.and_then(|slug| s.boards.iter().position(|b| b.slug == slug)));
-                s.close_preview();
-                if let Some(i) = flow.and_then(|(board, slug)| s.flow_index(&board, &slug)) {
-                    s.flow = i;
-                    s.step = s.step.min(s.current_flow().unwrap().1.steps.len().saturating_sub(1));
-                } else {
-                    s.flow = 0;
-                    s.step = 0;
-                    s.editor = None;
-                }
-                s.bulk = selected.map(|ids| ids.into_iter().filter_map(|(slug, id)| s.pick(&slug, &id)).collect());
-                s.refresh_peers();
+                };
+                s.replace_library(boards, network);
                 match result {
                     Ok(value) => done(s, tx, value, true),
                     Err(error) => s.message = error,
@@ -754,17 +998,116 @@ impl Pour {
                 }
             }
         } else {
-            let node = &self.network[b].node_url;
-            self.change(vec!["follow".into(), if node.is_empty() { format!("@{who}") } else { node.clone() }], |s| s.message = "Following".into());
+            let origin = self.network[b].listed_origin().map(str::to_owned);
+            self.follow_creator(format!("@{who}"), origin, false);
         }
     }
+
+    fn follow_creator(&mut self, who: String, origin: Option<String>, open_feed: bool) {
+        if self.busy || self.transfer.is_some() {
+            return;
+        }
+        if open_feed {
+            self.close_dialog();
+        }
+        let typed = open_feed.then(|| who.clone());
+        self.background(
+            "Following creator…",
+            move |socket| {
+                let args = match &origin {
+                    Some(url) => vec!["follow", url, "--handle", who.trim_start_matches('@')],
+                    None => vec!["follow", &who],
+                };
+                Ok(library::remote_command(socket, &args).and_then(|reply| {
+                    reply["handle"].as_str().filter(|v| !v.is_empty()).map(str::to_owned).ok_or_else(|| "Couldn’t confirm the follow.".into())
+                }))
+            },
+            move |s, tx, result, fresh| {
+                let handle = match result {
+                    Ok(handle) => handle,
+                    Err(error) => {
+                        if let Some(typed) = typed {
+                            s.open_dialog(Dialog::Follow, "follow-node");
+                            s.draft = TextEdit::new(&typed);
+                        }
+                        s.message = error;
+                        return;
+                    }
+                };
+                if !fresh {
+                    return;
+                }
+                if open_feed && s.page == 3 {
+                    s.following = true;
+                    s.filter_feed(None, tx);
+                    s.refresh_peers();
+                }
+                s.message = format!("Following @{handle}");
+            },
+        );
+    }
+
     fn writable_board(&self) -> Option<usize> {
         if self.read_only() {
             return None;
         }
+        if self.demo {
+            return self.board.or_else(|| self.boards.iter().position(|b| !b.smart()));
+        }
         self.board
-            .or_else(|| self.boards.iter().position(|b| b.slug == "inbox" && !b.smart()))
-            .or_else(|| self.boards.iter().position(|b| !b.smart()))
+            .filter(|&i| self.page != 3 || self.boards[i].private_destination())
+            .or_else(|| self.boards.iter().position(|b| b.slug == "inbox" && b.private_destination()))
+    }
+
+    fn choosing_draft_board(&self) -> bool {
+        self.draft_targets.as_ref().is_some_and(|targets| targets.choosing)
+    }
+
+    fn choose_draft_board(&mut self, slug: &str) {
+        if self.busy || !self.boards.iter().any(|b| b.slug == slug && b.private_destination()) {
+            return;
+        }
+        if let Some(targets) = &mut self.draft_targets
+            && targets.choosing
+        {
+            let target = if self.dialog == Some(Dialog::Tokens) { &mut targets.tokens } else { &mut targets.regular };
+            *target = (slug.into(), true);
+            targets.choosing = false;
+            self.message.clear();
+        }
+    }
+
+    fn destination(&self) -> Result<Option<usize>, &'static str> {
+        let tokens = self.dialog == Some(Dialog::Tokens);
+        if matches!(self.dialog, Some(Dialog::Note | Dialog::Save | Dialog::Batch | Dialog::Tokens))
+            && let Some(targets) = &self.draft_targets
+        {
+            let (slug, private) = if tokens { &targets.tokens } else { &targets.regular };
+            return match self.boards.iter().position(|b| b.slug == *slug) {
+                Some(i) if !self.boards[i].smart() && (!private || self.boards[i].private_destination()) => Ok(Some(i)),
+                None if slug == "inbox" && *private => Ok(None),
+                _ => Err("The destination changed. Choose a private board."),
+            };
+        }
+        if self.read_only() {
+            return Err("Smart boards are read-only. Choose an original board.");
+        }
+        let dest = if tokens { self.token_board() } else { self.writable_board() };
+        if dest.is_none() && self.boards.iter().any(|b| b.slug == "inbox") {
+            return Err("Inbox isn’t a private destination. Choose a board on the Wall first.");
+        }
+        Ok(dest)
+    }
+
+    fn destination_name(&self) -> String {
+        match self.destination() {
+            Ok(Some(b)) => {
+                let board = &self.boards[b];
+                if self.demo || board.private_destination() { board.title.clone() } else { format!("{} · {}", board.visibility, board.title) }
+            }
+            Ok(None) => "Inbox".into(),
+            Err(_) => "Choose a board".into(),
+        }
     }
     fn already_saved(&self, b: usize, i: usize) -> bool {
         self.writable_board().is_some_and(|dest| {
@@ -774,19 +1117,16 @@ impl Pour {
         })
     }
     fn repour(&mut self, b: usize, index: Option<usize>) {
-        if self.read_only() {
-            self.message = "Smart boards are read-only. Choose a board for this save.".into();
-            return;
-        }
-        let Some(target) = self.writable_board() else {
-            self.go(0);
-            self.open_dialog(Dialog::Board, "btn-new-board");
-            self.message = "Create a local board first".into();
-            return;
+        let dest = match self.destination() {
+            Ok(dest) => dest,
+            Err(error) => {
+                self.message = error.into();
+                return;
+            }
         };
-        let dest = self.boards[target].slug.clone();
         let board = &self.network[b];
         if self.demo {
+            let Some(target) = dest else { return };
             for (i, source) in board.items.iter().enumerate() {
                 if index.is_some_and(|n| n != i) || self.already_saved(b, i) {
                     continue;
@@ -803,18 +1143,58 @@ impl Pour {
             self.covers.take();
             self.message = format!("Saved to {}", self.boards[target].title);
         } else {
-            let mut reference = format!("@{}/{}", board.owner.trim_start_matches('@'), board.slug);
+            let owner = board.owner.trim_start_matches('@').to_owned();
+            let origin = board.listed_origin().map(str::to_owned);
+            let mut reference = match &origin {
+                Some(origin) => format!("{origin}/b/{}", board.slug),
+                None => format!("@{owner}/{}", board.slug),
+            };
             if let Some(i) = index {
                 reference.push('/');
                 reference.push_str(&board.items[i].id);
             }
-            self.change(vec!["repour".into(), reference, "--into".into(), dest], |s| s.message = "Saved to library".into());
+            let slug = dest.map(|i| self.boards[i].slug.clone()).filter(|slug| slug != "inbox");
+            self.background(
+                "Repouring…",
+                move |socket| {
+                    let mut args = vec!["repour", &reference, "--require-private"];
+                    if origin.is_some() {
+                        args.extend(["--handle", &owner]);
+                    }
+                    if let Some(slug) = &slug {
+                        args.extend(["--into", slug]);
+                    }
+                    let reply = library::remote_command(socket, &args)?;
+                    let expected = slug.as_deref().unwrap_or("inbox");
+                    if reply["board"]["slug"] != expected || reply["dry_run"] != false {
+                        return Err("Couldn’t confirm the repour.".into());
+                    }
+                    Ok((expected.to_owned(), reply["changed"] == true))
+                },
+                |s, tx, (slug, changed), fresh| {
+                    if !fresh {
+                        return;
+                    }
+                    let Some(b) = s.boards.iter().position(|board| board.slug == slug) else {
+                        s.message = "Couldn’t find the destination. Refresh the library.".into();
+                        return;
+                    };
+                    if s.page == 3 {
+                        s.go(0);
+                        s.select_board(Some(b));
+                        tx.scroll_to_instant("wall-scroll", 0., 0.);
+                    }
+                    let name = &s.boards[b].title;
+                    s.message = if changed { format!("Saved to {name}") } else { format!("Already in {name}") };
+                },
+            );
         }
     }
 }
 
 fn shortcuts(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
-    if tx.text_focused()
+    if s.startup_error.is_some()
+        || tx.text_focused()
         || s.audit.is_some()
         || s.studio.is_some()
         || s.commands.is_some()
@@ -860,6 +1240,7 @@ fn shortcuts(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
 fn keys(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
     match e.key {
         Key::Command('w') => tx.close_window(),
+        _ if s.startup_error.is_some() => return false,
         Key::Escape if s.audit.is_some() => s.audit = None,
         _ if s.audit.is_some() => return false,
         Key::Escape if s.shortcuts.is_some() => s.shortcuts = None,
@@ -899,6 +1280,7 @@ fn main() {
     let run = library::home().join("run");
     let mut socket = run.join("pour.sock");
     let mut page = 0;
+    let mut explicit_socket = false;
     let usage = || -> ! {
         eprintln!("Expected --page wall|pinboard|flows|discover or --socket PATH");
         std::process::exit(2)
@@ -907,7 +1289,10 @@ fn main() {
     let mut args = vec![];
     while let Some(arg) = given.next() {
         match arg.as_str() {
-            "--socket" => socket = given.next().unwrap_or_else(|| usage()).into(),
+            "--socket" => {
+                explicit_socket = true;
+                socket = given.next().unwrap_or_else(|| usage()).into();
+            }
             "--page" => {
                 let name = given.next().unwrap_or_default();
                 page = TABS.iter().position(|t| t.eq_ignore_ascii_case(&name)).unwrap_or_else(|| usage());
@@ -916,9 +1301,14 @@ fn main() {
         }
     }
     let scene = args.iter().any(|a| a == "--scene" || a.starts_with("--scene="));
-    if !args.iter().any(|a| a.starts_with("--inspect-socket")) && !rune::tooling::Args::parse_from(args.clone()).headless() {
+    let headless = rune::tooling::Args::parse_from(args.clone()).headless();
+    let managed = !headless && !scene && (!explicit_socket || socket == run.join("pour.sock"));
+    if !args.iter().any(|a| a.starts_with("--inspect-socket")) && !headless {
         let door = run.join("window.sock");
         if std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&run).is_ok() && UnixStream::connect(&door).is_err() {
+            if managed {
+                let _ = std::env::set_current_dir(&run);
+            }
             args.extend(["--inspect-socket".to_string(), door.display().to_string()]);
         }
     }
@@ -927,11 +1317,11 @@ fn main() {
         fonts: FONTS,
         families: ("Geist", "Geist Mono"),
         on_key: Some(keys),
-        poll: Some(|s, now, tx| s.poll_promotion(tx) || gallery::poll(s, now, tx)),
+        poll: Some(|s, now, tx| s.finish_transfer(tx) || s.poll_promotion(tx) || gallery::poll(s, now, tx)),
         scenes: &[("wall", |s| s.go(0)), ("pinboard", |s| s.go(1)), ("flows", |s| s.go(2)), ("discover", |s| s.go(3))],
         ..AppSpec::without_init("Pour", (1280., 800.), view::view)
     };
     let app = App::new(spec).on_key_capture(shortcuts).args(args).titlebar(Titlebar::new(brand::shared("header", "height"))).open_inactive();
     let handle = app.handle();
-    app.init(move || Pour::new(handle, socket, page, scene)).run();
+    app.init(move || Pour::new(handle, socket, page, scene, managed)).run();
 }

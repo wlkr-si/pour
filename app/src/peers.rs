@@ -73,7 +73,7 @@ impl Pour {
     }
 
     fn sync_peer(&mut self, handle: &str, mirror: bool, tx: &mut Tx) {
-        if self.busy {
+        if self.busy || self.transfer.is_some() {
             return;
         }
         let Some(peer) = self.peers.iter().find(|p| p.handle == handle) else { return };
@@ -94,7 +94,18 @@ impl Pour {
             } else {
                 vec!["sync".into()]
             };
-            self.change(args, |_| {});
+            self.background(
+                "Syncing followed creators…",
+                move |socket| {
+                    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                    library::remote_command(socket, &args).map(|_| ())
+                },
+                |s, _, (), fresh| {
+                    if fresh {
+                        s.message = "Following updated".into();
+                    }
+                },
+            );
         }
     }
 }
@@ -113,14 +124,14 @@ pub fn view(s: &Pour, k: Theme, width: f32, margin: f32) -> El {
         let mut buttons = row().h(36.).center_y().gap(24.).child(
             link(k, format!("sync-{handle}"), "Sync", false, move |s, tx| s.sync_peer(&who, false, tx))
                 .label(format!("Sync all followed creators, including @{handle}"))
-                .disabled(s.busy),
+                .disabled(s.busy || s.transfer.is_some()),
         );
         if !peer.mirror {
             let who = handle.clone();
             buttons = buttons.child(
                 link(k, format!("mirror-{handle}"), "Mirror offline", false, move |s, tx| s.sync_peer(&who, true, tx))
                     .label(format!("Mirror @{handle} offline"))
-                    .disabled(s.busy),
+                    .disabled(s.busy || s.transfer.is_some()),
             );
         }
         strip = strip.child(

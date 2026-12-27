@@ -59,10 +59,14 @@ pub fn poll(s: &mut Pour, now: f64, tx: &mut Tx) -> bool {
 }
 
 impl Explorer {
-    pub fn center(&mut self) {
+    pub fn invalidate(&mut self) {
         self.map.take();
         self.hovered = None;
         self.focused = None;
+    }
+
+    pub fn center(&mut self) {
+        self.invalidate();
         self.travel = None;
         self.camera.x = 0.;
         self.camera.y = 0.;
