@@ -365,9 +365,8 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
     if a.word(0) == "font" {
         let path = a.word(1)
         if a.words.len() != 2 || path.is_empty() || !a.opts.is_empty() || !a.steps.is_empty() || a.yes { fail usage("Use font FILE.ttf|FILE.otf") }
-        if !std.sys.Fs.exists(path)? { fail missing("No font at $path") }
-        let bytes = std.sys.Fs.read_regular_bounded(path,16_000_000) ?? { fail refused("Choose a regular font file up to 16 MB.") }
-        let font = pour.inspect_font(bytes.view_of()) ?? { fail refused("Invalid or truncated TrueType or OpenType font.") }
+        let bytes = disk_bytes(path,16_000_000)?
+        let font = pour.inspect_font(bytes) ?? { fail refused("Invalid or truncated TrueType or OpenType font.") }
         return std.json.encode(font)
     }
     if root.is_empty() || root == "/" { fail refused("Choose a private library directory") }

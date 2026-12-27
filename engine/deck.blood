@@ -258,7 +258,7 @@ priv fn deck_hero(b: pour.Board, indices: Vec<u64>, screens: Map<str,pour.Item>,
     .None
 }
 
-priv fn render_deck(root: str, stage: str, b: pour.Board, plan: DeckPlan, colors: Vec<pour.Swatch>, indices: Vec<u64>, flow: u64) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+priv fn render_deck(root: str, stage: str, b: pour.Board, plan: DeckPlan, colors: Vec<pour.Swatch>, indices: Vec<u64>, flow: u64) needs { std.sys.Fs, std.sys.Random } fails { Problem, std.sys.IoError } {
     let node = config(root)?
     let theme = if plan.theme == "dark" { Paper { page:"#181817",surface:"#282826",ink:"#F5F4F1",muted:"#B2B0A9" } }
         else { Paper { page:"#F5F4F1",surface:"#E9E7E1",ink:"#181817",muted:"#625F58" } }
@@ -277,7 +277,7 @@ priv fn render_deck(root: str, stage: str, b: pour.Board, plan: DeckPlan, colors
                 start += 4
                 grid
             }
-        write_png("$stage/$name",slide_png(canvas,name)?,false)?
+        backup_write("$stage/$name",slide_png(canvas,name)?,false)?
     }
 }
 

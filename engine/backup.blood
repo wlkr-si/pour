@@ -164,15 +164,15 @@ priv fn backup_parent(path: str) -> str {
     if parent.is_empty() { "." } else { parent }
 }
 
-priv fn backup_write(path: str, bytes: [u8], replace: bool) needs { World } fails { Problem, std.sys.IoError } {
+priv fn backup_write(path: str, bytes: [u8], replace: bool) needs { std.sys.Fs, std.sys.Random } fails { Problem, std.sys.IoError } {
     let parent = backup_parent(path)
     std.sys.Fs.make_dir_all(parent)?
     let tmp = "$parent/.pourbackup-${random_id()?}"
     let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(tmp),.CreateNew,384)?
     defer { std.sys.Fs.remove(tmp) ?? () }
     defer std.sys.Fs.close_quiet(move fd)
-    std.sys.Fs.write_all(fd,bytes)?
-    std.sys.Fs.sync(fd,.Ordered)?
+    std.sys.Fs.write_all(fd,bytes) ?? { fail failed("Cannot write $path") }
+    std.sys.Fs.sync(fd,.Ordered) ?? { fail failed("Cannot sync $path") }
     if replace && present(path,false)? { std.sys.Fs.rename(tmp,path)? }
     else { std.sys.Fs.link_os(std.path.OsPath.from_str(tmp),std.path.OsPath.from_str(path))? }
 }

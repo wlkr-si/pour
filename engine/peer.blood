@@ -600,7 +600,7 @@ priv fn palette_diff_command(root: str, a: Args) -> str needs { World } fails { 
     std.json.encode(report)
 }
 
-priv fn diff_boards(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+priv fn diff_boards(root: str, a: Args) -> str needs { std.sys.Fs, std.sys.Random } fails { Problem, std.sys.IoError } {
     if a.words.len() != 3 { fail usage("Choose two boards to compare") }
     let left = comparison_board(root,a.word(1))?
     let right = comparison_board(root,a.word(2))?

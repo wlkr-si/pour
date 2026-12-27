@@ -52,6 +52,12 @@ priv fn poster(root: str, bytes: [u8], mime: str) -> image.Image needs { World }
 
 pub fn put_bytes(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write_atomic(path, bytes)? }
 
+priv fn media_prefix(bytes: [u8]) -> str {
+    let end = std.num.min(bytes.len,1024u64)
+    while end > 0 && end < bytes.len && (bytes[end] & 0xc0) == 0x80 { end -= 1 }
+    std.text.from_utf8_slice(bytes[0..end]) ?? ""
+}
+
 priv fn svg_prefix(prefix: str) -> bool {
     prefix.trim().starts_with("<svg") || (prefix.trim().starts_with("<?xml") && prefix.contains("<svg"))
 }
@@ -69,7 +75,7 @@ priv fn visual(root: str, bytes: [u8], mut item: pour.Item, dry: bool) -> image.
         item.mime = "image/${raster_format(h.format)?}"
         return image.decode(bytes, caps) ?? { fail refused("Damaged image") }
     }
-    let prefix = std.text.from_utf8_slice(bytes[0..std.num.min(bytes.len, 1024)]) ?? ""
+    let prefix = media_prefix(bytes)
     if svg_prefix(prefix) {
         item.mime = "image/svg+xml"
         return rendered(bytes)?

@@ -380,7 +380,7 @@ priv fn import_board(root: str, a: Args) -> str needs { World } fails { Problem,
             bytes = disk_bytes(row.file,PART_LIMIT)?
             if !row.expected_hash.is_empty() && pour.digest(bytes) != row.expected_hash { fail refused("Damaged vault image") }
             if offline && image.probe(bytes,image.Caps { max_pixels:40_000_000 }).is_none() {
-                let prefix = std.text.from_utf8_slice(bytes[0..std.num.min(bytes.len(),1024u64)]) ?? ""
+                let prefix = media_prefix(bytes)
                 if !svg_prefix(prefix) {
                     fail refused("Expected a bundled picture")
                 }

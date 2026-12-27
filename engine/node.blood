@@ -9,8 +9,24 @@ pub fn web(name: str) -> str needs { World } fails { Problem, std.sys.IoError } 
     read("$dir/$name")?
 }
 
+priv fn markup_control(c: u32) -> bool {
+    (c < 32 && c != 9 && c != 10 && c != 13) || (c >= 127 && c <= 159) || (c >= 0xfdd0 && c <= 0xfdef) || (c & 0xffff) >= 0xfffe
+}
+
 pub fn escape(s: str) -> str {
-    s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&#39;")
+    let out: str = ""
+    for c in s.chars() {
+        if markup_control(c) { continue }
+        match c {
+            '&' => out.push("&amp;"),
+            '<' => out.push("&lt;"),
+            '>' => out.push("&gt;"),
+            '"' => out.push("&quot;"),
+            '\'' => out.push("&#39;"),
+            _ => out.push_scalar(c),
+        }
+    }
+    out
 }
 
 @derive(std.Json)

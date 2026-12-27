@@ -1,13 +1,5 @@
 namespace pour.engine
 
-priv fn xml_text(raw: str) -> str {
-    let clean: str = ""
-    for c: u32 in raw.chars() {
-        if c == 9 || c == 10 || c == 13 || (c >= 32 && c != 65534 && c != 65535) { clean.push(std.text.from_scalar(c)) }
-    }
-    escape(clean)
-}
-
 priv fn atom_date(ms: u64) -> str {
     let ns = std.num.min(ms,9_223_372_036_854u64)*1_000_000
     std.time.format_rfc3339(std.time.Timestamp { ns:ns.to_i64() })
@@ -16,14 +8,14 @@ priv fn atom_date(ms: u64) -> str {
 priv struct Entry { id: str, title: str, url: str, updated: u64, summary: str }
 
 priv fn entry_xml(e: Entry) -> str {
-    "<entry><id>${xml_text(e.id)}</id><title>${xml_text(e.title)}</title><updated>${atom_date(e.updated)}</updated><link href=\"${xml_text(e.url)}\"/><summary>${xml_text(e.summary)}</summary></entry>\n"
+    "<entry><id>${escape(e.id)}</id><title>${escape(e.title)}</title><updated>${atom_date(e.updated)}</updated><link href=\"${escape(e.url)}\"/><summary>${escape(e.summary)}</summary></entry>\n"
 }
 
 priv fn atom_feed(m: pour.NodeManifest, list: Vec<pour.Board>) -> str {
     let origin = base_url(m.node_url) ?? ""
     let name = if !m.display_name.is_empty() { m.display_name.clone() } else if !m.handle.is_empty() { "@${m.handle}" } else { "Pour" }
     let id = if origin.is_empty() { "urn:pour:${pour.digest(name)}" } else { "$origin/feed.xml" }
-    let out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<feed xmlns=\"http://www.w3.org/2005/Atom\"><id>${xml_text(id)}</id><title>${xml_text(name)}</title><author><name>${xml_text(name)}</name></author><updated>${atom_date(m.updated_at)}</updated><link rel=\"self\" href=\"${xml_text(origin)}/feed.xml\"/><link href=\"${xml_text(origin)}/\"/>\n"
+    let out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<feed xmlns=\"http://www.w3.org/2005/Atom\"><id>${escape(id)}</id><title>${escape(name)}</title><author><name>${escape(name)}</name></author><updated>${atom_date(m.updated_at)}</updated><link rel=\"self\" href=\"${escape(origin)}/feed.xml\"/><link href=\"${escape(origin)}/\"/>\n"
     let saves: Vec<Entry> = []
     for b in list {
         let latest: u64 = 0

@@ -14,7 +14,8 @@ priv fn lettering() -> Map<u32,Glyph> fails { Problem } {
 }
 
 priv fn glyph(font: Map<u32,Glyph>, code: u32) -> Glyph {
-    font.lookup(code) ?? font.lookup(63) ?? Glyph { code:32,advance:300,path:"" }
+    let scalar = if code < 32 || markup_control(code) { 32u32 } else { code }
+    font.lookup(scalar) ?? font.lookup(63) ?? Glyph { code:32,advance:300,path:"" }
 }
 
 priv fn measure(font: Map<u32,Glyph>, text: str, size: u64) -> u64 {
@@ -45,6 +46,13 @@ priv fn note_art(text: str, author: str) -> str fails { Problem } {
     if text.trim().is_empty() || text.len() > 16384 || author.len() > 512 { fail usage("Use 1–16384 bytes of text and at most 512 bytes for the author") }
     let font = lettering()?
     let art = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"960\" height=\"760\"><title>${escape(text)} ${escape(author)}</title><rect width=\"960\" height=\"760\" fill=\"#EEEAE1\"/>"
+    for c in "$text$author".chars() {
+        if markup_control(c) {
+            let identity = pour.digest("${text.len()}:$text$author")
+            art.push("<metadata>$identity</metadata>")
+            break
+        }
+    }
     let size: u64 = if text.char_count() > 110 { 46 } else if text.char_count() > 48 { 64 } else { 84 }
     let line: str = ""
     let y = 64+size

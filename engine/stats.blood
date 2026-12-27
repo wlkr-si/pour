@@ -163,7 +163,7 @@ priv fn stats_local(root: str, list: Vec<pour.Board>, scoped: bool) -> LibrarySt
     data
 }
 
-priv fn stats_command(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+priv fn stats_command(root: str, a: Args) -> str needs { std.sys.Fs, std.sys.Random } fails { Problem, std.sys.IoError } {
     if a.words.len() != 1 || !a.steps.is_empty() || a.opts.keys_view().any({ k => k != "--public" && k != "--board" && k != "--theme" && k != "--out" && k != "--replace" }) {
         fail usage("Use stats [--public] [--board SLUG] [--out FILE.png] [--theme dark|light] [--replace]")
     }
@@ -191,7 +191,7 @@ priv fn stats_command(root: str, a: Args) -> str needs { std.sys.Fs } fails { Pr
         if !a.dry {
             let node = config(root)?
             let title = if scoped { list[0].title.clone() } else { node.display_name.clone() }
-            write_png(path,taste_card(data,title,node.handle,theme)?,exists)?
+            backup_write(path,taste_card(data,title,node.handle,theme)?,exists)?
         }
     }
     std.json.encode(data)

@@ -125,8 +125,11 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
             if key == "dry_run" { a.dry = enabled }
             else if enabled { a.opts.insert("--${key.replace("_","-")}","true") }
         } else if integer_arg(key) {
-            if !values[i].is_number() { fail pour.engine.usage("$key must be an integer") }
-            a.opts.insert("--${key.replace("_","-")}",values[i].encode())
+            let n = values[i].as_f64() ?? { fail pour.engine.usage("$key must be an integer") }
+            if !n.is_finite() || n < 0.0 || n > 9_007_199_254_740_991.0 || n.to_u64().to_f64() != n {
+                fail pour.engine.usage("$key must be a nonnegative integer")
+            }
+            a.opts.insert("--${key.replace("_","-")}",std.text.show(n.to_u64()))
         } else {
             let value = values[i].as_str() ?? { fail pour.engine.usage("$key must be a string") }
             if value.contains("\0") { fail pour.engine.usage("Unexpected NUL character") }
