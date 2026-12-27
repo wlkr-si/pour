@@ -68,10 +68,19 @@
       <p id="gallery-feedback" class="sr-only" role="status"></p>
       <noscript>Enable JavaScript to explore the interactive library.</noscript>
     </section>
+    <section class="benchmarks" aria-label="Performance measurements">
+      <dl>
+        <div><dt>Import · 500 PNGs</dt><dd>109.54 <span>images/s</span></dd></div>
+        <div><dt>Median queries · 500 saves</dt><dd>6.2–7.2 <span>ms</span></dd></div>
+        <div><dt>Rune pan · 4,096 entries</dt><dd>1.8 <span>ms p95</span></dd></div>
+        <div><dt>Web canvas · 10,000 saves</dt><dd>60 <span>fps</span></dd></div>
+      </dl>
+      <p>CLI and offscreen Rune on an M1 Max. Chromium measured separately. <a href="https://github.com/wlkr-si/pour/blob/main/docs/benchmarks.md">How we measured →</a></p>
+    </section>
     <section class="features">
       <div><h2>Start small.</h2><p>Drop a file into a board. Pour keeps the originals in local folders. The native Rune app lets you skim a wall, match a color or compare screens offline, without an account.</p><a href="/docs/">Install Pour →</a></div>
-      <div><h2>Share a board.</h2><p>Run <code>pour serve</code> or export a static site. Your images stay on your host. Follow an @handle and repour a favorite to your own library with the source attached.</p><a href="/docs/protocol.html">Explore the protocol →</a></div>
-      <div><h2>Build from it.</h2><p>Give your coding agent the same references you see. It can search by color, read a flow or save a new screen through the CLI or MCP.</p><a href="/docs/agents.html">Connect an agent →</a></div>
+      <div><h2>Share a board.</h2><p>Present a flow one screen at a time or embed a whole wall on your site. To share a board offline, put the originals and notes in one <code>.pourpack</code> file.</p><a href="/docs/protocol.html#embed">Embed a board →</a></div>
+      <div><h2>Build from it.</h2><p>Ask your coding agent to capture a flow, compare two palettes or turn the colors and type in a board into design tokens.</p><a href="/docs/agents.html">Connect an agent →</a></div>
     </section>
     <dialog id="inspector" aria-labelledby="title">
       <button aria-label="Close preview" id="close">×</button>

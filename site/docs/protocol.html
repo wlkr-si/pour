@@ -45,6 +45,21 @@
         <dt><code>/feed.xml</code></dt>
         <dd>An Atom feed of public boards and up to 50 of their latest saves. Subscribe to the node’s feed URL from any Atom reader.</dd>
       </dl>
+      <h2 id="embed">Embed a board or flow</h2>
+      <p>Open the board on its public host. Choose <strong>Export</strong> → <strong>Embed HTML</strong>. If the board has flows, choose the whole board or a single flow under <strong>View</strong>. Copy the iframe into your page.</p>
+      <pre id="embed-board"><code>&lt;iframe src="https://art.example/b/studio/?embed=1" width="100%" height="640" style="border:1px solid #d9d6cf;border-radius:10px" loading="lazy"&gt;&lt;/iframe&gt;</code></pre>
+      <p>Replace the example address with your board URL. <code>?embed=1</code> fills the frame with the interactive wall. Use <code>?flow=first-visit&amp;embed=1</code> for a horizontal strip of screens. The Pour link opens the full board in a new tab.</p>
+      <p>Both views read the same public manifest. Choosing one flow still makes the full public board and its originals available to visitors.</p>
+      <h2 id="bundle">Send a board offline</h2>
+      <p><code>pour bundle</code> puts one board, its flows, originals, previews, notes and optional design brief in a <code>.pourpack</code> archive. Check the notes and source URLs before sending it.</p>
+      <pre id="create-bundle"><code>pour bundle create studio --out studio.pourpack</code></pre>
+      <p>On the other machine, preview the import in an initialized library. Pour checks the archive against its SHA-256 manifest and imports the board as private. Choose an unused slug to keep a separate copy.</p>
+      <pre id="import-bundle"><code>pour bundle import studio.pourpack --into studio-copy --dry-run
+pour bundle import studio.pourpack --into studio-copy</code></pre>
+      <h3 id="merge">Merge a second library</h3>
+      <p>Point <code>pour merge</code> at the other library’s root. Use <code>--board</code> to bring in one board or omit it for all boards. Back up first and review the preview before removing <code>--dry-run</code>.</p>
+      <pre id="merge-library"><code>pour merge ./other-library --board studio --dry-run --json</code></pre>
+      <p>New boards start private. Existing boards keep their visibility, local edits and design files, so additions to a public board can go live immediately. Pour shares identical media and gives conflicting flows a new slug ending in <code>-import</code> or a numbered variant.</p>
       <h2 id="claim">Claim and verify a handle</h2>
       <p>Use a registry where you’re signed in. Set <code>POUR_REGISTRY</code> to its origin and supply the session through <code>POUR_SESSION</code> when required. Replace <code>gallery</code> and <code>https://art.example</code> with your name and HTTPS origin.</p>
       <pre id="claim-handle"><code>pour claim @gallery --node-url https://art.example --json</code></pre>
@@ -63,6 +78,7 @@
 pour sync
 pour following --json</code></pre>
       <pre id="follow-domain"><code>pour follow @art.example</code></pre>
+      <p>Use <a href="/docs/agents.html#diff"><code>pour diff</code></a> to compare a local board with a followed board before copying anything.</p>
       <p>Repour copies a board’s originals into your library and records their source. To save just one image, append its item ID to the board reference.</p>
       <pre id="repour"><code>pour board create inbox
 pour repour @gallery/studio --into inbox</code></pre>

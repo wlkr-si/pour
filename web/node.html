@@ -32,6 +32,24 @@
   </section>
   <p id="state" role="status">Loading library…</p>
 </main>
+<dialog id="presentation" autofocus>
+  <div id="screen"></div>
+  <div class="presentation-bar">
+    <div class="step-info" aria-live="polite" aria-atomic="true">
+      <span id="step-progress" class="muted"></span>
+      <div>
+        <h2 id="step-name"></h2>
+        <p id="step-caption" class="muted"></p>
+      </div>
+      <span id="step-interaction" class="meta"></span>
+    </div>
+    <div class="actions">
+      <button type="button" data-key="previous-step" aria-keyshortcuts="ArrowLeft">Previous</button>
+      <button type="button" data-key="next-step" aria-keyshortcuts="ArrowRight Space">Next</button>
+      <form method="dialog"><button data-key="close-presentation" aria-keyshortcuts="Escape">Close</button></form>
+    </div>
+  </div>
+</dialog>
 <dialog id="inspector" aria-label="Save details">
   <button id="close" data-key="close-inspector" aria-label="Close inspector">Close</button>
   <div id="detail"></div>
@@ -48,8 +66,13 @@
       <option value="css">CSS custom properties</option>
       <option value="tailwind">Tailwind v4 @theme</option>
       <option value="dtcg">W3C DTCG JSON</option>
+      <option value="embed">Embed HTML</option>
       <option value="feed">Atom feed and commands</option>
     </select>
+  </div>
+  <div class="export-format" id="embed-source" hidden>
+    <label for="embed-flow">View</label>
+    <select id="embed-flow" data-key="embed-flow"></select>
   </div>
   <textarea id="export-preview" data-key="export-preview" aria-label="Export preview" readonly spellcheck="false"></textarea>
   <div id="export-feed" hidden></div>

@@ -1,4 +1,7 @@
-const slug = location.pathname.match(/^\/b\/([a-z0-9_-]+)(?:\/index\.html|\/)?$/)?.[1] || new URLSearchParams(location.search).get("board")
+const params = new URLSearchParams(location.search)
+const slug = location.pathname.match(/^\/b\/([a-z0-9_-]+)(?:\/index\.html|\/)?$/)?.[1] || params.get("board")
+const embedded = params.get("embed") === "1"
+if (embedded) root.dataset.embed = "true"
 const pathFor = board => "/boards/" + encodeURIComponent(board.slug)
 const boardLink = board => "/b/" + encodeURIComponent(board.slug) + "/"
 const paletteFor = item => [...(item.palette || []), ...(item.styleguide?.colors || [])]
@@ -140,14 +143,67 @@ function tile(board, item, step, index) {
   if (step?.caption) button.append(el("span", "muted", step.caption))
   return button
 }
-function showFlow(board, flow) {
+const presentation = $("presentation")
+const previousStep = presentation.querySelector('[data-key="previous-step"]')
+const nextStep = presentation.querySelector('[data-key="next-step"]')
+function present(flow, steps) {
+  let index = 0
+  const number = value => String(value).padStart(2, "0")
+  function show(i) {
+    if (i < 0 || i >= steps.length) return
+    index = i
+    const {item, step} = steps[i]
+    const screen = media(item, true)
+    if (screen instanceof HTMLImageElement) {
+      screen.loading = "eager"
+      screen.decoding = "auto"
+    }
+    $("screen").replaceChildren(screen)
+    $("step-progress").textContent = number(i + 1) + " / " + number(steps.length)
+    $("step-name").textContent = step.screen_name || item.title || item.id
+    $("step-caption").textContent = step.caption || ""
+    $("step-interaction").textContent = step.interaction || ""
+    const first = i === 0, last = i === steps.length - 1
+    if ((first && previousStep.matches(":focus")) || (last && nextStep.matches(":focus"))) presentation.focus()
+    previousStep.disabled = first
+    nextStep.disabled = last
+  }
+  previousStep.onclick = () => show(index - 1)
+  nextStep.onclick = () => show(index + 1)
+  presentation.onkeydown = event => {
+    event.stopPropagation()
+    if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return
+    if (event.key === "ArrowLeft") show(index - 1)
+    else if (event.key === "ArrowRight" || event.key === " ") show(index + 1)
+    else return
+    event.preventDefault()
+  }
+  presentation.setAttribute("aria-label", flow.title || flow.slug)
+  show(0)
+  presentation.showModal()
+}
+presentation.onclose = () => {
+  if (presentation.open) return
+  $("screen").replaceChildren()
+  presentation.onkeydown = previousStep.onclick = nextStep.onclick = null
+}
+function showFlow(board, flow, items) {
   const row = el("section", "flow")
   const strip = el("div", "strip")
-  const steps = flow.steps.map(step => board.items.find(item => item.id === step.item_id))
-  row.append(el("h2", "", flow.title), el("p", "meta", [flow.app_name, steps.length + " steps"].filter(Boolean).join(" · ")), strip)
-  steps.forEach((item, i) => {
-    if (item) strip.append(tile(board, item, flow.steps[i], i))
-  })
+  const steps = flow.steps.map(step => ({step, item:items.get(step.item_id)})).filter(entry => entry.item)
+  if (!steps.length) return
+  row.setAttribute("aria-label", flow.title || flow.slug)
+  if (!embedded) {
+    const heading = el("div", "actions")
+    const button = action("Present", () => present(flow, steps), "muted", "present-" + flow.slug)
+    button.setAttribute("aria-haspopup", "dialog")
+    button.setAttribute("aria-controls", "presentation")
+    heading.append(el("h2", "", flow.title || flow.slug), button)
+    const count = steps.length + (steps.length === 1 ? " step" : " steps")
+    row.append(heading, el("p", "meta", [flow.app_name, count].filter(Boolean).join(" · ")))
+  }
+  steps.forEach(({item, step}, i) => strip.append(tile(board, item, step, i)))
+  row.append(strip)
   $("flows").append(row)
 }
 function boardCard({board, cover}) {
@@ -160,11 +216,14 @@ function boardCard({board, cover}) {
     el("span", "muted", count + (count === 1 ? " save" : " saves") + " · " + flows + (flows === 1 ? " flow" : " flows")))
   return card
 }
-const showWall = spatialWall($("wall"), slug ? item => tile(boards[0], item) : boardCard, slug ? 0 : 56)
+const showWall = spatialWall($("wall"), slug ? item => tile(boards[0], item) : boardCard, slug ? 0 : 56, embedded)
 let flows = []
 function renderFlows() {
   $("flows").replaceChildren()
-  if (!$("flows").hidden) for (const flow of flows) showFlow(boards[0], flow)
+  if ($("flows").hidden || !flows.length) return
+  const board = boards[0]
+  const items = new Map(board.items.map(item => [item.id, item]))
+  for (const flow of flows) showFlow(board, flow, items)
 }
 const flowToggle = action("Flows", () => {
   $("flows").hidden = !$("flows").hidden
@@ -298,6 +357,7 @@ function designBrief(board, tokens) {
 }
 const exporter = $("exporter")
 const exportFormat = $("export-format")
+const embedFlow = $("embed-flow")
 const exportPreview = $("export-preview")
 const exportStatus = $("export-status")
 let exportsForBoard
@@ -317,13 +377,21 @@ async function copyExport(field) {
 }
 function showExport() {
   const feed = exportFormat.value === "feed"
+  const embed = exportFormat.value === "embed"
+  $("embed-source").hidden = !embed || embedFlow.length < 2
   exportPreview.hidden = $("export-copy").hidden = feed
   $("export-feed").hidden = !feed
   exportStatus.textContent = ""
   if (!feed) {
-    exportPreview.value = exportsForBoard[exportFormat.value]
+    exportPreview.value = embed ? embedHTML(exportsForBoard.board) : exportsForBoard[exportFormat.value]
     exportPreview.scrollTop = exportPreview.scrollLeft = 0
   }
+}
+function embedHTML(board) {
+  const url = new URL(boardLink(board), location.origin)
+  if (embedFlow.value) url.searchParams.set("flow", embedFlow.value)
+  url.searchParams.set("embed", "1")
+  return `<iframe src="${url.href.replaceAll("&", "&amp;")}" width="100%" height="640" style="border:1px solid #d9d6cf;border-radius:10px" loading="lazy"></iframe>`
 }
 function feedExports(board) {
   const origin = location.origin
@@ -351,6 +419,7 @@ function feedExports(board) {
 async function openExporter(board) {
   const tokens = exportTokens(board)
   const outputs = {
+    board,
     design:designBrief(board, tokens),
     css:cssTokens(tokens, false),
     tailwind:cssTokens(tokens, true),
@@ -358,6 +427,10 @@ async function openExporter(board) {
   }
   exportsForBoard = outputs
   exportFormat.value = "design"
+  embedFlow.replaceChildren(new Option("Board", ""))
+  for (const flow of board.flows || []) {
+    if (flow.steps.length) embedFlow.add(new Option("Flow · " + (flow.title || flow.slug), flow.slug))
+  }
   feedExports(board)
   showExport()
   if (!exporter.open) exporter.showModal()
@@ -371,8 +444,28 @@ async function openExporter(board) {
   } catch {}
 }
 exportFormat.onchange = showExport
+embedFlow.onchange = showExport
 $("export-copy").onclick = () => copyExport(exportPreview)
 exporter.onkeydown = event => event.stopPropagation()
+function showEmbed(board) {
+  const watermark = link(slug ? boardLink(board) : "/", "Pour", "watermark")
+  watermark.dataset.key = "open-full-board"
+  watermark.target = "_blank"
+  watermark.rel = "noopener"
+  watermark.setAttribute("aria-label", "Pour · Open full " + (slug ? "board" : "library"))
+  document.body.append(watermark)
+  const requested = params.get("flow")
+  if (slug && requested) {
+    flows = (board.flows || []).filter(flow => flow.slug === requested)
+    $("flows").hidden = false
+    renderFlows()
+    $("state").textContent = $("flows").childElementCount ? "" : "This flow is unavailable."
+    return
+  }
+  const items = slug ? board.items : boards.flatMap(overview)
+  showWall(items)
+  $("state").textContent = items.length ? "" : slug ? "This board has no saves yet." : "No public boards yet."
+}
 async function loadNode() {
   const node = await request("/.well-known/pour.json")
   const name = (node.handle || "").replace(/^@/, "")
@@ -388,6 +481,8 @@ async function loadNode() {
   const board = boards[0]
   const title = slug ? board.title : node.display_name || handle || location.host
   document.title = title + " · Pour"
+  $("fallback")?.remove()
+  if (embedded) return showEmbed(board)
   $("owner").textContent = handle || location.host
   const text = el("div")
   text.append(el("h1", "", title), el("p", "muted", slug ? board.description : node.bio))
@@ -402,16 +497,15 @@ async function loadNode() {
     controls.append(action("Repour", () => command(boardRef(board), "inbox"), "", "repour-board"), exportButton, action("Copy link", () => copy(location.href), "", "copy-board"))
   }
   $("intro").append(text, controls)
-  $("fallback")?.remove()
   render()
 }
 loadNode().catch(error => $("state").textContent = error.message)
 
-quickJump(add => {
+if (!embedded) quickJump(add => {
   const follow = document.querySelector('[data-key="follow"]')
   if (follow) add("Action", "Follow " + (handle || location.host), "follow", () => follow.click())
   for (const board of boards) {
-    add("Action", "Export" + (slug ? "" : " · " + board.title), "export-" + board.slug, () => openExporter(board), "Copy DESIGN.md tokens feed")
+    add("Action", "Export" + (slug ? "" : " · " + board.title), "export-" + board.slug, () => openExporter(board), "Copy DESIGN.md tokens feed embed HTML")
   }
   for (const name of nodeBoards) {
     const board = boards.find(board => board.slug === name)

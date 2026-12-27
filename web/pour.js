@@ -232,7 +232,7 @@ function masonry(items, cx, cy, size, labelHeight, compact) {
   return cards
 }
 
-function spatialWall(stage, makeCard, labelHeight = 0) {
+function spatialWall(stage, makeCard, labelHeight = 0, canvasOnly = false) {
   const field = stage.parentElement
   const plane = el("div", "plane")
   const motion = matchMedia("(prefers-reduced-motion: reduce)")
@@ -241,7 +241,7 @@ function spatialWall(stage, makeCard, labelHeight = 0) {
   const chunks = new Map()
   const origin = {x:0, y:0, zoom:1}
   const camera = {...origin}
-  let items = [], grid = motion.matches, compact, size, width, height
+  let items = [], grid = !canvasOnly && motion.matches, compact, size, width, height
   let frame = 0, travel, glide
   const hud = el("div", "hud")
   hud.setAttribute("role", "group")
@@ -263,14 +263,14 @@ function spatialWall(stage, makeCard, labelHeight = 0) {
   drawing.height = 176
   const viewport = el("span")
   map.append(drawing, viewport)
-  field.prepend(hud, map)
+  if (!canvasOnly) field.prepend(hud, map)
   const narrow = matchMedia("(max-width: 639px)")
   const dark = matchMedia("(prefers-color-scheme: dark)")
   const offsetY = cx => (cx * 487) % size - (compact ? 0 : 1.5 * labelHeight)
   let atlas, tracking
 
   function paintMap(halfW, halfH) {
-    if (narrow.matches) return
+    if (canvasOnly || narrow.matches) return
     const {x, y} = camera
     const scale = Math.min(28 / size, 40 / halfW, 26 / halfH)
     if (!atlas || tracking == null && (atlas.scale !== scale || Math.abs(x-atlas.x)*scale > 68 || Math.abs(y-atlas.y)*scale > 44)) {
@@ -476,7 +476,7 @@ function spatialWall(stage, makeCard, labelHeight = 0) {
       resize()
     }
   }
-  motion.addEventListener("change", () => setGrid(motion.matches))
+  if (!canvasOnly) motion.addEventListener("change", () => setGrid(motion.matches))
 
   const pointers = new Map()
   let dragged = false, previous, velocity

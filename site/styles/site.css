@@ -206,7 +206,16 @@ code, pre { font: 400 12px/16px "Geist Mono", monospace }
 .month span { padding-block: 2cqw }
 .month span:nth-child(18) { background: #ef4415; border-radius: 50% }
 .row { padding-block: 4cqw; border-bottom: 1px solid }
-.features { display: grid; grid-template-columns: repeat(3,1fr); gap: var(--gutter); margin-top: 128px }
+.benchmarks { margin-top: 64px; padding-block: 32px; border-block: 1px solid var(--line-hairline) }
+.benchmarks dl { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 24px var(--gutter) }
+.benchmarks dl > div { display: flex; flex-direction: column }
+.benchmarks dt { flex: 1 }
+.benchmarks dt, .benchmarks p { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 16px }
+.benchmarks dd { margin: 8px 0 0; color: var(--text-primary); font: 500 clamp(22px,3vw,44px)/1.1 Geist,sans-serif; letter-spacing: -.04em }
+.benchmarks span { white-space: nowrap; font-size: 14px; letter-spacing: 0 }
+.benchmarks p { margin-top: 24px; text-wrap: pretty }
+.benchmarks a { color: var(--text-primary); white-space: nowrap }
+.features { display: grid; grid-template-columns: repeat(3,1fr); gap: var(--gutter); margin-top: 96px }
 .features p { margin-block: 16px; max-width: 44ch }
 .features a, article a { font-weight: 500 }
 dialog { background: var(--surface-raised); color: inherit; padding: 24px; border: 1px solid var(--line-strong); border-radius: 10px; width: min(90vw,660px); max-height: 94svh }
@@ -247,7 +256,8 @@ article:only-child { grid-column: 1/-1; justify-self: center; width: min(100%,68
   .contents { position: static; flex-direction: row; flex-wrap: wrap; gap: 16px }
   .contents strong { display: none }
   .pinboard .tile { width: 24% }
-  .features { margin-top: 96px }
+  .benchmarks dl { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .features { margin-top: 64px }
 }
 @media (max-width: 799px) {
   #colors { order: 1; width: 100%; overflow-x: auto; padding: 4px; scrollbar-width: thin }
@@ -261,7 +271,7 @@ article:only-child { grid-column: 1/-1; justify-self: center; width: min(100%,68
   .wall { height: clamp(320px, 55svh, 440px) }
   .contents { font-size: 13px; gap: 12px }
   .install { gap: 8px; width: 100%; justify-content: space-between }
-  .install code { font-size: min(12px,3.25vw) }
+  .install code, #install-command code { font-size: min(12px,3.25vw) }
   .pinboard .tile { width: 29% }
   #install-command { padding: 12px 8px 48px; white-space: nowrap }
   #install-command .copy { top: auto; bottom: 0 }
