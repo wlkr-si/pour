@@ -194,7 +194,7 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
     let width = (w - pad * 2.).min(1104.);
     let mut heading = row().w(width).h(64.).center_y().justify_between().child(label(title, "title", k.ink));
     if let Studio::Taste(t) = studio {
-        heading = heading.child(taste::controls(s, t, k));
+        heading = heading.child(taste::controls(s, t, k, width));
     }
     if let Studio::Digest(d) = studio {
         heading = heading.child(digest::periods(s, d, k));

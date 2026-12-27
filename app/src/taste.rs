@@ -65,7 +65,37 @@ pub struct Taste {
     facets: Option<facets::Facets>,
     show_facets: bool,
     scope: Option<usize>,
-    file: Option<PathBuf>,
+    dark: Option<bool>,
+    result: Option<Result<String, String>>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Export {
+    Card,
+    Palette,
+    Cvd,
+}
+
+impl Export {
+    fn save(self, socket: &Path, dark: bool, now: i64) -> Result<String, String> {
+        let theme = if dark { "dark" } else { "light" };
+        let (name, mut args, action) = match self {
+            Self::Card => ("taste-now.png".into(), vec!["stats"], "export taste cards"),
+            Self::Palette => (format!("library-palette-{theme}-{now}.png"), vec!["palette", "--all"], "export the library palette"),
+            Self::Cvd => (format!("library-cvd-{theme}-{now}.png"), vec!["palette", "--all", "--cvd"], "export library CVD cards"),
+        };
+        let mut path = share::export_path(socket, &name)?;
+        if self == Self::Card && path.exists() {
+            path.set_file_name(format!("taste-{now}.png"));
+        }
+        let file = path.to_str().ok_or("Invalid export path")?;
+        args.extend(["--out", file, "--theme", theme]);
+        let reply = library::call(socket, &args).map_err(|e| library::feature_error(e, action))?;
+        if (self != Self::Card && reply["board"] != "all") || !share::verified_png(&path, &reply) {
+            return Err("Couldn’t verify the exported PNG. Check the exports folder.".into());
+        }
+        Ok(file.to_owned())
+    }
 }
 
 pub fn ranked(names: impl Iterator<Item = String>, limit: usize) -> Vec<Entry> {
@@ -164,7 +194,7 @@ impl Pour {
         }
         let stats = self.demo.then(|| local(self));
         let facets = self.demo.then(|| facets::local(&self.boards, None));
-        self.start_studio(trigger, Studio::Taste(Box::new(Taste { stats, facets, show_facets: false, scope: None, file: None })));
+        self.start_studio(trigger, Studio::Taste(Box::new(Taste { stats, facets, show_facets: false, scope: None, dark: None, result: None })));
         if !self.demo {
             self.studio_request(
                 |socket| {
@@ -187,45 +217,58 @@ impl Pour {
         }
     }
 
-    fn export_taste(&mut self, dark: bool, tx: &mut Tx) {
-        if self.demo {
-            self.message = "Connect to your library to export a taste card.".into();
+    fn export_taste(&mut self, kind: Export, dark: bool, tx: &mut Tx) {
+        let Some(Studio::Taste(t)) = &mut self.studio else { return };
+        if self.busy || t.stats.is_none() {
             return;
         }
-        let Some(Studio::Taste(t)) = &mut self.studio else { return };
-        t.file = None;
+        if self.demo {
+            t.result = Some(Err("Connect to your library to export PNGs.".into()));
+            return;
+        }
+        t.result = None;
         self.copied = None;
         let now = tx.unix_ms();
         self.studio_request_tx(
-            move |socket| {
-                let dir = library::root(socket).join("exports");
-                let mut path = dir.join("taste-now.png");
-                if path.exists() {
-                    path = dir.join(format!("taste-{now}.png"));
-                }
-                let file = path.to_str().ok_or("Invalid export path")?;
-                let args = ["stats", "--out", file, "--theme", if dark { "dark" } else { "light" }];
-                let reply = library::call(socket, &args).map_err(|e| {
-                    if e == "Unsupported socket command" { "Update Pour and restart the daemon to export taste cards.".into() } else { e }
-                })?;
-                if !share::verified_png(&path, &reply) {
-                    return Err("Couldn’t verify the exported taste card.".into());
-                }
-                Ok(path)
-            },
-            |s, tx, path| {
+            move |socket| Ok(kind.save(socket, dark, now)),
+            |s, tx, result| {
                 if let Some(Studio::Taste(t)) = &mut s.studio {
-                    t.file = Some(path);
-                    tx.scroll_into_view("btn-copy-taste-path");
-                    tx.focus("btn-copy-taste-path", true);
+                    if result.is_ok() {
+                        tx.focus("btn-copy-taste-path", true);
+                    }
+                    t.result = Some(result);
+                    tx.scroll_into_view("taste-result");
                 }
             },
         );
     }
 }
 
-pub fn controls(s: &Pour, t: &Taste, k: Theme) -> El {
-    let mut controls = row().center_y().ml(32.).grow(1.).gap(24.);
+const INLINE_EXPORTS: f32 = 960.;
+
+fn exports(s: &Pour, t: &Taste, k: Theme) -> El {
+    let dark = t.dark.unwrap_or(k.dark);
+    let themes = share::theme_picker(k, "taste", "Library export theme", dark, s.busy, |s, value| {
+        if let Some(Studio::Taste(t)) = &mut s.studio {
+            t.dark = Some(value);
+            t.result = None;
+        }
+    });
+    let mut actions = row().role("group").label("PNG exports").center_y().gap(12.).child(themes);
+    for (kind, key, title) in [
+        (Export::Palette, "btn-export-library-palette", "Export library palette"),
+        (Export::Cvd, "btn-export-library-cvd", "Export library CVD"),
+        (Export::Card, "btn-export-taste", "Export Taste Card"),
+    ] {
+        let primary = kind == Export::Card;
+        let export = button(k, key, title, primary, move |s, tx| s.export_taste(kind, dark, tx)).press_on_return().aria_disabled(s.busy);
+        actions = actions.child(if primary { export } else { export.px(4.) });
+    }
+    actions
+}
+
+pub fn controls(s: &Pour, t: &Taste, k: Theme, width: f32) -> El {
+    let mut controls = row().center_y().ml(24.).grow(1.).gap(16.);
     if t.facets.is_some() {
         for (key, name, facets) in [("taste-show-overview", "Overview", false), ("taste-show-facets", "Facets", true)] {
             controls = controls.child(
@@ -239,13 +282,10 @@ pub fn controls(s: &Pour, t: &Taste, k: Theme) -> El {
         }
     }
     controls = controls.child(link(k, "taste-digest", "Digest", false, |s, _| s.open_digest(&s.layer_trigger.clone())).disabled(s.busy));
-    if t.show_facets {
-        return controls;
+    if !t.show_facets && width >= INLINE_EXPORTS {
+        controls = controls.child(el().grow(1.)).child(exports(s, t, k));
     }
-    let title = if s.busy && t.stats.is_some() { "Exporting…" } else { "Export Taste Card PNG" };
     controls
-        .child(el().grow(1.))
-        .child(button(k, "btn-export-taste", title, true, move |s, tx| s.export_taste(k.dark, tx)).disabled(s.busy || t.stats.is_none()))
 }
 
 pub fn strip(s: &Pour, palette: &[Swatch], prefix: &str, k: Theme, width: f32, height: f32, now: i64) -> El {
@@ -345,8 +385,20 @@ pub fn view(s: &Pour, t: &Taste, k: Theme, width: f32, height: f32, now: i64) ->
     let row_height = if compact { 20. } else { 24. };
     let mut page = crate::studio::page(width, height).key("taste-overview").pt(16.).pb(if compact { 12. } else { 32. });
     let Some(data) = &t.stats else { return page.child(label("Reading library…", "body", k.soft)) };
-    if let Some(path) = &t.file {
-        page = page.child(share::copy_button(s, k, now, "btn-copy-taste-path", "taste card path", path.display().to_string(), true).mb(16.));
+    if width < INLINE_EXPORTS {
+        page = page.child(exports(s, t, k).mb(16.));
+    }
+    if let Some(result) = &t.result {
+        let receipt = row().key("taste-result").w_full().min_h(36.).center_y().gap(16.).mb(16.);
+        page = page.child(match result {
+            Ok(file) => receipt
+                .child(label("Saved", "label", k.ink).role("status"))
+                .child(label(file, "code", k.soft).grow(1.).min_w(0.).max_lines(2))
+                .child(share::copy_path(s, k, now, "btn-copy-taste-path", "export", file).press_on_return()),
+            Err(message) => receipt.child(label(message, "body", k.soft).role("status").max_w(width).wrap()),
+        });
+    } else if s.busy {
+        page = page.child(label("Exporting…", "body", k.soft).role("status").h(36.).mb(16.));
     }
     let gap = if width < 900. { 32. } else { 64. };
     let col_width = (width - gap * 2.) / 3.;
@@ -370,8 +422,9 @@ pub fn view(s: &Pour, t: &Taste, k: Theme, width: f32, height: f32, now: i64) ->
     dimensions = dimensions.child(label("Storage", "heading", k.ink).mt(16.).mb(8.)).child(line(k, "Media", storage));
     let ranked_rows = data.top_tags.len().max(data.top_cameras.len()).max(data.top_domains.len()).max(5);
     let fixed = if compact { 300. } else { 344. };
-    let receipt = if t.file.is_some() { 52. } else { 0. };
-    let strip_height = (height - fixed - receipt - row_height * ranked_rows as f32).clamp(40., 300.);
+    let toolbar = if width < INLINE_EXPORTS { 52. } else { 0. };
+    let receipt = if t.result.is_some() || s.busy { 52. } else { 0. };
+    let strip_height = (height - fixed - toolbar - receipt - row_height * ranked_rows as f32).clamp(40., 300.);
     page.child(strip(s, &data.palette, "taste", k, width, strip_height, now))
         .child(row().mt(if compact { 16. } else { 24. }).gap(gap).child(moods(k, data, col_width)).child(totals).child(dimensions))
         .child(

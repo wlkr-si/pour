@@ -275,6 +275,7 @@ pub fn unsupported(error: &str) -> bool {
         error,
         "Unsupported socket command"
             | "Unknown board command"
+            | "Use palette BOARD_OR_IMAGE [--count 5..8] [--out FILE.png]"
             | "Use palette-diff BOARD_A BOARD_B [--dry-run]"
             | "Only token exports are available over the socket"
             | "Only token and single-file exports are available over the socket"
