@@ -811,13 +811,19 @@ fn brief(s: &Pour, p: Pick) -> String {
     lines.join("\n")
 }
 
-fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, now: i64) -> El {
+pub fn inspector_width(w: f32) -> f32 {
+    if w < shared("inspector", "pageBelow") { w } else { Grid::new(w).column + tier("inspector", w)["extra"].as_f64().unwrap() as f32 }
+}
+
+fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, h: f32, now: i64) -> El {
     let item = s.item(p);
     let board = s.group(p);
     let copied = |key: &str| s.copied.as_ref().is_some_and(|(id, until)| id == key && *until > now);
     let pad = shared("inspector", "padding");
     let inner = w - pad * 2.;
-    let pw = inner.min(280. / item.aspect());
+    let pinboard = s.page == 1;
+    let preview_height = if pinboard { (h - 372.).clamp(120., 280.) } else { 280. };
+    let pw = inner.min(preview_height / item.aspect());
     let mut head = row().w_full().h(shared("inspector", "barHeight")).justify_between().center_y().child(link(
         k,
         "btn-lightbox",
@@ -839,8 +845,7 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, now: i64) -> El {
     let body = col()
         .key("inspector-drawer")
         .label("Inspector")
-        .w(w)
-        .h_full()
+        .size(w, h)
         .fill(k.raised)
         .border_sides([1., 0., 0., 1.], k.line)
         .px(pad)
@@ -848,13 +853,37 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, now: i64) -> El {
         .scroll(ScrollSpec::default())
         .child(head)
         .child(preview);
-    let mut contents = col().w(inner).pt(12.).gap(16.).child(curate::caption(s, k, p, inner));
+    let mut contents = col().w(inner).pt(12.).gap(if pinboard { 8. } else { 16. }).child(curate::caption(s, k, p, inner));
+    if pinboard && let Some([x, y]) = s.pin_origin(p) {
+        contents = contents.child(label(format!("X {} · Y {}", x + 0., y + 0.), "body", k.ink).key("pin-coordinates"));
+    }
+    let can_cover = !p.remote && !board.smart() && !s.viewing_smart_flow() && item.kind != "styleguide";
+    let cover = || {
+        let active = item.id == board.cover_item_id;
+        let name = if active {
+            "Board cover"
+        } else if pinboard {
+            "Set cover"
+        } else {
+            "Set as board cover"
+        };
+        link(k, "btn-set-cover", name, true, move |s, _| s.set_cover(p))
+            .border(1., k.strong)
+            .radius(6.)
+            .hover_fill(k.tint)
+            .disabled(active || s.busy)
+            .a11y_selected(active)
+    };
     if !p.remote {
-        contents = contents.child(
-            button(k, "inspector-copy", "Copy to board", false, |s, _| s.open_dialog(Dialog::Copy, "inspector-copy"))
-                .border(1., k.strong)
-                .disabled(s.busy),
-        );
+        let copy = button(k, "inspector-copy", "Copy to board", false, |s, _| s.open_dialog(Dialog::Copy, "inspector-copy"))
+            .border(1., k.strong)
+            .disabled(s.busy);
+        contents = contents.child(if pinboard && can_cover {
+            let width = (inner - 8.) / 2.;
+            row().gap(8.).child(copy.px(4.).w(width)).child(cover().w(width))
+        } else {
+            copy
+        });
     }
     if item.kind == "styleguide" && !p.remote {
         contents = contents.child(share::guide_button(k, "inspector-export-styleguide", s.busy, false));
@@ -886,16 +915,8 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, now: i64) -> El {
         };
         contents = contents.child(row().gap(8.).center_y().child(label("Section", "body", k.soft)).child(badge.border(1., k.line)));
     }
-    if !p.remote && !board.smart() && !s.viewing_smart_flow() && item.kind != "styleguide" {
-        let active = item.id == board.cover_item_id;
-        contents = contents.child(
-            link(k, "btn-set-cover", if active { "Board cover" } else { "Set as board cover" }, true, move |s, _| s.set_cover(p))
-                .border(1., k.strong)
-                .radius(6.)
-                .hover_fill(k.tint)
-                .disabled(active || s.busy)
-                .a11y_selected(active),
-        );
+    if can_cover && !pinboard {
+        contents = contents.child(cover());
     }
     if !board.owner.is_empty() {
         contents = contents.child(label(format!("@{}", board.owner), "body", k.soft));
@@ -1068,8 +1089,9 @@ fn workspace(s: &Pour, k: Theme, cx: &Cx<Pour>) -> El {
     };
     let mut body = row().w_full().h(h).child(page);
     if let Some(p) = s.selection {
-        let dw = if w < shared("inspector", "pageBelow") { w } else { g.column + tier("inspector", w)["extra"].as_f64().unwrap() as f32 };
-        body = body.child(drawer(s, k, p, dw, cx.unix_ms()).absolute(w - dw, 0.));
+        let dw = inspector_width(w);
+        let top = if s.page == 1 { screens::PIN_BAR } else { 0. };
+        body = body.child(drawer(s, k, p, dw, h - top, cx.unix_ms()).absolute(w - dw, top));
     }
     root = root.child(bar(s, k, cx, g)).child(body);
     if s.scrolled {
@@ -1096,7 +1118,7 @@ fn workspace(s: &Pour, k: Theme, cx: &Cx<Pour>) -> El {
         root = root.child(lightbox(s, k, p, w, height));
     } else if s.show_boards && !s.searching && s.page == 0 {
         root = root.child(board_menu(s, k, w, height));
-    } else if s.busy || !s.message.is_empty() {
+    } else if (s.busy && s.saving_pin.is_none()) || !s.message.is_empty() {
         root = root.child(notice(s, k, w, height));
     }
     root

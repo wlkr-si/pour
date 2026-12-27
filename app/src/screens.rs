@@ -1,5 +1,12 @@
 use crate::{Dialog, Pick, Pour, brand::*, gallery, view::*};
-use rune::{Drag, El, Phase, col, el, row};
+use rune::{Drag, El, Key, KeyEvent, Mods, Phase, Tx, col, el, row};
+
+const GRID: f32 = 24.;
+pub const PIN_BAR: f32 = 64.;
+
+fn base_scale(w: f32, h: f32) -> f32 {
+    (w / 1280.).min(h / 672.)
+}
 
 pub fn zoom(s: &mut Pour, f: f32, cx: f32, cy: f32) {
     let z = (s.zoom * f).clamp(0.2, 4.);
@@ -10,30 +17,28 @@ pub fn zoom(s: &mut Pour, f: f32, cx: f32, cy: f32) {
 }
 
 fn move_pin(s: &mut Pour, p: Pick, d: &mut Drag, tx: &mut rune::Tx, origin: [f32; 2], scale: f32) {
-    if s.busy {
-        return;
-    }
     if d.phase == Phase::Down {
+        d.data = if s.busy { 0. } else { 1. };
         d.data_xy = origin;
         return;
     }
-    if d.dx.hypot(d.dy) < 3. && d.phase == Phase::Up && !d.cancelled() {
-        s.inspect(p, format!("pin-{}", s.key(p)), tx);
+    if d.data == 0. || s.busy {
+        return;
+    }
+    if d.dx.hypot(d.dy) < 3. || d.cancelled() {
+        if origin != d.data_xy {
+            s.set_pin(p, d.data_xy);
+        }
+        if d.phase == Phase::Up && !d.cancelled() {
+            s.inspect(p, format!("pin-{}", s.key(p)), tx);
+        }
         return;
     }
     if s.group(p).smart() {
         s.message = "Smart boards are read-only. Move pins on the original board.".into();
         return;
     }
-    let position = if d.cancelled() { d.data_xy } else { [d.data_xy[0] + d.dx / scale, d.data_xy[1] + d.dy / scale] };
-    let position = if s.snap && !d.cancelled() { position.map(|v| (v / 16.).round() * 16.) } else { position };
-    let b = &mut s.boards[p.b];
-    let item = &mut b.items[p.i];
-    item.x = Some(position[0]);
-    item.y = Some(position[1]);
-    if !s.demo && d.phase == Phase::Up && !d.cancelled() {
-        s.save_position(p, d.data_xy, position);
-    }
+    s.place_pin(p, d.data_xy, [d.dx / scale, d.dy / scale], d.phase == Phase::Up);
 }
 
 struct Pin {
@@ -65,7 +70,72 @@ impl Pour {
         })
     }
 
-    fn fit_pins(&mut self, w: f32, h: f32) {
+    pub fn pin_origin(&self, p: Pick) -> Option<[f32; 2]> {
+        let item = self.item(p);
+        match (item.x, item.y) {
+            (Some(x), Some(y)) => Some([x, y]),
+            _ => self.pins().find(|pin| pin.pick == p).map(|pin| pin.origin),
+        }
+    }
+
+    fn set_pin(&mut self, p: Pick, [x, y]: [f32; 2]) {
+        let item = &mut self.boards[p.b].items[p.i];
+        item.x = Some(x);
+        item.y = Some(y);
+    }
+
+    fn place_pin(&mut self, p: Pick, [x, y]: [f32; 2], [dx, dy]: [f32; 2], commit: bool) {
+        let mut position = [x + dx, y + dy];
+        if self.snap {
+            position = position.map(|v| (v / GRID).round() * GRID);
+        }
+        self.set_pin(p, position);
+        if commit && !self.demo && self.saving_pin.is_none() && position != [x, y] {
+            self.save_position(p, [x, y], position);
+        }
+    }
+
+    pub fn pin_key(&mut self, e: &KeyEvent, tx: &mut Tx) -> bool {
+        if !matches!(e.mods, Mods::NONE | Mods::SHIFT) {
+            return false;
+        }
+        let step = match (self.snap, e.mods.shift) {
+            (true, true) => GRID * 3.,
+            (true, false) => GRID,
+            (false, true) => 64.,
+            (false, false) => 16.,
+        };
+        let delta = match &e.key {
+            Key::Left => [-step, 0.],
+            Key::Right => [step, 0.],
+            Key::Up => [0., -step],
+            Key::Down => [0., step],
+            Key::Text(ch) if ch == "0" && !e.mods.shift => {
+                self.fit_pins();
+                return true;
+            }
+            _ => return false,
+        };
+        let pick = match tx.focused().and_then(|key| key.strip_prefix("pin-")) {
+            Some(key) => self.saves().iter().copied().find(|&p| self.key(p) == key),
+            None => self.selection,
+        };
+        let Some(p) = pick else { return false };
+        if self.group(p).smart() {
+            self.message = "Smart boards are read-only. Move pins on the original board.".into();
+        } else if (!self.busy || self.saving_pin == Some(p))
+            && let Some(origin) = self.pin_origin(p)
+        {
+            if self.selection != Some(p) {
+                self.inspect(p, format!("pin-{}", self.key(p)), tx);
+            }
+            self.place_pin(p, origin, delta, true);
+        }
+        true
+    }
+
+    fn fit_pins(&mut self) {
+        let [w, h] = self.pin_viewport.get();
         let (mut x, mut y, mut right, mut bottom) = (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
         for pin in self.pins() {
             x = x.min(pin.origin[0]);
@@ -76,18 +146,22 @@ impl Pour {
         if !x.is_finite() {
             return;
         }
-        self.caption = None;
-        self.selection = None;
-        let fit = (w / 1280.).min(h / 672.);
-        let z = ((w - Grid::new(w).margin * 2.) / (right - x)).min((h - 64.) / (bottom - y)).min(fit * 4.);
-        self.zoom = z / fit;
-        self.pan = [(w - (right + x) * z) / 2., (h - (bottom + y) * z) / 2.];
+        if w < shared("inspector", "pageBelow") {
+            self.selection = None;
+        }
+        let visible = if self.selection.is_some() { w - inspector_width(w) } else { w };
+        let fit = base_scale(w, h);
+        let z = ((visible - Grid::new(w).margin * 2.) / (right - x)).min((h - 64.) / (bottom - y));
+        self.zoom = (z / fit).clamp(0.25, 2.);
+        let scale = fit * self.zoom;
+        self.pan = [(visible - (right + x) * scale) / 2., (h - (bottom + y) * scale) / 2.];
     }
 
-    fn arrange(&mut self, order: Arrangement, w: f32, h: f32) {
+    fn arrange(&mut self, order: Arrangement) {
         if self.busy || self.read_only() || self.saves().is_empty() {
             return;
         }
+        let [w, h] = self.pin_viewport.get();
         let mut pins: Vec<_> = self.pins().collect();
         let gap = 32.;
         let track = pins.iter().map(|pin| pin.width).fold(0., f32::max) + gap;
@@ -122,13 +196,17 @@ impl Pour {
                 }
             }
         }
+        let feedback = match order {
+            Arrangement::Tidy => "Layout reset",
+            Arrangement::Lightness => "Sorted by lightness",
+        };
         if self.demo {
             for pin in pins {
-                let item = &mut self.boards[pin.pick.b].items[pin.pick.i];
-                item.x = Some(pin.origin[0]);
-                item.y = Some(pin.origin[1]);
+                self.set_pin(pin.pick, pin.origin);
             }
-            self.fit_pins(w, h);
+            self.selection = None;
+            self.fit_pins();
+            self.message = feedback.into();
             return;
         }
         let positions =
@@ -143,7 +221,8 @@ impl Pour {
             },
             move |s, _, ()| {
                 if s.page == 1 && s.board == board {
-                    s.fit_pins(w, h);
+                    s.fit_pins();
+                    s.message = feedback.into();
                 }
             },
         );
@@ -152,9 +231,9 @@ impl Pour {
 
 pub fn pinboard(s: &Pour, k: Theme, w: f32, h: f32) -> El {
     let margin = Grid::new(w).margin;
-    let height = h - 64.;
-    let fit = (w / 1280.).min(height / 672.);
-    let scale = fit * s.zoom;
+    let height = h - PIN_BAR;
+    s.pin_viewport.set([w, height]);
+    let scale = base_scale(w, height) * s.zoom;
     let mut canvas = el()
         .key("pinboard-canvas")
         .label("Pan canvas")
@@ -195,15 +274,17 @@ pub fn pinboard(s: &Pour, k: Theme, w: f32, h: f32) -> El {
         }
         canvas = canvas.child(card);
     }
-    let disabled = s.busy || s.read_only() || s.saves().is_empty();
+    let disabled = s.busy || s.read_only() || s.saves().is_empty() || s.caption.is_some();
+    let snap = button(k, "btn-snap-grid", "Snap 24px", false, |s, _| s.snap = !s.snap).role("checkbox").checked(s.snap).px(10.);
     let mut controls = row()
         .gap(if w < 900. { 8. } else { 16. })
         .center_y()
-        .child(link(k, "btn-snap-grid", if s.snap { "Snap grid on" } else { "Snap grid" }, s.snap, |s, _| s.snap = !s.snap))
-        .child(link(k, "btn-fit-board", "Fit all", false, move |s, _| s.fit_pins(w, height)));
-    for (key, name, order) in [("btn-tidy-grid", "Tidy grid", Arrangement::Tidy), ("btn-sort-lightness", "Sort by lightness", Arrangement::Lightness)]
+        .child(if s.snap { snap.fill(k.selected) } else { snap })
+        .child(quiet_link(k, "btn-fit-board", "Fit", s.saves().is_empty() || s.caption.is_some(), |s, _| s.fit_pins()));
+    for (key, name, order) in
+        [("btn-tidy-grid", "Reset layout", Arrangement::Tidy), ("btn-sort-lightness", "Sort by lightness", Arrangement::Lightness)]
     {
-        controls = controls.child(quiet_link(k, key, name, disabled, move |s, _| s.arrange(order, w, height)));
+        controls = controls.child(quiet_link(k, key, name, disabled, move |s, _| s.arrange(order)));
     }
     for (key, name, caption, f) in [
         ("zoom-out", "Zoom out", "−".to_owned(), 0.8),
@@ -230,7 +311,7 @@ pub fn pinboard(s: &Pour, k: Theme, w: f32, h: f32) -> El {
     col()
         .w_full()
         .h_full()
-        .child(row().w_full().h(64.).px(margin).gap(24.).justify_between().center_y().child(boards(s, k)).child(controls))
+        .child(row().w_full().h(PIN_BAR).px(margin).gap(24.).justify_between().center_y().child(boards(s, k)).child(controls))
         .child(canvas)
 }
 

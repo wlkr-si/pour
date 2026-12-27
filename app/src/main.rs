@@ -128,6 +128,8 @@ struct Pour {
     similar: Option<String>,
     request_id: u64,
     snap: bool,
+    pin_viewport: std::cell::Cell<[f32; 2]>,
+    saving_pin: Option<Pick>,
     matches: Option<Vec<(String, String)>>,
     filter: Option<String>,
     mood: Option<&'static str>,
@@ -212,6 +214,8 @@ impl Pour {
             similar: None,
             request_id: 0,
             snap: false,
+            pin_viewport: Default::default(),
+            saving_pin: None,
             matches: None,
             filter: None,
             mood: None,
@@ -716,16 +720,22 @@ impl Pour {
         let slug = self.group(p).slug.clone();
         let id = self.item(p).id.clone();
         self.busy = true;
+        self.saving_pin = Some(p);
         std::thread::spawn(move || {
             let response = library::pin(&socket, &slug, &id, position);
             handle.update(move |s, tx| {
                 tx.instant();
                 s.busy = false;
+                s.saving_pin = None;
+                let item = &mut s.boards[p.b].items[p.i];
                 if let Err(error) = response {
-                    let item = &mut s.boards[p.b].items[p.i];
                     item.x = Some(origin[0]);
                     item.y = Some(origin[1]);
                     s.message = error;
+                } else if let (Some(x), Some(y)) = (item.x, item.y)
+                    && [x, y] != position
+                {
+                    s.save_position(p, position, [x, y]);
                 } else {
                     s.message.clear();
                 }
@@ -820,6 +830,7 @@ fn shortcuts(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
             }
         }
         _ if s.shortcuts.is_some() => return false,
+        _ if s.page == 1 && !s.lightbox && s.caption.is_none() && !s.searching && s.pin_key(e, tx) => {}
         Key::Left | Key::Right if s.lightbox => return gallery::key(s, &e.key, tx),
         Key::Text(ch)
             if ch == " "

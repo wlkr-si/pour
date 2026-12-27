@@ -285,8 +285,20 @@ pub fn shortcuts(trigger: &str, k: Theme, w: f32, h: f32) -> El {
             ],
         ))
         .child(group("Curation", &[("Choose multiple saves", "Select"), ("Restore trashed saves", "Undo")]));
-    let right =
-        col().gap(32.).child(group("Spatial canvas", &[("Pan", "Arrows"), ("Zoom in or out", "+   /   −"), ("Recenter at 100%", "0")])).child(group(
+    let right = col()
+        .gap(32.)
+        .child(group(
+            "Canvas",
+            &[
+                ("Pan Wall or Discover", "Arrows"),
+                ("Zoom in or out", "+   /   −"),
+                ("Recenter Wall or Discover", "0"),
+                ("Nudge pin", "Arrows"),
+                ("Large nudge", "Shift + Arrows"),
+                ("Fit Pinboard", "0"),
+            ],
+        ))
+        .child(group(
             "Lightbox & compare",
             &[
                 ("Preview selected save", "Space"),
