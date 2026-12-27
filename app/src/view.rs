@@ -36,7 +36,7 @@ pub fn button(k: Theme, key: impl Into<String>, name: &str, filled: bool, f: imp
 
 fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
     let w = cx.window_width();
-    let compact = w < 900.;
+    let compact = w < 1000.;
     let gap = shared("header", if compact { "linkGapPhone" } else { "linkGap" });
     let mut left = row().center_y().gap(shared("header", if compact { "nameGapPhone" } else { "nameGap" })).child(logo(k));
     let mut right = row().gap(gap).center_y();
@@ -60,7 +60,6 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
             .placeholder("A word, a tag or a colour", k.soft)
             .on_edit(|s: &mut Pour| &mut s.query)
             .on_input_change(|s: &mut Pour, tx| {
-                s.wall.center();
                 let q = s.query.text.trim();
                 s.set_filter((q.len() == 7 && rune::hex(q).is_some()).then(|| q.to_string()));
                 tx.instant();
@@ -114,11 +113,14 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
             );
         }
         right = right.child(link(k, "search-input", "Search", false, |s, tx| {
-            s.go(0);
+            if s.page != 0 {
+                s.go(0);
+            }
             s.searching = true;
             tx.focus("search-input", false)
         }));
         if w >= 600. {
+            right = right.child(link(k, "btn-new-note", "+ Note", false, |s, _| s.open_dialog(Dialog::Note)));
             right = right.child(link(k, "btn-new-board", "+ Board", true, |s, _| s.open_dialog(Dialog::Board)));
         }
         right = right.child(
@@ -145,6 +147,7 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
 fn dialog(s: &Pour, k: Theme, d: Dialog) -> El {
     let (title, input, placeholder, send, trigger) = match d {
         Dialog::Board => ("New board", "board-name", "Board name", "Create", "btn-new-board"),
+        Dialog::Note => ("New note", "note-body", "Quote or note", "Save note", "btn-new-note"),
         Dialog::Follow => ("Follow node", "node-input", "@handle or node URL", "Follow", "follow-node"),
     };
     let invalid = !s.message.is_empty();
@@ -152,8 +155,6 @@ fn dialog(s: &Pour, k: Theme, d: Dialog) -> El {
         .key(input)
         .label(placeholder)
         .w_full()
-        .h(36.)
-        .single_line()
         .color(k.ink)
         .selection_color(k.selected)
         .placeholder(placeholder, k.soft)
@@ -166,6 +167,7 @@ fn dialog(s: &Pour, k: Theme, d: Dialog) -> El {
         .no_focus_ring()
         .autofocus()
         .border_sides([0., 0., 2., 0.], if invalid { k.danger } else { k.ink });
+    let field = if d == Dialog::Note { field.h(96.).return_inserts_newline(true).indent_with_tab(false) } else { field.h(36.).single_line() };
     let mut form = col()
         .key("composer")
         .label(title)
@@ -182,8 +184,36 @@ fn dialog(s: &Pour, k: Theme, d: Dialog) -> El {
         .fill(k.raised)
         .radius(shared("radius", "panel"))
         .border(1., k.strong)
-        .child(label(title, "heading", k.ink))
-        .child(field);
+        .child(label(title, "heading", k.ink));
+    if d == Dialog::Note
+        && let Some(b) = s.destination()
+    {
+        form = form.child(label(format!("In {}", s.boards[b].title), "body", k.soft).max_w(shared("dialog", "width") - 48.).truncate());
+    }
+    form = form.child(field);
+    if d == Dialog::Note {
+        let extra = |edit: &TextEdit, key: &str, name: &str, bind: fn(&mut Pour) -> &mut TextEdit| {
+            text_input(edit, font("body"))
+                .key(key.to_owned())
+                .label(name.to_owned())
+                .placeholder(name.to_owned(), k.soft)
+                .w_full()
+                .h(36.)
+                .single_line()
+                .color(k.ink)
+                .selection_color(k.selected)
+                .on_edit(bind)
+                .on_submit(|s: &mut Pour, _| s.submit())
+                .no_focus_ring()
+                .border_sides([0., 0., 1., 0.], k.soft)
+        };
+        form = form.child(extra(&s.author, "note-author", "Author (optional)", |s| &mut s.author)).child(extra(
+            &s.note_section,
+            "note-section",
+            "Section (optional)",
+            |s| &mut s.note_section,
+        ));
+    }
     if invalid {
         form = form.child(label(&s.message, "body", k.danger).role("alert"));
     }
@@ -214,10 +244,18 @@ pub fn boards(s: &Pour, k: Theme) -> El {
         },
     ));
     for (i, b) in s.boards.iter().enumerate() {
-        r = r.child(link(k, format!("board-{}", b.slug), &b.title, s.board == Some(i), move |s, _| {
+        let mut choice = action(format!("board-{}", b.slug), &b.title, move |s, _| {
             s.select_board(Some(i));
             s.show_boards = false;
-        }));
+        })
+        .h(36.)
+        .gap(8.)
+        .hover_group()
+        .a11y_selected(s.board == Some(i));
+        if let Some(index) = b.cover_indices().next() {
+            choice = choice.child(image(&b.items[index], 28., 28., k).a11y_hidden());
+        }
+        r = r.child(choice.child(label(&b.title, "label", if s.board == Some(i) { k.ink } else { k.soft }).group_color(k.ink).a11y_hidden()));
     }
     r
 }
@@ -230,8 +268,9 @@ pub fn colors(s: &Pour, k: Theme) -> El {
             if s.page == 3 {
                 s.filter_feed((!active).then_some(hex), tx);
             } else if active {
-                s.clear_search();
-                s.wall.center();
+                s.query = TextEdit::new("");
+                s.set_filter(None);
+                Pour::reflow(tx);
             } else {
                 s.search_color(hex, tx)
             }
@@ -251,16 +290,56 @@ pub fn colors(s: &Pour, k: Theme) -> El {
 
 impl Pour {
     fn search_color(&mut self, hex: &str, tx: &mut Tx) {
-        self.go(0);
-        self.select_board(None);
+        if self.page != 0 {
+            self.go(0);
+            self.select_board(None);
+        }
         self.searching = true;
         self.query = TextEdit::new(hex);
         self.set_filter(Some(hex.into()));
+        Self::reflow(tx);
+    }
+
+    fn reflow(tx: &mut Tx) {
+        tx.animated();
+        tx.motion_curve(rune::Curve::tween(0.24, rune::Easing::cubic(0.2, 0.8, 0.2, 1.)));
         tx.scroll_to_instant("wall-scroll", 0., 0.);
     }
 }
 
+fn note_plate(item: &Item, w: f32, h: f32, k: Theme) -> El {
+    let pad = (w * 0.10).min(h * 0.15).min(48.);
+    let inner = w - pad * 2.;
+    let body = if item.note.is_empty() { &item.title } else { &item.note };
+    let size = (w * match body.chars().take(112).count() {
+        0..=48 => 0.108,
+        49..=110 => 0.081,
+        _ => 0.066,
+    })
+    .min(h * 0.22)
+    .min(56.);
+    let line = size * 1.15;
+    let credit = (w * 0.053).min(h * 0.15).min(16.);
+    let reserve = if item.author.is_empty() { 0. } else { credit * 1.9 };
+    let lines = ((h - pad * 2. - reserve) / line).floor().max(1.) as usize;
+    let face = rune::TextStyle { size, line_height: line, tracking: -size * 0.035, ..font("body") };
+    let mut plate = el()
+        .size(w, h)
+        .fill(k.raised)
+        .border(1., k.line)
+        .clip_rounded(0.)
+        .child(text(body).font(face).color(k.ink).w(inner).max_lines(lines).absolute(pad, pad));
+    if !item.author.is_empty() {
+        let mono = rune::TextStyle { size: credit, line_height: credit * 1.35, ..font("code") };
+        plate = plate.child(text(&item.author).font(mono).color(k.soft).max_w(inner).truncate().absolute(pad, h - pad - credit * 1.35));
+    }
+    plate
+}
+
 pub fn image(item: &Item, w: f32, h: f32, k: Theme) -> El {
+    if item.kind == "note" {
+        return note_plate(item, w, h, k);
+    }
     let tile = el().size(w, h).clip_rounded(0.).border(1., k.edge);
     let Some(pixels) = &item.pixels else {
         return tile.fill(k.tint).child(label(&item.title, "caption", k.soft).truncate().max_w((w - 24.).max(0.)).absolute(12., (h - 28.).max(0.)));
@@ -280,11 +359,70 @@ pub fn image(item: &Item, w: f32, h: f32, k: Theme) -> El {
     tile
 }
 
+fn pill(k: Theme, key: String, name: &str, active: bool, f: impl Fn(&mut Pour, &mut Tx) + 'static) -> El {
+    let chip = action(key, name, f)
+        .h(28.)
+        .px(10.)
+        .radius(14.)
+        .a11y_selected(active)
+        .hover_fill(k.tint)
+        .press_fill(k.pressed)
+        .child(label(name, "caption", if active { k.ink } else { k.soft }).max_w(160.).truncate().a11y_hidden());
+    if active { chip.fill(k.pressed) } else { chip }
+}
+
+fn section_pill(s: &Pour, k: Theme, key: String, name: &str) -> El {
+    let active = s.section.as_deref() == Some(name);
+    let section = name.to_owned();
+    pill(k, key, name, active, move |s, tx| {
+        if s.page != 0 {
+            s.go(0);
+        }
+        s.section = (!active).then(|| section.clone());
+        s.apply_filters();
+        Pour::reflow(tx);
+    })
+}
+
+fn filters(s: &Pour, k: Theme, g: Grid) -> El {
+    let mut moods = row().key("mood-filter").label("Filter by mood").center_y().gap(2.);
+    for (mood, name) in [("warm", "Warm"), ("cool", "Cool"), ("dark", "Dark"), ("light", "Light"), ("vivid", "Vivid"), ("muted", "Muted")] {
+        let active = s.mood == Some(mood);
+        moods = moods.child(pill(k, format!("mood-{mood}"), name, active, move |s, tx| {
+            s.mood = (!active).then_some(mood);
+            s.apply_filters();
+            Pour::reflow(tx);
+        }));
+    }
+    let mut bar = row().w_full().h(48.).px(g.margin).gap(24.).center_y().child(colors(s, k)).child(moods);
+    let sections = s.sections.get_or_init(|| {
+        s.boards
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| s.board.is_none_or(|b| b == *i))
+            .flat_map(|(_, b)| &b.items)
+            .filter(|it| !it.section.is_empty())
+            .map(|it| it.section.clone())
+            .collect()
+    });
+    if !sections.is_empty() {
+        let mut choices =
+            row().key("filter-by-section").label("Filter by section").min_w(0.).shrink().scroll_x().scroll_x_wheel(true).gap(4.).center_y();
+        for name in sections {
+            choices = choices.child(section_pill(s, k, format!("section-{name}"), name));
+        }
+        bar = bar.child(el().size(1., 16.).fill(k.line)).child(choices);
+    }
+    bar
+}
+
 fn wall(s: &Pour, k: Theme, width: f32, mut height: f32, g: Grid) -> El {
     let mut page = col().w_full().h_full();
+    height -= 48.;
+    page = page.child(filters(s, k, g));
     if s.show_boards || s.searching {
         height -= 48.;
-        page = page.child(row().w_full().h(48.).px(g.margin).gap(24.).justify_between().center_y().child(boards(s, k)).child(colors(s, k)));
+        page = page.child(row().w_full().h(48.).px(g.margin).gap(24.).justify_between().center_y().child(boards(s, k)));
     }
     if let Some(title) = &s.similar {
         height -= 48.;
@@ -302,7 +440,9 @@ fn wall(s: &Pour, k: Theme, width: f32, mut height: f32, g: Grid) -> El {
     let top = shared("wall", "topGap");
     if s.saves().is_empty() {
         let mut blank = col().px(g.margin).pt(top).gap(12.);
-        let message = if s.filter.is_some() {
+        let message = if s.mood.is_some() || s.section.is_some() {
+            "No matching saves.".into()
+        } else if s.filter.is_some() {
             "Nothing in that colour yet.".into()
         } else if !s.query.text.is_empty() {
             format!("No {} yet.", s.query.text.trim())
@@ -312,7 +452,7 @@ fn wall(s: &Pour, k: Theme, width: f32, mut height: f32, g: Grid) -> El {
             "No saves yet.".into()
         };
         blank = blank.child(label(message, "heading", k.ink).max_w(width - g.margin * 2.).truncate());
-        if s.searching || s.similar.is_some() {
+        if s.searching || s.similar.is_some() || s.mood.is_some() || s.section.is_some() {
             blank = blank.child(link(k, "reset-filters", "Clear", false, |s, _| s.reset()));
         }
         return page.child(blank);
@@ -323,7 +463,13 @@ fn wall(s: &Pour, k: Theme, width: f32, mut height: f32, g: Grid) -> El {
 fn brief(s: &Pour, p: Pick) -> String {
     let item = s.item(p);
     let board = s.group(p);
-    let mut lines = vec![item.title.clone(), format!("Board: {}", board.title)];
+    let mut lines = vec![if item.kind == "note" { item.note.clone() } else { item.title.clone() }, format!("Board: {}", board.title)];
+    if !item.author.is_empty() {
+        lines.push(format!("Author: {}", item.author));
+    }
+    if !item.section.is_empty() {
+        lines.push(format!("Section: {}", item.section));
+    }
     if !board.owner.is_empty() {
         lines.push(format!("By @{}", board.owner));
     }
@@ -361,7 +507,9 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, now: i64) -> El {
         .center_y()
         .child(link(k, "btn-lightbox", "Full size", false, move |s, _| s.preview(p)))
         .child(link(k, "close-inspector", "Close", false, |s, _| s.selection = None));
-    let preview = action("preview-image", "View full picture", move |s, _| s.preview(p)).w(inner).child(image(item, pw, pw * item.aspect(), k));
+    let preview = action("preview-image", if item.kind == "note" { "Read full note" } else { "View full picture" }, move |s, _| s.preview(p))
+        .w(inner)
+        .child(image(item, pw, pw * item.aspect(), k));
     let body = col()
         .key("inspector-drawer")
         .label("Inspector")
@@ -374,7 +522,29 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, now: i64) -> El {
         .scroll(ScrollSpec::default())
         .child(head)
         .child(preview);
-    let mut contents = col().w(inner).pt(16.).gap(16.).child(label(&item.title, "heading", k.ink).wrap().max_w(inner));
+    let mut contents = col().w(inner).pt(16.).gap(16.);
+    if item.kind != "note" || !item.note.starts_with(&item.title) {
+        contents = contents.child(label(&item.title, "heading", k.ink).wrap().max_w(inner));
+    }
+    if !item.section.is_empty() {
+        let badge = if p.remote {
+            row().center().h(28.).px(10.).radius(14.).child(label(&item.section, "caption", k.soft).max_w(160.).truncate())
+        } else {
+            section_pill(s, k, "inspector-section".into(), &item.section)
+        };
+        contents = contents.child(row().gap(8.).center_y().child(label("Section", "body", k.soft)).child(badge.border(1., k.line)));
+    }
+    if !p.remote && item.kind != "styleguide" {
+        let active = item.id == board.cover_item_id;
+        contents = contents.child(
+            link(k, "btn-set-cover", if active { "Board cover" } else { "Set as board cover" }, true, move |s, _| s.set_cover(p))
+                .border(1., k.strong)
+                .radius(6.)
+                .hover_fill(k.tint)
+                .disabled(active || s.busy)
+                .a11y_selected(active),
+        );
+    }
     if !board.owner.is_empty() {
         contents = contents.child(label(format!("@{}", board.owner), "body", k.soft));
     }
@@ -455,7 +625,20 @@ fn lightbox(s: &Pour, k: Theme, p: Pick, width: f32, height: f32) -> El {
     let item = s.item(p);
     let w = (width - 96.).min((height - 128.) / item.aspect());
     let h = w * item.aspect();
-    let pic = if let Some(original) = &s.original {
+    let pic = if item.kind == "note" {
+        let width = (width - 96.).min(760.);
+        col()
+            .w(width)
+            .max_h(height - 128.)
+            .px(40.)
+            .py(40.)
+            .gap(32.)
+            .fill(k.raised)
+            .border(1., k.line)
+            .scroll(ScrollSpec::default())
+            .child(label(&item.note, "title", k.ink).wrap().w(width - 80.))
+            .child(label(&item.author, "code", k.soft).wrap().w(width - 80.))
+    } else if let Some(original) = &s.original {
         el().size(w, h).pixels_fit(original, SurfaceFit::Fit).border(1., k.edge)
     } else {
         image(item, w, h, k)

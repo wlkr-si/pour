@@ -33,6 +33,7 @@ struct Pick {
 #[derive(Clone, Copy, PartialEq)]
 enum Dialog {
     Board,
+    Note,
     Follow,
 }
 
@@ -47,6 +48,8 @@ struct Pour {
     board: Option<usize>,
     query: TextEdit,
     draft: TextEdit,
+    author: TextEdit,
+    note_section: TextEdit,
     dialog: Option<Dialog>,
     dark: Option<bool>,
     searching: bool,
@@ -60,10 +63,13 @@ struct Pour {
     snap: bool,
     matches: Option<Vec<(String, String)>>,
     filter: Option<String>,
+    mood: Option<&'static str>,
+    section: Option<String>,
     selection: Option<Pick>,
     wall: gallery::Explorer,
     discover: gallery::Explorer,
     saves: OnceCell<Vec<Pick>>,
+    sections: OnceCell<std::collections::BTreeSet<String>>,
     covers: OnceCell<Vec<gallery::Cover>>,
     zoom: f32,
     pan: [f32; 2],
@@ -90,6 +96,8 @@ impl Pour {
             board: None,
             query: TextEdit::new(""),
             draft: TextEdit::new(""),
+            author: TextEdit::new(""),
+            note_section: TextEdit::new(""),
             dialog: None,
             dark: None,
             searching: false,
@@ -103,10 +111,13 @@ impl Pour {
             snap: false,
             matches: None,
             filter: None,
+            mood: None,
+            section: None,
             selection: None,
             wall: Default::default(),
             discover: Default::default(),
             saves: OnceCell::new(),
+            sections: OnceCell::new(),
             covers: OnceCell::new(),
             zoom: 1.,
             pan: [0., 0.],
@@ -136,12 +147,23 @@ impl Pour {
         self.saves.take();
         self.covers.take();
         self.board = b;
+        self.sections.take();
+        if self.section.take().is_some() {
+            self.apply_filters();
+        }
         self.selection = None;
         self.pan = [0., 0.];
         self.zoom = 1.;
     }
     fn open_dialog(&mut self, dialog: Dialog) {
+        if dialog == Dialog::Note && self.destination().is_none() {
+            self.open_dialog(Dialog::Board);
+            self.message = "Create a board for your note first".into();
+            return;
+        }
         self.draft = TextEdit::new("");
+        self.author = TextEdit::new("");
+        self.note_section = TextEdit::new(self.section.as_deref().unwrap_or_default());
         self.message.clear();
         self.dialog = Some(dialog);
     }
@@ -159,6 +181,10 @@ impl Pour {
     fn submit(&mut self) {
         let name = self.draft.text.trim().to_string();
         if self.busy || name.is_empty() {
+            return;
+        }
+        if self.dialog == Some(Dialog::Note) {
+            self.save_note(name);
             return;
         }
         if self.dialog == Some(Dialog::Follow) {
@@ -189,6 +215,61 @@ impl Pour {
             });
         }
     }
+    fn save_note(&mut self, body: String) {
+        let Some(b) = self.destination() else { return };
+        let author = self.author.text.trim().to_owned();
+        let section = self.note_section.text.trim().to_owned();
+        if body.len() > 16384 || author.len() > 512 {
+            self.message = "Use up to 16,384 bytes for the note and 512 for the author".into();
+            return;
+        }
+        if [&body, &author, &section].iter().any(|v| v.starts_with("--")) || matches!(body.as_str(), "-V" | "-h") {
+            self.message = "Choose text that doesn’t start with a command flag".into();
+            return;
+        }
+        let slug = self.boards[b].slug.clone();
+        if self.demo {
+            let id = format!("note-{}", self.boards[b].items.len());
+            self.boards[b].items.insert(0, demo::note(id, body, author, section));
+            self.go(0);
+            self.select_board(Some(b));
+        } else {
+            self.change(
+                vec!["note".into(), body, "--board".into(), slug.clone(), "--author".into(), author, "--section".into(), section],
+                move |s| {
+                    s.go(0);
+                    s.select_board(s.boards.iter().position(|board| board.slug == slug));
+                    s.message = "Note saved".into();
+                },
+            );
+        }
+    }
+    fn set_cover(&mut self, p: Pick) {
+        if self.busy || p.remote {
+            return;
+        }
+        let slug = self.group(p).slug.clone();
+        let id = self.item(p).id.clone();
+        if self.demo {
+            self.boards[p.b].cover_item_id = id;
+            return;
+        }
+        self.busy = true;
+        let (handle, socket) = (self.handle.clone(), self.socket.clone());
+        std::thread::spawn(move || {
+            let reply = library::request(&socket, &["board", "cover", &slug, &id]);
+            handle.update(move |s, tx| {
+                tx.instant();
+                s.busy = false;
+                if reply.is_some_and(|v| v["board"]["cover_item_id"] == id) {
+                    s.boards[p.b].cover_item_id = id;
+                    s.message.clear();
+                } else {
+                    s.message = "Couldn’t confirm board cover".into();
+                }
+            });
+        });
+    }
     fn close_preview(&mut self) {
         self.lightbox = false;
         self.original = None;
@@ -196,7 +277,7 @@ impl Pour {
     fn preview(&mut self, p: Pick) {
         self.lightbox = true;
         self.original = None;
-        if self.demo || p.remote {
+        if self.demo || p.remote || self.item(p).kind == "note" {
             return;
         }
         let item = self.item(p);
@@ -220,25 +301,38 @@ impl Pour {
     }
     fn clear_search(&mut self) {
         self.query = TextEdit::new("");
+        self.section = None;
+        self.mood = None;
         self.set_filter(None);
     }
     fn set_filter(&mut self, color: Option<String>) {
+        self.filter = color;
+        self.apply_filters();
+    }
+    fn apply_filters(&mut self) {
+        self.wall.center();
         self.saves.take();
         self.selection = None;
         self.matches = None;
         self.similar = None;
         self.request_id += 1;
-        self.filter = color;
-        if !self.demo
-            && let Some(hex) = self.filter.clone()
-        {
-            self.request_results(vec!["search".into(), "--color".into(), hex]);
+        if !self.demo {
+            let mut args = vec!["search".to_owned()];
+            for (flag, value) in [("--color", self.filter.as_deref()), ("--mood", self.mood), ("--section", self.section.as_deref())] {
+                if let Some(v) = value {
+                    args.extend([flag.to_owned(), v.to_owned()]);
+                }
+            }
+            if args.len() > 1 {
+                self.request_results(args);
+            }
         }
     }
     fn find_similar(&mut self, p: Pick) {
         self.go(0);
         self.select_board(None);
         let target = self.item(p);
+        let visual = target.kind == "save";
         let mut ranking = self
             .visible()
             .into_iter()
@@ -250,7 +344,7 @@ impl Pour {
         let id = target.id.clone();
         self.similar = Some(target.title.clone());
         self.matches = Some(ranking.into_iter().map(|(_, q)| (self.group(q).slug.clone(), self.item(q).id.clone())).collect());
-        if !self.demo && !p.remote {
+        if !self.demo && !p.remote && visual {
             self.request_results(vec!["similar".into(), id]);
         }
     }
@@ -277,28 +371,33 @@ impl Pour {
         let c = self.filter.as_deref().and_then(rune::hex);
         let mut out = vec![];
         if let (0, Some(ids)) = (self.page, &self.matches) {
-            for (slug, id) in ids {
-                if let Some(b) = self.boards.iter().position(|board| board.slug == *slug)
-                    && self.board.is_none_or(|v| v == b)
-                    && let Some(i) = self.boards[b].items.iter().position(|it| it.id == *id && it.matches(&q, None))
-                {
-                    out.push(Pick { b, i, remote: false });
+            let mut by_id = std::collections::HashMap::new();
+            for (b, board) in self.boards.iter().enumerate() {
+                if self.board.is_some_and(|v| v != b) {
+                    continue;
+                }
+                for (i, item) in board.items.iter().enumerate() {
+                    by_id.insert((&board.slug, &item.id), Pick { b, i, remote: false });
                 }
             }
-            return out;
+            return ids.iter().filter_map(|(slug, id)| by_id.get(&(slug, id)).copied()).filter(|p| self.item(*p).matches(&q, None)).collect();
         }
         for (b, board) in self.boards.iter().enumerate() {
             if self.board.is_some_and(|n| n != b) {
                 continue;
             }
             for (i, item) in board.items.iter().enumerate() {
-                if self.page == 1 || item.matches(&q, c) {
+                if self.page == 1
+                    || (item.matches(&q, c)
+                        && self.mood.is_none_or(|m| item.matches_mood(m))
+                        && self.section.as_ref().is_none_or(|v| item.section == *v))
+                {
                     out.push(Pick { remote: false, b, i })
                 }
             }
         }
         if self.demo && self.board.is_none() {
-            out.sort_by_key(|p| self.item(*p).poster);
+            out.sort_by_key(|p| self.item(*p).demo_order);
         }
         out
     }
@@ -333,6 +432,7 @@ impl Pour {
                 if let Some((boards, network)) = data {
                     let slug = s.board.and_then(|i| s.boards.get(i)).map(|b| b.slug.clone());
                     s.boards = boards;
+                    s.sections.take();
                     s.network = network;
                     s.covers.take();
                     s.board = slug.and_then(|slug| s.boards.iter().position(|b| b.slug == slug));
@@ -346,6 +446,7 @@ impl Pour {
                     s.message = match args.first().map(String::as_str) {
                         Some("follow") => "Couldn’t confirm follow",
                         Some("repour") => "Couldn’t confirm repour",
+                        Some("note") => "Couldn’t confirm note",
                         Some("board") => "Couldn’t confirm board",
                         _ => "Library unavailable",
                     }
@@ -420,6 +521,7 @@ impl Pour {
                 self.boards[target].items.push(item)
             }
             self.saves.take();
+            self.sections.take();
             self.covers.take();
             self.message = format!("Saved to {}", self.boards[target].title);
         } else {

@@ -12,6 +12,9 @@ use std::{
 #[serde(default)]
 pub struct Swatch {
     pub hex: String,
+    l: Option<f64>,
+    a: f64,
+    b: f64,
 }
 
 #[derive(Default, Clone, Deserialize)]
@@ -19,6 +22,10 @@ pub struct Swatch {
 pub struct Item {
     pub id: String,
     pub title: String,
+    pub kind: String,
+    pub note: String,
+    pub author: String,
+    pub section: String,
     pub hash: String,
     pub mime: String,
     pub width: u32,
@@ -33,6 +40,8 @@ pub struct Item {
     pub pixels: Option<Pixels>,
     #[serde(skip)]
     pub poster: Option<usize>,
+    #[serde(skip)]
+    pub demo_order: usize,
 }
 
 #[derive(Default, Clone, Deserialize)]
@@ -65,13 +74,60 @@ pub struct Board {
     pub item_count: usize,
     pub tags: Vec<String>,
     pub node_url: String,
+    pub cover_item_id: String,
     pub items: Vec<Item>,
     pub flows: Vec<Flow>,
     #[serde(skip)]
     pub following: bool,
 }
 
+impl Board {
+    pub fn cover_indices(&self) -> impl Iterator<Item = usize> + '_ {
+        let cover = if self.cover_item_id.is_empty() {
+            None
+        } else {
+            self.items.iter().position(|it| it.id == self.cover_item_id && it.kind != "styleguide")
+        };
+        cover.into_iter().chain(
+            self.items.iter().enumerate().filter_map(move |(i, it)| (Some(i) != cover && (it.kind == "note" || it.pixels.is_some())).then_some(i)),
+        )
+    }
+}
+
+impl Swatch {
+    pub fn from_hex(hex: String) -> Self {
+        Self { hex, ..Default::default() }
+    }
+
+    fn matches_mood(&self, mood: &str) -> bool {
+        let [l, a, b] = if let Some(l) = self.l {
+            [l, self.a, self.b]
+        } else if let Some(color) = rune::hex(&self.hex) {
+            let [l, a, b, _] = color.to_oklab();
+            [l, a, b].map(f64::from)
+        } else {
+            return false;
+        };
+        let chroma = (a * a + b * b).sqrt();
+        let hue = b.atan2(a).rem_euclid(std::f64::consts::TAU);
+        let warm = !(1.92..5.76).contains(&hue);
+        match mood {
+            "warm" => chroma >= 0.025 && warm,
+            "cool" => chroma >= 0.025 && !warm,
+            "dark" => l < 0.45,
+            "light" => l >= 0.75,
+            "vivid" => chroma >= 0.12,
+            "muted" => chroma < 0.08,
+            _ => false,
+        }
+    }
+}
+
 impl Item {
+    pub fn matches_mood(&self, mood: &str) -> bool {
+        self.palette.first().is_some_and(|c| c.matches_mood(mood))
+    }
+
     pub fn aspect(&self) -> f32 {
         if self.width == 0 || self.height == 0 { 1.0 } else { self.height as f32 / self.width as f32 }
     }
@@ -90,7 +146,7 @@ impl Item {
 
     pub fn matches(&self, query: &str, color: Option<Color>) -> bool {
         (query.is_empty()
-            || self.title.to_lowercase().contains(query)
+            || [&self.title, &self.note, &self.author, &self.section].iter().any(|s| s.to_lowercase().contains(query))
             || self.tags.iter().any(|t| t.to_lowercase().contains(query))
             || self.source_url.to_lowercase().contains(query))
             && color.is_none_or(|color| matches_color(&self.palette, color))
@@ -198,6 +254,9 @@ pub fn load(socket: &Path, discover: bool) -> Option<(Vec<Board>, Vec<Board>)> {
                 }
             }
             for item in &mut b.items {
+                if item.kind == "note" {
+                    continue;
+                }
                 item.pixels = thumbnail(&root, &b.owner, &item.hash);
                 if (item.width == 0 || item.height == 0)
                     && let Some(pixels) = &item.pixels
@@ -206,7 +265,7 @@ pub fn load(socket: &Path, discover: bool) -> Option<(Vec<Board>, Vec<Board>)> {
                 }
             }
             if !b.thumbnails.is_empty() && b.items.iter().any(|i| i.pixels.is_some()) {
-                b.items.retain(|it| it.pixels.is_some());
+                b.items.retain(|it| it.kind == "note" || it.pixels.is_some());
             }
         }
         Some(boards)

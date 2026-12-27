@@ -79,7 +79,7 @@ impl Pour {
                         && board.items.iter().enumerate().all(|(i, it)| {
                             if self.demo { self.already_saved(b, i) } else { !it.hash.is_empty() && saved_hashes.contains(it.hash.as_str()) }
                         });
-                    let pictures = board.items.iter().enumerate().filter(|(_, it)| it.pixels.is_some()).take(3).map(|(i, _)| i).collect();
+                    let pictures = board.cover_indices().take(3).collect();
                     Cover { board: b, pictures, saved, first_follow, strip: Default::default() }
                 })
                 .collect()
@@ -389,7 +389,11 @@ fn collage(s: &Pour, k: Theme, card: Card, copy: &str) -> El {
     let bar = (zoom * 10.).clamp(3., 14.);
     let gap = (zoom * 4.).clamp(1., 6.);
     let high = h - bar - gap - if captions { 68. } else { 0. };
-    let colors = if board.palette.is_empty() { board.items.first().map(|it| it.palette.as_slice()).unwrap_or_default() } else { &board.palette };
+    let colors = if board.palette.is_empty() {
+        cover.pictures.first().and_then(|&i| board.items.get(i)).map(|it| it.palette.as_slice()).unwrap_or_default()
+    } else {
+        &board.palette
+    };
     let mut tile = el().size(w, h).label(&board.title).key(format!("collage-{}-{}{copy}", board.owner, board.slug));
     if cover.pictures.is_empty() {
         let swatches = palette(colors, k, w, high);
@@ -450,7 +454,9 @@ fn list_row(s: &Pour, k: Theme, index: usize, w: f32) -> El {
     if let Some(it) = board.items.get(p.i) {
         let name = if p.remote { &board.title } else { &it.title };
         let key = if p.remote { format!("remote-{}-{}", board.owner, s.key(p)) } else { format!("save-{}", s.key(p)) };
-        let pic = action(key, name, move |s, tx| s.inspect(p, tx)).focusable(false).child(image(it, 104., 80., k));
+        let is_note = !p.remote && it.kind == "note";
+        let width = if is_note { w - 2. * margin - 204. } else { 104. };
+        let pic = action(key, name, move |s, tx| s.inspect(p, tx)).focusable(false).child(image(it, width, 80., k));
         line = line
             .label(name)
             .on_press(move |s: &mut Pour, tx: &mut Tx| s.inspect(p, tx))
@@ -463,6 +469,9 @@ fn list_row(s: &Pour, k: Theme, index: usize, w: f32) -> El {
                 false
             })
             .child(pic);
+        if is_note {
+            return line.child(label(&board.title, "body", k.soft).max_w(180.).truncate());
+        }
         if !p.remote {
             return line
                 .child(

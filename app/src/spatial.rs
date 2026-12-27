@@ -2,7 +2,7 @@ const GAP: f32 = 32.;
 const OVERSCAN: f64 = 260.;
 const PER_BAND: usize = 9;
 const PER_TILE: usize = 3 * PER_BAND;
-const CENTER_OUT: [usize; PER_TILE] = [13, 4, 22, 2, 26, 12, 14, 24, 1, 23, 0, 11, 15, 3, 20, 7, 19, 6, 17, 9, 8, 18, 5, 21, 16, 25, 10];
+const CENTER_OUT: [usize; PER_TILE] = [13, 4, 22, 2, 24, 12, 14, 26, 23, 1, 0, 11, 15, 3, 20, 7, 19, 6, 17, 9, 8, 18, 5, 21, 16, 25, 10];
 
 #[derive(Clone, Copy)]
 pub struct Camera {

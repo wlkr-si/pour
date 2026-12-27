@@ -22,6 +22,21 @@ const SAVES: [(&str, usize, u32, [u32; 5]); 15] = [
     ("First train", 0, 420, [0x263b85, 0x635aa8, 0xff9e8a, 0x374988, 0x0c1335]),
 ];
 
+pub fn note(id: String, note: String, author: String, section: String) -> Item {
+    Item {
+        id,
+        kind: "note".into(),
+        title: note.chars().take(96).collect(),
+        note,
+        author,
+        section,
+        width: 960,
+        height: 760,
+        palette: ["#eeeae1", "#161513", "#625f58"].map(|hex| Swatch::from_hex(hex.into())).into(),
+        ..Default::default()
+    }
+}
+
 pub fn library() -> (Vec<Board>, Vec<Board>) {
     let mut boards: Vec<_> = ["Nature", "Graphic design", "Objects", "Architecture"]
         .into_iter()
@@ -32,19 +47,29 @@ pub fn library() -> (Vec<Board>, Vec<Board>) {
         let slug = title.to_lowercase().replace(',', "").replace('é', "e").replace(' ', "-");
         let item = Item {
             id: slug.clone(),
+            kind: "save".into(),
             title: title.into(),
             width: 480,
             height: h,
             source_url: format!("https://studio.example/works/{slug}"),
             tags: vec![boards[b].title.clone(), ["Landscape", "Poster", "Still life", "Interiors"][b].into()],
-            palette: p.into_iter().map(|hex| Swatch { hex: format!("#{hex:06X}") }).collect(),
+            palette: p.into_iter().map(|hex| Swatch::from_hex(format!("#{hex:06X}"))).collect(),
             pixels: Some(art::render(id, &p, 480, h)),
             poster: Some(id),
+            demo_order: id * 2 + 2,
             styleguide: json!({"fonts":["Geist","Geist Mono"],"type_scale":["12","16","32"],"spacing":["8","16","24"],"radii":["6"]}),
             ..Default::default()
         };
         boards[b].items.push(item.clone());
         art.push(item);
+    }
+    for (b, order, id, body, author) in [
+        (1, 3, "circles", "The eye is the first circle.", "Ralph Waldo Emerson"),
+        (0, 7, "possibility", "I dwell in Possibility —", "Emily Dickinson"),
+    ] {
+        let mut item = note(id.into(), body.into(), author.into(), "Reading".into());
+        item.demo_order = order;
+        boards[b].items.insert(1, item);
     }
     for (b, app, title, steps) in [
         (
@@ -111,6 +136,7 @@ pub fn library() -> (Vec<Board>, Vec<Board>) {
         title: title.into(),
         owner: owner.into(),
         following: n == 1 || n == 3,
+        cover_item_id: if n == 1 { art[ids[1]].id.clone() } else { String::new() },
         items: ids.map(|i| art[i].clone()).into(),
         ..Default::default()
     })
