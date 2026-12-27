@@ -76,11 +76,14 @@ pub struct Exif {
 }
 
 impl Exif {
-    pub fn caption(&self) -> String {
+    pub fn camera(&self) -> String {
         let make = self.make.as_deref().unwrap_or_default().trim();
         let model = self.model.as_deref().unwrap_or_default().trim();
-        let camera = if model.to_lowercase().starts_with(&make.to_lowercase()) { model.into() } else { format!("{make} {model}").trim().to_owned() };
-        let mut parts = vec![camera];
+        if model.to_lowercase().starts_with(&make.to_lowercase()) { model.into() } else { format!("{make} {model}").trim().to_owned() }
+    }
+
+    pub fn caption(&self) -> String {
+        let mut parts = vec![self.camera()];
         if let Some(mm) = self.focal_mm.filter(|&n| n > 0.) {
             parts.push(format!("{mm}mm"));
         }
@@ -246,8 +249,8 @@ pub fn call(socket: &Path, args: &[&str]) -> Result<Value, String> {
 fn exchange(socket: &Path, args: &[&str]) -> Option<Value> {
     let mut stream = UnixStream::connect(socket).ok()?;
     let timeout = Some(Duration::from_secs(match args.first().copied().unwrap_or_default() {
-        "tag" | "section" | "palette" | "diff" | "sync" | "following" | "doctor" | "snapshot" | "flow" | "dedupe" | "sheet" | "follow" | "repour"
-        | "discover" | "save" | "bundle" => 20,
+        "stats" | "cluster" | "related" | "tag" | "section" | "palette" | "diff" | "sync" | "following" | "doctor" | "snapshot" | "flow"
+        | "dedupe" | "sheet" | "follow" | "repour" | "discover" | "save" | "bundle" => 20,
         _ => 4,
     }));
     stream.set_write_timeout(timeout).ok()?;

@@ -2,6 +2,7 @@ use crate::{
     Pour,
     brand::*,
     library::{self, Board},
+    palette::{Sample as ColorSample, library_colors},
     profile::Profile,
     view::{action, image, link},
 };
@@ -15,11 +16,53 @@ use std::{
 pub struct Drawer {
     pub board: Option<usize>,
     profile: Profile,
+    related: Vec<Related>,
     working: Option<&'static str>,
     bundle: Option<PathBuf>,
     sheet: Option<PathBuf>,
     poster: Option<PathBuf>,
     error: Option<&'static str>,
+}
+
+#[derive(serde::Deserialize)]
+struct Related {
+    board: String,
+    title: String,
+    owner: String,
+    score: f64,
+}
+
+fn local_related(s: &Pour, board: &Board) -> Vec<Related> {
+    let palette = |b: &Board| {
+        let mut colors = library_colors(b.items.iter());
+        if colors.is_empty() {
+            colors.extend(b.palette.iter().filter_map(|c| ColorSample::from_hex(&c.hex)));
+        }
+        colors
+    };
+    let source = palette(board);
+    if source.is_empty() {
+        return vec![];
+    }
+    let distance = |a: &[ColorSample], b: &[ColorSample]| {
+        a.iter().map(|c| b.iter().map(|d| c.distance(d)).fold(f64::INFINITY, f64::min).sqrt()).sum::<f64>() / a.len() as f64
+    };
+    let local = s.boards.iter().filter(|b| !b.smart() && b.slug != board.slug).map(|b| (b, ""));
+    let peers = s.network.iter().filter(|b| b.following && !b.smart()).map(|b| (b, b.owner.as_str()));
+    let mut results: Vec<_> = local
+        .chain(peers)
+        .filter_map(|(b, owner)| {
+            let colors = palette(b);
+            if colors.is_empty() {
+                return None;
+            }
+            let score = (1. - distance(&source, &colors) - distance(&colors, &source)).clamp(0., 1.);
+            Some(Related { board: b.slug.clone(), title: b.title.clone(), owner: owner.into(), score })
+        })
+        .collect();
+    results.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.owner.cmp(&b.owner)).then(a.board.cmp(&b.board)));
+    results.truncate(4);
+    results
 }
 
 pub fn cli(root: &Path, args: &[&str]) -> Option<serde_json::Value> {
@@ -205,7 +248,47 @@ impl Pour {
         };
         self.message.clear();
         self.undo = None;
-        self.share = Some(Drawer { board, profile, working: None, bundle: None, sheet: None, poster: None, error: None });
+        self.share = Some(Drawer { board, profile, related: vec![], working: None, bundle: None, sheet: None, poster: None, error: None });
+        let Some(b) = board.filter(|_| !self.selection.is_some_and(|p| p.remote)) else { return };
+        if self.demo {
+            self.related_ready(b, None);
+            return;
+        }
+        let (handle, socket, slug) = (self.handle.clone(), self.socket.clone(), self.boards[b].slug.clone());
+        std::thread::spawn(move || {
+            let results = library::request(&socket, &["related", &slug, "--include-following", "--limit", "4"])
+                .and_then(|mut reply| serde_json::from_value(reply["related"].take()).ok());
+            handle.update(move |s, tx| {
+                if s.boards.get(b).is_some_and(|board| board.slug == slug) && s.share.as_ref().is_some_and(|d| d.board == Some(b)) {
+                    s.related_ready(b, results);
+                    tx.instant();
+                }
+            });
+        });
+    }
+
+    fn related_ready(&mut self, b: usize, results: Option<Vec<Related>>) {
+        let related = results.unwrap_or_else(|| local_related(self, &self.boards[b]));
+        if let Some(drawer) = &mut self.share {
+            drawer.related = related;
+        }
+    }
+
+    fn open_related(&mut self, slug: &str, owner: &str, tx: &mut Tx) {
+        if owner.is_empty() {
+            if let Some(b) = self.boards.iter().position(|b| b.slug == slug) {
+                self.go(0);
+                self.select_board(Some(b));
+                tx.scroll_to_instant("wall-scroll", 0., 0.);
+                tx.focus("toggle-boards", false);
+                return;
+            }
+        } else if let Some(b) = self.network.iter().position(|b| b.following && b.owner == owner && b.slug == slug) {
+            self.select_followed(b, tx);
+            return;
+        }
+        self.share = None;
+        self.message = "Board unavailable. Refresh the library.".into();
     }
 
     pub fn export_poster(&mut self, tx: &mut Tx) {
@@ -458,6 +541,32 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
     panel = panel.child(links);
     let mut tools = col().w(inside).gap(4.);
     let busy = drawer.working.is_some() || s.busy;
+    if remote.is_none() && !drawer.related.is_empty() {
+        let mut related = col().key("share-related").w(inside).label("Related boards").child(label("Related boards", "heading", k.ink).mb(4.));
+        for entry in drawer.related.iter().take(4) {
+            let slug = entry.board.clone();
+            let owner = entry.owner.trim_start_matches('@').to_owned();
+            let key = if owner.is_empty() { format!("share-related-{slug}") } else { format!("share-related-{owner}:{slug}") };
+            let handle = if owner.is_empty() { String::new() } else { format!("@{owner}") };
+            let score = format!("{:.0}%", entry.score.clamp(0., 1.) * 100.);
+            let title = if handle.is_empty() { entry.title.clone() } else { format!("{} {handle}", entry.title) };
+            let name = format!("{title} · {score} similar");
+            let mut line = action(key, name, move |s, tx| s.open_related(&slug, &owner, tx))
+                .w_full()
+                .h(36.)
+                .gap(8.)
+                .justify_start()
+                .disabled(busy)
+                .hover_group()
+                .child(label(&entry.title, "body", k.ink).min_w(0.).truncate().a11y_hidden());
+            if !handle.is_empty() {
+                line = line.child(label(handle, "body", k.soft).max_w(124.).truncate().group_color(k.ink).a11y_hidden());
+            }
+            related = related.child(line.child(el().grow(1.)).child(label(score, "body", k.soft).group_color(k.ink).a11y_hidden()));
+        }
+        panel = panel.child(related);
+    }
+    tools = tools.child(link(k, "btn-library-taste", "Library taste", true, |s, _| s.open_taste("btn-share")).justify_start().disabled(busy));
     if s.page == 2
         && let Some((b, flow)) = s.current_flow()
     {

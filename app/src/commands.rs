@@ -23,6 +23,8 @@ enum Command {
     Share,
     Taxonomy,
     Palette,
+    Taste,
+    Cluster,
     Harmonies,
     Shortcuts,
     Profile,
@@ -111,6 +113,8 @@ impl Pour {
         add("cmd-smart-board".into(), "+ Smart board", "Create", Command::New(Dialog::Smart));
         add("cmd-taxonomy".into(), "Manage tags & sections", "Library", Command::Taxonomy);
         add("cmd-palette-studio".into(), "Palette studio", "Board", Command::Palette);
+        add("cmd-taste".into(), "Library taste", "Stats", Command::Taste);
+        add("cmd-cluster".into(), "Cluster board", if self.read_only() { "Read-only smart board" } else { "Sections" }, Command::Cluster);
         add("cmd-harmonies".into(), "Color harmonies", "Palette studio", Command::Harmonies);
         add("cmd-shortcuts".into(), "Keyboard shortcuts", "?", Command::Shortcuts);
         add("cmd-dedupe".into(), "Find duplicates", "Library", Command::Duplicates);
@@ -215,6 +219,8 @@ impl Pour {
             Command::Share => self.open_share(),
             Command::Snapshots => self.open_snapshots(&palette.trigger),
             Command::Taxonomy => self.open_taxonomy(&palette.trigger),
+            Command::Taste => self.open_taste(&palette.trigger),
+            Command::Cluster => self.open_cluster(&palette.trigger),
             Command::Palette => self.open_palette(&palette.trigger),
             Command::Harmonies => self.open_harmonies(&palette.trigger),
             Command::Shortcuts => self.shortcuts = Some(palette.trigger),
@@ -342,7 +348,8 @@ pub fn view(palette: &Palette, k: Theme, w: f32, h: f32) -> El {
                 let p = s.commands.as_ref().unwrap();
                 let c = p.choice(i);
                 let active = p.active == i;
-                let disabled = matches!(c.command, Command::Snapshots) && s.active_board().is_some_and(|b| s.boards[b].smart());
+                let disabled = matches!(c.command, Command::Snapshots | Command::Cluster) && s.active_board().is_some_and(|b| s.boards[b].smart())
+                    || matches!(c.command, Command::Cluster) && s.read_only();
                 let item = action(&c.key, format!("{} · {}", c.name, c.detail), move |s, tx| s.execute(i, k, w, h, tx))
                     .role("option")
                     .disabled(disabled)

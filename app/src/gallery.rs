@@ -125,6 +125,43 @@ impl Pour {
         tx.scroll_to_instant("discover-stream", 0., 0.);
     }
 
+    pub fn select_followed(&mut self, b: usize, tx: &mut Tx) {
+        let refresh = self.page != 3 && !self.demo;
+        self.go_cached(3);
+        self.following = true;
+        self.filter_feed(None, tx);
+        if refresh {
+            let (owner, slug) = (self.network[b].owner.clone(), self.network[b].slug.clone());
+            self.update_library(
+                |_| Ok(()),
+                move |s, tx, ()| {
+                    if s.page == 3
+                        && s.following
+                        && let Some(b) = s.network.iter().position(|b| b.following && b.owner == owner && b.slug == slug)
+                    {
+                        s.focus_cover(b, tx);
+                    }
+                },
+            );
+        } else {
+            self.refresh_peers();
+            self.focus_cover(b, tx);
+        }
+    }
+
+    fn focus_cover(&mut self, b: usize, tx: &mut Tx) {
+        if let Some(n) = self.covers().iter().position(|cover| cover.board == b) {
+            self.covers.get_mut().unwrap()[..=n].rotate_right(1);
+        }
+        let board = &self.network[b];
+        let cover = board.cover_indices().next().or_else(|| (!board.items.is_empty()).then_some(0));
+        if let Some(i) = cover {
+            self.selection = Some(Pick { b, i, remote: true });
+            tx.scroll_to_instant("inspector-drawer", 0., 0.);
+            tx.focus("close-inspector", false);
+        }
+    }
+
     pub fn covers(&self) -> &[Cover] {
         self.covers.get_or_init(|| {
             let filter = self.feed_color.and_then(rune::hex);

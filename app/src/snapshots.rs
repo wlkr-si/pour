@@ -63,6 +63,10 @@ fn sample(board: Board, name: &str, note: &str, created_at: u64) -> (Info, Board
 }
 
 impl Samples {
+    pub fn count(&self, board: &Board) -> usize {
+        self.0.get(&board.slug).map_or_else(|| if board.items.len() < 3 { 0 } else { 3 }, Vec::len)
+    }
+
     fn entries(&mut self, board: &Board) -> Vec<Entry> {
         let versions = self.0.entry(board.slug.clone()).or_insert_with(|| {
             if board.items.len() < 3 {

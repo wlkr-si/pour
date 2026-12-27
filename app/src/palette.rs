@@ -1,7 +1,7 @@
 use crate::{
     MOODS, Pour,
     brand::*,
-    library::{self, Board},
+    library::{self, Board, Item},
     share,
     studio::Studio as Panel,
     view::{action, button, link},
@@ -45,14 +45,14 @@ fn luminance(rgb: [u8; 3]) -> f64 {
 }
 
 #[derive(Clone, Copy)]
-struct Sample {
+pub struct Sample {
     rgb: [u8; 3],
     lab: [f64; 3],
     mass: u64,
 }
 
 impl Sample {
-    fn from_hex(hex: &str) -> Option<Self> {
+    pub fn from_hex(hex: &str) -> Option<Self> {
         let digits = hex.strip_prefix('#')?;
         if digits.len() != 6 || !digits.bytes().all(|c| c.is_ascii_hexdigit()) {
             return None;
@@ -74,15 +74,18 @@ impl Sample {
         Self { rgb, lab, mass }
     }
 
-    fn distance(&self, other: &Self) -> f64 {
+    pub fn distance(&self, other: &Self) -> f64 {
         (0..3).map(|i| (self.lab[i] - other.lab[i]).powi(2)).sum()
     }
 
-    fn specimen(self) -> Specimen {
-        let [l, a, b] = self.lab;
-        let c = a.hypot(b);
-        let h = if c < 0.000001 { 0. } else { b.atan2(a).to_degrees().rem_euclid(360.) };
-        let mood = if c >= 0.12 {
+    pub fn hex(self) -> String {
+        let [r, g, b] = self.rgb;
+        format!("#{r:02x}{g:02x}{b:02x}")
+    }
+
+    pub fn mood(self) -> &'static str {
+        let [l, c, h] = self.lch();
+        if c >= 0.12 {
             "vivid"
         } else if l < 0.45 {
             "dark"
@@ -94,30 +97,39 @@ impl Sample {
             "warm"
         } else {
             "cool"
-        };
+        }
+    }
+
+    fn lch(self) -> [f64; 3] {
+        let [l, a, b] = self.lab;
+        let c = a.hypot(b);
+        let h = if c < 0.000001 { 0. } else { b.atan2(a).to_degrees().rem_euclid(360.) };
+        [l, c, h]
+    }
+
+    fn specimen(self) -> Specimen {
+        let [l, c, h] = self.lch();
         let y = luminance(self.rgb);
         let contrast = |reference| {
             let other = luminance(reference);
             (y.max(other) + 0.05) / (y.min(other) + 0.05)
         };
-        let [r, g, b] = self.rgb;
         Specimen {
-            hex: format!("#{r:02x}{g:02x}{b:02x}"),
+            hex: self.hex(),
             l,
             c,
             h,
-            mood: mood.into(),
+            mood: self.mood().into(),
             contrast_paper: contrast([247, 246, 243]),
             contrast_obsidian: contrast([11, 11, 12]),
         }
     }
 }
 
-fn local(board: &Board) -> Vec<Specimen> {
-    const COUNT: usize = 5;
-    let photos = board.items.iter().any(|it| it.kind == "save" && !it.palette.is_empty());
+pub fn samples<'a, const COUNT: usize>(items: impl Iterator<Item = &'a Item> + Clone) -> Vec<Sample> {
+    let photos = items.clone().any(|it| it.kind == "save" && !it.palette.is_empty());
     let mut samples = Vec::new();
-    for item in board.items.iter().filter(|it| !photos || it.kind != "note") {
+    for item in items.filter(|it| !photos || it.kind != "note") {
         let sum: f64 = item.palette.iter().map(|sw| sw.weight.max(0.)).sum();
         for sw in &item.palette {
             let Some(mut sample) = Sample::from_hex(&sw.hex) else { continue };
@@ -154,12 +166,25 @@ fn local(board: &Board) -> Vec<Specimen> {
             }
         }
         for (center, (channels, mass)) in centers.iter_mut().zip(sums) {
+            center.mass = mass;
             if mass > 0 {
                 *center = Sample::new(channels.map(|v| ((v + mass / 2) / mass) as u8), mass);
             }
         }
     }
-    let mut colors: Vec<_> = centers.into_iter().map(Sample::specimen).collect();
+    centers.sort_by_key(|c| std::cmp::Reverse(c.mass));
+    centers
+}
+
+pub fn library_colors<'a>(items: impl Iterator<Item = &'a Item> + Clone) -> Vec<Sample> {
+    let mut colors = samples::<6>(items);
+    colors.retain(|c| c.mass > 0);
+    colors.sort_by(|a, b| a.lab[0].total_cmp(&b.lab[0]));
+    colors
+}
+
+fn local(board: &Board) -> Vec<Specimen> {
+    let mut colors: Vec<_> = samples::<5>(board.items.iter()).into_iter().map(Sample::specimen).collect();
     colors.sort_by(|a, b| a.l.total_cmp(&b.l).then(a.hex.cmp(&b.hex)));
     colors
 }

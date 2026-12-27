@@ -391,7 +391,12 @@ fn board_menu(s: &Pour, k: Theme, w: f32, h: f32) -> El {
         .child(link(k, "board-snapshots", "Snapshots", !smart, |s, _| s.open_snapshots("toggle-boards")).disabled(smart || s.busy))
         .child(link(k, "btn-dedupe", "Find duplicates", false, |s, _| s.open_duplicates()));
     let actions = col().w_full().child(actions).child(
-        link(k, "board-taxonomy", "Manage tags & sections", false, |s, _| s.open_taxonomy("toggle-boards")).justify_start().px(12.).disabled(s.busy),
+        row()
+            .w_full()
+            .justify_between()
+            .px(12.)
+            .child(link(k, "board-taxonomy", "Manage tags & sections", false, |s, _| s.open_taxonomy("toggle-boards")).disabled(s.busy))
+            .child(link(k, "board-cluster", "Cluster board", !smart, |s, _| s.open_cluster("toggle-boards")).disabled(s.busy || smart)),
     );
     let actions = if smart {
         col().w_full().gap(4.).child(actions).child(label("Smart boards are read-only.", "caption", k.soft).px(12.).pb(4.))

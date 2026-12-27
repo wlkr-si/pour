@@ -1,7 +1,7 @@
 use crate::{
     Pour, activity,
     brand::*,
-    diff, duplicates, health, palette, profile, snapshots, taxonomy,
+    cluster, diff, duplicates, health, palette, profile, snapshots, taste, taxonomy,
     view::{link, notice},
 };
 use rune::{El, Tx, col, row};
@@ -16,6 +16,8 @@ pub enum Studio {
     Snapshots(Box<snapshots::Timeline>),
     Taxonomy(Box<taxonomy::Manager>),
     Palette(Box<palette::Studio>),
+    Taste(Box<taste::Taste>),
+    Cluster(Box<cluster::Studio>),
 }
 
 impl Pour {
@@ -29,8 +31,23 @@ impl Pour {
         self.studio = Some(studio);
     }
 
+    pub fn dismiss_studio(&mut self, tx: &mut Tx) {
+        if let Some(Studio::Cluster(c)) = &mut self.studio
+            && c.cancel()
+        {
+            tx.focus("cluster-apply", true);
+        } else {
+            self.close_studio();
+        }
+    }
+
     pub fn close_studio(&mut self) {
-        if self.busy && matches!(self.studio, Some(Studio::Profile(_) | Studio::Snapshots(_) | Studio::Taxonomy(_) | Studio::Palette(_))) {
+        if self.busy
+            && matches!(
+                self.studio,
+                Some(Studio::Profile(_) | Studio::Snapshots(_) | Studio::Taxonomy(_) | Studio::Palette(_) | Studio::Taste(_) | Studio::Cluster(_))
+            )
+        {
             return;
         }
         self.studio = None;
@@ -95,6 +112,8 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
         Studio::Snapshots(_) => ("snapshots", "Snapshots"),
         Studio::Taxonomy(_) => ("taxonomy", "Manage tags & sections"),
         Studio::Palette(_) => ("palette", "Palette studio"),
+        Studio::Taste(_) => ("taste", "Library taste"),
+        Studio::Cluster(_) => ("cluster", "Cluster board"),
         Studio::Profile(editor) => return profile::view(s, editor, k, h),
     };
     let mut panel = col()
@@ -102,13 +121,15 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
         .role("dialog")
         .label(title)
         .modal_tx(true, |s: &mut Pour, tx: &mut Tx| {
-            s.close_studio();
+            s.dismiss_studio(tx);
             tx.instant();
         })
         .focus_return(match studio {
             Studio::Snapshots(t) => t.trigger.as_str(),
             Studio::Taxonomy(t) => t.trigger.as_str(),
             Studio::Palette(p) => p.trigger.as_str(),
+            Studio::Taste(t) => t.trigger.as_str(),
+            Studio::Cluster(c) => c.trigger.as_str(),
             _ => "btn-command",
         });
     let close = link(k, format!("{key}-close"), "Close", false, |s, _| s.close_studio()).autofocus();
@@ -135,6 +156,12 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
     let pad = Grid::new(w).margin;
     let width = (w - pad * 2.).min(1104.);
     let mut heading = row().w(width).h(64.).center_y().justify_between().child(label(title, "title", k.ink));
+    if let Studio::Taste(t) = studio {
+        heading = heading.child(taste::export_button(s, t, k));
+    }
+    if let Studio::Cluster(c) = studio {
+        heading = heading.child(cluster::controls(s, c, k));
+    }
     if let Studio::Palette(p) = studio {
         heading = heading.child(palette::modes(p, k, s.busy));
     }
@@ -165,6 +192,8 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
         Studio::Duplicates(review) => duplicates::view(s, review, k, width, h - 128.),
         Studio::Diff(diff) => diff::view(s, diff, k, width, h - 128., now),
         Studio::Taxonomy(t) => taxonomy::view(s, t, k, width, h - 128.),
+        Studio::Taste(t) => taste::view(s, t, k, width, h - 128., now),
+        Studio::Cluster(c) => cluster::view(s, c, k, width, h - 128.),
         Studio::Palette(p) => palette::view(s, p, k, width, h - 128., now),
         Studio::Snapshots(t) => snapshots::view(s, t, k, width, h - 128.),
         Studio::Activity(_) | Studio::Health(_) | Studio::Profile(_) => unreachable!(),

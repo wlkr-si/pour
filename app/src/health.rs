@@ -65,7 +65,7 @@ fn backup(socket: &Path, now: i64) -> Result<Backup, String> {
     Ok(Backup::Verified { path: file.into(), files, blobs })
 }
 
-fn files(dir: &Path, extension: &str) -> Option<usize> {
+pub fn files(dir: &Path, extension: &str) -> Option<usize> {
     if !dir.try_exists().ok()? {
         return Some(0);
     }

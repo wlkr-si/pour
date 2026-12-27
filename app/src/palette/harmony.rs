@@ -159,7 +159,7 @@ impl Pour {
         );
     }
 
-    fn inspect_reference(&mut self, pick: Pick, tx: &mut Tx) {
+    pub fn inspect_reference(&mut self, pick: Pick, tx: &mut Tx) {
         self.go(0);
         self.select_board(Some(pick.b));
         self.selection = Some(pick);

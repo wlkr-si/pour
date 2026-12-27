@@ -1,0 +1,354 @@
+use crate::{
+    MOODS, Pour,
+    brand::*,
+    library::{self, Exif, Swatch},
+    palette::Sample,
+    search, share,
+    studio::Studio,
+    view::{action, button},
+};
+use rune::{El, ScrollSpec, Tx, col, el, row};
+use serde::Deserialize;
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
+
+#[derive(Deserialize)]
+struct Counts {
+    boards: usize,
+    saves: usize,
+    notes: usize,
+    styleguides: usize,
+    flows: usize,
+    snapshots: Option<usize>,
+}
+
+#[derive(Deserialize)]
+struct Orientations {
+    portrait: usize,
+    landscape: usize,
+    square: usize,
+}
+
+#[derive(Deserialize)]
+struct Storage {
+    blobs: u64,
+    thumbs: u64,
+    mirrored: u64,
+}
+
+#[derive(Deserialize)]
+pub struct Entry {
+    #[serde(alias = "tag", alias = "camera", alias = "domain", alias = "mood")]
+    pub name: String,
+    count: usize,
+}
+
+#[derive(Deserialize)]
+struct Stats {
+    counts: Counts,
+    bytes: Option<Storage>,
+    palette: Vec<Swatch>,
+    moods: Vec<Entry>,
+    orientations: Orientations,
+    top_tags: Vec<Entry>,
+    top_cameras: Vec<Entry>,
+    top_domains: Vec<Entry>,
+}
+
+pub struct Taste {
+    pub trigger: String,
+    stats: Option<Stats>,
+    file: Option<PathBuf>,
+}
+
+pub fn ranked(names: impl Iterator<Item = String>, limit: usize) -> Vec<Entry> {
+    let mut counts = BTreeMap::new();
+    for name in names.filter(|n| !n.is_empty()) {
+        *counts.entry(name).or_default() += 1;
+    }
+    let mut entries: Vec<_> = counts.into_iter().map(|(name, count)| Entry { name, count }).collect();
+    entries.sort_by_key(|e| std::cmp::Reverse(e.count));
+    entries.truncate(limit);
+    entries
+}
+
+fn domain(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    if !matches!(scheme, "http" | "https") {
+        return None;
+    }
+    let host = rest.split(['/', '?', '#']).next()?.rsplit('@').next()?;
+    let host = if host.starts_with('[') { host.split_once(']')?.0.trim_start_matches('[') } else { host.split(':').next()? };
+    Some(host.trim_end_matches('.').to_ascii_lowercase())
+}
+
+fn folders(dir: &Path) -> Option<Vec<PathBuf>> {
+    if !dir.symlink_metadata().ok()?.is_dir() {
+        return None;
+    }
+    let mut paths = Vec::new();
+    for entry in fs::read_dir(dir).ok()? {
+        let entry = entry.ok()?;
+        if entry.file_type().ok()?.is_dir() {
+            paths.push(entry.path());
+        }
+    }
+    Some(paths)
+}
+
+fn bytes(dir: &Path) -> Option<u64> {
+    if !dir.try_exists().ok()? {
+        return Some(0);
+    }
+    if !dir.symlink_metadata().ok()?.is_dir() {
+        return None;
+    }
+    let mut size = 0;
+    for entry in fs::read_dir(dir).ok()? {
+        let entry = entry.ok()?;
+        if entry.file_type().ok()?.is_file() {
+            size += entry.metadata().ok()?.len();
+        }
+    }
+    Some(size)
+}
+
+fn disk_usage(root: &Path) -> Option<(Storage, usize)> {
+    let blobs = folders(&root.join("blobs"))?.iter().map(|dir| bytes(dir)).sum::<Option<u64>>()?;
+    let thumbs = bytes(&root.join("thumbs"))?;
+    let mirrored = folders(&root.join("following"))?.iter().map(|dir| bytes(&dir.join("blobs"))).sum::<Option<u64>>()?;
+    let snapshots = folders(&root.join("boards"))?.iter().map(|dir| crate::health::files(&dir.join("snapshots"), "json")).sum::<Option<usize>>()?;
+    Some((Storage { blobs, thumbs, mirrored }, snapshots))
+}
+
+fn local(s: &Pour) -> Stats {
+    let boards = s.boards.iter().filter(|b| !b.smart());
+    let items = boards.clone().flat_map(|b| &b.items);
+    let saves = items.clone().filter(|it| it.kind == "save");
+    let oriented = |kind| saves.clone().filter(|it| search::oriented(it, kind)).count();
+    let palette = crate::palette::library_colors(items.clone()).into_iter().map(|c| Swatch::from_hex(c.hex())).collect();
+    Stats {
+        counts: Counts {
+            boards: boards.clone().count(),
+            saves: saves.clone().count(),
+            notes: items.clone().filter(|it| it.kind == "note").count(),
+            styleguides: items.clone().filter(|it| it.kind == "styleguide").count(),
+            flows: boards.clone().map(|b| b.flows.len()).sum(),
+            snapshots: s.demo.then(|| boards.map(|b| s.sample_snapshots.count(b)).sum()),
+        },
+        bytes: None,
+        palette,
+        moods: ranked(saves.clone().filter_map(|it| Some(Sample::from_hex(&it.palette.first()?.hex)?.mood().into())), 6),
+        orientations: Orientations { portrait: oriented("portrait"), landscape: oriented("landscape"), square: oriented("square") },
+        top_tags: ranked(
+            items.clone().flat_map(|it| it.tags.iter().map(|t| t.trim()).collect::<std::collections::BTreeSet<_>>()).map(str::to_owned),
+            8,
+        ),
+        top_cameras: ranked(saves.filter_map(|it| it.exif.as_ref().map(Exif::camera)), 5),
+        top_domains: ranked(items.filter_map(|it| domain(&it.source_url)), 5),
+    }
+}
+
+impl Pour {
+    pub fn open_taste(&mut self, trigger: &str) {
+        if self.busy {
+            return;
+        }
+        let stats = self.demo.then(|| local(self));
+        self.start_studio(Studio::Taste(Box::new(Taste { trigger: trigger.into(), stats, file: None })));
+        if !self.demo {
+            self.studio_request(
+                |socket| {
+                    let stats = library::request(socket, &["stats"]).and_then(|v| serde_json::from_value::<Stats>(v).ok());
+                    let usage = if stats.is_none() { disk_usage(&library::root(socket)) } else { None };
+                    Ok((stats, usage))
+                },
+                |s, (reply, usage)| {
+                    let mut stats = reply.unwrap_or_else(|| local(s));
+                    if let Some((storage, snapshots)) = usage {
+                        stats.bytes = Some(storage);
+                        stats.counts.snapshots = Some(snapshots);
+                    }
+                    if let Some(Studio::Taste(t)) = &mut s.studio {
+                        t.stats = Some(stats);
+                    }
+                },
+            );
+        }
+    }
+
+    fn export_taste(&mut self, dark: bool, tx: &mut Tx) {
+        if self.demo {
+            self.message = "Connect to your library to export a taste card.".into();
+            return;
+        }
+        let Some(Studio::Taste(t)) = &mut self.studio else { return };
+        t.file = None;
+        self.copied = None;
+        let now = tx.unix_ms();
+        self.studio_request_tx(
+            move |socket| {
+                let dir = library::root(socket).join("exports");
+                let mut path = dir.join("taste-now.png");
+                if path.exists() {
+                    path = dir.join(format!("taste-{now}.png"));
+                }
+                let file = path.to_str().ok_or("Invalid export path")?;
+                let args = ["stats", "--out", file, "--theme", if dark { "dark" } else { "light" }];
+                let reply = library::call(socket, &args).map_err(|e| {
+                    if e == "Unsupported socket command" { "Update Pour and restart the daemon to export taste cards.".into() } else { e }
+                })?;
+                if !share::verified_png(&path, &reply) {
+                    return Err("Couldn’t verify the exported taste card.".into());
+                }
+                Ok(path)
+            },
+            |s, tx, path| {
+                if let Some(Studio::Taste(t)) = &mut s.studio {
+                    t.file = Some(path);
+                    tx.scroll_into_view("btn-copy-taste-path");
+                    tx.focus("btn-copy-taste-path", true);
+                }
+            },
+        );
+    }
+}
+
+pub fn export_button(s: &Pour, t: &Taste, k: Theme) -> El {
+    let title = if s.busy && t.stats.is_some() { "Exporting…" } else { "Export Taste Card PNG" };
+    button(k, "btn-export-taste", title, true, move |s, tx| s.export_taste(k.dark, tx)).disabled(s.busy || t.stats.is_none())
+}
+
+fn strip(s: &Pour, data: &Stats, k: Theme, width: f32, height: f32, now: i64) -> El {
+    let mut colors = row().key("taste-palette").label("Library palette").w_full();
+    if data.palette.is_empty() {
+        return colors.child(label("No colors in this library yet.", "heading", k.soft));
+    }
+    let cell = width / data.palette.len() as f32;
+    for (i, swatch) in data.palette.iter().enumerate() {
+        let hex = swatch.hex.to_ascii_lowercase();
+        let key = format!("taste-swatch-{i}");
+        let copied = s.copied.as_ref().is_some_and(|(id, until)| id == &key && *until > now);
+        let code = if copied { "Copied" } else { hex.trim_start_matches('#') };
+        let value = hex.clone();
+        colors = colors.child(
+            action(key.clone(), format!("Copy {hex}"), move |s, tx| s.copy(&key, value.clone(), tx))
+                .w(cell)
+                .hover_fill(k.tint)
+                .press_fill(k.pressed)
+                .child(
+                    col()
+                        .w(cell)
+                        .items_center()
+                        .gap(8.)
+                        .pb(8.)
+                        .child(el().size(cell, height).fill(rgb(&hex)).border(1., k.edge))
+                        .child(label(code, "code", k.soft)),
+                ),
+        );
+    }
+    colors
+}
+
+fn table(k: Theme, title: &str, width: f32) -> El {
+    col().w(width).child(label(title, "heading", k.ink).mb(8.))
+}
+
+fn line(k: Theme, name: &str, value: impl ToString) -> El {
+    row().w_full().h(24.).gap(8.).center_y().justify_between().child(label(name, "body", k.soft).min_w(0.).truncate()).child(label(
+        value.to_string(),
+        "body",
+        k.ink,
+    ))
+}
+
+fn top(k: Theme, title: &str, entries: &[Entry], width: f32) -> El {
+    let mut list = table(k, title, width);
+    if entries.is_empty() {
+        return list.child(label("None recorded", "body", k.soft));
+    }
+    for entry in entries {
+        list = list.child(line(k, &entry.name, entry.count));
+    }
+    list
+}
+
+fn percent(count: usize, total: usize) -> String {
+    let value = format!("{:.2}", 100. * count as f64 / total.max(1) as f64);
+    format!("{}%", value.trim_end_matches('0').trim_end_matches('.'))
+}
+
+fn moods(k: Theme, data: &Stats, width: f32) -> El {
+    let total = data.moods.iter().map(|m| m.count).sum::<usize>();
+    let mut list = table(k, "Mood", width);
+    let track = (width - 126.).max(1.);
+    for (id, title) in MOODS {
+        let count = data.moods.iter().find(|m| m.name == id).map_or(0, |m| m.count);
+        let ratio = count as f32 / total.max(1) as f32;
+        let value = percent(count, total);
+        list = list.child(
+            row()
+                .key(format!("taste-mood-{id}"))
+                .label(format!("{title} · {count} of {total} · {value}"))
+                .w_full()
+                .h(24.)
+                .center_y()
+                .justify_between()
+                .child(label(title, "body", k.soft).w(52.))
+                .child(row().size(track, 6.).fill(k.line).child(el().size(track * ratio, 6.).fill(k.ink)))
+                .child(row().w(58.).justify_end().child(label(value, "body", k.ink))),
+        );
+    }
+    list
+}
+
+fn size(bytes: u64) -> String {
+    let mut n = bytes as f64;
+    for unit in ["B", "KB", "MB", "GB", "TB"] {
+        if n < 1000. || unit == "TB" {
+            return if unit == "B" { format!("{bytes} B") } else { format!("{n:.1} {unit}") };
+        }
+        n /= 1000.;
+    }
+    unreachable!()
+}
+
+pub fn view(s: &Pour, t: &Taste, k: Theme, width: f32, height: f32, now: i64) -> El {
+    let mut page = col().key("taste-overview").w(width).h(height).pt(16.).pb(32.).scroll(ScrollSpec::default());
+    let Some(data) = &t.stats else { return page.child(label("Reading library…", "body", k.soft)) };
+    if let Some(path) = &t.file {
+        page = page.child(share::copy_button(s, k, now, "btn-copy-taste-path", "taste card path", path.display().to_string(), true).mb(16.));
+    }
+    let gap = if width < 900. { 32. } else { 64. };
+    let col_width = (width - gap * 2.) / 3.;
+    let counts = &data.counts;
+    let totals = table(k, "Library", col_width)
+        .child(line(k, "Boards", counts.boards))
+        .child(line(k, "Saves", counts.saves))
+        .child(line(k, "Notes", counts.notes))
+        .child(line(k, "Style guides", counts.styleguides))
+        .child(line(k, "Flows", counts.flows))
+        .child(line(k, "Snapshots", counts.snapshots.map_or_else(|| "—".into(), |n| n.to_string())));
+    let o = &data.orientations;
+    let mut dimensions = table(k, "Orientations", col_width);
+    for (title, n) in [("Portrait", o.portrait), ("Landscape", o.landscape), ("Square", o.square)] {
+        dimensions = dimensions.child(line(k, title, format!("{n}  ·  {}", percent(n, o.portrait + o.landscape + o.square))));
+    }
+    let storage = data.bytes.as_ref().map_or_else(|| if s.demo { "In memory".into() } else { "—".into() }, |v| size(v.blobs + v.thumbs + v.mirrored));
+    dimensions = dimensions.child(label("Storage", "heading", k.ink).mt(16.).mb(8.)).child(line(k, "Media", storage));
+    let ranked_rows = data.top_tags.len().max(data.top_cameras.len()).max(data.top_domains.len()).max(5);
+    let strip_height = (height - 344. - 24. * ranked_rows as f32).clamp(120., 300.);
+    page.child(strip(s, data, k, width, strip_height, now))
+        .child(row().mt(24.).gap(gap).child(moods(k, data, col_width)).child(totals).child(dimensions))
+        .child(
+            row()
+                .mt(32.)
+                .gap(gap)
+                .child(top(k, "Top tags", &data.top_tags, col_width))
+                .child(top(k, "Top cameras", &data.top_cameras, col_width))
+                .child(top(k, "Top source domains", &data.top_domains, col_width)),
+        )
+}

@@ -2,6 +2,7 @@
 mod activity;
 mod art;
 mod brand;
+mod cluster;
 mod commands;
 mod compare;
 mod curate;
@@ -23,6 +24,7 @@ mod smart;
 mod snapshots;
 mod spatial;
 mod studio;
+mod taste;
 mod taxonomy;
 mod view;
 use library::Board;
@@ -201,6 +203,14 @@ impl Pour {
         }
     }
     fn go(&mut self, page: usize) {
+        let entering_feed = page == 3 && self.page != 3 && !self.demo;
+        self.go_cached(page);
+        if entering_feed {
+            self.change(vec![], |_| {});
+        }
+    }
+
+    fn go_cached(&mut self, page: usize) {
         self.undo = None;
         self.bulk = None;
         self.editor = None;
@@ -215,11 +225,7 @@ impl Pour {
         self.searching = false;
         self.clear_search();
         self.close_preview();
-        let entering_feed = page == 3 && self.page != 3 && !self.demo;
         self.page = page;
-        if entering_feed {
-            self.change(vec![], |_| {});
-        }
         self.message.clear();
     }
     fn select_board(&mut self, b: Option<usize>) {
@@ -791,7 +797,7 @@ fn keys(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Command('w') => tx.close_window(),
         Key::Escape if s.shortcuts.is_some() => s.shortcuts = None,
         _ if s.shortcuts.is_some() => return false,
-        Key::Escape if s.studio.is_some() => s.close_studio(),
+        Key::Escape if s.studio.is_some() => s.dismiss_studio(tx),
         _ if s.studio.is_some() => return false,
         Key::Escape if s.commands.is_some() => s.commands = None,
         Key::Escape if s.comparison.is_some() => s.comparison = None,
