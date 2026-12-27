@@ -1,0 +1,258 @@
+namespace pour
+
+@derive(std.Json)
+pub struct Cluster {
+    pub label: str
+    pub mood: str
+    pub hex: str
+    pub tags: Vec<str>
+    pub count: u64
+    pub items: Vec<str>
+}
+
+pub fn ranked_names(counts: Map<str,u64>, limit: u64) -> Vec<str> {
+    let names = [name.clone() for name in counts.keys_view()]
+    names.sort_by { x,y =>
+        let a = counts.lookup(x) ?? 0
+        let b = counts.lookup(y) ?? 0
+        if a == b { x.cmp(y) } else { b.cmp(a) }
+    }
+    names.truncate(limit)
+    names
+}
+
+pub fn tally_tags(mut counts: Map<str,u64>, tags: Vec<str>) {
+    let seen: Set<str> = Set.new()
+    for raw in tags {
+        let tag = raw.trim()
+        if tag.is_empty() || !seen.insert(tag.clone()) { continue }
+        let n = counts.lookup(tag) ?? 0
+        counts.insert(tag,n+1)
+    }
+}
+
+priv struct Point { color: Swatch, hash: u64 }
+
+priv fn point(it: Item) -> Point {
+    let lead = swatch(247,246,243)
+    let weight: f64 = 0.0
+    for c in it.palette {
+        if c.weight <= weight { continue }
+        let .Some(tint) = color(c.hex) else { continue }
+        lead = tint
+        weight = c.weight
+    }
+    Point { color:lead,hash:it.phash }
+}
+
+priv fn separation(a: Point, b: Point, visual: bool) -> f64 {
+    if visual { (a.hash ^ b.hash).popcount().to_f64() } else { distance(a.color,b.color) }
+}
+
+priv fn seeds(points: Vec<Point>, count: u64, visual: bool) -> Vec<u64> {
+    let chosen: Vec<u64> = [0]
+    let nearest = Vec.filled(points.len(),65.0f64)
+    while chosen.len() < count {
+        let last = chosen[chosen.len()-1]
+        let far = -1.0
+        let pick: u64 = 0
+        for i in 0..points.len() {
+            if chosen.contains(i) { continue }
+            nearest[i] = std.num.min(nearest[i],separation(points[i],points[last],visual))
+            if nearest[i] > far { far = nearest[i]; pick = i }
+        }
+        chosen.push(pick)
+    }
+    chosen
+}
+
+priv fn medoid(points: Vec<Point>, members: Vec<u64>) -> u64 {
+    let ones = Vec.filled(64,0u64)
+    for i in members {
+        for bit in 0..64u64 { ones[bit] += (points[i].hash >> bit) & 1 }
+    }
+    let best = members.len()*64+1
+    let pick = members[0]
+    for i in members {
+        let cost: u64 = 0
+        for bit in 0..64u64 {
+            cost += if ((points[i].hash >> bit) & 1) == 0 { ones[bit] } else { members.len()-ones[bit] }
+        }
+        if cost < best { best = cost; pick = i }
+    }
+    points[pick].hash
+}
+
+priv fn center(points: Vec<Point>, members: Vec<u64>, visual: bool) -> Point {
+    let result = points[members[0]].clone()
+    if visual { result.hash = medoid(points,members); return result }
+    let l = 0.0
+    let a = 0.0
+    let b = 0.0
+    for i in members {
+        l += points[i].color.l
+        a += points[i].color.a
+        b += points[i].color.b
+    }
+    let n = members.len().to_f64()
+    result.color.l = l/n
+    result.color.a = a/n
+    result.color.b = b/n
+    result
+}
+
+priv fn partition(points: Vec<Point>, count: u64, visual: bool) -> Vec<Vec<u64>> {
+    let picks = seeds(points,count,visual)
+    let centers = [points[i].clone() for i in picks]
+    let assigned = Vec.filled(points.len(),0u64)
+    for k in 0..count { assigned[picks[k]] = k }
+    let groups: Vec<Vec<u64>> = []
+    for pass in 0..12u64 {
+        groups = [[] for _k in 0..count]
+        let changed = false
+        for i in 0..points.len() {
+            let k = assigned[i]
+            let best = separation(points[i],centers[k],visual)
+            for j in 0..count {
+                let d = separation(points[i],centers[j],visual)
+                if d+1e-12 < best { best = d; k = j }
+            }
+            if assigned[i] != k { changed = true; assigned[i] = k }
+            groups[k].push(i)
+        }
+        for k in 0..count {
+            if !groups[k].is_empty() { continue }
+            let far = -1.0
+            let pick: u64 = 0
+            for i in 0..points.len() {
+                let j = assigned[i]
+                if groups[j].len() < 2 { continue }
+                let d = separation(points[i],centers[j],visual)
+                if d > far { far = d; pick = i }
+            }
+            let donor = assigned[pick]
+            groups[donor] = [i for i in groups[donor] if i != pick]
+            groups[k].push(pick)
+            assigned[pick] = k
+        }
+        if pass > 0 && !changed { break }
+        centers = [center(points,g,visual) for g in groups]
+    }
+    groups
+}
+
+pub fn capitalized(s: str) -> str {
+    if s.is_empty() { return "" }
+    let end: u64 = 1
+    while !s.is_char_boundary(end) { end += 1 }
+    "${std.text.upper(s[0..end])}${s[end..s.len()]}"
+}
+
+priv fn section_name(mood: str, tags: Vec<str>, mut used: Set<str>) -> str {
+    let title = capitalized(mood)
+    let base = title.clone()
+    for tag in tags {
+        let words = std.text.split_whitespace(tag.replace("-"," ").replace("_"," "))
+        let name = std.text.join([capitalized(word) for word in words]," ")
+        if name.is_empty() || std.text.lower(name) == mood { continue }
+        let short_name = name[0..name.floor_char_boundary(std.num.min(48u64,name.len()))].trim()
+        let candidate = "$title · $short_name"
+        if used.insert(std.text.lower(candidate)) { return candidate }
+        if base == title { base = candidate }
+    }
+    let name = base.clone()
+    let n: u64 = 2
+    while !used.insert(std.text.lower(name)) { name = "$base $n"; n += 1 }
+    name
+}
+
+pub fn cluster_board(b: Board, requested: u64, visual: bool) -> Vec<Cluster> {
+    let saves = [i for i in 0..b.items.len() if b.items[i].kind == "save"]
+    let count = std.num.min(requested,saves.len())
+    if count == 0 { return [] }
+    let points = [point(b.items[i]) for i in saves]
+    let result: Vec<Cluster> = []
+    let used: Set<str> = Set.new()
+    for group in partition(points,count,visual) {
+        let members = [b.items[saves[i]].clone() for i in group]
+        let counts: Map<str,u64> = Map.new()
+        for it in members { tally_tags(mut counts,it.tags) }
+        let tags = ranked_names(counts,3)
+        let lead = unified_palette(members,5).get_cloned(0) ?? points[group[0]].color.clone()
+        let mood = specimens([lead.clone()])[0].mood.clone()
+        let name = section_name(mood,tags,mut used)
+        result.push(Cluster { label:name,mood,hex:lead.hex.clone(),tags,count:group.len(),items:[it.id.clone() for it in members] })
+    }
+    result
+}
+
+pub struct BoardFeatures {
+    palette: Vec<Swatch>
+    tags: Vec<str>
+    hashes: Vec<u64>
+}
+
+pub fn features(b: Board) -> BoardFeatures {
+    let tags = b.tags.clone()
+    for it in b.items { tags.append_move(it.tags.clone()) }
+    for flow in b.flows { tags.append_move(flow.tags.clone()) }
+    BoardFeatures {
+        palette:unified_palette(b.items,6),
+        tags:unique([std.text.lower(tag.trim()) for tag in tags if !tag.trim().is_empty()]),
+        hashes:[it.phash for it in b.items if it.kind == "save"],
+    }
+}
+
+priv fn visual_overlap(left: Vec<u64>, right: Vec<u64>) -> f64 {
+    if left.is_empty() || right.is_empty() { return 0.0 }
+    let nearest = Vec.filled(right.len(),32u64)
+    let total: u64 = 0
+    for hash in left {
+        let best: u64 = 32
+        for i in 0..right.len() {
+            let d = (hash ^ right[i]).popcount()
+            best = std.num.min(best,d)
+            nearest[i] = std.num.min(nearest[i],d)
+        }
+        total += best
+    }
+    let reverse: u64 = 0
+    for d in nearest { reverse += d }
+    1.0-(total.to_f64()/left.len().to_f64()+reverse.to_f64()/right.len().to_f64())/64.0
+}
+
+@derive(std.Json)
+pub struct Related {
+    pub board: str
+    pub owner: str
+    pub title: str
+    pub score: f64
+    pub palette_distance: f64
+    pub shared_tags: Vec<str>
+    pub items: u64
+}
+
+pub fn related_board(source: BoardFeatures, b: Board, owner: str) -> Related {
+    let other = features(b)
+    let shared = changes(source.tags,other.tags).shared
+    let union = source.tags.len()+other.tags.len()-shared.len()
+    let d = palette_distance(source.palette,other.palette)
+    let score: f64 = 0.0
+    let weight: f64 = 0.0
+    if !source.palette.is_empty() || !other.palette.is_empty() {
+        score += 2.0*std.num.max(0.0f64,1.0-2.0*d)
+        weight += 2.0
+    }
+    if union > 0 {
+        score += shared.len().to_f64()/union.to_f64()
+        weight += 1.0
+    }
+    if !source.hashes.is_empty() || !other.hashes.is_empty() {
+        score += visual_overlap(source.hashes,other.hashes)
+        weight += 1.0
+    }
+    Related {
+        board:b.slug.clone(),owner:owner.clone(),title:b.title.clone(),items:b.items.len(),
+        score:std.num.clamp(score/std.num.max(1.0f64,weight),0.0,1.0),palette_distance:d,shared_tags:shared,
+    }
+}

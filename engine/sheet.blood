@@ -492,3 +492,116 @@ priv fn diff_poster(root: str, a: Args, left: pour.Board, right: pour.Board, dif
     }
     "{\"changed\":true,\"dry_run\":${a.dry},\"file\":${std.json.encode(path)},\"width\":2400,\"height\":$height,\"diff\":${std.json.encode(diff)}}"
 }
+
+priv fn card_number(font: Map<u32,Glyph>, value: u64, end: u64, y: u64, ink: str) -> str {
+    let text = "$value"
+    let step = std.num.min(15u64,76/text.len())
+    let size = step*8/5
+    let art: str = ""
+    for i in 0..text.len() {
+        let digit = text[i..i+1]
+        let right = end-step*(text.len()-i-1)
+        art.push(label(font,digit,right-(step+measure(font,digit,size))/2,y,size,step,ink))
+    }
+    art
+}
+
+priv fn taste_palette(font: Map<u32,Glyph>, data: LibraryStats, theme: Paper) -> str {
+    let art: str = ""
+    let n = data.palette.len()
+    if n == 0 {
+        art.push("<rect x=\"64\" y=\"154\" width=\"1472\" height=\"352\" fill=\"${theme.surface}\"/>")
+        art.push(label(font,"No colors yet",94,478,32,1000,theme.muted))
+    }
+    for i in 0..n {
+        let c = data.palette[i]
+        let x = 64+1472*i/n
+        let w = 64+1472*(i+1)/n-x
+        let color = pour.color(c.hex) ?? { continue }
+        let ink = pour.specimens([color])[0].ink.clone()
+        art.push("<rect x=\"$x\" y=\"154\" width=\"$w\" height=\"352\" fill=\"${c.hex}\"/>")
+        art.push(label(font,"0${i+1}",x+22,197,22,90,ink))
+        art.push(label(font,std.text.ascii_upper_str(c.hex),x+22,477,33,w-44,ink))
+    }
+    art
+}
+
+priv fn mood_percentages(moods: Vec<MoodShare>) -> Vec<u64> {
+    let total: u64 = 0
+    for m in moods { total += m.count }
+    if total == 0 { return Vec.filled(moods.len(),0u64) }
+    let percents = [100*m.count/total for m in moods]
+    let remainders = [100*m.count%total for m in moods]
+    let whole: u64 = 0
+    for n in percents { whole += n }
+    while whole < 100 {
+        let pick: u64 = 0
+        for i in 0..remainders.len() {
+            if remainders[i] > remainders[pick] { pick = i }
+        }
+        percents[pick] += 1
+        remainders[pick] = 0
+        whole += 1
+    }
+    percents
+}
+
+priv fn taste_card(data: LibraryStats, title: str, handle: str, theme: Paper) -> Vec<u8> fails { Problem } {
+    let font = lettering()?
+    let dark = theme.page == "#0B0B0C"
+    let line = if dark { "#3D3D40" } else { "#D6D3CA" }
+    let square = if dark { "#F7F6F3" } else { "#0B0B0C" }
+    let art = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1600\" height=\"900\"><rect width=\"1600\" height=\"900\" fill=\"${theme.page}\"/>"
+    let name = if title.trim().is_empty() { "Taste card" } else { title.trim() }
+    let byline = if handle.is_empty() { "" } else { "@$handle" }
+    let byline_width = std.num.min(480u64,measure(font,byline,34))
+    let width = 1220-byline_width
+    let size: u64 = if measure(font,name,75) <= width { 75 } else { 56 }
+    art.push(label(font,name,64,104,size,width,theme.ink))
+    if !byline.is_empty() {
+        let x = 90+std.num.min(width,measure(font,name,size))
+        art.push(label(font,byline,x,103,34,byline_width,theme.muted))
+    }
+    art.push("<g transform=\"translate(1376 54) scale(0.9)\"><path fill=\"$square\" d=\"M16 0h24v32H15V1h1z\"/><path fill=\"#98904A\" d=\"M16 0v56H0V16A16 16 0 0 1 16 0z\"/></g>")
+    art.push(label(font,"Pour",1426,104,52,110,theme.ink))
+    art.push(taste_palette(font,data,theme))
+    let names = ["Mood",if data.counts.boards == 1 { "Collection" } else { "Library" },"Top tags","Sources"]
+    let starts: Vec<u64> = [64,544,868,1192]
+    let ends: Vec<u64> = [472,796,1120,1536]
+    for i in 0..names.len() {
+        let x = starts[i]
+        let w = ends[i]-x
+        art.push(label(font,names[i],x,570,29,w,theme.ink))
+        art.push("<rect x=\"$x\" y=\"592\" width=\"$w\" height=\"1\" fill=\"$line\"/>")
+    }
+    let counts = data.counts
+    let labels = ["Saves","Boards","Flows","Notes","Style guides","Snapshots"]
+    let values = [counts.saves,counts.boards,counts.flows,counts.notes,counts.styleguides,counts.snapshots]
+    let percents = mood_percentages(data.moods)
+    for i in 0..data.moods.len() {
+        let y = 633+40*i
+        let m = data.moods[i]
+        art.push(label(font,pour.capitalized(m.mood),64,y,24,94,theme.ink))
+        art.push("<rect x=\"166\" y=\"${y-12}\" width=\"220\" height=\"8\" fill=\"$line\"/>")
+        let w = (220.0*m.share+0.5).to_u64()
+        if w > 0 { art.push("<rect x=\"166\" y=\"${y-12}\" width=\"$w\" height=\"8\" fill=\"${theme.ink}\"/>") }
+        art.push(card_number(font,percents[i],451,y,theme.ink))
+        art.push(label(font,"%",453,y,24,22,theme.ink))
+        art.push(label(font,labels[i],starts[1],y,24,160,theme.ink))
+        art.push(card_number(font,values[i],ends[1],y,theme.ink))
+        if i < data.top_tags.len() {
+            let t = data.top_tags[i]
+            art.push(label(font,t.tag,starts[2],y,24,174,theme.ink))
+            art.push(card_number(font,t.count,ends[2],y,theme.muted))
+        }
+        if i < data.top_domains.len() {
+            let d = data.top_domains[i]
+            art.push(label(font,d.domain,starts[3],y,24,266,theme.ink))
+            art.push(card_number(font,d.count,ends[3],y,theme.muted))
+        }
+    }
+    if data.top_tags.is_empty() { art.push(label(font,"No tags",starts[2],633,24,248,theme.muted)) }
+    if data.top_domains.is_empty() { art.push(label(font,"No linked sources",starts[3],633,24,340,theme.muted)) }
+    art.push("</svg>")
+    image.png_encode(rendered(art)?) ?? { fail failed("Cannot encode taste card PNG") }
+}

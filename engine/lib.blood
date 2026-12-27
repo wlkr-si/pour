@@ -82,13 +82,13 @@ pub fn parse(argv: Vec<str>) -> Args fails { Problem } {
             "--public" => a.opts.insert("--public","true"),
             "--cache" => a.opts.insert("--cache","true"),
             "--with-sheets" => a.opts.insert("--with-sheets","true"),
-            "--mirror" | "--status" | "--palette" | "--strip-exif" | "--smart" | "--fix" | "--mobile" | "--all" | "--once" | "--styleguide" | "--headless" | "--tree" | "--replace" | "--publish" => a.opts.insert(v.clone(),"true"),
+            "--include-following" | "--apply-sections" | "--mirror" | "--status" | "--palette" | "--strip-exif" | "--smart" | "--fix" | "--mobile" | "--all" | "--once" | "--styleguide" | "--headless" | "--tree" | "--replace" | "--publish" => a.opts.insert(v.clone(),"true"),
             "--help" | "-h" => a.words = ["help"],
             "--version" | "-V" => a.words = ["version"],
             _ => {
                 if !v.starts_with("--") { a.words.push(v.clone()) }
                 else {
-                    if !["--action","--scheme","--min-width","--count","--orientation","--camera","--limit","--cols","--query","--index","--to","--threshold","--from","--tokens","--pages","--routes","--timeout","--flow","--author","--section","--mood","--out","--x","--y","--page","--size","--theme","--step","--registry","--sort","--port","--static","--into","--handle","--display-name","--bio","--website","--pin-boards","--note","--node-url","--claim-token","--title","--description","--visibility","--tags","--board","--source-url","--app","--app-name","--caption","--screen-name","--interaction","--color","--tag","--kind","--item","--name"].any({ k => k == v }) { fail usage("Unknown option $v") }
+                    if !["--groups","--by","--action","--scheme","--min-width","--count","--orientation","--camera","--limit","--cols","--query","--index","--to","--threshold","--from","--tokens","--pages","--routes","--timeout","--flow","--author","--section","--mood","--out","--x","--y","--page","--size","--theme","--step","--registry","--sort","--port","--static","--into","--handle","--display-name","--bio","--website","--pin-boards","--note","--node-url","--claim-token","--title","--description","--visibility","--tags","--board","--source-url","--app","--app-name","--caption","--screen-name","--interaction","--color","--tag","--kind","--item","--name"].any({ k => k == v }) { fail usage("Unknown option $v") }
                     if i == argv.len() || argv[i].starts_with("--") { fail usage("Missing value for $v") }
                     if v == "--step" { a.steps.push(argv[i].clone()) } else { a.opts.insert(v.clone(), argv[i].clone()) }
                     i += 1

@@ -21,6 +21,9 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"list_sections",description:"Count named sections across regular boards or one board.",optional:["board"] },
         Tool { name:"rename_tag",description:"Rename or merge an item tag across regular boards. Preview with dry_run.",required:["old","new"],optional:["board","dry_run"] },
         Tool { name:"rename_section",description:"Rename an item section across regular boards. Preview with dry_run.",required:["old","new"],optional:["board","dry_run"] },
+        Tool { name:"cluster_board",description:"Group visual saves deterministically by color or visual hash. Choose 3–6 groups (default 4). Preview apply_sections with dry_run. Replace includes previously named sections.",required:["board"],optional:["groups","by","apply_sections","replace","dry_run"] },
+        Tool { name:"related_boards",description:"Rank local boards by palette, tags and visual similarity. Optionally include cached followed boards and limit the result count.",required:["board"],optional:["include_following","limit"] },
+        Tool { name:"library_stats",description:"Summarize regular boards or one board. Optionally export a light or dark 1600×900 taste card PNG with creator, top tags and source domains.",optional:["board","out","theme","replace","dry_run"] },
         Tool { name:"color_harmony",description:"Build an OkLCh harmony from a #rrggbb source or board slug and find three close visual saves per color. Choose complementary (default), analogous, triadic, split or ramp. Limit matches with board.",required:["source"],optional:["scheme","board"] },
         Tool { name:"extract_palette",description:"Get 5–8 OkLab swatches, mood, contrast and ink for a board slug or image path. Optionally render a light or dark 1600×900 PNG.",required:["source"],optional:["count","theme","out","replace","dry_run"] },
         Tool { name:"tag_items",description:"Apply action add or remove to comma-separated ids and tags.",required:["action","board","ids","tags"],optional:["dry_run"] },
@@ -54,11 +57,11 @@ priv fn tools() -> Vec<Tool> {
 }
 
 priv fn boolean_arg(key: str) -> bool {
-    ["dry_run","all","styleguide","headless","mobile","fix","palette","replace","mirror"].any({ k => k == key })
+    ["apply_sections","include_following","dry_run","all","styleguide","headless","mobile","fix","palette","replace","mirror"].any({ k => k == key })
 }
 
 priv fn integer_arg(key: str) -> bool {
-    ["min_width","pages","threshold","limit","cols","count"].any({ k => k == key })
+    ["groups","min_width","pages","threshold","limit","cols","count"].any({ k => k == key })
 }
 
 priv fn tool_list() -> str {
@@ -94,7 +97,7 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
         if boolean_arg(key) {
             let enabled = values[i].as_bool() ?? { fail pour.engine.usage("$key must be boolean") }
             if key == "dry_run" { a.dry = enabled }
-            else if enabled { a.opts.insert("--$key","true") }
+            else if enabled { a.opts.insert("--${key.replace("_","-")}","true") }
         } else if integer_arg(key) {
             if !values[i].is_number() { fail pour.engine.usage("$key must be an integer") }
             a.opts.insert("--${key.replace("_","-")}",values[i].encode())
@@ -105,6 +108,11 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
         }
     }
     a.words = match tool.name {
+        "cluster_board" | "related_boards" => {
+            let slug = a.opts.remove("--board") ?? ""
+            [if tool.name == "cluster_board" { "cluster" } else { "related" },slug]
+        },
+        "library_stats" => ["stats"],
         "library_history" => ["history"],
         "list_boards" => if a.get("board").is_empty() { ["board","list"] } else { ["board","show",a.get("board")] },
         "create_smart_board" => {

@@ -418,10 +418,15 @@ priv fn comparison_board(root: str, ref: str) -> pour.Board needs { std.sys.Fs }
     let dir = "$root/following/$name"
     if !cached(dir)?.boards.contains(slug) { fail missing("Board is absent from the follow cache. Run pour sync.") }
     require_dir("$dir/boards")?
-    let raw = source_text("$dir/boards/$slug.json",PART_LIMIT)?
+    let b = cached_board(dir,slug)?
+    b.owner = name
+    b
+}
+
+priv fn cached_board(dir: str, slug: str) -> pour.Board needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let raw = source_text("$dir/boards/${valid(slug)?}.json",PART_LIMIT)?
     let b = std.json.decode<pour.Board>(raw) ?? { fail failed("Damaged board cache") }
     if b.slug != slug || b.visibility != "public" { fail refused("Invalid cached board") }
-    b.owner = name
     b
 }
 
@@ -546,4 +551,35 @@ priv fn verify_node(a: Args) -> str needs { World } fails { Problem } {
     let _ = peer_handle(m,expected) ?? { audit.issues.push("Node identity does not match the requested handle"); "" }
     audit_public(mut audit,m)
     std.json.encode(audit)
+}
+
+priv fn related_command(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if a.words.len() != 2 || !a.steps.is_empty() || a.opts.keys_view().any({ k => k != "--include-following" && k != "--limit" }) {
+        fail usage("Use related BOARD [--include-following] [--limit N]")
+    }
+    let limit = std.num.parse_u64(a.get("limit")) ?? 0
+    if a.opts.contains("--limit") && limit == 0 { fail usage("Use a positive integer for --limit") }
+    let slug = a.word(1)
+    let source = pour.features(view_board(root,slug)?)
+    let ranked: Vec<pour.Related> = []
+    for b in boards(root)? {
+        if b.smart.is_none() && b.slug != slug { ranked.push(pour.related_board(source,b,"")) }
+    }
+    if a.opts.contains("--include-following") {
+        for owner in peers(root)? {
+            let dir = "$root/following/$owner"
+            let m = cached(dir)?
+            require_dir("$dir/boards")?
+            for name in m.boards {
+                let b = cached_board(dir,name)?
+                if b.smart.is_none() { ranked.push(pour.related_board(source,b,owner)) }
+            }
+        }
+    }
+    ranked.sort_by { x,y =>
+        if x.score > y.score { .Less } else if x.score < y.score { .Greater }
+        else if x.owner != y.owner { x.owner.cmp(y.owner) } else { x.board.cmp(y.board) }
+    }
+    if limit > 0 { ranked.truncate(limit) }
+    reply(false,a.dry,"related",std.json.encode(ranked))
 }

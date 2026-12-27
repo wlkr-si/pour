@@ -1,0 +1,178 @@
+namespace pour.engine
+
+@derive(Copy, std.Json)
+priv struct LibraryCounts {
+    boards: u64 = 0
+    saves: u64 = 0
+    notes: u64 = 0
+    styleguides: u64 = 0
+    flows: u64 = 0
+    snapshots: u64 = 0
+}
+
+@derive(Copy, std.Json)
+priv struct Storage { blobs: u64 = 0, thumbs: u64 = 0, mirrored: u64 = 0 }
+
+@derive(Copy, std.Json)
+priv struct Orientations { portrait: u64 = 0, landscape: u64 = 0, square: u64 = 0 }
+
+@derive(std.Json)
+priv struct MoodShare { mood: str, count: u64 = 0, share: f64 = 0.0 }
+
+@derive(std.Json)
+priv struct TasteColor { hex: str, l: f64, c: f64, h: f64, mood: str, weight: f64 }
+
+@derive(std.Json)
+priv struct TagCount { tag: str, count: u64 }
+
+@derive(std.Json)
+priv struct CameraCount { camera: str, count: u64 }
+
+@derive(std.Json)
+priv struct DomainCount { domain: str, count: u64 }
+
+@derive(std.Json)
+priv struct LibraryStats {
+    counts: LibraryCounts = LibraryCounts {}
+    bytes: Storage = Storage {}
+    palette: Vec<TasteColor> = []
+    moods: Vec<MoodShare> = []
+    orientations: Orientations = Orientations {}
+    top_tags: Vec<TagCount> = []
+    top_cameras: Vec<CameraCount> = []
+    top_domains: Vec<DomainCount> = []
+    changed: bool = false
+    dry_run: bool = false
+    @std.Json(omit_empty: true)
+    file: str = ""
+    @std.Json(omit_empty: true)
+    width: Option<u64> = .None
+    @std.Json(omit_empty: true)
+    height: Option<u64> = .None
+}
+
+priv fn media_bytes(path: str) -> u64 needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if !present(path,false)? { return 0 }
+    std.sys.Fs.lstat(path)?.len
+}
+
+priv fn storage_bytes(root: str, items: Vec<pour.Item>, scoped: bool) -> Storage needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let bytes = Storage {}
+    let seen: Set<str> = Set.new()
+    let blobs = present("$root/blobs",true)?
+    let thumbs = present("$root/thumbs",true)?
+    for it in items {
+        if !seen.insert(it.hash.clone()) { continue }
+        let path = blob(root,it)?
+        if blobs && present("$root/blobs/${it.hash[0..2]}",true)? { bytes.blobs += media_bytes(path)? }
+        if thumbs {
+            for size in ["400","960"] { bytes.thumbs += media_bytes("$root/thumbs/${it.hash}_$size.png")? }
+        }
+    }
+    for name in peers(root)? {
+        let dir = "$root/following/$name/blobs"
+        if !present(dir,true)? { continue }
+        for entry in std.sys.Fs.list(dir)? {
+            if !(entry.kind is .File) || entry.name.len() < 66 || entry.name.byte(64) != '.' || !entry.name.is_char_boundary(64) { continue }
+            let hash = entry.name[0..64]
+            if std.enc.is_lower_hex(hash) && (!scoped || seen.contains(hash)) {
+                bytes.mirrored += media_bytes("$dir/${entry.name}")?
+            }
+        }
+    }
+    bytes
+}
+
+priv fn camera_name(e: pour.Exif) -> str {
+    let make = e.make.trim()
+    let model = e.model.trim()
+    let brand = std.text.split_whitespace(std.text.lower(make)).get_cloned(0) ?? ""
+    let product = std.text.split_whitespace(std.text.lower(model)).get_cloned(0) ?? ""
+    if brand.is_empty() || brand == product { return model }
+    "$make $model".trim()
+}
+
+priv fn summarize_items(mut data: LibraryStats, items: Vec<pour.Item>) {
+    let tags: Map<str,u64> = Map.new()
+    let domains: Map<str,u64> = Map.new()
+    let cameras: Map<str,u64> = Map.new()
+    let classified: u64 = 0
+    for name in ["warm","cool","dark","light","vivid","muted"] { data.moods.push(MoodShare { mood:name.clone() }) }
+    for it in items {
+        pour.tally_tags(mut tags,it.tags)
+        if !it.source_url.is_empty() && (try http.parse_url(it.source_url)) is .Ok(url) {
+            let host = url.host.clone()
+            if host.ends_with(".") { host = host[0..host.len()-1].clone() }
+            if !host.is_empty() {
+                let n = domains.lookup(host) ?? 0
+                domains.insert(host,n+1)
+            }
+        }
+        if it.kind == "note" { data.counts.notes += 1; continue }
+        if it.kind == "styleguide" { data.counts.styleguides += 1; continue }
+        if it.kind != "save" { continue }
+        data.counts.saves += 1
+        if pour.oriented(it,"portrait") { data.orientations.portrait += 1 }
+        else if pour.oriented(it,"landscape") { data.orientations.landscape += 1 }
+        else if pour.oriented(it,"square") { data.orientations.square += 1 }
+        if it.exif is .Some(e) {
+            let camera = camera_name(e)
+            if !camera.is_empty() {
+                let n = cameras.lookup(camera) ?? 0
+                cameras.insert(camera,n+1)
+            }
+        }
+        if it.palette.is_empty() { continue }
+        let colors = pour.specimens([it.palette[0].clone()])
+        if colors.is_empty() { continue }
+        for m in mut data.moods {
+            if m.mood == colors[0].mood { m.count += 1; classified += 1; break }
+        }
+    }
+    if classified > 0 {
+        for m in mut data.moods { m.share = m.count.to_f64()/classified.to_f64() }
+    }
+    for c in pour.specimens(pour.unified_palette(items,6)) {
+        if c.weight > 0.0 { data.palette.push(TasteColor { hex:c.hex.clone(),l:c.l,c:c.c,h:c.h,mood:c.mood.clone(),weight:c.weight }) }
+    }
+    for tag in pour.ranked_names(tags,8) { data.top_tags.push(TagCount { tag:tag.clone(),count:tags.lookup(tag) ?? 0 }) }
+    for camera in pour.ranked_names(cameras,5) { data.top_cameras.push(CameraCount { camera:camera.clone(),count:cameras.lookup(camera) ?? 0 }) }
+    for domain in pour.ranked_names(domains,5) { data.top_domains.push(DomainCount { domain:domain.clone(),count:domains.lookup(domain) ?? 0 }) }
+}
+
+priv fn stats_command(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if a.words.len() != 1 || !a.steps.is_empty() || a.opts.keys_view().any({ k => k != "--board" && k != "--theme" && k != "--out" && k != "--replace" }) {
+        fail usage("Use stats [--board SLUG] [--out FILE.png] [--theme dark|light] [--replace]")
+    }
+    let path = a.get("out")
+    let output = a.opts.contains("--out")
+    if output && !std.text.ascii_lower_str(path).ends_with(".png") { fail usage("Choose a PNG destination") }
+    if !output && a.opts.contains("--replace") { fail usage("Use --replace with --out") }
+    let theme = paper_theme(a)?
+    let exists = output && present(path,false)?
+    if exists && !a.opts.contains("--replace") { fail refused("Use --replace to overwrite the PNG") }
+    let scoped = a.opts.contains("--board")
+    let list = taxonomy_boards(root,a)?
+    if scoped && list.is_empty() { fail refused("Choose a regular board for stats") }
+    let data = LibraryStats { changed:output,dry_run:a.dry }
+    let items: Vec<pour.Item> = []
+    for b in list {
+        data.counts.boards += 1
+        data.counts.flows += b.flows.len()
+        data.counts.snapshots += snapshot_paths("$root/boards/${b.slug}/snapshots")?.len()
+        items.append_move(b.items.clone())
+    }
+    data.bytes = storage_bytes(root,items,scoped)?
+    summarize_items(mut data,items)
+    if output {
+        data.file = path.clone()
+        data.width = .Some(1600)
+        data.height = .Some(900)
+        if !a.dry {
+            let node = config(root)?
+            let title = if scoped { list[0].title.clone() } else { node.display_name.clone() }
+            write_png(path,taste_card(data,title,node.handle,theme)?,exists)?
+        }
+    }
+    std.json.encode(data)
+}
