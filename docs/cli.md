@@ -42,7 +42,7 @@ pour pin BOARD ITEM_ID --x NUMBER --y NUMBER
 
 `init` returns `node`. `status` works before initialization and returns `version`, `library`, `initialized`, `running`, `window_open`, `page`, `boards`, `items`, `flows` and `changed`. `profile` returns `profile`. Call it without flags to read it, or pass an empty value to clear a field. Public profile views include only public pins.
 
-`history` returns `events` newest first. Each event has `ts` in Unix milliseconds, `action`, `board`, `target` and `detail`. The default limit is 50 and the allowed range is 1–500. A board filter includes moves into that board. Dry runs do not add events.
+`history` returns `events` newest first. Each event has `ts` in Unix milliseconds, `action`, `board`, `target` and `detail`. Moves between boards may include an opaque `move_revision`. It lets an immediate retry confirm the exact destination when a credit required a new ID. If those boards have changed and the credit is ambiguous, inspect the destination before retrying. The default limit is 50 and the allowed range is 1–500. A board filter includes moves into that board. Dry runs do not add events.
 
 `board list` returns `boards`. Create, edit, show, cover, publish and pin return `board`. `board publish` defaults to `public`. Smart boards are private, read-only searches across regular boards. For example, `pour board create leica --smart --orientation landscape --camera leica --min-width 100` combines all three filters. Minimum width is in pixels.
 

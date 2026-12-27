@@ -10,6 +10,8 @@ priv struct Activity {
     board: str
     target: str
     detail: str
+    @std.Json(omit_empty: true)
+    move_revision: str = ""
 }
 
 priv struct Journal {

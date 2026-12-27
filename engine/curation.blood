@@ -210,20 +210,17 @@ priv fn copy_item(root: str, a: Args) -> str needs { std.sys.Fs, std.sys.Clock }
     transfer_reply(a,id,target)
 }
 
-priv fn last_move_target(root: str, from: str, into: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
-    let fd = std.sys.Fs.open("$root/history.ndjson",.ReadNonBlockNoFollow)?
-    defer std.sys.Fs.close_quiet(move fd)
-    let st = std.sys.Fs.stat_fd(fd)?
-    if !(st.kind is .File) || st.len == 0 { return "" }
-    let offset = st.len.saturating_sub(512)
-    let bytes = std.sys.Fs.read_exact_at(fd,offset,st.len-offset)?
-    let end = bytes.len()-1
-    if bytes[end] != '\n' { return "" }
-    let start = end
-    while start > 0 && bytes[start-1] != '\n' { start -= 1 }
-    let row = std.text.from_utf8_slice(bytes[start..end]) ?? { return "" }
-    let event = std.json.decode<Activity>(row) ?? { return "" }
-    if event.action != "move" || event.board != from || event.detail != into { return "" }
+priv fn move_revision(id: str, target: str, after: (str,str)) -> str {
+    let (from,into) = after
+    pour.digest("$id:$target:$from:$into")
+}
+
+priv fn last_move_target(root: str, id: str, src: pour.Board, dst: pour.Board) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let log = journal("$root/history.ndjson")?
+    let start = log.starts.get_cloned(0) ?? { return "" }
+    let event = std.json.decode<Activity>(log.text[start..log.text.len()]) ?? { return "" }
+    if event.action != "move" || event.board != src.slug || event.detail != dst.slug { return "" }
+    if event.move_revision != move_revision(id,event.target,(fingerprint(src),fingerprint(dst))) { return "" }
     event.target.clone()
 }
 
@@ -249,7 +246,7 @@ priv fn move_item(root: str, a: Args) -> str needs { std.sys.Fs, std.sys.Clock }
     check_destination(dst,a)?
     if index == src.items.len() {
         if dst.items.any({ it => it.id != id && pour.short(it.hash) == id }) {
-            let dest = last_move_target(root,src.slug,into) ?? ""
+            let dest = last_move_target(root,id,src,dst) ?? ""
             if dst.items.any({ it => it.id == dest && pour.short(it.hash) == id }) {
                 return transfer_reply(a,id,TransferTarget { id:dest,exists:true })
             }
@@ -276,7 +273,8 @@ priv fn move_item(root: str, a: Args) -> str needs { std.sys.Fs, std.sys.Clock }
         write_board_files("$root/boards/${src.slug}",src)?
         index_data("$root/index.sqlite",[src,dst],true) ?? { fail failed("Move recorded. Run pour reindex to refresh SQLite.") }
         std.sys.Fs.remove("$root/.dirty")?
-        activity(root,Activity { action:"move",board:a.get("from"),target:target.id.clone(),detail:into.clone() })
+        let revision = move_revision(id,target.id,(plan.source_after,plan.target_after))
+        activity(root,Activity { action:"move",board:a.get("from"),target:target.id.clone(),detail:into.clone(),move_revision:revision })
     }
     "{\"changed\":true,\"dry_run\":${a.dry},${transfer_ids(id,target.id)},\"cleared_cover\":$cover,\"removed_steps\":$steps}"
 }
