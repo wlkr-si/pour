@@ -9,7 +9,8 @@ priv fn md_tokens(mut text: str, name: str, values: Vec<str>) {
 }
 
 priv fn md_link_target(url: str) -> bool {
-    if !http_url(url) || url.contains("\\") || url.contains("<") || url.contains(">") || url.split("/")[2].contains("@") || (try http.parse_url(url)).is_err() { return false }
+    if !http_url(url) || url.contains("\\") || url.contains("<") || url.contains(">") || (try http.parse_url(url)).is_err() { return false }
+    if url.split("/")[2].split("?")[0].split("#")[0].contains("@") { return false }
     for c in url.chars() {
         if c < 32 || (c >= 127 && c <= 159) || std.text.is_whitespace(c) { return false }
     }
@@ -42,6 +43,7 @@ priv fn md_item(mut text: str, it: pour.Item) fails { Problem } {
         if it.mime.starts_with("image/") { text.push("!") }
         text.push("[$title](../assets/${it.hash}.${extension(it.mime)?})\n")
     }
+    if it.kind != "note" && !it.author.is_empty() { text.push("\nCredit · ${md_text(it.author)}\n") }
     if !it.caption.is_empty() { text.push("\n**Design rationale** · ${md_text(it.caption)}\n") }
     md_link(mut text,"Source",it.source_url)
     if it.source is .Some(source) { md_credit(mut text,"From",source) }

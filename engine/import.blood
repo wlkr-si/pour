@@ -273,9 +273,18 @@ priv fn markdown(raw: str, dir: str, mut rows: Vec<Incoming>) needs { std.sys.Fs
         if vault_board {
             let rationale = "**Design rationale** · "
             let source = "Source · <"
+            let credit = "Credit · "
+            if line.starts_with(credit) {
+                if target is .Some(i) && rows[i].author.is_empty() {
+                    rows[i].author = xml.decode(line[credit.len()..line.len()])
+                    pending = .Some(i)
+                }
+                continue
+            }
             if line.starts_with(rationale) {
                 if target is .Some(i) && rows[i].caption.is_empty() {
                     rows[i].caption = xml.decode(line[rationale.len()..line.len()])
+                    if rows[i].caption.len() > pour.CAPTION_LIMIT { fail usage("Keep item captions within 2048 bytes") }
                     pending = .Some(i)
                 }
                 continue
