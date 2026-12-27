@@ -15,7 +15,10 @@ priv fn remember(mut inv: Inventory, it: pour.Item, path: str) {
 
 priv fn read_manifest(path: str, slug: str) -> pour.Board needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     require_dir(path)?
-    let raw = source_text("$path/board.json",PART_LIMIT)?
+    decode_manifest(source_text("$path/board.json",PART_LIMIT)?,slug)?
+}
+
+priv fn decode_manifest(raw: str, slug: str) -> pour.Board fails { Problem } {
     let _ = std.json.Cursor.new(raw).field("items") ?? { fail refused("Missing items array") }
     let b = std.json.decode<pour.Board>(raw) ?? { fail refused("Invalid board JSON") }
     if b.slug != slug { fail refused("Mismatched board slug") }

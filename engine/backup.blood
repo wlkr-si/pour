@@ -1,0 +1,267 @@
+namespace pour.engine
+
+@derive(std.Json)
+priv struct BackupFile { path: str, sha256: str, bytes: u64 }
+
+@derive(std.Json)
+priv struct BackupManifest {
+    format: str
+    version: u64
+    created_at: u64
+    files: Vec<BackupFile>
+}
+
+priv struct Backup {
+    files: Map<str,Vec<u8>> = Map.new()
+    hashes: Map<str,str> = Map.new()
+    originals: Map<str,str> = Map.new()
+    boards: u64 = 0
+    snapshots: u64 = 0
+    blobs: u64 = 0
+    size: u64 = 0
+    stamp: u64 = 0
+}
+
+priv fn backup_refs(mut data: Backup, b: pour.Board) fails { Problem } {
+    for it in b.items {
+        let path = "blobs/${it.hash[0..2]}/${it.hash}.${extension(it.mime)?}"
+        data.originals.insert(path,it.hash.clone())
+        if data.originals.len() >= ENTRY_LIMIT { fail refused("Too many originals for one backup") }
+    }
+}
+
+priv fn backup_text(bytes: [u8]) -> str fails { Problem } {
+    std.text.from_utf8_slice(bytes) ?? { fail refused("Invalid UTF-8 in backup") }
+}
+
+priv fn backup_metadata(mut data: Backup, path: str, bytes: [u8]) fails { Problem } {
+    if path == "pour.json" {
+        let node = std.json.decode<pour.NodeManifest>(backup_text(bytes)?) ?? { fail refused("Invalid pour.json") }
+        if !node.claim_token.is_empty() { fail refused("Backups must exclude claim credentials") }
+        return
+    }
+    if path == "history.ndjson" { let _ = backup_text(bytes)?; return }
+    if path.starts_with("blobs/") { data.blobs += 1; return }
+    let parts = path.split("/")
+    if parts.len() < 3 || parts[0] != "boards" || !pour.slug(parts[1]) { fail refused("Unexpected backup member") }
+    let slug = parts[1].clone()
+    if parts.len() == 3 {
+        match parts[2] {
+            "board.json" => {
+                let b = decode_manifest(backup_text(bytes)?,slug)?
+                backup_refs(mut data,b)?
+                data.boards += 1
+            },
+            "design.md" => { let _ = backup_text(bytes)? },
+            "styleguide.json" => { let _ = std.json.decode<Vec<pour.Item>>(backup_text(bytes)?) ?? { fail refused("Invalid board styles") } },
+            _ => fail refused("Unexpected board file"),
+        }
+        return
+    }
+    if parts.len() != 4 { fail refused("Unexpected board path") }
+    let raw = backup_text(bytes)?
+    if parts[2] == "snapshots" {
+        let s = decode_snapshot(raw,path,slug)?
+        backup_refs(mut data,s.board)?
+        data.snapshots += 1
+    } else if parts[2] == "flows" {
+        let f = std.json.decode<pour.Flow>(raw) ?? { fail refused("Invalid flow record") }
+        if !pour.slug(f.slug) || parts[3] != "${f.slug}.json" { fail refused("Inconsistent flow path") }
+    } else { fail refused("Unexpected board directory") }
+}
+
+priv fn backup_add(mut data: Backup, path: str, move bytes: Vec<u8>, expected: str) fails { Problem } {
+    if path.len() > 256 || path.starts_with("/") || path.contains("..") || path.contains("\\") || path.contains(":") || data.files.contains(path) {
+        fail refused("Unsafe or duplicate backup path")
+    }
+    data.size += bytes.len()
+    if bytes.len() > PART_LIMIT || data.size > PACK_LIMIT || data.files.len()+2 > ENTRY_LIMIT { fail refused("Backup exceeds ZIP limits") }
+    let hash = pour.digest(bytes)
+    if !expected.is_empty() && hash != expected { fail refused("Backup SHA-256 mismatch for $path") }
+    backup_metadata(mut data,path,bytes)?
+    data.hashes.insert(path.clone(),hash)
+    data.files.insert(path.clone(),move bytes)
+}
+
+priv fn backup_complete(data: Backup) fails { Problem } {
+    if !data.files.contains("pour.json") || data.blobs != data.originals.len() { fail refused("Missing configuration or unexpected blob count") }
+    for path in data.originals.keys_view() {
+        if data.hashes.lookup(path) != data.originals.lookup(path) { fail refused("Missing or damaged original $path") }
+    }
+    for path in data.files.keys_view() {
+        if path.starts_with("boards/") && !data.files.contains("boards/${path.split("/")[1]}/board.json") {
+            fail refused("Board file without a manifest")
+        }
+    }
+}
+
+priv fn backup_disk(mut data: Backup, root: str, path: str, expected: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let file = "$root/$path"
+    let stamp = std.sys.Fs.lstat(file)?.modified.ns
+    if stamp > 0 { data.stamp = std.num.max(data.stamp,stamp.to_u64()/1_000_000) }
+    let bytes = disk_bytes(file,std.num.min(PART_LIMIT,PACK_LIMIT-data.size))?
+    if path == "pour.json" {
+        let node = std.json.decode<pour.NodeManifest>(backup_text(bytes)?) ?? { fail refused("Invalid pour.json") }
+        node.claim_token = ""
+        bytes = std.slice.to_vec(std.json.encode(node))
+    }
+    backup_add(mut data,path,move bytes,expected)?
+}
+
+priv fn backup_collect(root: str) -> Backup needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    require_dir(root)?
+    if present("$root/.dirty",false)? { fail refused("Run pour reindex before making a backup") }
+    let data = Backup {}
+    backup_disk(mut data,root,"pour.json","")?
+    let inv = inventory(root)?
+    if !inv.invalid.is_empty() { fail refused("Invalid board or snapshot. Run pour doctor first.") }
+    if present("$root/history.ndjson",false)? { backup_disk(mut data,root,"history.ndjson","")? }
+    for b in inv.live {
+        let base = "boards/${b.slug}"
+        require_dir("$root/$base")?
+        backup_disk(mut data,root,"$base/board.json","")?
+        for name in ["styleguide.json","design.md"] {
+            if present("$root/$base/$name",false)? { backup_disk(mut data,root,"$base/$name","")? }
+        }
+        for name in ["flows","snapshots"] {
+            let dir = "$base/$name"
+            if !present("$root/$dir",true)? { continue }
+            for entry in std.sys.Fs.list("$root/$dir")? {
+                if entry.name.ends_with(".json") { backup_disk(mut data,root,"$dir/${entry.name}","")? }
+            }
+        }
+    }
+    let originals = data.originals.clone()
+    if !originals.is_empty() { require_dir("$root/blobs")? }
+    for path in originals.keys_view() {
+        require_dir(std.path.parent("$root/$path") ?? "")?
+        backup_disk(mut data,root,path,originals.lookup(path) ?? "")?
+    }
+    backup_complete(data)?
+    data
+}
+
+priv fn backup_zip(data: Backup) -> Vec<u8> fails { Problem } {
+    let z = zip.Archive.new()
+    let manifest = BackupManifest { format:"pour-backup",version:1,created_at:data.stamp,files:[] }
+    let paths = [key.clone() for key in data.files.keys_view()]
+    paths.sort()
+    for path in paths {
+        let .Some(bytes) = data.files.get_view(path) else { fail failed("Missing backup member") }
+        manifest.files.push(BackupFile { path:path.clone(),sha256:data.hashes.lookup(path) ?? "",bytes:bytes.len() })
+        z.put(path,bytes.view_of(),.Stored) ?? { fail failed("Cannot write backup file") }
+    }
+    let raw = std.json.encode(manifest)
+    if raw.len() > 4_000_000 || data.size+raw.len() > PACK_LIMIT { fail refused("Backup exceeds ZIP limits") }
+    z.put("backup-manifest.json",raw,.Stored) ?? { fail failed("Cannot write backup manifest") }
+    let archive = z.to_bytes()
+    if archive.len() > FILE_LIMIT { fail refused("Backup exceeds file limit") }
+    archive
+}
+
+priv fn backup_parent(path: str) -> str {
+    let parent = std.path.parent(path) ?? "."
+    if parent.is_empty() { "." } else { parent }
+}
+
+priv fn backup_write(path: str, bytes: [u8], replace: bool) needs { World } fails { Problem, std.sys.IoError } {
+    let parent = backup_parent(path)
+    std.sys.Fs.make_dir_all(parent)?
+    let tmp = "$parent/.pourbackup-${random_id()?}"
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(tmp),.CreateNew,384)?
+    defer { std.sys.Fs.remove(tmp) ?? () }
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd,bytes)?
+    std.sys.Fs.sync(fd,.Ordered)?
+    if replace && present(path,false)? { std.sys.Fs.rename(tmp,path)? }
+    else { std.sys.Fs.link_os(std.path.OsPath.from_str(tmp),std.path.OsPath.from_str(path))? }
+}
+
+priv fn backup_create(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let path = a.get("out")
+    if a.words.len() != 2 || !path.ends_with(".pourbackup") || !a.steps.is_empty() || a.opts.keys_view().any({ k => k != "--out" && k != "--replace" }) {
+        fail usage("Use backup create --out FILE.pourbackup [--replace] [--dry-run]")
+    }
+    let replace = a.opts.contains("--replace")
+    if present(path,false)? && !replace { fail refused("Use --replace to overwrite a backup") }
+    let data = backup_collect(root)?
+    let bytes = backup_zip(data)?
+    if !a.dry { backup_write(path,bytes,replace)? }
+    "{\"changed\":true,\"dry_run\":${a.dry},\"file\":${std.json.encode(path)},\"bytes\":${bytes.len()},\"boards\":${data.boards},\"snapshots\":${data.snapshots},\"blobs\":${data.blobs}}"
+}
+
+priv fn backup_verify(file: str) -> Backup needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let bytes = disk_bytes(file,FILE_LIMIT)?
+    let z = zip.Archive.from_bytes_with(bytes,limits_zip()) ?? { fail refused("Invalid ZIP or exceeded backup limits") }
+    for entry in z.entries() {
+        let mode = entry.external_attrs & 0xf0000000
+        if (mode != 0 && mode != 0x80000000) || (entry.external_attrs & 0x410) != 0 { fail refused("Only regular backup members are accepted") }
+    }
+    let raw = member_bytes(z,"backup-manifest.json",4_000_000)?
+    let m = std.json.decode<BackupManifest>(backup_text(raw)?) ?? { fail refused("Invalid backup manifest") }
+    if m.format != "pour-backup" || m.version != 1 || m.files.len()+1 != z.entries().len { fail refused("Unexpected backup format, version or file count") }
+    let data = Backup { stamp:m.created_at }
+    let previous: str = ""
+    for f in m.files {
+        if f.path.len() > 256 || !(previous.cmp(f.path) is .Less) || f.path == "backup-manifest.json" { fail refused("Invalid or unsorted backup member list") }
+        previous = f.path.clone()
+        check_hash(f.sha256)?
+        let content = member_bytes(z,f.path,PART_LIMIT)?
+        if content.len() != f.bytes { fail refused("Incorrect backup member size") }
+        backup_add(mut data,f.path,move content,f.sha256)?
+    }
+    backup_complete(data)?
+    data
+}
+
+priv fn empty_destination(dir: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if present(dir,true)? && !std.sys.Fs.list(dir)?.is_empty() { fail refused("Choose a new or empty restore directory") }
+}
+
+priv fn backup_restore(data: Backup, dir: str) needs { World } fails { Problem, std.sys.IoError } {
+    let parent = backup_parent(dir)
+    std.sys.Fs.make_dir_all(parent)?
+    let base = std.sys.Fs.resolve(parent)?
+    let dest = std.path.join(base,std.path.file_name(dir) ?? { fail usage("Choose a restore directory") })
+    empty_destination(dest)?
+    let stage = "$base/.pour-restore-${random_id()?}"
+    std.sys.Fs.create_dir_mode(stage,448)?
+    errdefer { std.sys.Fs.remove_tree(stage) ?? () }
+    for name in ["boards","blobs","thumbs","trash","following","run"] { std.sys.Fs.create_dir_mode("$stage/$name",448)? }
+    for path in data.files.keys_view() {
+        let .Some(bytes) = data.files.get_view(path) else { fail failed("Missing verified bytes") }
+        if path == "pour.json" {
+            let node = std.json.decode<pour.NodeManifest>(backup_text(bytes.view_of())?) ?? { fail refused("Invalid configuration") }
+            node.claim_token = ""
+            put("$stage/pour.json",std.json.encode(node))?
+        } else {
+            let file = "$stage/$path"
+            std.sys.Fs.make_dir_all(backup_parent(file))?
+            put_bytes(file,bytes.view_of())?
+        }
+    }
+    let repair = Args { words:["doctor"] }
+    repair.opts.insert("--fix","true")
+    let _ = doctor(stage,repair)?
+    let report = std.json.decode<Diagnosis>(doctor(stage,Args { words:["doctor"] })?) ?? { fail failed("Cannot check restored library") }
+    if !report.ok || report.checked_blobs != data.blobs || report.checked_snapshots != data.snapshots { fail refused("Restored library did not pass pour doctor") }
+    empty_destination(dest)?
+    std.sys.Fs.rename(stage,dest)?
+}
+
+priv fn backup_read(a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let restore = a.word(1) == "restore"
+    let dir = a.get("into")
+    if a.words.len() != 3 || !a.steps.is_empty() || (if restore { dir.is_empty() || a.opts.len() != 1 } else { a.word(1) != "verify" || !a.opts.is_empty() }) {
+        fail usage("Use backup verify FILE or backup restore FILE --into DIRECTORY [--dry-run]")
+    }
+    let data = backup_verify(a.word(2))?
+    if restore {
+        while dir.ends_with("/") { dir = dir[0..dir.len()-1].clone() }
+        let name = std.path.file_name(dir) ?? ""
+        if name.is_empty() || name == "." || name == ".." { fail usage("Choose a restore directory") }
+        empty_destination(dir)?
+        if !a.dry { backup_restore(data,dir)? }
+    }
+    "{\"ok\":true,\"changed\":$restore,\"dry_run\":${a.dry},\"boards\":${data.boards},\"snapshots\":${data.snapshots},\"blobs\":${data.blobs},\"files\":${data.files.len()},\"restored_to\":${std.json.encode(dir)}}"
+}

@@ -31,7 +31,10 @@ priv fn snapshot_path(dir: str, name: str) -> str fails { Problem } {
 
 priv fn load_snapshot(path: str, slug: str) -> Snapshot needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     if !present(path,false)? { fail missing("Snapshot not found") }
-    let raw = source_text(path,PART_LIMIT)?
+    decode_snapshot(source_text(path,PART_LIMIT)?,path,slug)?
+}
+
+priv fn decode_snapshot(raw: str, path: str, slug: str) -> Snapshot fails { Problem } {
     let damaged = refused("Damaged snapshot at $path")
     let s = std.json.decode<Snapshot>(raw) ?? { fail damaged }
     if s.board.slug != slug || s.board.smart.is_some() || !pour.slug(s.name) || s.name.len() > 64 || !path.ends_with("/${s.name}.json") { fail damaged }

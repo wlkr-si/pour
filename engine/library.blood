@@ -238,6 +238,7 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
     if cmd == "init" { return initialize(root, a)? }
     if cmd == "status" { return status(root)? }
     if !std.sys.Fs.exists("$root/pour.json")? { fail missing("Run pour init first") }
+    if cmd == "backup" { return backup_create(root,a)? }
     if cmd == "history" { return history(root,a)? }
     if cmd == "gc" { return gc(root,a)? }
     if cmd == "doctor" { return doctor(root,a)? }
@@ -256,6 +257,7 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
         "merge" => merge_library(root,a)?,
         "import" => import_board(root,a)?,
         "pack" => pack(root,a)?,
+        "harmony" => harmony_command(root,a)?,
         "palette" => palette_command(root,a,false)?,
         "sheet" => sheet(root,a,view_board(root,a.word(1))?,.None)?,
         "recipe" => recipe(root,a)?,
@@ -279,6 +281,7 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
 
 priv fn read_only(a: Args) -> bool {
     let cmd = a.word(0)
+    if cmd == "backup" || cmd == "harmony" { return true }
     if cmd == "tag" || cmd == "section" { return a.word(1) == "list" }
     if cmd == "snapshot" { return a.word(1) == "list" || a.word(1) == "diff" }
     if cmd == "flow" { return a.word(1) == "show" || a.word(1) == "sheet" }
@@ -288,6 +291,7 @@ priv fn read_only(a: Args) -> bool {
 pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
     if root.is_empty() || root == "/" { fail refused("Choose a private library directory") }
     let cmd = a.word(0)
+    if cmd == "backup" && a.word(1) != "create" { return backup_read(a)? }
     if cmd == "palette" && (!pour.slug(a.word(1)) || (!std.sys.Fs.exists("$root/boards/${a.word(1)}/board.json")? && std.sys.Fs.exists(a.word(1))?)) {
         return palette_command(root,a,true)?
     }
@@ -306,7 +310,7 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
     if cmd == "export" && a.opts.contains("--tokens") { return token_export(root,a)? }
     if cmd == "export" { return export_site(root,a)? }
     if cmd == "version" { return "{\"version\":\"${pour.VERSION}\"}" }
-    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status history profile snapshot create|list|diff|restore board create|list|show|cover|publish|delete|restore|purge save import bundle create|import merge watch clip-url crawl diff note styleguide flow create|add-step|edit-step|move-step|show|sheet tag add|remove|list|rename section list|rename move dedupe doctor gc item delete|restore|purge search similar reindex serve export sheet palette follow following sync verify-node repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
+    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status history profile snapshot create|list|diff|restore board create|list|show|cover|publish|delete|restore|purge save import backup create|verify|restore bundle create|import merge watch clip-url crawl diff note styleguide flow create|add-step|edit-step|move-step|show|sheet tag add|remove|list|rename section list|rename move dedupe doctor gc item delete|restore|purge search similar reindex serve export sheet palette harmony follow following sync verify-node repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
     if cmd == "status" || (a.dry && cmd == "init") { return dispatch(root, a)? }
     if cmd == "init" && !std.sys.Fs.exists(root)? {
         std.sys.Fs.make_dir_all(std.path.parent(root) ?? ".")?
@@ -322,4 +326,63 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
     }
     let mode: std.os.FlockMode = if a.dry || read_only(a) { .SharedNonBlocking } else { .ExclusiveNonBlocking }
     std.sys.Fs.with_lock("$root/.lock", mode, || -> str { dispatch(root, a)? })?
+}
+
+@derive(std.Json)
+priv struct ColorMatch { board: str, id: str, title: str, hex: str, distance: f64 }
+
+@derive(std.Json)
+priv struct HarmonyColor {
+    hex: str
+    l: f64
+    c: f64
+    h: f64
+    contrast_paper: f64
+    contrast_obsidian: f64
+    matches: Vec<ColorMatch> = []
+}
+
+priv fn harmony_color(target: pour.Swatch, items: Vec<Hit>) -> HarmonyColor {
+    let s = pour.specimens([target.clone()])
+    let swatch = HarmonyColor { hex:target.hex.clone(),l:s[0].l,c:s[0].c,h:s[0].h,contrast_paper:s[0].contrast_paper,contrast_obsidian:s[0].contrast_obsidian }
+    for hit in items {
+        let it = hit.item
+        let best = 2.0
+        let closest: u64 = 0
+        for i in 0..it.palette.len() {
+            let color = it.palette[i]
+            if color.weight <= 0.0 { continue }
+            let d = pour.distance(target,color)
+            if d < best { best = d; closest = i }
+        }
+        if best == 2.0 || (swatch.matches.len() == 3 && best > swatch.matches[2].distance) { continue }
+        if swatch.matches.any({ m => m.id == it.id }) { continue }
+        swatch.matches.push(ColorMatch { board:hit.board.clone(),id:it.id.clone(),title:it.title.clone(),hex:it.palette[closest].hex.clone(),distance:best })
+        swatch.matches.sort_by { x,y =>
+            if x.distance < y.distance { .Less } else if x.distance > y.distance { .Greater } else { x.id.cmp(y.id) }
+        }
+        swatch.matches.truncate(3)
+    }
+    swatch
+}
+
+priv fn harmony_command(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let source = a.word(1)
+    let scheme = a.opt("scheme","complementary")
+    if a.words.len() != 2 || !a.steps.is_empty() || a.opts.keys_view().any({ key => key != "--board" && key != "--scheme" }) {
+        fail usage("Use harmony HEX_OR_BOARD [--scheme NAME] [--board SLUG]")
+    }
+    let base = if source.starts_with("#") {
+        pour.color(source) ?? { fail usage("Use a #rrggbb color") }
+    } else {
+        let b = view_board(root,source)?
+        let colors = pour.unified_palette(b.items,5)
+        colors.get_cloned(0) ?? { fail refused("This board has no colors") }
+    }
+    let colors = pour.harmony(base,scheme)
+    if colors.is_empty() { fail usage("Choose complementary, analogous, triadic, split or ramp") }
+    if a.opts.contains("--board") { let _ = valid(a.get("board"))? }
+    let items = scoped_rows(root,a.get("board"),"save")?
+    let swatches = [harmony_color(c,items) for c in colors]
+    "{\"changed\":false,\"base\":${std.json.encode(base.hex)},\"scheme\":${std.json.encode(scheme)},\"swatches\":${std.json.encode(swatches)}}"
 }

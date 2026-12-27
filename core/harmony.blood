@@ -1,0 +1,65 @@
+namespace pour
+
+@derive(Copy)
+priv struct LinearRgb { red: f64, green: f64, blue: f64 }
+
+priv fn oklab_rgb(l: f64, a: f64, b: f64) -> LinearRgb {
+    let x = l + 0.3963377774*a + 0.2158037573*b
+    let y = l - 0.1055613458*a - 0.0638541728*b
+    let z = l - 0.0894841775*a - 1.2914855480*b
+    let s = x*x*x
+    let m = y*y*y
+    let t = z*z*z
+    LinearRgb {
+        red:4.0767416621*s - 3.3077115913*m + 0.2309699292*t,
+        green:-1.2684380046*s + 2.6097574011*m - 0.3413193965*t,
+        blue:-0.0041960863*s - 0.7034186147*m + 1.7076147010*t,
+    }
+}
+
+priv fn in_gamut(rgb: LinearRgb) -> bool {
+    rgb.red >= -1e-7 && rgb.red <= 1.0000001 && rgb.green >= -1e-7 && rgb.green <= 1.0000001 && rgb.blue >= -1e-7 && rgb.blue <= 1.0000001
+}
+
+priv fn srgb_byte(channel: f64) -> u8 {
+    let x = std.num.clamp(channel,0.0,1.0)
+    let v = if x <= 0.0031308 { 12.92*x } else { 1.055*x.pow(1.0/2.4)-0.055 }
+    (v*255.0+0.5).to_u8()
+}
+
+priv fn gamut_swatch(l: f64, chroma: f64, radians: f64) -> Swatch {
+    let dx = radians.cos()
+    let dy = radians.sin()
+    let rgb = oklab_rgb(l,chroma*dx,chroma*dy)
+    if !in_gamut(rgb) {
+        let low = 0.0
+        let high = chroma
+        for _step in 0..20u64 {
+            let c = (low+high)/2.0
+            if in_gamut(oklab_rgb(l,c*dx,c*dy)) { low = c } else { high = c }
+        }
+        rgb = oklab_rgb(l,low*dx,low*dy)
+    }
+    swatch(srgb_byte(rgb.red),srgb_byte(rgb.green),srgb_byte(rgb.blue))
+}
+
+pub fn harmony(base: Swatch, scheme: str) -> Vec<Swatch> {
+    let c = (base.a*base.a+base.b*base.b).sqrt()
+    let h = hue(base)
+    if scheme == "ramp" {
+        return [gamut_swatch(0.95-0.77*i.to_f64()/8.0,c,h) for i in 0..9u64]
+    }
+    let offsets: Vec<f64> = match scheme {
+        "complementary" => [0.0,180.0],
+        "analogous" => [-30.0,0.0,30.0],
+        "triadic" => [0.0,120.0,240.0],
+        "split" => [0.0,150.0,210.0],
+        _ => return [],
+    }
+    let colors: Vec<Swatch> = []
+    for degrees in offsets {
+        if degrees == 0.0 { colors.push(base.clone()) }
+        else { colors.push(gamut_swatch(base.l,c,h+degrees*0.017453292519943295)) }
+    }
+    colors
+}

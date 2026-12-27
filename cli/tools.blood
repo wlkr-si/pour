@@ -13,11 +13,15 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"list_boards",description:"List counts and smart filters, or supply board for the resolved contents.",optional:["board"] },
         Tool { name:"create_smart_board",description:"Save a private live search across regular boards.",required:["board"],optional:["query","color","mood","tag","kind","section","orientation","camera","min_width","title","description","dry_run"] },
         Tool { name:"dedupe",description:"Group visual duplicates by dHash (0–64, default 6) and palette.",optional:["board","threshold"] },
+        Tool { name:"create_backup",description:"Write a private .pourbackup archive of the library, including history and snapshots. Preview before replacing a file.",required:["out"],optional:["replace","dry_run"] },
+        Tool { name:"verify_backup",description:"Check backup contents, sizes, SHA-256 hashes and original references without writing files.",required:["path"] },
+        Tool { name:"restore_backup",description:"Verify the archive and restore into a new or empty directory. Rebuild thumbnails and the index. Preview first.",required:["path","into"],optional:["dry_run"] },
         Tool { name:"doctor",description:"Check media, trash and index. Set fix to restore previews and index.",optional:["fix","dry_run"] },
         Tool { name:"list_tags",description:"Count item tags across regular boards or one board.",optional:["board"] },
         Tool { name:"list_sections",description:"Count named sections across regular boards or one board.",optional:["board"] },
         Tool { name:"rename_tag",description:"Rename or merge an item tag across regular boards. Preview with dry_run.",required:["old","new"],optional:["board","dry_run"] },
         Tool { name:"rename_section",description:"Rename an item section across regular boards. Preview with dry_run.",required:["old","new"],optional:["board","dry_run"] },
+        Tool { name:"color_harmony",description:"Build an OkLCh harmony from a #rrggbb source or board slug and find three close visual saves per color. Choose complementary (default), analogous, triadic, split or ramp. Limit matches with board.",required:["source"],optional:["scheme","board"] },
         Tool { name:"extract_palette",description:"Get 5–8 OkLab swatches, mood, contrast and ink for a board slug or image path. Optionally render a light or dark 1600×900 PNG.",required:["source"],optional:["count","theme","out","replace","dry_run"] },
         Tool { name:"tag_items",description:"Apply action add or remove to comma-separated ids and tags.",required:["action","board","ids","tags"],optional:["dry_run"] },
         Tool { name:"move_item",description:"Move an item, clearing source cover and flow links. Preview first.",required:["item_id","from","to"],optional:["section","dry_run"] },
@@ -29,7 +33,7 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"diff_snapshot",description:"Compare the saved snapshot with the current board, including palette changes.",required:["board","name"] },
         Tool { name:"restore_snapshot",description:"Restore the board, flows and visibility after checking originals and backing up changes. Preview first.",required:["board","name"],optional:["dry_run"] },
         Tool { name:"profile",description:"Read or update the creator profile. Pin comma-separated board slugs. Empty strings clear fields.",optional:["display_name","bio","website","pin_boards","dry_run"] },
-        Tool { name:"import_moodboard",description:"Import a local arena JSON or markdown file and its bundled images offline. Preview with dry_run.",required:["from","path","board"],optional:["dry_run"] },
+        Tool { name:"import_moodboard",description:"Import a local arena JSON, markdown or feed (Atom or RSS) file and bundled images offline. Preview with dry_run.",required:["from","path","board"],optional:["dry_run"] },
         Tool { name:"search_visual",description:"Find local references by text or a similar item_id. Filter by board, tag or kind (save, note, flow, styleguide), mood or section.",optional:["query","item_id","board","tag","kind","section","mood","sort"] },
         Tool { name:"search_by_color",description:"Find local references closest to all comma-separated hex colors in OkLab.",required:["color"],optional:["board","tag","kind","section","mood","sort"] },
         Tool { name:"get_flow",description:"Read a board's ordered screen IDs, names, captions and interactions.",required:["board","slug"] },
@@ -107,11 +111,20 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
             a.opts.insert("--smart","true")
             ["board","create",a.get("board")]
         },
+        "create_backup" => ["backup","create"],
+        "verify_backup" | "restore_backup" => {
+            let path = a.opts.remove("--path") ?? ""
+            ["backup",if tool.name == "verify_backup" { "verify" } else { "restore" },path]
+        },
         "dedupe" | "doctor" => [tool.name.clone()],
         "list_tags" => ["tag","list"],
         "list_sections" => ["section","list"],
         "rename_tag" => ["tag","rename",a.get("old"),a.get("new")],
         "rename_section" => ["section","rename",a.get("old"),a.get("new")],
+        "color_harmony" => {
+            let source = a.opts.remove("--source") ?? ""
+            ["harmony",source]
+        },
         "extract_palette" => ["palette",a.get("source")],
         "tag_items" => {
             if a.get("action") != "add" && a.get("action") != "remove" { fail pour.engine.usage("Use add or remove") }
@@ -127,7 +140,7 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
         "restore_snapshot" => ["snapshot","restore",a.get("board"),a.get("name")],
         "profile" => ["profile"],
         "import_moodboard" => {
-            if a.get("from") != "arena" && a.get("from") != "markdown" { fail pour.engine.usage("Use arena or markdown") }
+            if a.get("from") != "arena" && a.get("from") != "markdown" && a.get("from") != "feed" { fail pour.engine.usage("Use arena, markdown or feed") }
             ["import",a.get("path")]
         },
         "search_visual" => {

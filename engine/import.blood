@@ -273,11 +273,13 @@ priv fn markdown(raw: str, dir: str, mut rows: Vec<Incoming>) needs { std.sys.Fs
 
 priv fn import_board(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
     let slug = valid(a.get("board"))?
-    let offline = a.get("from") == "arena" || a.get("from") == "markdown"
+    let feed = a.get("from") == "feed"
+    let offline = feed || a.get("from") == "arena" || a.get("from") == "markdown"
     let b = if offline && !std.sys.Fs.exists("$root/boards/$slug/board.json")? {
         if std.sys.Fs.exists("$root/trash/board-$slug")? { fail refused("Restore or purge the old board first") }
         pour.Board { slug:slug.clone(),title:slug.clone(),visibility:"local" }
     } else { board(root,slug)? }
+    if feed && b.visibility != "local" && b.visibility != "private" { fail refused("Import feeds into a local or private board") }
     let path = a.word(1)
     if path.is_empty() || a.words.len() != 2 { fail usage("Choose one import path") }
     if !std.sys.Fs.exists(path)? { fail missing("Import path not found") }
@@ -286,14 +288,16 @@ priv fn import_board(root: str, a: Args) -> str needs { World } fails { Problem,
         "folder" => gather(path,[],mut rows)?,
         "eagle" => eagle(path,mut rows)?,
         "bookmarks" => bookmarks(source_text(path,32_000_000)?,mut rows)?,
-        "arena" | "markdown" => {
-            let raw = source_text(path,16_000_000) ?? { fail refused("Expected a UTF-8 file up to 16 MB without links") }
+        "arena" | "markdown" | "feed" => {
+            let limit = if feed { 4_000_000u64 } else { 16_000_000u64 }
+            let raw = source_text(path,limit) ?? { fail refused("Expected a UTF-8 file up to $limit bytes without links") }
             let parent = std.path.parent(path) ?? "."
             let dir = std.sys.Fs.resolve(if parent.is_empty() { "." } else { parent })?
             if a.get("from") == "arena" { arena(raw,dir,mut rows)? }
+            else if feed { import_feed(raw,dir,mut rows)? }
             else { markdown(raw,dir,mut rows)? }
         },
-        _ => fail usage("Use --from folder, eagle, bookmarks, arena or markdown"),
+        _ => fail usage("Use --from folder, eagle, bookmarks, arena, markdown or feed"),
     }
     let count: u64 = 0
     for row in rows {
@@ -306,7 +310,8 @@ priv fn import_board(root: str, a: Args) -> str needs { World } fails { Problem,
         if row.file.is_empty() {
             let text = if row.note.is_empty() { row.name.clone() } else { row.note.clone() }
             opts.words = ["note",text.clone()]
-            let art = note_art(text,row.author)?.replace("</svg>","<metadata>${escape(row.url)}</metadata></svg>")
+            let metadata = if feed { "${std.json.encode(row.name)} ${row.url}" } else { row.url.clone() }
+            let art = note_art(text,row.author)?.replace("</svg>","<metadata>${escape(metadata)}</metadata></svg>")
             bytes = std.slice.to_vec(art)
         } else {
             bytes = disk_bytes(row.file,PART_LIMIT)?
@@ -330,4 +335,155 @@ priv fn import_board(root: str, a: Args) -> str needs { World } fails { Problem,
         activity(root,Activity { action:"import",board:slug.clone(),target:"$count items",detail:a.get("from") })
     }
     "{\"changed\":${count>0},\"dry_run\":${a.dry},\"board\":${std.json.encode(b.slug)},\"imported\":$count,\"duplicates\":${rows.len()-count}}"
+}
+
+priv struct FeedItem {
+    title: str = ""
+    author: str = ""
+    summary: str = ""
+    content: str = ""
+    link: str = ""
+    enclosures: Vec<str> = []
+}
+
+priv struct ImportFeed {
+    atom: bool = false
+    channel: bool = false
+    author: str = ""
+    entries: Vec<FeedItem> = []
+}
+
+priv fn feed_attr(t: xml.Token, data: [u8], key: str) -> str {
+    let .Some(attr) = t.attr_qualified(data,key) else { return "" }
+    attr.value(data).trim()
+}
+
+priv fn feed_tag(mut feed: ImportFeed, tags: Vec<str>, t: xml.Token, data: [u8]) fails { Problem } {
+    let n = tags.len()
+    if n == 1 {
+        if tags[0] != "feed" && tags[0] != "rss" { fail refused("Expected an Atom feed or RSS channel") }
+        feed.atom = tags[0] == "feed"
+        return
+    }
+    if !feed.atom && n == 2 && tags[1] == "channel" {
+        if feed.channel { fail refused("Expected one RSS channel") }
+        feed.channel = true
+    }
+    let depth = if feed.atom { 2u64 } else { 3u64 }
+    if n < depth || (if feed.atom { tags[1] != "entry" } else { tags[1] != "channel" || tags[2] != "item" }) { return }
+    if n == depth {
+        if feed.entries.len() >= 512 { fail refused("Import at most 512 feed entries at once") }
+        feed.entries.push(FeedItem {})
+        return
+    }
+    if n != depth+1 { return }
+    let i = feed.entries.len()-1
+    let enclosure: str = ""
+    if feed.atom && tags[depth] == "link" {
+        let rel = feed_attr(t,data,"rel")
+        let href = feed_attr(t,data,"href")
+        if rel == "enclosure" { enclosure = href.clone() }
+        else if (rel.is_empty() || rel == "alternate") && http_url(href) && feed.entries[i].link.is_empty() { feed.entries[i].link = href.clone() }
+    } else if !feed.atom && tags[depth] == "enclosure" { enclosure = feed_attr(t,data,"url") }
+    if !enclosure.is_empty() && !http_url(enclosure) {
+        if feed.entries[i].enclosures.len() >= 8 { fail refused("Use up to eight local enclosures per entry") }
+        feed.entries[i].enclosures.push(enclosure)
+    }
+}
+
+priv fn feed_text(mut feed: ImportFeed, tags: Vec<str>, text: str) fails { Problem } {
+    let n = tags.len()
+    if n == 0 {
+        if !text.trim().is_empty() { fail refused("Text outside the feed") }
+        return
+    }
+    if feed.atom && n == 3 && tags[1] == "author" && tags[2] == "name" {
+        feed.author.push(text)
+        if feed.author.len() > 512 { fail refused("Feed author is too long") }
+        return
+    }
+    let depth = if feed.atom { 2u64 } else { 3u64 }
+    if n <= depth || (if feed.atom { tags[1] != "entry" } else { tags[1] != "channel" || tags[2] != "item" }) { return }
+    let i = feed.entries.len()-1
+    match tags[depth] {
+        "title" => feed.entries[i].title.push(text),
+        "author" if !feed.atom || (n == 4 && tags[3] == "name") => feed.entries[i].author.push(text),
+        "creator" if !feed.atom => feed.entries[i].author.push(text),
+        "summary" | "description" => feed.entries[i].summary.push(text),
+        "content" => feed.entries[i].content.push(text),
+        "link" if !feed.atom => feed.entries[i].link.push(text),
+        _ => (),
+    }
+}
+
+priv fn parse_feed(data: [u8]) -> ImportFeed fails { Problem } {
+    let scan = xml.Scanner.with_options(xml.Options { max_token_bytes:1_000_000,max_attributes:128,max_buffer_bytes:4_000_000 })
+    scan.try_push(data) ?? { fail refused("Feed exceeds 4 MB") }
+    scan.finish()
+    let stack: Vec<str> = []
+    let tags: Vec<str> = []
+    let feed = ImportFeed {}
+    let root = false
+    let bad = refused("Malformed Atom or RSS XML")
+    loop {
+        let step = scan.next() ?? { fail bad }
+        if step is .Eof { break }
+        let .Token { token:t } = step else { fail bad }
+        let name = std.text.from_utf8_slice(t.qualified(data)) ?? { fail bad }
+        match t.kind {
+            .StartTag | .EmptyTag => {
+                if stack.len() >= 64 || (stack.is_empty() && root) { fail bad }
+                root = true
+                let attrs = t.attrs(data)
+                while attrs.next(data) is .Some(attr) {
+                    if !xml_references(attr.raw_value(data)) { fail bad }
+                }
+                tags.push(std.text.from_utf8_slice(t.local(data)) ?? { fail bad })
+                feed_tag(mut feed,tags,t,data)?
+                if t.kind is .StartTag { stack.push(name) }
+                else { let _ = tags.pop() ?? { fail bad } }
+            },
+            .EndTag => {
+                if (stack.pop() ?? "") != name { fail bad }
+                let _ = tags.pop() ?? { fail bad }
+            },
+            .Text => {
+                let body = t.content(data)
+                if !xml_references(body) { fail bad }
+                feed_text(mut feed,tags,xml.decode(body))?
+            },
+            .Cdata => {
+                if stack.is_empty() { fail bad }
+                feed_text(mut feed,tags,std.text.from_utf8_slice(t.content(data)) ?? { fail bad })?
+            },
+            .Declaration => fail refused("DTD and entity declarations are not allowed in feeds"),
+            .Pi => { if std.text.eq_ignore_ascii_case(name,"xml") && t.start != 0 { fail bad } },
+            .Comment => (),
+        }
+    }
+    if !root || !stack.is_empty() || (!feed.atom && !feed.channel) { fail bad }
+    feed
+}
+
+priv fn import_feed(raw: str, dir: str, mut rows: Vec<Incoming>) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let feed = if raw.starts_with(std.text.from_scalar(0xfeff)) { parse_feed(raw[3..raw.len()])? } else { parse_feed(raw)? }
+    let total: u64 = 0
+    for entry in feed.entries {
+        let row = Incoming { name:entry.title.trim(),author:entry.author.trim(),note:entry.summary.trim() }
+        if row.note.is_empty() { row.note = entry.content.trim() }
+        if row.author.is_empty() { row.author = feed.author.trim() }
+        let url = entry.link.trim()
+        if http_url(url) { row.url = url.clone() }
+        if row.name.is_empty() { row.name = if row.note.is_empty() { row.url.clone() } else { row.note.clone() } }
+        if row.note.len() > 16384 || row.name.len() > 16384 || row.author.len() > 512 || row.url.len() > 4096 { fail refused("Feed entry exceeds note or link limits") }
+        if !row.name.is_empty() { add_source(mut rows,row)? }
+        for path in entry.enclosures {
+            if path.contains("%") || path.contains("?") || path.contains("#") || !media_name(path) { fail refused("Use a plain relative image path for local enclosures") }
+            row.file = local_asset(dir,path)?
+            total += std.sys.Fs.lstat(row.file)?.len
+            if total > PACK_LIMIT { fail refused("Feed enclosures exceed 256 MB") }
+            if entry.title.trim().is_empty() { row.name = std.path.file_name(row.file) ?? "Image" }
+            add_source(mut rows,row)?
+        }
+    }
 }
