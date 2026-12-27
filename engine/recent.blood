@@ -1,0 +1,89 @@
+namespace pour.engine
+
+priv const RECENT_BYTES: u64 = 63_999_900
+
+@derive(std.Json)
+priv struct RecentPicture {
+    handle: str
+    node_url: str
+    board_slug: str
+    board_title: str
+    item: pour.Item
+}
+
+priv struct RecentEntry {
+    created_at: u64
+    handle: str
+    node_url: str
+    board_slug: str
+    id: str
+    index: u64
+    json: str = ""
+}
+
+priv fn recent_board(mut rows: Vec<RecentEntry>, limit: u64, handle: str, url: str, b: pour.Board) -> u64 fails { Problem } {
+    if b.items.len() > 10_000 { fail refused("Invalid cached board") }
+    validate_local(b)?
+    let before = rows.len()
+    for i in 0..b.items.len() {
+        let it = b.items[i]
+        if it.kind != "save" || !it.mime.starts_with("image/") { continue }
+        if !it.thumb_sha256.is_empty() { check_hash(it.thumb_sha256)? }
+        rows.push(RecentEntry { created_at:it.created_at,handle:handle.clone(),node_url:url.clone(),board_slug:b.slug.clone(),id:it.id.clone(),index:i })
+    }
+    let count = rows.len()-before
+    if count == 0 { return 0 }
+    rows.sort_by { x,y =>
+        if x.created_at != y.created_at { y.created_at.cmp(x.created_at) }
+        else if x.handle != y.handle { x.handle.cmp(y.handle) }
+        else if x.node_url != y.node_url { x.node_url.cmp(y.node_url) }
+        else if x.board_slug != y.board_slug { x.board_slug.cmp(y.board_slug) }
+        else { x.id.cmp(y.id) }
+    }
+    rows.truncate(limit)
+    let bytes: u64 = 0
+    for i in 0..rows.len() {
+        if rows[i].handle == handle && rows[i].board_slug == b.slug {
+            let item = b.items[rows[i].index].clone()
+            rows[i].json = std.json.encode(RecentPicture { handle:handle.clone(),node_url:url.clone(),board_slug:b.slug.clone(),board_title:b.title.clone(),item })
+        }
+        bytes += rows[i].json.len()+1
+        if bytes > RECENT_BYTES || rows[i].json.is_empty() {
+            rows[i].json = ""
+            rows.truncate(i+1)
+            break
+        }
+    }
+    count
+}
+
+priv fn recent_following(root: str, limit: u64) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let rows: Vec<RecentEntry> = []
+    let total: u64 = 0
+    for name in peers(root)? {
+        let dir = "$root/following/$name"
+        let m = cached(dir)?
+        let _ = peer_handle(m,name)?
+        let origin = peer_origin(m.node_url)?
+        let _ = node_endpoint(origin,true)?
+        if m.protocol != 1 || m.boards.len() > 512 || registered_base(m.node_url,name,origin)? != m.node_url { fail refused("Invalid cached node") }
+        require_dir("$dir/boards")?
+        let seen: Set<str> = Set.new()
+        for slug in m.boards {
+            if !seen.insert(slug.clone()) { fail refused("Duplicate cached board") }
+            let b = cached_board(dir,slug)?
+            total += recent_board(mut rows,limit,name,m.node_url,b)?
+        }
+    }
+    let result = "{\"changed\":false,\"dry_run\":false,\"items\":["
+    let shown: u64 = 0
+    for row in rows {
+        if row.json.is_empty() { break }
+        if shown > 0 { result.push(",") }
+        result.push(row.json)
+        shown += 1
+    }
+    let truncated = shown < total
+    result.push("],\"truncated\":$truncated}")
+    result
+}

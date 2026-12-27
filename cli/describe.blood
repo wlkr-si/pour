@@ -106,6 +106,7 @@ priv fn describe() -> str {
         command("starter-pack follow","FILE.json","[--mirror]",true),
         command("follow","HANDLE_DOMAIN_OR_URL","[--mirror] [--registry URL] [--handle NAME]",true),
         command("following","","[--status]",false),
+        command("following","","--recent [--limit N]",false),
         command("sync","","[--mirror]",true),
         command("verify-node","HANDLE_DOMAIN_OR_URL","[--registry URL]",false),
         command("public-flows","BOARD_REF","[--registry URL] [--handle NAME] [--cache --flow SLUG --flow-revision HEX]",true),

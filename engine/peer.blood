@@ -522,6 +522,15 @@ priv fn follow_starter_pack(root: str, a: Args) -> str needs { World } fails { P
 }
 
 priv fn following(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let recent = a.opts.contains("--recent")
+    if a.words.len() != 1 || a.yes || a.dry || !a.steps.is_empty() || a.opts.keys_view().any({ k => if recent { k != "--recent" && k != "--limit" } else { k != "--status" } }) {
+        fail usage("Use following [--status | --recent [--limit N]]")
+    }
+    if recent {
+        let limit = std.num.parse_u64(a.opt("limit","24")) ?? 0
+        if limit == 0 || limit > 100 { fail usage("Use --limit with an integer from 1 to 100") }
+        return recent_following(root,limit)?
+    }
     let list: Vec<pour.Board> = []
     let statuses: Vec<PeerStatus> = []
     for name in peers(root)? {
@@ -666,7 +675,10 @@ priv fn peer_reference(root: str, a: Args, listing: bool) -> SavedLink needs { W
     }
     if a.opts.contains("--handle") {
         if url.is_empty() { fail usage("Use --handle with a direct board URL") }
-        handle = handle_name(a.get("handle"))?
+        let raw = a.get("handle")
+        handle = if offset == 4 && !hash.is_empty() {
+            valid(if raw.starts_with("@") { raw[1..raw.len()].clone() } else { raw.clone() })?
+        } else { handle_name(raw)? }
         url = checked_peer(url,handle,a)?
         if live && a.opts.contains("--registry") && url == peer_origin(url)? && url != resolve(handle,a)? {
             fail refused("Creator origin no longer matches the verified registry entry")

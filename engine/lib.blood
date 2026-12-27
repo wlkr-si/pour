@@ -99,6 +99,10 @@ pub fn parse(argv: Vec<str>) -> Args fails { Problem } {
             },
             "--public" => a.opts.insert("--public","true"),
             "--cache" => a.opts.insert("--cache","true"),
+            "--recent" | "--status" if a.word(0) == "following" => {
+                if a.opts.contains(v) { fail usage("Use $v once") }
+                a.opts.insert(v.clone(),"true")
+            },
             "--items" if a.word(0) == "discover" => {
                 if a.opts.contains(v) { fail usage("Use --items once") }
                 a.opts.insert(v.clone(),"true")
@@ -122,7 +126,7 @@ pub fn parse(argv: Vec<str>) -> Args fails { Problem } {
                 if !v.starts_with("--") { a.words.push(v.clone()) }
                 else {
                     if !(v == "--slideshow" && a.word(0) == "export") && !(v == "--save-smart" && a.word(0) == "search") && !(v == "--css" && a.word(0) == "import") && !(v == "--format" && a.word(0) == "deck") && !(v == "--days" && a.word(0) == "digest") && !["--markdown","--rename","--from-list","--groups","--by","--action","--scheme","--min-width","--count","--orientation","--camera","--limit","--cols","--query","--index","--to","--threshold","--from","--tokens","--pages","--routes","--timeout","--flow","--author","--section","--mood","--out","--x","--y","--page","--size","--theme","--step","--registry","--sort","--port","--static","--into","--handle","--handles","--display-name","--bio","--website","--pin-boards","--note","--node-url","--claim-token","--title","--description","--visibility","--tags","--board","--boards","--source-url","--app","--app-name","--caption","--screen-name","--interaction","--color","--tag","--kind","--item","--name"].any({ k => k == v }) { fail usage("Unknown option $v") }
-                    if (a.word(0) == "repour" || a.word(0) == "public-flows") && a.opts.contains(v) { fail usage("Use $v once") }
+                    if (a.word(0) == "repour" || a.word(0) == "public-flows" || a.word(0) == "following") && a.opts.contains(v) { fail usage("Use $v once") }
                     if i == argv.len() || argv[i].starts_with("--") { fail usage("Missing value for $v") }
                     if v == "--step" { a.steps.push(argv[i].clone()) } else { a.opts.insert(v.clone(), argv[i].clone()) }
                     i += 1

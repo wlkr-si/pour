@@ -78,6 +78,7 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"follow_node",description:"Cache public boards from a URL or @handle. Enable mirror to retain verified originals offline.",required:["node"],optional:["registry","mirror","dry_run"] },
         Tool { name:"sync_peers",description:"Refresh followed boards. Enable mirror to download and verify all originals.",optional:["mirror","dry_run"] },
         Tool { name:"following_status",description:"Read peer sync times, errors and offline media counts." },
+        Tool { name:"following_recent",description:"Read recent public visual saves from cached followed boards offline, newest first. Each item includes the creator handle, node URL, board slug and title, and public save with its ID and hash. Check truncated for more matches. To preview keeping a reviewed save, use repour with its trusted direct board item URL, handle, hash, require_private and dry_run.",optional:["limit"] },
         Tool { name:"verify_node",description:"Audit a live node or @handle including public boards, feed, PNG and sampled media.",required:["node"],optional:["registry"] },
         Tool { name:"discover_public",description:"Search descriptive metadata on the configured public registry for visual saves. Read boards[].items for matches and their creator handle, board slug, item ID and hash. To keep one save, use repour with @handle/board/ID, its hash and require_private.",required:["query"] },
         Tool { name:"public_flows",description:"List the flows on a public @handle/board or direct board URL with handle. Returns ordered steps, media hashes and a revision for each flow.",required:["reference"],optional:["registry","handle"] },
@@ -103,10 +104,15 @@ priv fn tool_list() -> str {
         let props: Vec<str> = []
         for key in fields {
             let kind = if boolean_arg(key) { "boolean" } else if integer_arg(key) { "integer" } else { "string" }
-            props.push("\"$key\":{\"type\":\"$kind\"}")
+            let bounds = if tool.name == "following_recent" && key == "limit" { ",\"minimum\":1,\"maximum\":100,\"default\":24" } else { "" }
+            props.push("\"$key\":{\"type\":\"$kind\"$bounds}")
         }
         let schema = "{\"type\":\"object\",\"properties\":{${std.text.join(props,",")}},\"required\":${std.json.encode(tool.required)},\"additionalProperties\":false}"
-        let annotations = if tool.name == "discover_public" || tool.name == "public_flows" { ",\"annotations\":{\"readOnlyHint\":true,\"openWorldHint\":true}" } else { "" }
+        let annotations = match tool.name {
+            "following_recent" => ",\"annotations\":{\"readOnlyHint\":true,\"openWorldHint\":false}",
+            "discover_public" | "public_flows" => ",\"annotations\":{\"readOnlyHint\":true,\"openWorldHint\":true}",
+            _ => "",
+        }
         entries.push("{\"name\":\"${tool.name}\",\"description\":${std.json.encode(tool.description)},\"inputSchema\":$schema$annotations}")
     }
     "{\"tools\":[${std.text.join(entries,",")}]}"
@@ -263,6 +269,7 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
         "board_cover" => ["board","cover",a.get("board"),a.get("item-id")],
         "sync_peers" => ["sync"],
         "following_status" => { a.opts.insert("--status","true"); ["following"] },
+        "following_recent" => { a.opts.insert("--recent","true"); ["following"] },
         "verify_node" => ["verify-node",a.get("node")],
         "create_starter_pack" => ["starter-pack","create"],
         "follow_starter_pack" => ["starter-pack","follow",a.opts.remove("--path") ?? ""],
