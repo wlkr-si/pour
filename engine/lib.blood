@@ -81,13 +81,14 @@ pub fn parse(argv: Vec<str>) -> Args fails { Problem } {
             "--yes" => a.yes = true,
             "--public" => a.opts.insert("--public","true"),
             "--cache" => a.opts.insert("--cache","true"),
+            "--with-sheets" => a.opts.insert("--with-sheets","true"),
             "--palette" | "--strip-exif" | "--smart" | "--fix" | "--mobile" | "--all" | "--once" | "--styleguide" | "--headless" | "--tree" | "--replace" | "--publish" => a.opts.insert(v.clone(),"true"),
             "--help" | "-h" => a.words = ["help"],
             "--version" | "-V" => a.words = ["version"],
             _ => {
                 if !v.starts_with("--") { a.words.push(v.clone()) }
                 else {
-                    if !["--orientation","--camera","--limit","--cols","--query","--index","--to","--threshold","--from","--tokens","--pages","--routes","--timeout","--flow","--author","--section","--mood","--out","--x","--y","--page","--size","--theme","--step","--registry","--sort","--port","--static","--into","--handle","--display-name","--bio","--node-url","--claim-token","--title","--description","--visibility","--tags","--board","--source-url","--app","--app-name","--caption","--screen-name","--interaction","--color","--tag","--kind","--item","--name"].any({ k => k == v }) { fail usage("Unknown option $v") }
+                    if !["--orientation","--camera","--limit","--cols","--query","--index","--to","--threshold","--from","--tokens","--pages","--routes","--timeout","--flow","--author","--section","--mood","--out","--x","--y","--page","--size","--theme","--step","--registry","--sort","--port","--static","--into","--handle","--display-name","--bio","--website","--pin-boards","--note","--node-url","--claim-token","--title","--description","--visibility","--tags","--board","--source-url","--app","--app-name","--caption","--screen-name","--interaction","--color","--tag","--kind","--item","--name"].any({ k => k == v }) { fail usage("Unknown option $v") }
                     if i == argv.len() || argv[i].starts_with("--") { fail usage("Missing value for $v") }
                     if v == "--step" { a.steps.push(argv[i].clone()) } else { a.opts.insert(v.clone(), argv[i].clone()) }
                     i += 1
@@ -116,6 +117,7 @@ pub fn initialize(root: str, a: Args) -> str needs { World } fails { Problem, st
     m.display_name = a.opt("display-name", m.display_name)
     m.node_url = a.opt("node-url", m.node_url)
     m.bio = a.opt("bio", m.bio)
+    if a.opts.contains("--bio") { validate_profile(m)? }
     m.claim_token = a.opt("claim-token", m.claim_token)
     let change = !exists || before != std.json.encode(m) || !std.sys.Fs.exists("$root/index.sqlite")?
     if !a.dry && change {

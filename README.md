@@ -26,6 +26,7 @@ pour similar "$ID"
 pour flow create studio signup --title "First visit" --app "Studio"
 pour flow add-step studio signup "$ID" --screen-name Welcome --caption "Opening screen" --interaction "Tap Start"
 pour flow show studio signup
+pour flow sheet studio signup --out signup.png --theme dark --cols 5
 pour styleguide tokens.json --board studio
 pour search --kind flow
 pour search poster --tag print
@@ -125,7 +126,9 @@ Boards start private. Visibility may be private, unlisted or public. The board m
 
 Run `pour doctor --json` to check live and trashed manifests, original SHA-256 hashes, both previews and SQLite rows. Inspect `ok` and the reported paths. `pour doctor --fix --dry-run` previews repairs. `pour doctor --fix` resolves any interrupted move, rebuilds a stale or damaged index and regenerates missing or corrupt previews from verified originals. Restore damaged originals from a backup. Run the check again to confirm recovery.
 
-`pour gc` previews orphan counts and reclaimable bytes. Only `pour gc --yes` deletes unreferenced media, and `--dry-run` always wins. It keeps every hash used by a live board, a trashed board or a trashed item. Collection stops on invalid reference records or pending recovery. Unrecognized filenames are left alone.
+Save a revision with `pour snapshot create studio first --note "Before edits"`. Use `pour snapshot list studio` and `pour snapshot diff studio first` to see what changed. Preview `pour snapshot restore studio first --dry-run` before restoring, since visibility also rolls back. Restore verifies original bytes and saves a safety snapshot before changing the board.
+
+`pour gc` previews orphan counts and reclaimable bytes. Only `pour gc --yes` deletes unreferenced media, and `--dry-run` always wins. It keeps every hash used by a live board, a trashed board, a snapshot on either or a trashed item. Collection stops on invalid reference records or pending recovery. Unrecognized filenames are left alone.
 
 Add `--dry-run` to preview a mutation. Use `--json` for compact output. Exit codes are 0 for success, 1 for failure, 2 for usage, 3 for missing resources, 4 for refusal or contention and 5 for a stopped service.
 
@@ -167,6 +170,8 @@ pour repour @gallery/studio --into inbox
 ```
 
 Export to an empty directory and serve it at a domain root. Preserve `.well-known`. Serve extensionless thumbnails as PNG and configure safe content types and sandbox headers for original blobs. Dynamic serving reads the repository's `web` directory next to `build`. Set `POUR_WEB` to its absolute path if moving the executable.
+
+Set your profile with `pour profile --display-name Studio --bio "Interface studies" --website https://example.org --pin-boards studio`. Only public pins appear in `/profile.json`. Live nodes provide oEmbed discovery for public boards, accept board and flow links at `/oembed.json?url=ENCODED_URL` and render `/b/studio/sheet.png`. Add `--with-sheets` to a static export to include the same posters.
 
 Both serving and static export include an Atom feed of public boards and the 50 latest saves at `/feed.xml`, and 1200 × 630 social previews at `/og.png` and `/b/studio/og.png`. Set the public origin with `pour init --node-url` for absolute share links. The renderer uses Geist 500 outlines from the bundled font under the [SIL Open Font License](brand/fonts/OFL.txt).
 

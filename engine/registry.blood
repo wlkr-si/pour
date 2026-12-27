@@ -5,6 +5,8 @@ pub struct Listing {
     @std.Json(omit_empty: true)
     pub domain_alias: str = ""
     pub handle: str
+    @std.Json(omit_empty: true)
+    pub bio: str = ""
     pub node_url: str
     pub slug: str
     pub title: str
@@ -27,7 +29,12 @@ priv struct Profile {
     verified: bool = false
     node_url: str = ""
     display_name: str = ""
+    @std.Json(omit_empty: true)
     bio: str = ""
+    @std.Json(omit_empty: true)
+    website: str = ""
+    @std.Json(omit_empty: true)
+    pinned_boards: Vec<str> = []
     boards: Vec<Listing> = []
     changed: bool = false
 }
@@ -47,6 +54,7 @@ priv fn account(dir: str, name: str) -> Account needs { std.sys.Fs } fails { Pro
 
 priv fn index_board(m: pour.NodeManifest, b: pour.Board, mut credits: Vec<str>) -> Listing fails { Problem } {
     let l = Listing { domain_alias:domain_alias(m.node_url),handle: m.handle.clone(), node_url:m.node_url.clone(),slug:b.slug.clone(), title:b.title.clone(), description:b.description.clone(), tags:b.tags.clone(), item_count:b.items.len(), flow_count:b.flows.len(), updated_at:m.updated_at }
+    l.bio = m.bio.clone()
     if !b.flows.is_empty() { l.kinds.push("flow") }
     for f in b.flows {
         for tag in f.tags { if !l.tags.contains(tag) { l.tags.push(tag.clone()) } }
@@ -81,7 +89,8 @@ priv fn verify(node: Claim, mut acc: Account) needs { World } fails { Problem, s
     if m.protocol != 1 || m.handle != node.handle || m.claim_token != acc.challenge || base_url(m.node_url)? != url { fail refused("Node handle, origin or ownership token did not match") }
     m.node_url = url.clone()
     if m.boards.len() > 100 { fail refused("Index at most 100 public boards per node") }
-    let profile = Profile { domain_alias:domain_alias(url),handle:m.handle.clone(),verified:true,node_url:url.clone(),display_name:m.display_name.clone(),bio:m.bio.clone() }
+    validate_profile(m)?
+    let profile = Profile { domain_alias:domain_alias(url),handle:m.handle.clone(),verified:true,node_url:url.clone(),display_name:m.display_name.clone(),bio:m.bio.clone(),website:m.website.clone(),pinned_boards:[slug.clone() for slug in m.pinned_boards if m.boards.contains(slug)] }
     let credits: Vec<str> = []
     let bytes: u64 = 0
     for slug in m.boards {
@@ -171,7 +180,7 @@ priv fn discover(dir: str, req: http.Request) -> http.Response needs { std.sys.F
             if !tag.is_empty() && !b.tags.contains(tag) { continue }
             if !kind.is_empty() && !b.kinds.contains(kind) { continue }
             if color is .Some(c) && pour.closest(b.palette,c) > 0.14 { continue }
-            if !std.text.ascii_lower_str("${b.handle} ${b.domain_alias} ${b.title} ${b.description} ${std.text.join(b.tags," ")}").contains(q) { continue }
+            if !std.text.ascii_lower_str("${b.handle} ${b.domain_alias} ${b.bio} ${b.title} ${b.description} ${std.text.join(b.tags," ")}").contains(q) { continue }
             out.push(b.clone())
         }
     }

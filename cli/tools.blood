@@ -17,6 +17,12 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"move_item",description:"Move an item, clearing source cover and flow links. Preview first.",required:["item_id","from","to"],optional:["section","dry_run"] },
         Tool { name:"search_saves",description:"Rank references by all query terms, including typos. Filter by camera, portrait, landscape or square orientation, and limit the result count.",optional:["query","color","board","tag","kind","section","mood","sort","orientation","camera","limit"] },
         Tool { name:"export_sheet",description:"Render a 2400px board PNG. Choose light or dark, 3–5 columns and optional palette. Preview with dry_run.",required:["board","out"],optional:["theme","cols","palette","replace","dry_run"] },
+        Tool { name:"export_flow_sheet",description:"Render a 2400px storyboard PNG with numbered screens and palette. Use a flow slug and 3–5 columns.",required:["board","flow","out"],optional:["theme","cols","replace","dry_run"] },
+        Tool { name:"create_snapshot",description:"Save a board snapshot under a unique slug of up to 64 characters.",required:["board","name"],optional:["note","replace","dry_run"] },
+        Tool { name:"list_snapshots",description:"List a board's snapshots in name order.",required:["board"] },
+        Tool { name:"diff_snapshot",description:"Compare the saved snapshot with the current board, including palette changes.",required:["board","name"] },
+        Tool { name:"restore_snapshot",description:"Restore the board, flows and visibility after checking originals and backing up changes. Preview first.",required:["board","name"],optional:["dry_run"] },
+        Tool { name:"profile",description:"Read or update the creator profile. Pin comma-separated board slugs. Empty strings clear fields.",optional:["display_name","bio","website","pin_boards","dry_run"] },
         Tool { name:"import_moodboard",description:"Import a local arena JSON or markdown file and its bundled images offline. Preview with dry_run.",required:["from","path","board"],optional:["dry_run"] },
         Tool { name:"search_visual",description:"Find local references by text or a similar item_id. Filter by board, tag or kind (save, note, flow, styleguide), mood or section.",optional:["query","item_id","board","tag","kind","section","mood","sort"] },
         Tool { name:"search_by_color",description:"Find local references closest to all comma-separated hex colors in OkLab.",required:["color"],optional:["board","tag","kind","section","mood","sort"] },
@@ -96,6 +102,12 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
         "move_item" => ["move",a.get("item-id")],
         "search_saves" => ["search",a.get("query")],
         "export_sheet" => ["sheet",a.get("board")],
+        "export_flow_sheet" => ["flow","sheet",a.get("board"),a.get("flow")],
+        "create_snapshot" => ["snapshot","create",a.get("board"),a.get("name")],
+        "list_snapshots" => ["snapshot","list",a.get("board")],
+        "diff_snapshot" => ["snapshot","diff",a.get("board"),a.get("name")],
+        "restore_snapshot" => ["snapshot","restore",a.get("board"),a.get("name")],
+        "profile" => ["profile"],
         "import_moodboard" => {
             if a.get("from") != "arena" && a.get("from") != "markdown" { fail pour.engine.usage("Use arena or markdown") }
             ["import",a.get("path")]

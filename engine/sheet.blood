@@ -53,16 +53,9 @@ priv fn sheet_colors(items: Vec<pour.Item>) -> Vec<pour.Swatch> {
     colors
 }
 
-priv fn quote_tile(font: Map<u32,Glyph>, it: pour.Item, f: Frame, theme: Paper) -> str {
-    let pad = std.num.min(50u64,f.w/12)
-    let width = f.w-2*pad
-    let text = std.text.join(std.text.split_whitespace(it.note)," ")
-    let size = std.num.min(62u64,width/9)
-    if text.char_count() > 85 { size = size*4/5 }
-    let step = size*7/6
+priv fn wrap_lines(font: Map<u32,Glyph>, text: str, width: u64, size: u64, max_lines: u64) -> Vec<str> {
     let lines: Vec<str> = []
     let line: str = ""
-    let max_lines = std.num.max(1u64,(f.h-2*pad-48)/step)
     for word in text.split(" ") {
         let next = if line.is_empty() { word.clone() } else { "$line $word" }
         if !line.is_empty() && measure(font,next,size) > width {
@@ -72,6 +65,17 @@ priv fn quote_tile(font: Map<u32,Glyph>, it: pour.Item, f: Frame, theme: Paper) 
         } else { line = next }
     }
     lines.push(line)
+    lines
+}
+
+priv fn quote_tile(font: Map<u32,Glyph>, it: pour.Item, f: Frame, theme: Paper) -> str {
+    let pad = std.num.min(50u64,f.w/12)
+    let width = f.w-2*pad
+    let text = std.text.join(std.text.split_whitespace(it.note)," ")
+    let size = std.num.min(62u64,width/9)
+    if text.char_count() > 85 { size = size*4/5 }
+    let step = size*7/6
+    let lines = wrap_lines(font,text,width,size,std.num.max(1u64,(f.h-2*pad-48)/step))
     let art = "<rect x=\"${f.x}\" y=\"${f.y}\" width=\"${f.w}\" height=\"${f.h}\" fill=\"${theme.surface}\"/>"
     for i in 0..lines.len() {
         art.push(label(font,lines[i],f.x+pad,f.y+pad+size*4/5+i*step,size,width,theme.ink))
@@ -82,65 +86,160 @@ priv fn quote_tile(font: Map<u32,Glyph>, it: pour.Item, f: Frame, theme: Paper) 
     art
 }
 
-priv fn sheet_art(b: pour.Board, handle: str, boxes: Vec<Frame>, colors: Vec<pour.Swatch>, theme: Paper, height: u64) -> str fails { Problem } {
+priv struct Sheet {
+    theme: Paper
+    title: str
+    items: Vec<pour.Item>
+    boxes: Vec<Frame>
+    colors: Vec<pour.Swatch>
+    height: u64
+    flow: Option<pour.Flow> = .None
+}
+
+priv fn board_layout(b: pour.Board, cols: u64, theme: Paper, palette: bool) -> Sheet fails { Problem } {
+    let items = [it.clone() for it in b.items if it.kind == "save" || it.kind == "note"]
+    let boxes = gallery(items,cols)?
+    let colors = if palette { sheet_colors(items) } else { [] }
+    let bottom: u64 = 264
+    if !boxes.is_empty() {
+        let last = boxes[boxes.len()-1]
+        bottom = last.y+last.h
+    }
+    let height = bottom+if colors.is_empty() { 96u64 } else { 304u64 }
+    Sheet { title:b.title.clone(),items,boxes,colors,theme:theme.clone(),height }
+}
+
+priv fn story_layout(b: pour.Board, flow: pour.Flow, cols: u64, theme: Paper) -> Sheet fails { Problem } {
+    if flow.steps.is_empty() { fail refused("Choose a flow with screens") }
+    let items: Vec<pour.Item> = []
+    let boxes: Vec<Frame> = []
+    let ids: Map<str,u64> = Map.new()
+    for i in 0..b.items.len() { ids.insert(b.items[i].id.clone(),i) }
+    let span = 2208-40*(cols-1)
+    let width = span/cols
+    let y: u64 = 264
+    while boxes.len() < flow.steps.len() {
+        let start = boxes.len()
+        let n = std.num.min(cols,flow.steps.len()-start)
+        let height: u64 = 0
+        for i in start..start+n {
+            let index = ids.lookup(flow.steps[i].item_id) ?? { fail refused("Missing screen at step ${i+1}") }
+            let it = b.items[index]
+            if it.kind != "save" || it.width == 0 || it.height == 0 || it.height > 40_000_000 { fail refused("Invalid screen at step ${i+1}") }
+            height = std.num.max(height,std.num.min(1450u64,std.num.max(width/2,it.height*width/it.width)))
+            items.push(it.clone())
+        }
+        for j in 0..n {
+            boxes.push(Frame { x:96+j*40+j*span/cols,y,w:(j+1)*span/cols-j*span/cols,h:height })
+        }
+        y += height+380
+        if y > 16_000 { fail refused("Storyboard too tall. Use more columns or a shorter flow.") }
+    }
+    let colors = sheet_colors(items)
+    Sheet { title:flow.title.clone(),items,boxes,colors,theme:theme.clone(),height:y+228,flow:.Some(flow.clone()) }
+}
+
+priv fn step_art(font: Map<u32,Glyph>, sheet: Sheet, step: pour.FlowStep, i: u64) -> str {
+    let f = sheet.boxes[i]
+    let y = f.y+f.h
+    let number = if i < 9 { "0${i+1}" } else { "${i+1}" }
+    let name = if step.screen_name.is_empty() { sheet.items[i].title.clone() } else { step.screen_name.clone() }
+    let edge = if sheet.theme.page == "#0B0B0C" { "#343433" } else { "#DAD7D0" }
+    let art = "<rect x=\"${f.x-2}\" y=\"${f.y-2}\" width=\"${f.w+4}\" height=\"${f.h+4}\" fill=\"${sheet.theme.surface}\" stroke=\"$edge\" stroke-width=\"2\"/>"
+    art.push(label(font,number,f.x,y+64,32,72,"#8B8543"))
+    art.push(label(font,name,f.x+62,y+64,38,f.w-62,sheet.theme.ink))
+    let lines = wrap_lines(font,std.text.join(std.text.split_whitespace(step.caption)," "),f.w,27,4)
+    for j in 0..lines.len() { art.push(label(font,lines[j],f.x,y+113+36*j,27,f.w,sheet.theme.muted)) }
+    if !step.interaction.is_empty() {
+        let actions = wrap_lines(font,std.text.join(std.text.split_whitespace(step.interaction)," "),f.w-28,25,2)
+        art.push("<circle cx=\"${f.x+6}\" cy=\"${y+271}\" r=\"6\" fill=\"#8B8543\"/>")
+        for j in 0..actions.len() { art.push(label(font,actions[j],f.x+28,y+280+32*j,25,f.w-28,sheet.theme.ink)) }
+    }
+    art
+}
+
+priv fn sheet_art(s: Sheet, handle: str) -> str fails { Problem } {
     let font = lettering()?
+    let theme = s.theme.clone()
+    let height = s.height
     let art = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"2400\" height=\"$height\"><rect width=\"2400\" height=\"$height\" fill=\"${theme.page}\"/>"
     art.push("<g transform=\"translate(96 84) scale(1.6)\"><path fill=\"${theme.ink}\" d=\"M16 0h24v32H15V1h1z\"/><path fill=\"#8B8543\" d=\"M16 0v56H0V16A16 16 0 0 1 16 0z\"/></g>")
-    let count = if b.items.len() == 1 { "1 item" } else { "${b.items.len()} items" }
+    let unit = if s.flow.is_some() { "step" } else { "item" }
+    let count = if s.items.len() == 1 { "1 $unit" } else { "${s.items.len()} ${unit}s" }
     let meta = if handle.is_empty() { count.clone() } else { "@$handle   ·   $count" }
     let meta_width = std.num.min(730u64,measure(font,meta,42))
     let width = 2016-meta_width
-    let size: u64 = if measure(font,b.title,112) <= width { 112 } else if measure(font,b.title,84) <= width { 84 } else { 66 }
-    art.push(label(font,b.title,204,170,size,width,theme.ink))
-    art.push(label(font,meta,2304-meta_width,166,42,meta_width,theme.muted))
-    for i in 0..boxes.len() {
-        if b.items[i].kind == "note" { art.push(quote_tile(font,b.items[i],boxes[i],theme)) }
+    if s.flow is .Some(flow) && !flow.app_name.is_empty() {
+        let app_width = std.num.min(480u64,measure(font,flow.app_name,50))
+        width -= app_width+56
+        let offset = std.num.min(width,measure(font,s.title,title_size(font,s.title,width)))
+        art.push(label(font,flow.app_name,260+offset,168,50,app_width,theme.muted))
     }
-    for i in 0..colors.len() {
+    art.push(label(font,s.title,204,170,title_size(font,s.title,width),width,theme.ink))
+    art.push(label(font,meta,2304-meta_width,166,42,meta_width,theme.muted))
+    for i in 0..s.boxes.len() {
+        if s.flow is .Some(flow) { art.push(step_art(font,s,flow.steps[i],i)) }
+        else if s.items[i].kind == "note" { art.push(quote_tile(font,s.items[i],s.boxes[i],theme)) }
+    }
+    for i in 0..s.colors.len() {
         let x = 96+i*444
-        art.push("<rect x=\"$x\" y=\"${height-228}\" width=\"432\" height=\"88\" fill=\"${colors[i].hex}\"/>")
-        art.push(label(font,std.text.ascii_upper_str(colors[i].hex),x,height-82,32,432,theme.muted))
+        art.push("<rect x=\"$x\" y=\"${height-228}\" width=\"432\" height=\"88\" fill=\"${s.colors[i].hex}\"/>")
+        art.push(label(font,std.text.ascii_upper_str(s.colors[i].hex),x,height-82,32,432,theme.muted))
     }
     art.push("</svg>")
     art
 }
 
-priv fn render_sheet(root: str, b: pour.Board, boxes: Vec<Frame>, colors: Vec<pour.Swatch>, theme: Paper, height: u64) -> Vec<u8> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
-    let art = sheet_art(b,config(root)?.handle,boxes,colors,theme,height)?
+priv fn title_size(font: Map<u32,Glyph>, title: str, width: u64) -> u64 {
+    if measure(font,title,112) <= width { 112 } else if measure(font,title,84) <= width { 84 } else { 66 }
+}
+
+priv fn fit_screen(mut canvas: image.Image, pic: image.Image, f: Frame) fails { Problem } {
+    let w = pic.w.to_u64()
+    let h = pic.h.to_u64()
+    if w == 0 || h == 0 { fail refused("Invalid screen dimensions") }
+    let fw = std.num.max(1u64,std.num.min(f.w,w*f.h/h))
+    let fh = std.num.max(1u64,std.num.min(f.h,h*f.w/w))
+    let fit = image.resample(pic,fw.to_u32(),fh.to_u32(),.Lanczos) ?? { fail failed("Cannot fit screen") }
+    composite(mut canvas,fit,Frame { x:f.x+(f.w-fw)/2,y:f.y+(f.h-fh)/2,w:fw,h:fh })
+}
+
+priv fn render_sheet(root: str, s: Sheet) -> Vec<u8> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let art = sheet_art(s,config(root)?.handle)?
     let canvas = rendered(art)?
-    for i in 0..boxes.len() {
-        if b.items[i].kind == "note" { continue }
-        let hash = b.items[i].hash.clone()
+    for i in 0..s.boxes.len() {
+        if s.items[i].kind == "note" { continue }
+        let hash = s.items[i].hash.clone()
         check_hash(hash)?
         let path = "$root/thumbs/${hash}_960.png"
         let data = disk_bytes(if present(path,false)? { path.clone() } else { "$root/thumbs/${hash}_400.png" },PART_LIMIT)?
         let pic = image.decode(data,image.Caps { max_pixels:16_000_000 }) ?? { fail refused("Invalid preview. Run pour doctor.") }
-        place(mut canvas,pic,boxes[i])?
+        if s.flow.is_some() { fit_screen(mut canvas,pic,s.boxes[i])? }
+        else { place(mut canvas,pic,s.boxes[i])? }
     }
     image.png_encode(canvas) ?? { fail failed("Cannot encode sheet") }
 }
 
-priv fn sheet(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+priv fn contact_sheet(root: str, b: pour.Board) -> Vec<u8> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    render_sheet(root,board_layout(b,4,Paper {},true)?)?
+}
+
+priv fn sheet(root: str, a: Args, b: pour.Board, flow: Option<pour.Flow>) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     let path = a.get("out")
-    if a.words.len() != 2 || !std.text.ascii_lower_str(path).ends_with(".png") { fail usage("Use sheet BOARD --out FILE.png") }
+    if a.words.len() != (if flow.is_some() { 4u64 } else { 2u64 }) || !std.text.ascii_lower_str(path).ends_with(".png") { fail usage("Supply --out FILE.png") }
     let theme = match a.opt("theme","light") {
         "light" => Paper {},
-        "dark" => Paper { page:"#0B0B0C",surface:"#161617",ink:"#F3F2EE",muted:"#8E8C84" },
+        "dark" => Paper { page:"#0B0B0C",surface:"#161617",ink:"#F3F2EE",muted:"#A4A29A" },
         _ => fail usage("Choose light or dark"),
     }
-    let cols = std.num.parse_u64(a.opt("cols","4")) ?? 0
+    let cols = std.num.parse_u64(a.opt("cols",if flow.is_some() { "5" } else { "4" })) ?? 0
     if cols < 3 || cols > 5 { fail usage("Use 3, 4 or 5 columns") }
     let exists = present(path,false)?
     if exists && !a.opts.contains("--replace") { fail refused("Use --replace to overwrite a sheet") }
-    let b = view_board(root,a.word(1))?
-    b.items.retain { it => it.kind == "save" || it.kind == "note" }
-    if b.items.is_empty() { fail refused("Choose a board with pictures or notes") }
-    let boxes = gallery(b.items,cols)?
-    let last = boxes[boxes.len()-1]
-    let colors = if a.opts.contains("--palette") { sheet_colors(b.items) } else { [] }
-    let height = last.y+last.h+if colors.is_empty() { 96u64 } else { 304u64 }
+    let s = if flow is .Some(f) { story_layout(b,f,cols,theme)? } else { board_layout(b,cols,theme,a.opts.contains("--palette"))? }
+    if s.items.is_empty() { fail refused("Choose a board with pictures or notes") }
     if !a.dry {
-        let png = render_sheet(root,b,boxes,colors,theme,height)?
+        let png = render_sheet(root,s)?
         let dir = std.path.parent(path) ?? "."
         std.sys.Fs.make_dir_all(if dir.is_empty() { "." } else { dir })?
         if exists {
@@ -152,5 +251,5 @@ priv fn sheet(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, s
             std.sys.Fs.write_all(fd,png)?
         }
     }
-    "{\"changed\":true,\"dry_run\":${a.dry},\"file\":${std.json.encode(path)},\"width\":2400,\"height\":$height,\"items\":${b.items.len()},\"palette\":${std.json.encode([c.hex.clone() for c in colors])}}"
+    "{\"changed\":true,\"dry_run\":${a.dry},\"file\":${std.json.encode(path)},\"width\":2400,\"height\":${s.height},\"items\":${s.items.len()},\"palette\":${std.json.encode([c.hex.clone() for c in s.colors])}}"
 }

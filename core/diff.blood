@@ -18,6 +18,7 @@ pub struct BoardDiff {
     pub flows: Counts
     pub steps: Counts
     pub saves: Changes
+    pub items: Changes
 }
 
 priv fn unique(values: Vec<str>) -> Vec<str> {
@@ -97,5 +98,6 @@ pub fn diff(a: Board, b: Board) -> BoardDiff {
         type_scale:changes(guide_values(a,false),guide_values(b,false)),
         flows:counts(a.flows.len(),b.flows.len()),steps:counts(step_count(a),step_count(b)),
         saves:changes([it.hash.clone() for it in a.items if it.kind == "save"],[it.hash.clone() for it in b.items if it.kind == "save"]),
+        items:changes([it.hash.clone() for it in a.items],[it.hash.clone() for it in b.items]),
     }
 }

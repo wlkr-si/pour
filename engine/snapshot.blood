@@ -1,0 +1,135 @@
+namespace pour.engine
+
+@derive(std.Json)
+priv struct Snapshot {
+    name: str
+    created_at: u64
+    note: str
+    sha256: str
+    board: pour.Board
+}
+
+@derive(std.Json)
+priv struct SnapshotInfo {
+    name: str
+    sha256: str
+    created_at: u64
+    note: str
+    items: u64
+    flows: u64
+    visibility: str
+}
+
+priv fn snapshot_info(s: Snapshot) -> SnapshotInfo {
+    SnapshotInfo { name:s.name.clone(),sha256:s.sha256.clone(),created_at:s.created_at,note:s.note.clone(),items:s.board.items.len(),flows:s.board.flows.len(),visibility:s.board.visibility.clone() }
+}
+
+priv fn snapshot_path(dir: str, name: str) -> str fails { Problem } {
+    if !pour.slug(name) || name.len() > 64 { fail usage("Use a snapshot slug of 1–64 characters") }
+    "$dir/$name.json"
+}
+
+priv fn load_snapshot(path: str, slug: str) -> Snapshot needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if !present(path,false)? { fail missing("Snapshot not found") }
+    let raw = source_text(path,PART_LIMIT)?
+    let damaged = refused("Damaged snapshot at $path")
+    let s = std.json.decode<Snapshot>(raw) ?? { fail damaged }
+    if s.board.slug != slug || s.board.smart.is_some() || !pour.slug(s.name) || s.name.len() > 64 || !path.ends_with("/${s.name}.json") { fail damaged }
+    let body = std.json.Cursor.new(raw).field("board") ?? { fail damaged }
+    let _ = body.field("items") ?? { fail damaged }
+    let _ = body.field("flows") ?? { fail damaged }
+    if pour.digest(body.raw() ?? { fail damaged }) != s.sha256 { fail damaged }
+    validate_local(s.board)?
+    s
+}
+
+priv fn snapshot_paths(dir: str) -> Vec<str> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if !present(dir,true)? { return [] }
+    ["$dir/${e.name}" for e in std.sys.Fs.list(dir)? if e.name.ends_with(".json")]
+}
+
+priv fn save_snapshot(dir: str, b: pour.Board, name: str, note: str, replace: bool, dry: bool) -> SnapshotInfo needs { std.sys.Fs, std.sys.Clock } fails { Problem, std.sys.IoError } {
+    let path = snapshot_path(dir,name)?
+    let exists = present(dir,true)?
+    if exists && present(path,false)? && !replace { fail refused("Choose a new snapshot name or use --replace") }
+    let s = Snapshot { name:name.clone(),created_at:now(),note:note.clone(),sha256:fingerprint(b),board:b.clone() }
+    let data = std.json.encode(s)
+    if data.len() > PART_LIMIT { fail refused("Snapshot exceeds 128 MB") }
+    if !dry {
+        if !exists { std.sys.Fs.create_dir_mode(dir,448)? }
+        std.sys.Fs.write_durable(path,data,.Ordered)?
+    }
+    snapshot_info(s)
+}
+
+priv fn verify_originals(root: str, b: pour.Board) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let missing_hashes: Vec<str> = []
+    let storage = present("$root/blobs",true)?
+    for it in b.items {
+        let path = blob(root,it)?
+        if !storage || !present("$root/blobs/${it.hash[0..2]}",true)? || original_bytes(path,it.hash).is_empty() {
+            missing_hashes.push(it.hash.clone())
+        }
+    }
+    if !missing_hashes.is_empty() { fail refused("Missing or damaged blobs: ${std.text.join(missing_hashes,", ")}") }
+}
+
+priv fn restore_snapshot(root: str, dir: str, current: pour.Board, s: Snapshot, dry: bool) -> str needs { World } fails { Problem, std.sys.IoError } {
+    verify_originals(root,s.board)?
+    let base = "$root/boards/${current.slug}"
+    let _ = present("$base/styleguide.json",false)?
+    let _ = present("$root/index.sqlite",false)?
+    for f in s.board.flows { let _ = present("$base/flows/${f.slug}.json",false)? }
+    let changed = fingerprint(current) != s.sha256
+    let backup: str = ""
+    if changed {
+        let stamp = now()
+        backup = "pre-restore-$stamp"
+        while present("$dir/$backup.json",false)? {
+            stamp += 1
+            backup = "pre-restore-$stamp"
+        }
+        let _ = save_snapshot(dir,current,backup,"Before restoring ${s.name}",false,dry)?
+        if !dry {
+            persist(root,s.board)?
+            for f in current.flows {
+                if s.board.flows.any({ saved => saved.slug == f.slug }) { continue }
+                let file = "$base/flows/${f.slug}.json"
+                if (source_text(file,PART_LIMIT) ?? "") == std.json.encode(f) { std.sys.Fs.remove(file)? }
+            }
+        }
+    }
+    "{\"changed\":$changed,\"dry_run\":$dry,\"backup\":${std.json.encode(backup)},\"missing_blobs\":[],\"snapshot\":${std.json.encode(snapshot_info(s))}}"
+}
+
+priv fn snapshot_command(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let op = a.word(1)
+    if !["create","list","diff","restore"].any({ name => name == op }) || a.words.len() != (if op == "list" { 3u64 } else { 4u64 }) {
+        fail usage("Use snapshot list BOARD or snapshot create|diff|restore BOARD NAME")
+    }
+    if present("$root/.dirty",false)? { fail refused("Run pour reindex before working with snapshots") }
+    let slug = valid(a.word(2))?
+    let base = "$root/boards/$slug"
+    require_dir("$root/boards")?
+    if !present(base,true)? || !present("$base/board.json",false)? { fail missing("Unknown board $slug") }
+    let b = read_manifest(base,slug)?
+    if b.smart.is_some() { fail refused("Choose a regular board for snapshots") }
+    let dir = "$base/snapshots"
+    if op == "list" {
+        let entries: Vec<SnapshotInfo> = []
+        for path in snapshot_paths(dir)? { entries.push(snapshot_info(load_snapshot(path,slug)?)) }
+        entries.sort_by { x,y => x.name.cmp(y.name) }
+        return reply(false,a.dry,"snapshots",std.json.encode(entries))
+    }
+    let name = a.word(3)
+    if op == "create" {
+        let info = save_snapshot(dir,b,name,a.get("note"),a.opts.contains("--replace"),a.dry)?
+        return reply(true,a.dry,"snapshot",std.json.encode(info))
+    }
+    let path = snapshot_path(dir,name)?
+    if !present(dir,true)? { fail missing("Snapshot not found") }
+    let s = load_snapshot(path,slug)?
+    if op == "diff" { return reply(false,a.dry,"diff",std.json.encode(pour.diff(s.board,b))) }
+    let _ = present("$base/flows",true)?
+    restore_snapshot(root,dir,b,s,a.dry)?
+}

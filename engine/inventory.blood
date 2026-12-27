@@ -1,6 +1,7 @@
 namespace pour.engine
 
 priv struct Inventory {
+    snapshots: u64 = 0
     live: Vec<pour.Board> = []
     refs: Map<str,pour.Item> = Map.new()
     invalid: Vec<str> = []
@@ -27,6 +28,12 @@ priv fn scan_board(mut inv: Inventory, path: str, slug: str, live: bool) needs {
     let .Some(b) = result else { inv.invalid.push("$path/board.json"); return }
     for it in b.items { remember(mut inv,it,path) }
     if live { inv.live.push(b) }
+    let paths = snapshot_paths("$path/snapshots") ?? { inv.invalid.push("$path/snapshots"); return }
+    for file in paths {
+        let s = load_snapshot(file,slug) ?? { inv.invalid.push(file.clone()); continue }
+        for it in s.board.items { remember(mut inv,it,file) }
+        inv.snapshots += 1
+    }
 }
 
 priv fn read_removed(path: str, slug: str, name: str) -> pour.Item needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
