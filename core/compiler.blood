@@ -165,27 +165,59 @@ pub struct CombinedPack {
     pub sources: Vec<PackSource> = []
 }
 
+priv fn credit_key(hash: str, source: Source) -> str {
+    let key: Vec<str> = [source.node_url.clone(),source.board_slug.clone(),source.item_id.clone(),hash.clone()]
+    std.json.encode(key)
+}
+
+pub fn credited_id(hash: str, source: Source) -> str {
+    short(digest(credit_key(hash,source)))
+}
+
+pub fn reference_key(item: Item) -> str {
+    if item.source is .Some(source) { credit_key(item.hash,source) } else { item.hash.clone() }
+}
+
 pub fn combined_pack(boards: Vec<Board>) -> CombinedPack {
     let names = [if b.title.trim().is_empty() { b.slug.clone() } else { b.title.trim() } for b in boards]
     let out = CombinedPack { board:Board { slug:"combined",title:std.text.join(names," + ") } }
     let seen: Map<str,u64> = Map.new()
+    let ids: Set<str> = Set.new()
+    for b in boards {
+        for it in b.items { if it.source.is_none() { let _ = ids.insert(it.id.clone()) } }
+    }
     let flows: Set<str> = Set.new()
     for b in boards {
         let src = PackSource { slug:b.slug.clone(),title:b.title.clone() }
+        let remap: Map<str,str> = Map.new()
         for tag in b.tags { if !out.board.tags.contains(tag) { out.board.tags.push(tag.clone()) } }
         for it in b.items {
-            src.items.push(ReferenceOrigin { id:it.id.clone(),section:it.section.clone(),caption:it.caption.clone(),source_url:it.source_url.clone(),source:it.source.clone() })
-            if seen.lookup(it.hash) is .Some(i) {
+            let key = reference_key(it)
+            let i = if seen.lookup(key) is .Some(index) {
                 for tag in it.tags {
-                    if !out.board.items[i].tags.contains(tag) { out.board.items[i].tags.push(tag.clone()) }
+                    if !out.board.items[index].tags.contains(tag) { out.board.items[index].tags.push(tag.clone()) }
                 }
-                continue
+                index
+            } else {
+                let item = it.clone()
+                if it.source is .Some(source) && !ids.insert(item.id.clone()) {
+                    item.id = credited_id(it.hash,source)
+                    let _ = ids.insert(item.id.clone())
+                }
+                let index = out.board.items.len()
+                seen.insert(key,index)
+                out.board.items.push(item)
+                index
             }
-            seen.insert(it.hash.clone(),out.board.items.len())
-            out.board.items.push(it.clone())
+            let id = out.board.items[i].id.clone()
+            remap.insert(it.id.clone(),id.clone())
+            src.items.push(ReferenceOrigin { id,section:it.section.clone(),caption:it.caption.clone(),source_url:it.source_url.clone(),source:it.source.clone() })
         }
         for f in b.flows {
             let flow = f.clone()
+            for step in mut flow.steps {
+                if remap.lookup(step.item_id) is .Some(id) { step.item_id = id }
+            }
             let slug = "${b.slug}-${f.slug}"
             let n = flows.len()
             while slug.len() > 80 || flows.contains(slug) {

@@ -45,10 +45,25 @@ priv fn validate_local(b: pour.Board) fails { Problem } {
     if !pour.slug(b.slug) { fail refused("Invalid board slug") }
     let _ = visibility(b.visibility)?
     let ids: Map<str,str> = Map.new()
+    let credits: Set<str> = Set.new()
+    let media: Map<str,u64> = Map.new()
     for it in b.items {
         check_hash(it.hash)?
         if it.caption.len() > pour.CAPTION_LIMIT { fail refused("Item caption exceeds 2048 bytes") }
-        if it.id != pour.short(it.hash) || ids.contains(it.id) { fail refused("Duplicate or inconsistent item ID") }
+        let primary = it.id == pour.short(it.hash)
+        if ids.contains(it.id) || (!primary && it.source.is_none()) { fail refused("Duplicate or inconsistent item ID") }
+        if it.source is .Some(src) {
+            let credited = pour.credited_id(it.hash,src)
+            if !credits.insert(credited.clone()) { fail refused("Duplicate source item") }
+            if !primary {
+                check_credit(src,true)?
+                if it.id != credited || credit_base(src)? != src.node_url { fail refused("Inconsistent credited item ID") }
+            }
+        }
+        if media.lookup(it.hash) is .Some(i) {
+            let prior = b.items[i]
+            if prior.mime != it.mime || std.json.encode(prior.styleguide) != std.json.encode(it.styleguide) { fail refused("Conflicting metadata for the same original") }
+        } else { media.insert(it.hash.clone(),ids.len()) }
         let _ = extension(it.mime)?
         if it.kind != "styleguide" && (it.palette.len() > 32 || it.styleguide.is_some()) { fail refused("Invalid visual metadata") }
         if it.kind == "styleguide" {
@@ -123,7 +138,9 @@ priv fn collect_board(root: str, slug: str, z: zip.Archive) -> Transfer needs { 
         data.design = .Some(std.text.from_utf8_slice(file) ?? { fail refused("Expected UTF-8 design.md") })
         record(mut data,"design.md",move file,"")?
     }
+    let archived_hashes: Set<str> = Set.new()
     for it in b.items {
+        if !archived_hashes.insert(it.hash.clone()) { continue }
         let prefix = it.hash[0..2].clone()
         let path = "blobs/$prefix/${it.hash}.${extension(it.mime)?}"
         if !archived { require_dir("$root/blobs/$prefix")? }

@@ -687,7 +687,8 @@ priv fn finish_repour(root: str, a: Args, proposed: pour.Board, stage: str, befo
         if fingerprint(current) != prior { fail refused("Destination changed during download. Refresh and try again.") }
         let b = proposed.clone()
         for i in before..b.items.len() {
-            if present("$root/trash/items/${b.slug}/${b.items[i].id}.json",false)? { fail refused("Restore or purge this item first") }
+            let target = transfer_target(root,current,b.items[i])?
+            if target.exists || target.id != b.items[i].id { fail refused("Destination changed during download. Refresh and try again.") }
         }
         let reindex = commit_repour(root,stage,mut b,before,group)?
         activity(root,event.clone())
@@ -695,13 +696,17 @@ priv fn finish_repour(root: str, a: Args, proposed: pour.Board, stage: str, befo
     })?
 }
 
-priv fn upstream_credit(item: pour.Item, local: bool) -> Option<pour.Source> fails { Problem } {
-    let credit = item.original_source.clone() ?? item.source.clone() ?? { return .None }
+priv fn check_credit(credit: pour.Source, local: bool) fails { Problem } {
     let url = peer_origin(credit_base(credit)?)?
     let _ = node_endpoint(url,local)?
     if (!pour.slug(credit.handle) && credit.handle != domain_alias(url)) || credit.handle.is_empty() || !pour.slug(credit.board_slug) || credit.item_id.len() != 16 || !std.enc.is_lower_hex(credit.item_id) {
         fail refused("Invalid upstream credit")
     }
+}
+
+priv fn upstream_credit(item: pour.Item, local: bool) -> Option<pour.Source> fails { Problem } {
+    let credit = item.original_source.clone() ?? item.source.clone() ?? { return .None }
+    check_credit(credit,local)?
     .Some(credit)
 }
 
@@ -743,11 +748,22 @@ priv fn copy_peer(root: str, a: Args, mut b: pour.Board, link: SavedLink, group:
     }
     let matched = false
     let changed = false
+    let local_ids: Map<str,str> = Map.new()
+    let credited: Set<str> = Set.new()
     for item in remote.items {
         if !id.is_empty() && item.id != id { continue }
         if !link.hash.is_empty() && (link.hash != item.hash || link.kind != item.kind) { fail refused("Saved item no longer matches the public original") }
         matched = true
-        if b.items.any({ it => it.hash == item.hash }) { continue }
+        let source = pour.Source { handle:owner.clone(), node_url: url.clone(), board_slug: slug.clone(), item_id: item.id.clone() }
+        let incoming = item.clone()
+        incoming.source = .Some(source.clone())
+        for prior_item in b.items {
+            if !same_transfer_item(prior_item,incoming) { continue }
+            local_ids.insert(item.id.clone(),prior_item.id.clone())
+            if prior_item.source is .Some(src) && src.handle == owner { let _ = credited.insert(prior_item.id.clone()) }
+            break
+        }
+        if local_ids.contains(item.id) { continue }
         check_repour_time(budget)?
         if budget.files == 0 || budget.bytes == 0 { fail refused("Import download limit reached. Save individual links from large boards.") }
         budget.files -= 1
@@ -761,7 +777,6 @@ priv fn copy_peer(root: str, a: Args, mut b: pour.Board, link: SavedLink, group:
         }
         budget.bytes -= data.len()
         if pour.digest(data) != item.hash { fail refused("Blob did not match its published hash") }
-        let source = pour.Source { handle:owner.clone(), node_url: url.clone(), board_slug: slug.clone(), item_id: item.id.clone() }
         let opts = Args { dry }
         opts.opts.insert("--title",item.title.clone())
         opts.opts.insert("--caption",item.caption.clone())
@@ -772,24 +787,17 @@ priv fn copy_peer(root: str, a: Args, mut b: pour.Board, link: SavedLink, group:
         opts.opts.insert("--section",item.section.clone())
         opts.opts.insert("--kind",item.kind.clone())
         let index = b.items.len()
-        let _ = stage_item_at(root,stage,mut b,opts,data,.Some(source))?
+        let saved = stage_item_at(root,stage,mut b,opts,data,.Some(source))?
+        local_ids.insert(item.id.clone(),saved.item.id.clone())
         b.items[index].original_source = upstream_credit(item,loopback(url))?
         changed = true
     }
     if !id.is_empty() && !matched { fail missing("No such remote item") }
     if id.is_empty() {
         let merged = Applied { slug:b.slug.clone() }
-        let credited: Set<str> = Set.new()
-        if b.flows.any({ f => f.source_digest.is_empty() }) {
-            for i in 0..before {
-                let .Some(src) = b.items[i].source else { continue }
-                if src.handle == owner && src.node_url == url && src.board_slug == slug && src.item_id == b.items[i].id {
-                    let _ = credited.insert(src.item_id.clone())
-                }
-            }
-        }
         for f in remote.flows {
             let copy = f.clone()
+            for step in mut copy.steps { step.item_id = local_ids.lookup(step.item_id) ?? { fail refused("Missing local flow screen") } }
             let source: Vec<str> = [owner.clone(),url.clone(),slug.clone(),f.slug.clone()]
             copy.source_digest = pour.digest(std.json.encode(source))
             if b.flows.any({ local => same_source_flow(local,copy,credited) }) { continue }

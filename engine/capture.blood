@@ -59,7 +59,11 @@ priv fn store_crawl(root: str, a: Args, result: Crawl) -> str needs { World } fa
     for shot in result.screens {
         let png = std.enc.base64_decode_vec(shot.data,.Standard) ?? { fail failed("Invalid screenshot") }
         let title = if shot.title.trim().is_empty() { shot.url.clone() } else { shot.title.trim() }
-        steps.push(pour.FlowStep { item_id:pour.short(pour.digest(png)),screen_name:title,caption:shot.url.clone() })
+        let hash = pour.digest(png)
+        let id = for item in b.items {
+            if item.hash == hash { break item.id.clone() }
+        } else { pour.short(hash) }
+        steps.push(pour.FlowStep { item_id:id,screen_name:title,caption:shot.url.clone() })
         images.push(png)
     }
     let flow = pour.Flow { id:"${b.slug}-$slug",slug:slug.clone(),title:slug.clone(),steps }

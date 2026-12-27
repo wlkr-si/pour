@@ -17,6 +17,8 @@ pub struct Listing {
     pub kinds: Vec<str> = []
     pub palette: Vec<pour.Swatch> = []
     pub thumbnails: Vec<str> = []
+    @std.Json(omit_empty: true)
+    pub thumbnail_ids: Vec<str> = []
     pub item_count: u64
     pub flow_count: u64
     pub updated_at: u64
@@ -67,13 +69,19 @@ priv fn index_board(m: pour.NodeManifest, b: pour.Board, mut credits: Vec<str>) 
         for tag in f.tags { if !l.tags.contains(tag) { l.tags.push(tag.clone()) } }
     }
     for item in b.items {
-        if item.id == b.cover_item_id && item.kind != "styleguide" { l.thumbnails.push("${m.node_url}/thumbs/${item.hash}") }
+        if item.id == b.cover_item_id && item.kind != "styleguide" {
+            l.thumbnails.push("${m.node_url}/thumbs/${item.hash}")
+            l.thumbnail_ids.push(item.id.clone())
+        }
     }
     for item in b.items {
         check_hash(item.hash)?
         if item.source is .Some(src) && src.handle != m.handle { credits.push("${credit_base(src)?}/${valid(src.board_slug)?}") }
         if !l.kinds.contains(item.kind) { l.kinds.push(item.kind.clone()) }
-        if item.id != b.cover_item_id && (item.kind == "save" || item.kind == "note") && l.thumbnails.len() < 6 { l.thumbnails.push("${m.node_url}/thumbs/${item.hash}") }
+        if item.id != b.cover_item_id && (item.kind == "save" || item.kind == "note") && l.thumbnails.len() < 6 {
+            l.thumbnails.push("${m.node_url}/thumbs/${item.hash}")
+            l.thumbnail_ids.push(item.id.clone())
+        }
         for tag in item.tags { if !l.tags.contains(tag) && l.tags.len() < 256 { l.tags.push(tag.clone()) } }
         for sw in item.palette {
             if l.palette.len() >= 256 { break }
@@ -341,9 +349,19 @@ pub fn discover_command(root: str, a: Args) -> str needs { World } fails { Probl
         let _ = node_endpoint(peer_origin(b.node_url)?,local)?
         let links: Vec<str> = []
         let originals = std.mem.take(mut b.thumbnails)
-        for link in originals {
+        let ids = std.mem.take(mut b.thumbnail_ids)
+        if !ids.is_empty() && ids.len() != originals.len() { continue }
+        for i in 0..originals.len() {
+            let link = originals[i]
             let hash = std.path.file_name(link) ?? ""
-            if (try check_hash(hash)).is_err() || link != "${b.node_url}/thumbs/$hash" || links.contains(link) { continue }
+            if (try check_hash(hash)).is_err() || link != "${b.node_url}/thumbs/$hash" { continue }
+            if ids.is_empty() {
+                if links.contains(link) { continue }
+            } else {
+                let id = ids[i]
+                if id.len() != 16 || !std.enc.is_lower_hex(id) || b.thumbnail_ids.contains(id) { continue }
+                b.thumbnail_ids.push(id.clone())
+            }
             links.push(link.clone())
             if links.len() == 6 { break }
         }

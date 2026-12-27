@@ -58,22 +58,40 @@ priv fn combine_flow(mut b: pour.Board, incoming: pour.Flow, mut info: Applied) 
     info.added_flows += 1
 }
 
-priv fn combine(mut b: pour.Board, incoming: pour.Board, mut info: Applied) fails { Problem } {
+priv fn combine(root: str, mut b: pour.Board, incoming: pour.Board, mut info: Applied) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     let seen: Map<str,u64> = Map.new()
-    for i in 0..b.items.len() { seen.insert(b.items[i].id.clone(),i) }
+    let ids: Set<str> = Set.new()
+    let remap: Map<str,str> = Map.new()
+    let trashed = present("$root/trash/items",true)? && present("$root/trash/items/${b.slug}",true)?
+    for i in 0..b.items.len() {
+        seen.insert(pour.reference_key(b.items[i]),i)
+        let _ = ids.insert(b.items[i].id.clone())
+    }
     for it in incoming.items {
-        if seen.lookup(it.id) is .Some(idx) {
+        let next = it.clone()
+        if seen.lookup(pour.reference_key(it)) is .Some(idx) {
             let old = b.items[idx].clone()
             if old.hash != it.hash || old.mime != it.mime || old.kind != it.kind { fail refused("Conflicting local item identity") }
-            if std.json.encode(old) != std.json.encode(it) { info.kept_local_items += 1 }
+            next.id = old.id.clone()
+            remap.insert(it.id.clone(),next.id.clone())
+            if std.json.encode(old) != std.json.encode(next) { info.kept_local_items += 1 }
             continue
         }
-        b.items.push(it.clone())
+        if trashed || ids.contains(it.id) { next.id = transfer_target(root,b,it)?.id }
+        if !ids.insert(next.id.clone()) { fail refused("Conflicting local item identity") }
+        remap.insert(it.id.clone(),next.id.clone())
+        b.items.push(next)
         info.added_items += 1
     }
-    for f in incoming.flows { combine_flow(mut b,f,mut info)? }
+    for original in incoming.flows {
+        let f = original.clone()
+        for step in mut f.steps {
+            if remap.lookup(step.item_id) is .Some(id) { step.item_id = id }
+        }
+        combine_flow(mut b,f,mut info)?
+    }
     for tag in incoming.tags { if !b.tags.contains(tag) { b.tags.push(tag.clone()) } }
-    if b.cover_item_id.is_empty() { b.cover_item_id = incoming.cover_item_id.clone() }
+    if b.cover_item_id.is_empty() { b.cover_item_id = remap.lookup(incoming.cover_item_id) ?? "" }
     validate_board(b)?
 }
 
@@ -126,7 +144,7 @@ priv fn apply_board(root: str, data: Transfer, slug: str, merge: bool, dry: bool
         validate_board(local)?
         before = std.json.encode(local)
         if merge {
-            combine(mut local,b,mut info)?
+            combine(root,mut local,b,mut info)?
             b = local
         } else if before != std.json.encode(b) { fail refused("Board already exists. Choose --into with a new slug.") }
         let _ = present("$dir/flows",true)?
@@ -142,7 +160,7 @@ priv fn apply_board(root: str, data: Transfer, slug: str, merge: bool, dry: bool
         info.added_flows = b.flows.len()
     }
     let trash = "$root/trash/items/$slug"
-    if present("$root/trash/items",true)? && present(trash,true)? {
+    if !(merge && exists) && present("$root/trash/items",true)? && present(trash,true)? {
         for it in data.board.items {
             if present("$trash/${it.id}.json",false)? { fail refused("Restore or purge trashed item ${it.id} first") }
         }

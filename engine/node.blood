@@ -236,14 +236,17 @@ priv fn export_media(root: str, dir: str, mut b: pour.Board, strip: bool, dry: b
             let .Some(clean) = pour.strip_jpeg(original) else { fail refused("Invalid JPEG marker length in ${it.id}") }
             item.hash = pour.digest(clean)
             item.id = pour.short(item.hash)
+            let collision = seen.contains(item.hash) && items.any({ prior => prior.id == item.id && prior.hash == item.hash })
+            if it.source is .Some(src) && (it.id != pour.short(it.hash) || collision) {
+                item.id = pour.credited_id(item.hash,src)
+            }
             ids.insert(it.id.clone(),item.id.clone())
-            if !dry { put_bytes("$dir/blobs/${item.hash}",clean)? }
-        } else if !dry {
+            if collision && it.source.is_none() { continue }
+            if !dry && !seen.contains(item.hash) { put_bytes("$dir/blobs/${item.hash}",clean)? }
+        } else if !dry && !seen.contains(it.hash) {
             let _ = std.sys.Fs.copy_file(path,"$dir/blobs/${it.hash}")?
         }
-        if seen.contains(item.hash) { continue }
-        seen.insert(item.hash.clone())
-        if !dry && it.kind != "styleguide" {
+        if seen.insert(item.hash.clone()) && !dry && it.kind != "styleguide" {
             let _ = std.sys.Fs.copy_file("$root/thumbs/${it.hash}_400.png","$dir/thumbs/${item.hash}")?
         }
         items.push(item)
@@ -255,6 +258,7 @@ priv fn export_media(root: str, dir: str, mut b: pour.Board, strip: bool, dry: b
             if ids.lookup(step.item_id) is .Some(id) { step.item_id = id }
         }
     }
+    if strip { validate_local(b)? }
 }
 
 pub fn export_site(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
