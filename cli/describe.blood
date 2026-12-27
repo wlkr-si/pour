@@ -40,11 +40,12 @@ priv fn describe() -> str {
         command("reindex","","",true),
         command("serve","","[--port NUMBER] [--public]",true),
         command("export","","--static DIRECTORY",true),
-        command("follow","HANDLE_OR_URL","",true),
+        command("follow","HANDLE_DOMAIN_OR_URL","",true),
         command("following","","",false),
         command("sync","","",true),
         command("repour","BOARD_OR_ITEM_REF","--into BOARD",true),
         command("registry serve","","[--port NUMBER] [--public]",true),
+        command("registry refresh","","[--all] [--handle NAME] [--registry URL]",true),
         command("claim","HANDLE","[--node-url URL] [--registry URL]",true),
         command("verify","HANDLE","[--node-url URL] [--registry URL]",true),
         command("discover","[QUERY]","[--registry URL] [--color #rrggbb] [--tag TAG] [--kind save|flow|styleguide] [--sort recent|trending] [--cache]",true),
@@ -76,7 +77,7 @@ priv fn describe() -> str {
         list.push(command("item $op","ITEM_ID",flags,true))
     }
     let errors = """
-{"failed":1,"usage":2,"not-found":3,"refused":4,"busy":4,"not-running":5}
+{"failed":1,"usage":2,"not-found":3,"refused":4,"busy":4,"rate-limited":4,"not-running":5}
 """
     "{\"name\":\"pour\",\"version\":\"${pour.VERSION}\",\"commands\":${std.json.encode(list)},\"pages\":[\"wall\",\"pinboard\",\"flows\",\"discover\"],\"request\":{\"args\":[\"board\",\"show\",\"SLUG\"]},\"error\":{\"code\":\"string\",\"message\":\"string\",\"changed\":false},\"error_codes\":${errors.trim()},\"exit_codes\":{\"0\":\"ok\",\"1\":\"failed\",\"2\":\"usage\",\"3\":\"not-found\",\"4\":\"refused or busy\",\"5\":\"not-running\"},\"mcp\":${tool_list()}}"
 }

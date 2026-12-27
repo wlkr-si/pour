@@ -1,0 +1,26 @@
+namespace pour.engine
+
+priv fn domain(name: str) -> bool {
+    if !name.contains(".") || name.len() > 253 || http.parse_ip(name).is_some() { return false }
+    let labels = name.split(".")
+    for label in labels {
+        if label.len() > 63 || !pour.slug(label) || label.contains("_") { return false }
+    }
+    let tld = labels[labels.len()-1].clone()
+    for i in 0..tld.len() {
+        if tld.byte(i) >= 'a' && tld.byte(i) <= 'z' { return true }
+    }
+    false
+}
+
+priv fn follow_name(raw: str) -> str fails { Problem } {
+    let name = std.text.ascii_lower_str(raw)
+    if domain(name) { return name }
+    valid(name)?
+}
+
+priv fn domain_alias(url: str) -> str {
+    if !url.starts_with("https://") { return "" }
+    let name = url[8..url.len()].clone()
+    if domain(name) { name } else { "" }
+}

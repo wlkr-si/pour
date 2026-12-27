@@ -19,6 +19,7 @@ pub fn remote_text(url: str) -> str needs { World } fails { Problem, std.sys.IoE
 priv struct Resolution { node_url: str, verified: bool = false }
 
 priv fn resolve(name: str) -> str needs { World } fails { Problem, std.sys.IoError } {
+    if domain(name) { return "https://$name" }
     let slug = valid(name)?
     let raw = remote_text("${registry_url()?}/api/handles/$slug")?
     let entry = std.json.decode<Resolution>(raw) ?? { fail refused("Bad registry response") }
@@ -30,7 +31,7 @@ pub fn remote_manifest(url: str) -> pour.NodeManifest needs { World } fails { Pr
     let raw = remote_text("$url/.well-known/pour.json")?
     let m = std.json.decode<pour.NodeManifest>(raw) ?? { fail refused("Invalid node manifest") }
     if m.protocol != 1 || m.boards.len() > 512 || m.boards.any({ s => !pour.slug(s) }) { fail refused("Invalid node protocol or board list") }
-    if !m.handle.is_empty() && !pour.slug(m.handle) { fail refused("Invalid node handle") }
+    if !m.handle.is_empty() && !pour.slug(m.handle) && m.handle != domain_alias(url) { fail refused("Invalid node handle") }
     m.node_url = url.clone()
     m
 }
@@ -52,8 +53,10 @@ priv fn cached(dir: str) -> pour.NodeManifest needs { std.sys.Fs } fails { Probl
 
 priv fn sync_node(root: str, url: str, expected: str, dry: bool) -> str needs { World } fails { Problem, std.sys.IoError } {
     let m = remote_manifest(url)?
-    if !expected.is_empty() && m.handle != expected { fail refused("Handle does not match its node") }
-    let handle = if m.handle.is_empty() { "node-${pour.short(pour.digest(url))}" } else { m.handle.clone() }
+    let alias = domain(expected)
+    if alias && domain_alias(url) != expected { fail refused("Expected the named HTTPS origin") }
+    if !alias && !expected.is_empty() && m.handle != expected { fail refused("Handle does not match its node") }
+    let handle = if alias { expected.clone() } else if m.handle.is_empty() { "node-${pour.short(pour.digest(url))}" } else { m.handle.clone() }
     let dir = "$root/following/$handle"
     let exists = std.sys.Fs.exists(dir)?
     if exists && cached(dir)?.node_url != url { fail refused("This handle is already linked to another node") }
@@ -101,7 +104,7 @@ pub fn subscriptions(root: str, a: Args) -> str needs { World } fails { Problem,
     if op == "follow" {
         let value = a.word(1)
         if value.starts_with("@") {
-            let name = valid(value[1..value.len()].clone())?
+            let name = follow_name(value[1..value.len()].clone())?
             return sync_node(root,resolve(name)?,name,a.dry)?
         }
         return sync_node(root,base_url(value)?,"",a.dry)?
@@ -109,11 +112,11 @@ pub fn subscriptions(root: str, a: Args) -> str needs { World } fails { Problem,
     let list: Vec<pour.Board> = []
     let changes: Vec<str> = []
     for entry in std.sys.Fs.list("$root/following")? {
-        if !(entry.kind is .Dir) || !pour.slug(entry.name) { continue }
+        if !(entry.kind is .Dir) || (!pour.slug(entry.name) && !domain(entry.name)) { continue }
         let dir = "$root/following/${entry.name}"
         let m = cached(dir)?
         if op == "sync" {
-            let result = sync_node(root,base_url(m.node_url)?,m.handle,a.dry)?
+            let result = sync_node(root,base_url(m.node_url)?,if domain(entry.name) { entry.name.clone() } else { m.handle.clone() },a.dry)?
             if result.contains("\"changed\":true") { changes.push(entry.name.clone()) }
         } else {
             for slug in m.boards {
@@ -136,7 +139,7 @@ pub fn repour(root: str, a: Args) -> str needs { World } fails { Problem, std.sy
     let offset: u64 = 1
     let handle: str = ""
     if reference.starts_with("@") {
-        handle = valid(parts[0][1..parts[0].len()].clone())?
+        handle = follow_name(parts[0][1..parts[0].len()].clone())?
         let dir = "$root/following/$handle"
         url = if std.sys.Fs.exists(dir)? { base_url(cached(dir)?.node_url)? } else { resolve(handle)? }
     } else {
@@ -149,7 +152,8 @@ pub fn repour(root: str, a: Args) -> str needs { World } fails { Problem, std.sy
     let id = parts.get_cloned(offset+1) ?? ""
     let b = board(root,a.get("into"))?
     let m = remote_manifest(url)?
-    if (!handle.is_empty() && !handle.starts_with("node-") && m.handle != handle) || !m.boards.contains(slug) { fail refused("Board or handle is not published by this node") }
+    if domain(handle) && domain_alias(url) != handle { fail refused("Expected the named HTTPS origin") }
+    if (!domain(handle) && !handle.is_empty() && !handle.starts_with("node-") && m.handle != handle) || !m.boards.contains(slug) { fail refused("Board or handle is not published by this node") }
     let remote = remote_board(url,slug)?
     let matched = false
     let changed = false
@@ -159,7 +163,7 @@ pub fn repour(root: str, a: Args) -> str needs { World } fails { Problem, std.sy
         if b.items.any({ it => it.hash == item.hash }) { continue }
         let data = fetch("$url/blobs/${item.hash}",128_000_000)?
         if pour.digest(data) != item.hash { fail refused("Blob did not match its published hash") }
-        let source = pour.Source { handle: m.handle.clone(), node_url: url.clone(), board_slug: slug.clone(), item_id: item.id.clone() }
+        let source = pour.Source { handle: if domain(handle) { handle.clone() } else { m.handle.clone() }, node_url: url.clone(), board_slug: slug.clone(), item_id: item.id.clone() }
         let opts = Args { dry: a.dry }
         opts.opts.insert("--title",item.title.clone())
         opts.opts.insert("--source-url",item.source_url.clone())

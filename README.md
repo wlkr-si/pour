@@ -99,7 +99,7 @@ pour repour @gallery/studio --into inbox
 
 Export to an empty directory and serve it at a domain root. Preserve `.well-known`. Serve extensionless thumbnails as PNG and configure safe content types and sandbox headers for original blobs. Dynamic serving reads the repository's `web` directory next to `build`. Set `POUR_WEB` to its absolute path if moving the executable.
 
-Both serving and static export include 1200 × 630 social previews at `/og.png` and `/b/studio/og.png`. Set the public origin with `pour init --node-url` for absolute share links. The renderer uses Geist 500 outlines from the bundled font under the [SIL Open Font License](brand/fonts/OFL.txt).
+Both serving and static export include an Atom feed of public boards and the 50 latest saves at `/feed.xml`, and 1200 × 630 social previews at `/og.png` and `/b/studio/og.png`. Set the public origin with `pour init --node-url` for absolute share links. The renderer uses Geist 500 outlines from the bundled font under the [SIL Open Font License](brand/fonts/OFL.txt).
 
 Follow keeps board manifests and thumbnails offline. Repour downloads the original, checks SHA-256 and saves attribution. Append an item ID to `@gallery/studio` to copy one save. A direct board URL also works. Set `POUR_REGISTRY` to resolve handles outside the local cache. Claiming a handle and setting a local display name are separate actions.
 
@@ -118,12 +118,19 @@ export POUR_REGISTRY=http://127.0.0.1:4191
 challenge=$(pour claim @gallery --node-url http://127.0.0.1:4190 --json | jq -r .claim_token)
 pour init --handle gallery --claim-token "$challenge" --node-url http://127.0.0.1:4190
 pour verify @gallery
+pour registry refresh
 pour discover --color '#dc1f3a'
 pour discover --tag onboarding --kind flow
 pour follow @gallery
 ```
 
-Visit the registry at `/`, `/u/gallery` or `/discover`. Run verify again to refresh metadata. The registry keeps handle records, board metadata and links. Images load from creators. `pour discover --cache` downloads cover thumbnails to the viewer's library. Claim and discovery commands accept `--registry URL`. Browser and CLI development sessions are separate.
+Visit the registry at `/`, `/u/gallery` or `/discover`. After publishing, `pour registry refresh` posts the creator’s handle to `/api/handles/refresh` using the same session. This checks the verified origin and ownership challenge again. Only verification can change the origin. Operators can run `pour registry refresh --all` with the registry’s `POUR_HOME` to update verified accounts one at a time. Unreachable nodes remain cached and appear under `skipped`.
+
+`pour follow @design.example.org` reads the node manifest directly from `https://design.example.org/.well-known/pour.json`. The domain remains the local follow name even when the creator uses a short handle. Verified HTTPS origins also appear as `domain_alias` on registry profiles and boards.
+
+The registry limits checks, claims, verification and refresh separately. A 429 response includes `Retry-After` in seconds. Each IP gets 30 checks or 12 writes per route in a burst, with one token returning every 0.5 or 5 seconds. Signed-in subjects get 20 checks or 6 writes, refilling every 0.5 or 10 seconds. Only set `POUR_TRUST_PROXY=1` behind a trusted loopback reverse proxy that sets the last `X-Forwarded-For` address. This option refuses `--public`. Blood’s request API omits the peer address, so direct connections share a conservative IP bucket and forwarded headers are ignored by default.
+
+The registry keeps handle records, board metadata and links. Images load from creators. `pour discover --cache` downloads cover thumbnails to the viewer's library. Claim and discovery commands accept `--registry URL`. Browser and CLI development sessions are separate.
 
 ### Optional Clerk adapter
 

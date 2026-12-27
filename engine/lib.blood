@@ -74,7 +74,7 @@ pub fn parse(argv: Vec<str>) -> Args fails { Problem } {
             "--yes" => a.yes = true,
             "--public" => a.opts.insert("--public","true"),
             "--cache" => a.opts.insert("--cache","true"),
-            "--once" | "--styleguide" | "--headless" | "--tree" | "--replace" | "--publish" => a.opts.insert(v.clone(),"true"),
+            "--all" | "--once" | "--styleguide" | "--headless" | "--tree" | "--replace" | "--publish" => a.opts.insert(v.clone(),"true"),
             "--help" | "-h" => a.words = ["help"],
             "--version" | "-V" => a.words = ["version"],
             _ => {

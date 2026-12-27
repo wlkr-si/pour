@@ -29,5 +29,5 @@ pub fn main() -> u8 {
 
 priv fn report(p: pour.engine.Problem) -> u8 needs { std.sys.Stdio } {
     std.sys.Stdio.write_out("${std.json.encode(p)}\n") ?? ()
-    match p.code { "usage" => 2, "not-found" => 3, "refused" | "busy" => 4, "not-running" => 5, _ => 1 }
+    match p.code { "usage" => 2, "not-found" => 3, "refused" | "busy" | "rate-limited" => 4, "not-running" => 5, _ => 1 }
 }

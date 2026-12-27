@@ -75,6 +75,7 @@ pub fn export_site(root: str, a: Args) -> str needs { World } fails { Problem, s
         put("$dir/.nojekyll","")?
         put("$dir/_headers","/blobs/*\n  Content-Security-Policy: sandbox; default-src 'none'\n  X-Content-Type-Options: nosniff\n/thumbs/*\n  Content-Type: image/png\n")?
         put("$dir/.well-known/pour.json",std.json.encode(m))?
+        put("$dir/feed.xml",atom_feed(m,list))?
         put_bytes("$dir/og.png",card_png(root,m,list,true)?)?
         put("$dir/index.html",page(m,list,"")?)?
         for b in list {
@@ -104,6 +105,7 @@ priv fn serve_node(root: str, path: str) -> http.Response needs { World } fails 
     for name in ASSETS { if path == "/$name" { return asset(name)? } }
     let list = public_boards(root)?
     let m = manifest(root,list)?
+    if path == "/feed.xml" { return http.Response.text(200,atom_feed(m,list)).with_content_type("application/atom+xml; charset=utf-8") }
     if path == "/og.png" { return http.Response.bytes(200,card_png(root,m,list,true)?).with_content_type("image/png") }
     if path == "/.well-known/pour.json" { return http.Response.json(200,m) }
     if path == "/" || path == "/index.html" { return http.Response.text(200,page(m,list,"")?).with_content_type("text/html; charset=utf-8") }
@@ -127,15 +129,15 @@ priv fn serve_node(root: str, path: str) -> http.Response needs { World } fails 
     fail missing("No public resource at this address")
 }
 
-priv fn handle_request(root: str, req: http.Request, public: bool, registry: bool) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
+priv fn handle_request(root: str, req: http.Request, public: bool, registry: bool, limits: std.sync.Mutex<RateBook>) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
     let path = std.text.from_utf8_slice(req.path()) ?? { fail usage("Invalid path") }
-    if registry { return registry_request(root,path,req)? }
+    if registry { return registry_request(root,path,req,limits,!public && env("POUR_TRUST_PROXY") == "1")? }
     if !public && path.starts_with("/api/") { return clipper_request(root,path,req)? }
     if !(req.method() is .Get) { fail missing("Unknown endpoint") }
     serve_node(root,path)?
 }
 
-priv layer Site(move root: str, public: bool, registry: bool): http.App needs { World } {
+priv layer Site(move root: str, public: bool, registry: bool, move limits: std.sync.Mutex<RateBook>): http.App needs { World } {
     fn routes(mut router: http.RouterBuilder) fails { http.RouteConflict } {
         router.add(.Get,"/",0)?
         router.add(.Get,"/*path",1)?
@@ -143,8 +145,8 @@ priv layer Site(move root: str, public: bool, registry: bool): http.App needs { 
         router.add(.Options,"/*path",3)?
     }
     fn handle(mut req: http.Request) -> http.Response {
-        let response = try { handle_request(root,req,public,registry)? } catch {
-            Problem { code, message, .. } => http.Response.json(match code { "not-found" => 404, "usage" => 400, "refused" => 403, "unauthorized" => 401, "taken" => 409, _ => 500 },Problem { code, message }),
+        let response = try { handle_request(root,req,public,registry,limits)? } catch {
+            Problem { code, message, .. } => http.Response.json(match code { "not-found" => 404, "usage" => 400, "refused" => 403, "unauthorized" => 401, "taken" => 409, "rate-limited" => 429, _ => 500 },Problem { code, message }),
             std.sys.IoError { .. } => http.Response.error_json(500,"failed","Cannot read resource"),
         }
         if !public && !registry && req.header("Origin") is .Some(origin) && allowed(origin) {
@@ -161,6 +163,7 @@ pub fn serve(root: str, a: Args) -> str needs { World } fails { Problem, std.sys
     let public = a.opts.contains("--public")
     let addr = if public { http.ANY_ADDR } else { http.LOOPBACK }
     if registry {
+        if public && env("POUR_TRUST_PROXY") == "1" { fail refused("A trusted proxy needs a loopback listener") }
         if clerk_key()?.is_empty() && public { fail refused("Development auth requires loopback") }
         if !a.dry {
             std.sys.Fs.make_dir_all(root)?
@@ -173,8 +176,9 @@ pub fn serve(root: str, a: Args) -> str needs { World } fails { Problem, std.sys
     let listener = http.listen_on(addr,port.to_u16()) ?? { fail refused("Cannot listen on requested port") }
     defer std.sys.Net.close_quiet(move listener)
     std.sys.Stdio.write_out("$info\n")?
-    provide { Site(root.clone(),public,registry) } {
-        http.serve_on(listener,http.ServeOptions { addr, config: http.Config { max_body: 32_000_000, read_progress_ms: 10_000 } },{ _ => .Continue }) ?? { fail failed("Cannot start HTTP server. Check port and address.") }
+    let limits = std.sync.Mutex.new<RateBook>(RateBook { entries:std.SecureMap.new<str,Bucket>()? })
+    provide { Site(root.clone(),public,registry,move limits) } {
+        http.serve_on(listener,http.ServeOptions { addr, config: http.Config { max_body: if registry { 16384 } else { 32_000_000 }, read_progress_ms: 10_000 } },{ _ => .Continue }) ?? { fail failed("Cannot start HTTP server. Check port and address.") }
     }
     info
 }

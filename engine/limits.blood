@@ -1,0 +1,45 @@
+namespace pour.engine
+
+@derive(Copy)
+priv struct Bucket { stamp: u64, credit: u64 }
+
+priv struct RateBook { entries: std.SecureMap<str,Bucket>, swept: u64 = 0 }
+
+priv fn take_token(mut book: RateBook, key: str, now_ms: u64, burst: u64, interval: u64) -> u64 {
+    if now_ms.saturating_sub(book.swept) >= 60000 {
+        book.entries.retain { _key,b => now_ms.saturating_sub(b.stamp) < 120000 }
+        book.swept = now_ms
+    }
+    let capacity = burst*interval
+    let b = book.entries.get_cloned(key) ?? {
+        if book.entries.len() >= 16384 { return 60 }
+        Bucket { stamp:now_ms,credit:capacity }
+    }
+    let credit = std.num.min(capacity,b.credit + now_ms.saturating_sub(b.stamp))
+    if credit < interval { return (interval-credit+999)/1000 }
+    book.entries.insert(key.clone(),Bucket { stamp:std.num.max(now_ms,b.stamp),credit:credit-interval })
+    0
+}
+
+priv fn client_key(req: http.Request, proxy: bool) -> str {
+    if !proxy { return "direct" }
+    let forwarded = req.header("X-Forwarded-For") ?? ""
+    let parts = forwarded.split(",")
+    if parts.is_empty() { return "direct" }
+    let .Some(ip) = http.parse_ip(parts[parts.len()-1].trim()) else { return "direct" }
+    match ip {
+        .V4 { addr } => "v4-$addr",
+        .V6 { hi,lo } => "v6-$hi-$lo",
+    }
+}
+
+priv fn limit(limits: std.sync.Mutex<RateBook>, op: str, key: str, subject: bool) -> Option<http.Response> needs { std.sys.Clock } {
+    let stamp = std.sys.Clock.now()/1_000_000
+    let burst: u64 = if op == "check" { if subject { 20 } else { 30 } } else if subject { 6 } else { 12 }
+    let interval: u64 = if op == "check" { 500 } else if subject { 10000 } else { 5000 }
+    let retry = limits.with(|mut book: RateBook| -> u64 { take_token(mut book,"$op-$subject-$key",stamp,burst,interval) })
+    if retry == 0 { return .None }
+    let wait = if retry == 1 { "1 second" } else { "$retry seconds" }
+    let p = Problem { code:"rate-limited",message:"Try again in $wait" }
+    .Some(http.Response.json(429,p).with_header("Retry-After","$retry").with_header("Cache-Control","no-store"))
+}

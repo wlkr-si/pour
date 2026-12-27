@@ -2,6 +2,8 @@ namespace pour.engine
 
 @derive(std.Json)
 pub struct Listing {
+    @std.Json(omit_empty: true)
+    pub domain_alias: str = ""
     pub handle: str
     pub node_url: str
     pub slug: str
@@ -19,6 +21,8 @@ pub struct Listing {
 
 @derive(std.Json)
 priv struct Profile {
+    @std.Json(omit_empty: true)
+    domain_alias: str = ""
     handle: str
     verified: bool = false
     node_url: str = ""
@@ -42,7 +46,7 @@ priv fn account(dir: str, name: str) -> Account needs { std.sys.Fs } fails { Pro
 }
 
 priv fn index_board(m: pour.NodeManifest, b: pour.Board, mut credits: Vec<str>) -> Listing fails { Problem } {
-    let l = Listing { handle: m.handle.clone(), node_url:m.node_url.clone(),slug:b.slug.clone(), title:b.title.clone(), description:b.description.clone(), tags:b.tags.clone(), item_count:b.items.len(), flow_count:b.flows.len(), updated_at:m.updated_at }
+    let l = Listing { domain_alias:domain_alias(m.node_url),handle: m.handle.clone(), node_url:m.node_url.clone(),slug:b.slug.clone(), title:b.title.clone(), description:b.description.clone(), tags:b.tags.clone(), item_count:b.items.len(), flow_count:b.flows.len(), updated_at:m.updated_at }
     if !b.flows.is_empty() { l.kinds.push("flow") }
     for f in b.flows {
         for tag in f.tags { if !l.tags.contains(tag) { l.tags.push(tag.clone()) } }
@@ -69,6 +73,7 @@ priv fn index_board(m: pour.NodeManifest, b: pour.Board, mut credits: Vec<str>) 
 }
 
 priv fn verify(node: Claim, mut acc: Account) needs { World } fails { Problem, std.sys.IoError } {
+    let started = std.sys.Clock.now()
     let url = base_url(node.node_url)?
     let local = clerk_key()?.is_empty()
     let raw = node_request(url,"/.well-known/pour.json",local)?
@@ -76,10 +81,11 @@ priv fn verify(node: Claim, mut acc: Account) needs { World } fails { Problem, s
     if m.protocol != 1 || m.handle != node.handle || m.claim_token != acc.challenge || base_url(m.node_url)? != url { fail refused("Node handle, origin or ownership token did not match") }
     m.node_url = url.clone()
     if m.boards.len() > 100 { fail refused("Index at most 100 public boards per node") }
-    let profile = Profile { handle:m.handle.clone(),verified:true,node_url:url.clone(),display_name:m.display_name.clone(),bio:m.bio.clone() }
+    let profile = Profile { domain_alias:domain_alias(url),handle:m.handle.clone(),verified:true,node_url:url.clone(),display_name:m.display_name.clone(),bio:m.bio.clone() }
     let credits: Vec<str> = []
     let bytes: u64 = 0
     for slug in m.boards {
+        if std.sys.Clock.now()-started >= 12_000_000_000 { fail refused("Node indexing timed out") }
         let json = node_request(url,"/boards/${valid(slug)?}/board.json",local)?
         bytes += json.len()
         if bytes > 32_000_000 { fail refused("Metadata exceeds 32 MB") }
@@ -91,41 +97,50 @@ priv fn verify(node: Claim, mut acc: Account) needs { World } fails { Problem, s
     acc.credits = credits
 }
 
-priv fn reservation(dir: str, name: str, subject: str, verifying: bool) -> Account needs { World } fails { Problem, std.sys.IoError } {
+priv fn reservation(dir: str, name: str, subject: str, verifying: bool) -> (Account,bool) needs { World } fails { Problem, std.sys.IoError } {
     let path = "$dir/$name.json"
     let present = std.sys.Fs.exists(path)?
     if !present && verifying { fail missing("Claim this handle first") }
     let acc = if present { account(dir,name)? } else { Account { subject:subject.clone(),challenge:random_id()?,profile:Profile { handle:name.clone() } } }
     if acc.subject != subject { fail Problem { code:"taken",message:"That handle is taken" } }
     if !present { std.sys.Fs.write_durable(path,std.json.encode(acc),.Ordered)? }
-    acc
+    (acc,present)
 }
 
-priv fn reserve(dir: str, req: http.Request, op: str) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
-    let subject = identity(req)?
+priv fn reserve(dir: str, req: http.Request, op: str, subject: str) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
     let fields = req.json<Claim>() ?? { fail usage("Expected handle and optional node_url") }
     let name = handle_name(fields.handle)?
     fields.handle = name.clone()
     let lock = "$dir/.$name.lock"
-    let path = "$dir/$name.json"
-    let present = std.sys.Fs.exists(path)?
-    let acc = std.sys.Fs.with_lock(lock,.Exclusive,|| -> Account { reservation(dir,name,subject,op == "verify")? })?
+    let (acc,present) = std.sys.Fs.with_lock(lock,.Exclusive,|| -> (Account,bool) { reservation(dir,name,subject,op != "claim")? })?
     if op == "claim" {
         let body = "{\"handle\":${std.json.encode(name)},\"claim_token\":${std.json.encode(acc.challenge)},\"changed\":${!present},\"verified\":${acc.profile.verified}}"
         return http.Response.text(200,body).with_content_type("application/json").with_header("Cache-Control","no-store")
     }
+    if op == "refresh" {
+        if !acc.profile.verified { fail refused("Verify this node before refreshing") }
+        if !fields.node_url.is_empty() && base_url(fields.node_url)? != acc.profile.node_url { fail refused("Verify a new node URL first") }
+        fields.node_url = acc.profile.node_url.clone()
+    }
+    reindex_account(dir,fields,mut acc,false)?
+    http.Response.json(200,acc.profile).with_header("Cache-Control","no-store")
+}
+
+priv fn reindex_account(dir: str, fields: Claim, mut acc: Account, dry: bool) needs { World } fails { Problem, std.sys.IoError } {
+    let name = handle_name(fields.handle)?
+    let lock = "$dir/.$name.lock"
+    let path = "$dir/$name.json"
     let before = std.json.encode(acc)
     verify(fields,mut acc)?
     let after = std.json.encode(acc)
-    if before != after {
+    if before != after && !dry {
         std.sys.Fs.with_lock(lock,.Exclusive,|| -> () {
             let current = account(dir,name)?
-            if current.subject != subject || current.challenge != acc.challenge || std.json.encode(current) != before { fail refused("Reservation changed. Verify again.") }
+            if current.subject != acc.subject || current.challenge != acc.challenge || std.json.encode(current) != before { fail refused("Reservation changed. Verify again.") }
             std.sys.Fs.write_durable(path,after,.Ordered)?
         })?
     }
     acc.profile.changed = before != after
-    http.Response.json(200,acc.profile)
 }
 
 priv fn query(req: http.Request, name: str) -> str fails { Problem } {
@@ -156,7 +171,7 @@ priv fn discover(dir: str, req: http.Request) -> http.Response needs { std.sys.F
             if !tag.is_empty() && !b.tags.contains(tag) { continue }
             if !kind.is_empty() && !b.kinds.contains(kind) { continue }
             if color is .Some(c) && pour.closest(b.palette,c) > 0.14 { continue }
-            if !std.text.ascii_lower_str("${b.handle} ${b.title} ${b.description} ${std.text.join(b.tags," ")}").contains(q) { continue }
+            if !std.text.ascii_lower_str("${b.handle} ${b.domain_alias} ${b.title} ${b.description} ${std.text.join(b.tags," ")}").contains(q) { continue }
             out.push(b.clone())
         }
     }
@@ -168,11 +183,18 @@ priv fn discover(dir: str, req: http.Request) -> http.Response needs { std.sys.F
     http.Response.text(200,reply(false,false,"boards",std.json.encode(out))).with_content_type("application/json")
 }
 
-pub fn registry_request(root: str, path: str, req: http.Request) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
+priv fn registry_request(root: str, path: str, req: http.Request, limits: std.sync.Mutex<RateBook>, proxy: bool) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
     let dir = "$root/registry"
-    if req.method() is .Post && (path == "/api/handles/claim" || path == "/api/handles/verify") {
+    let check = req.method() is .Get && path == "/api/handles/check"
+    let write = req.method() is .Post && (path == "/api/handles/claim" || path == "/api/handles/verify" || path == "/api/handles/refresh")
+    if check || write {
         let op = std.path.file_name(path) ?? ""
-        return reserve(dir,req,op)?
+        if limit(limits,op,client_key(req,proxy),false) is .Some(response) { return response }
+        if write || req.bearer().is_some() {
+            let subject = identity(req)?
+            if limit(limits,op,subject,true) is .Some(response) { return response }
+            if write { return reserve(dir,req,op,subject)? }
+        }
     }
     if !(req.method() is .Get) { fail missing("Unknown endpoint") }
     for name in ["mark.svg","styles/pour.css","pour.js","claim.js","discover.js"] { if path == "/$name" { return asset(name)? } }
@@ -232,4 +254,24 @@ pub fn discover_command(root: str, a: Args) -> str needs { World } fails { Probl
         }
     }
     reply(changed,a.dry,"boards",std.json.encode(feed.boards))
+}
+
+priv fn refresh_all(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let dir = "$root/registry"
+    if !std.sys.Fs.exists(dir)? { fail missing("Run --all in the registry library") }
+    if a.opts.contains("--registry") || a.opts.contains("--handle") { fail usage("Use --all only on a local registry") }
+    let refreshed: Vec<str> = []
+    let skipped: Vec<str> = []
+    let changed = false
+    for d in std.sys.Fs.list(dir)? {
+        if !(d.kind is .File) || !d.name.ends_with(".json") { continue }
+        let name = d.name[0..d.name.len()-5].clone()
+        let acc = account(dir,name) ?? { skipped.push(name.clone()); continue }
+        if !acc.profile.verified { continue }
+        let fields = Claim { handle:name.clone(),node_url:acc.profile.node_url.clone() }
+        reindex_account(dir,fields,mut acc,a.dry) ?? { skipped.push(name.clone()); continue }
+        refreshed.push(name.clone())
+        changed = changed || acc.profile.changed
+    }
+    "{\"changed\":$changed,\"dry_run\":${a.dry},\"refreshed\":${std.json.encode(refreshed)},\"skipped\":${std.json.encode(skipped)}}"
 }
