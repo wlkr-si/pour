@@ -80,7 +80,8 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"following_status",description:"Read peer sync times, errors and offline media counts." },
         Tool { name:"verify_node",description:"Audit a live node or @handle including public boards, feed, PNG and sampled media.",required:["node"],optional:["registry"] },
         Tool { name:"discover_public",description:"Search descriptive metadata on the configured public registry for visual saves. Read boards[].items for matches and their creator handle, board slug, item ID and hash. To keep one save, use repour with @handle/board/ID, its hash and require_private.",required:["query"] },
-        Tool { name:"repour",description:"Copy a public @handle/board[/item] or board URL into a local board with attribution. Omit into for private Inbox. For one visual save, pass hash to verify its identity and return its source on preview, save or repeat. Use require_private to enforce a private destination.",required:["ref"],optional:["into","registry","hash","require_private","dry_run"] },
+        Tool { name:"public_flows",description:"List the flows on a public @handle/board or direct board URL with handle. Returns ordered steps, media hashes and a revision for each flow.",required:["reference"],optional:["registry","handle"] },
+        Tool { name:"repour",description:"Copy a public @handle/board[/item] or board URL into a local board with attribution. Use handle to verify a direct URL. Omit into for private Inbox. For one save, pass hash to verify its identity and return source. For one flow, pass flow and require_private. Pin the revision from public_flows with flow_revision and preview with dry_run. Use flow.local_slug with get_flow after saving.",required:["ref"],optional:["into","registry","handle","hash","flow","flow_revision","require_private","dry_run"] },
         Tool { name:"compile_design_md",description:"Compile DESIGN.md, tokens and references. Pass board as a slug or comma-separated slugs, or set all for non-empty regular boards. Use dry_run to preview.",optional:["board","all","out","replace","dry_run"] },
         Tool { name:"status",description:"Inspect this library, item counts, daemon and window state." },
     ]
@@ -105,7 +106,7 @@ priv fn tool_list() -> str {
             props.push("\"$key\":{\"type\":\"$kind\"}")
         }
         let schema = "{\"type\":\"object\",\"properties\":{${std.text.join(props,",")}},\"required\":${std.json.encode(tool.required)},\"additionalProperties\":false}"
-        let annotations = if tool.name == "discover_public" { ",\"annotations\":{\"readOnlyHint\":true,\"openWorldHint\":true}" } else { "" }
+        let annotations = if tool.name == "discover_public" || tool.name == "public_flows" { ",\"annotations\":{\"readOnlyHint\":true,\"openWorldHint\":true}" } else { "" }
         entries.push("{\"name\":\"${tool.name}\",\"description\":${std.json.encode(tool.description)},\"inputSchema\":$schema$annotations}")
     }
     "{\"tools\":[${std.text.join(entries,",")}]}"
@@ -270,6 +271,7 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
             a.opts.insert("--items","true")
             ["discover",a.opts.remove("--query") ?? ""]
         },
+        "public_flows" => ["public-flows",a.opts.remove("--reference") ?? ""],
         "repour" => ["repour",a.opts.remove("--ref") ?? ""],
         "compile_design_md" => {
             if a.opts.contains("--all") == a.opts.contains("--board") || (a.opts.contains("--board") && a.get("board").trim().is_empty()) {
@@ -298,7 +300,24 @@ priv fn summary(b: pour.Board) -> Overview {
 }
 
 @derive(std.Json)
-priv struct Copy { board: pour.Board, changed: bool, dry_run: bool, source: Option<pour.Source> = .None }
+priv struct FlowCopy {
+    handle: str
+    node_url: str
+    board_slug: str
+    flow_slug: str
+    local_slug: str
+    revision: str
+    step_count: u64
+}
+
+@derive(std.Json)
+priv struct Copy {
+    board: pour.Board
+    changed: bool
+    dry_run: bool
+    source: Option<pour.Source> = .None
+    flow: Option<FlowCopy> = .None
+}
 
 @derive(std.Json)
 priv struct Matches { results: Vec<pour.engine.Hit> }
@@ -326,7 +345,8 @@ priv fn compact(tool: str, result: str, args: pour.engine.Args) -> str fails { p
     if tool == "repour" {
         let data = std.json.decode<Copy>(result) ?? { fail pour.engine.failed("Invalid copy result") }
         let source = if data.source is .Some(ref) { ",\"source\":${std.json.encode(ref)}" } else { "" }
-        return "{\"changed\":${data.changed},\"dry_run\":${data.dry_run},\"board\":${std.json.encode(summary(data.board))}$source}"
+        let flow = if data.flow is .Some(ref) { ",\"flow\":${std.json.encode(ref)}" } else { "" }
+        return "{\"changed\":${data.changed},\"dry_run\":${data.dry_run},\"board\":${std.json.encode(summary(data.board))}$source$flow}"
     }
     if tool.starts_with("search_") {
         let data = std.json.decode<Matches>(result) ?? { fail pour.engine.failed("Invalid search results") }

@@ -619,10 +619,7 @@ priv fn commit_repour(root: str, stage: str, mut b: pour.Board, before: u64, gro
     true
 }
 
-pub fn repour(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
-    if a.words.len() != 2 || !a.steps.is_empty() || a.yes || a.opts.keys_view().any({ k => !["--into","--registry","--require-private","--handle","--hash"].any({ flag => flag == k }) }) {
-        fail usage("Use repour @handle/board[/id] [--into BOARD] [--require-private] [--hash HASH] [--registry URL]")
-    }
+priv fn peer_reference(root: str, a: Args, listing: bool) -> SavedLink needs { World } fails { Problem, std.sys.IoError } {
     let fields = a.word(1).split("?")
     let reference = fields[0].clone()
     if reference.ends_with("/") { reference = reference[0..reference.len()-1].clone() }
@@ -655,20 +652,46 @@ pub fn repour(root: str, a: Args) -> str needs { World } fails { Problem, std.sy
     if a.opts.contains("--hash") && (id.is_empty() || (try check_hash(hash)).is_err()) {
         fail usage("Use --hash with one item ID and its 64-character lowercase hexadecimal hash")
     }
-    let b = destination_board(root,a,"into")?
+    let selecting = a.opts.contains("--flow")
+    let revision = a.get("flow-revision")
+    if a.opts.contains("--flow-revision") && (!selecting || (try check_hash(revision)).is_err()) {
+        fail usage("Use --flow-revision with --flow and a 64-character lowercase hexadecimal revision")
+    }
+    if selecting && !listing && (!pour.slug(a.get("flow")) || !a.opts.contains("--require-private")) {
+        fail usage("Use --flow SLUG --require-private to keep a flow on a private board")
+    }
+    let live = listing || selecting
+    if live && (!id.is_empty() || !hash.is_empty() || (!url.is_empty() && !a.opts.contains("--handle"))) {
+        fail usage("Choose @handle/board or a direct board URL with --handle, without an item")
+    }
     if a.opts.contains("--handle") {
         if url.is_empty() { fail usage("Use --handle with a direct board URL") }
         handle = handle_name(a.get("handle"))?
         url = checked_peer(url,handle,a)?
+        if live && a.opts.contains("--registry") && url == peer_origin(url)? && url != resolve(handle,a)? {
+            fail refused("Creator origin no longer matches the verified registry entry")
+        }
     } else if !handle.is_empty() {
-        require_dir("$root/following")?
-        let dir = "$root/following/$handle"
-        url = if hash.is_empty() && !a.opts.contains("--registry") && present(dir,true)? { checked_peer(cached(dir)?.node_url,handle,a)? } else { resolve(handle,a)? }
+        if live || !hash.is_empty() || a.opts.contains("--registry") { url = resolve(handle,a)? }
+        else {
+            require_dir("$root/following")?
+            let dir = "$root/following/$handle"
+            url = if present(dir,true)? { checked_peer(cached(dir)?.node_url,handle,a)? } else { resolve(handle,a)? }
+        }
     }
-    let link = SavedLink { handle,node_url:url,board_slug:slug,item_id:.Some(id),hash,kind:if hash.is_empty() { "" } else { "save" } }
-    let budget = RepourBudget {}
-    let (changed,source) = copy_peer_result(root,a,mut b,link,"",mut budget)?
-    std.json.encode(RepourReceipt { changed,dry_run:a.dry,board:move b,source:move source })
+    if selecting { return SavedLink { handle,node_url:url,board_slug:slug,kind:"flow",flow_slug:.Set(a.get("flow")),hash:revision } }
+    SavedLink { handle,node_url:url,board_slug:slug,item_id:.Set(id),hash,kind:if hash.is_empty() { "" } else { "save" } }
+}
+
+pub fn repour(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    if a.words.len() != 2 || !a.steps.is_empty() || a.yes || a.opts.keys_view().any({ k => !["--into","--registry","--require-private","--handle","--hash","--flow","--flow-revision"].any({ flag => flag == k }) }) {
+        fail usage("Use repour @handle/board[/id] [--into BOARD] [--require-private] [--hash HASH | --flow SLUG [--flow-revision HEX]] [--registry URL]")
+    }
+    let b = destination_board(root,a,"into")?
+    let link = peer_reference(root,a,false)?
+    let budget = if link.kind == "flow" { import_budget() } else { RepourBudget {} }
+    let (changed,source,flow) = copy_peer(root,a,mut b,link,"",mut budget)?
+    std.json.encode(RepourReceipt { changed,dry_run:a.dry,board:move b,source:move source,flow:move flow })
 }
 
 @derive(std.Json)
@@ -678,6 +701,8 @@ priv struct RepourReceipt {
     board: pour.Board
     @std.Json(omit_empty: true)
     source: Option<pour.Source> = .None
+    @std.Json(omit_empty: true)
+    flow: Option<FlowReceipt> = .None
 }
 
 @derive(Copy)
@@ -686,6 +711,10 @@ priv struct RepourBudget {
     bytes: u64 = std.u64.MAX
     files: u64 = std.u64.MAX
     reindex: bool = false
+}
+
+priv fn import_budget() -> RepourBudget needs { std.sys.Clock } {
+    RepourBudget { until:std.sys.Clock.now()+180_000_000_000,bytes:PACK_LIMIT,files:512 }
 }
 
 priv fn check_repour_time(budget: RepourBudget) needs { std.sys.Clock } fails { Problem } {
@@ -723,8 +752,13 @@ priv fn upstream_credit(item: pour.Item, local: bool) -> Option<pour.Source> fai
     .Some(credit)
 }
 
-priv fn same_source_flow(local: pour.Flow, incoming: pour.Flow, credited: Set<str>) -> bool {
-    if !local.source_digest.is_empty() { return local.source_digest == incoming.source_digest }
+priv fn flow_source_digest(owner: str, link: SavedLink, flow_slug: str) -> str {
+    let source: Vec<str> = [owner.clone(),link.node_url.clone(),link.board_slug.clone(),flow_slug.clone()]
+    pour.digest(std.json.encode(source))
+}
+
+priv fn same_source_flow(local: pour.Flow, incoming: pour.Flow, alias_digest: str, credited: Set<str>) -> bool {
+    if !local.source_digest.is_empty() { return local.source_digest == incoming.source_digest || local.source_digest == alias_digest }
     if local.steps.is_empty() || local.steps.len() != incoming.steps.len() { return false }
     if local.slug != incoming.slug && !alternate_name(incoming.slug,local.slug) { return false }
     for i in 0..local.steps.len() {
@@ -734,23 +768,30 @@ priv fn same_source_flow(local: pour.Flow, incoming: pour.Flow, credited: Set<st
     true
 }
 
-priv fn copy_peer(root: str, a: Args, mut b: pour.Board, link: SavedLink, group: str, mut budget: RepourBudget) -> bool needs { World } fails { Problem, std.sys.IoError } {
-    let (changed,_) = copy_peer_result(root,a,mut b,link,group,mut budget)?
-    changed
+priv fn peer_board(link: SavedLink, budget: RepourBudget) -> (str,str,pour.Board) needs { World } fails { Problem } {
+    check_repour_time(budget)?
+    let m = remote_manifest(link.node_url)?
+    let owner = peer_handle(m,link.handle)?
+    if !m.boards.contains(link.board_slug) { fail missing("No such public board on this node") }
+    let host = domain_alias(m.node_url)
+    let alias = if host.is_empty() || m.handle.is_empty() || m.handle == host { "" }
+        else if owner == host { m.handle.clone() } else { host }
+    check_repour_time(budget)?
+    (owner,alias,remote_board(link.node_url,link.board_slug)?)
 }
 
-priv fn copy_peer_result(root: str, a: Args, mut b: pour.Board, link: SavedLink, group: str, mut budget: RepourBudget) -> (bool,Option<pour.Source>) needs { World } fails { Problem, std.sys.IoError } {
+priv fn copy_peer(root: str, a: Args, mut b: pour.Board, link: SavedLink, group: str, mut budget: RepourBudget) -> (bool,Option<pour.Source>,Option<FlowReceipt>) needs { World } fails { Problem, std.sys.IoError } {
     let dry = a.dry
     let prior = fingerprint(b)
     let url = link.node_url.clone()
     let slug = link.board_slug.clone()
-    let id = link.item_id.clone() ?? ""
-    check_repour_time(budget)?
-    let m = remote_manifest(url)?
-    let owner = peer_handle(m,link.handle)?
-    if !m.boards.contains(slug) { fail missing("No such public board on this node") }
-    check_repour_time(budget)?
-    let remote = remote_board(url,slug)?
+    let id = link.item_id.clone().unwrap_or("")
+    let (owner,alias,remote) = peer_board(link,budget)?
+    let flow: Option<FlowReceipt> = .None
+    if link.kind == "flow" {
+        let selected = select_public_flow(mut remote,link)?
+        flow = .Some(FlowReceipt { handle:owner.clone(),node_url:url.clone(),board_slug:slug.clone(),flow_slug:selected.slug,revision:selected.revision,step_count:selected.steps.len() })
+    }
     if !group.is_empty() && remote.items.is_empty() { fail missing("This public board has no saves to copy") }
     if !group.is_empty() && id.is_empty() && remote.items.len() > 512 { fail refused("Choose individual saves from boards with over 512 items") }
     let before = b.items.len()
@@ -771,16 +812,25 @@ priv fn copy_peer_result(root: str, a: Args, mut b: pour.Board, link: SavedLink,
     let credited: Set<str> = Set.new()
     for item in remote.items {
         if !id.is_empty() && item.id != id { continue }
-        if !link.hash.is_empty() && (link.hash != item.hash || link.kind != item.kind) { fail refused("Saved item no longer matches the public original") }
+        if !id.is_empty() && !link.hash.is_empty() && (link.hash != item.hash || link.kind != item.kind) { fail refused("Saved item no longer matches the public original") }
         matched = true
         let source = pour.Source { handle:owner.clone(), node_url: url.clone(), board_slug: slug.clone(), item_id: item.id.clone() }
-        if group.is_empty() && !link.hash.is_empty() { origin = .Some(source.clone()) }
+        if group.is_empty() && !id.is_empty() && !link.hash.is_empty() { origin = .Some(source.clone()) }
         let incoming = item.clone()
         incoming.source = .Some(source.clone())
         for prior_item in b.items {
             if !same_transfer_item(prior_item,incoming) { continue }
+            if prior_item.source is .Some(src) && (src.handle == owner || (!alias.is_empty() && src.handle == alias)) {
+                let _ = credited.insert(prior_item.id.clone())
+            }
+            if flow.is_some() {
+                check_repour_time(budget)?
+                if prior_item.kind != "save" || prior_item.mime != item.mime || !credited.contains(prior_item.id) {
+                    fail refused("Conflicting local flow screen or creator")
+                }
+                if pour.digest(disk_bytes(blob(root,prior_item)?,PART_LIMIT)?) != item.hash { fail refused("Damaged local flow screen") }
+            }
             local_ids.insert(item.id.clone(),prior_item.id.clone())
-            if prior_item.source is .Some(src) && src.handle == owner { let _ = credited.insert(prior_item.id.clone()) }
             break
         }
         if local_ids.contains(item.id) { continue }
@@ -808,6 +858,7 @@ priv fn copy_peer_result(root: str, a: Args, mut b: pour.Board, link: SavedLink,
         opts.opts.insert("--kind",item.kind.clone())
         let index = b.items.len()
         let saved = stage_item_at(root,stage,mut b,opts,data,.Some(source))?
+        if flow.is_some() && saved.item.mime != item.mime { fail refused("Flow screen does not match its published type") }
         local_ids.insert(item.id.clone(),saved.item.id.clone())
         b.items[index].original_source = upstream_credit(item,loopback(url))?
         changed = true
@@ -818,11 +869,22 @@ priv fn copy_peer_result(root: str, a: Args, mut b: pour.Board, link: SavedLink,
         for f in remote.flows {
             let copy = f.clone()
             for step in mut copy.steps { step.item_id = local_ids.lookup(step.item_id) ?? { fail refused("Missing local flow screen") } }
-            let source: Vec<str> = [owner.clone(),url.clone(),slug.clone(),f.slug.clone()]
-            copy.source_digest = pour.digest(std.json.encode(source))
-            if b.flows.any({ local => same_source_flow(local,copy,credited) }) { continue }
+            copy.source_digest = flow_source_digest(owner,link,f.slug)
+            let alias_digest = if alias.is_empty() { "" } else { flow_source_digest(alias,link,f.slug) }
             copy.id = "${b.slug}-${f.slug}"
-            combine_flow(mut b,copy,mut merged)?
+            if flow is .Some(selected) {
+                let receipt = selected.clone()
+                let local = local_flow_slug(b,copy,alias_digest,credited)?
+                if local.is_empty() {
+                    combine_flow(mut b,copy,mut merged)?
+                    local = local_flow_slug(b,copy,alias_digest,credited)?
+                }
+                if local.is_empty() { fail refused("Could not identify the saved flow") }
+                receipt.local_slug = local
+                flow = .Some(receipt)
+            } else if !b.flows.any({ local => same_source_flow(local,copy,alias_digest,credited) }) {
+                combine_flow(mut b,copy,mut merged)?
+            }
         }
         if merged.added_flows > 0 { changed = true }
     }
@@ -832,7 +894,7 @@ priv fn copy_peer_result(root: str, a: Args, mut b: pour.Board, link: SavedLink,
         b = committed
         if reindex { budget.reindex = true }
     }
-    (changed,origin)
+    (changed,origin,flow)
 }
 
 priv fn comparison_board(root: str, ref: str) -> pour.Board needs { std.sys.Fs } fails { Problem, std.sys.IoError } {

@@ -6,7 +6,9 @@ priv struct SavedLink {
     node_url: str
     board_slug: str
     kind: str
-    item_id: Option<str> = .None
+    item_id: std.FieldPatch<str> = .Unchanged
+    flow_slug: std.FieldPatch<str> = .Unchanged
+    steps: std.FieldPatch<Vec<PublicStep>> = .Unchanged
     hash: str = ""
 }
 
@@ -17,7 +19,15 @@ priv struct SavedBoard { id: str, title: str, references: Vec<SavedLink> }
 priv struct SavedFile { format: str, version: u64, boards: Vec<SavedBoard> }
 
 @derive(std.Json)
-priv struct ReferenceCounts { title: str, slug: str, references: u64, saved: u64 = 0, failed: u64 = 0 }
+priv struct ReferenceCounts {
+    title: str
+    slug: str
+    references: u64
+    saved: u64 = 0
+    failed: u64 = 0
+    @std.Json(omit_empty: true)
+    flows: Vec<FlowReceipt> = []
+}
 
 @derive(std.Json)
 priv struct ReferenceError { board: str, index: u64, code: str, message: str }
@@ -39,11 +49,19 @@ priv fn validate_link(link: SavedLink, registry: str) fails { Problem } {
     if handle != link.handle || !pour.slug(link.board_slug) { fail refused("Invalid creator or board slug") }
     if link.node_url.is_empty() || link.node_url.len() > 300 || (registered_base(link.node_url,handle,registry) ?? "") != link.node_url { fail refused("Invalid creator origin") }
     let _ = node_endpoint(peer_origin(link.node_url)?,true)?
-    if link.kind == "board" {
-        if link.item_id.is_some() || !link.hash.is_empty() { fail refused("A board link cannot select an item") }
+    if link.kind == "flow" {
+        if !link.item_id.is_unchanged() || !pour.slug(link.flow_slug.clone().unwrap_or("")) { fail refused("A flow link must select just one flow") }
+        check_hash(link.hash)?
+        if link.steps.is_clear() { fail refused("Invalid Saved flow steps") }
+        if link.steps is .Set(steps) && flow_revision(steps)? != link.hash { fail refused("Saved steps do not match the flow revision") }
         return
     }
-    let id = link.item_id ?? ""
+    if !link.flow_slug.is_unchanged() || !link.steps.is_unchanged() { fail refused("Only a flow link can select a flow") }
+    if link.kind == "board" {
+        if link.item_id.is_set() || !link.hash.is_empty() { fail refused("A board link cannot select an item") }
+        return
+    }
+    let id = link.item_id.clone().unwrap_or("")
     if !["save","note","styleguide"].any({ kind => kind == link.kind }) || id.len() != 16 || !std.enc.is_lower_hex(id) {
         fail refused("Expected a save, note or style guide with a 16-digit hexadecimal item ID")
     }
@@ -66,8 +84,15 @@ priv fn reference_plan(file: SavedFile, dry: bool, registry: str) -> ReferenceRe
         if plan.boards.any({ old => old.slug == slug }) { fail refused("Duplicate Saved board ID") }
         plan.references += group.references.len()
         if plan.references > 512 { fail refused("Import at most 512 references at once") }
-        for link in group.references { validate_link(link,registry)? }
-        plan.boards.push(ReferenceCounts { title:group.title.clone(),slug,references:group.references.len() })
+        let entry = ReferenceCounts { title:group.title.clone(),slug,references:group.references.len() }
+        for link in group.references {
+            validate_link(link,registry)?
+            if dry && link.flow_slug is .Set(flow) {
+                let count = if link.steps is .Set(screens) { screens.len() } else { 0 }
+                entry.flows.push(FlowReceipt { handle:link.handle.clone(),node_url:link.node_url.clone(),board_slug:link.board_slug.clone(),flow_slug:flow.clone(),revision:link.hash.clone(),step_count:count })
+            }
+        }
+        plan.boards.push(entry)
     }
     plan
 }
@@ -102,14 +127,14 @@ priv fn reference_board(root: str, id: str, title: str) -> pour.Board needs { st
     b
 }
 
-priv fn import_link(root: str, a: Args, group: SavedBoard, link: SavedLink, mut budget: RepourBudget) -> (bool,u64,str) needs { World } fails { Problem, std.sys.IoError } {
+priv fn import_link(root: str, a: Args, group: SavedBoard, link: SavedLink, mut budget: RepourBudget) -> (bool,u64,str,Option<FlowReceipt>) needs { World } fails { Problem, std.sys.IoError } {
     check_repour_time(budget)?
     let b = reference_board(root,group.id,group.title)?
     if loopback(link.node_url) && !loopback(registry_url(a)?) { fail refused("A local creator requires a local registry") }
     if resolve(link.handle,a)? != link.node_url { fail refused("Creator origin no longer matches the verified registry entry") }
     let before = b.items.len()
-    let changed = copy_peer(root,a,mut b,link,group.id,mut budget)?
-    (changed,b.items.len()-before,b.slug)
+    let (changed,_,flow) = copy_peer(root,a,mut b,link,group.id,mut budget)?
+    (changed,b.items.len()-before,b.slug,flow)
 }
 
 priv fn import_references(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
@@ -124,15 +149,16 @@ priv fn import_references(root: str, a: Args) -> str needs { World } fails { Pro
     if a.dry || result.references == 0 { return std.json.encode(result) }
     if !present("$root/pour.json",false)? { fail missing("Run pour init first") }
     let _ = node_endpoint(registry_url(a)?,true)?
-    let budget = RepourBudget { until:std.sys.Clock.now()+180_000_000_000,bytes:PACK_LIMIT,files:512 }
+    let budget = import_budget()
     for i in 0..file.boards.len() {
         let group = file.boards[i].clone()
         let slug = saved_location(root,group.id) ?? reference_slug(group.id)
         result.boards[i].slug = slug.clone()
         for index in 0..group.references.len() {
             let error = try {
-                let (changed,saved,actual) = import_link(root,a,group,group.references[index],mut budget)?
+                let (changed,saved,actual,flow) = import_link(root,a,group,group.references[index],mut budget)?
                 result.boards[i].slug = actual
+                if flow is .Some(receipt) { result.boards[i].flows.push(receipt.clone()) }
                 result.saved += saved
                 result.boards[i].saved += saved
                 if changed { result.changed = true }

@@ -1,0 +1,138 @@
+namespace pour.engine
+
+@derive(std.Json)
+priv struct PublicStep {
+    @std.Json(flatten: true)
+    step: pour.FlowStep
+    hash: str
+}
+
+@derive(std.Json)
+priv struct PublicFlow {
+    slug: str
+    title: str
+    app_name: str
+    revision: str
+    steps: Vec<PublicStep>
+}
+
+@derive(std.Json)
+priv struct PublicFlows {
+    handle: str
+    node_url: str
+    board_slug: str
+    flows: Vec<PublicFlow> = []
+}
+
+@derive(std.Json)
+priv struct CachedFlow {
+    changed: bool
+    dry_run: bool
+    failed: u64
+    failed_hashes: Vec<str>
+    @std.Json(flatten: true)
+    listing: PublicFlows
+}
+
+@derive(std.Json)
+priv struct FlowReceipt {
+    handle: str
+    node_url: str
+    board_slug: str
+    flow_slug: str
+    local_slug: str = ""
+    revision: str
+    step_count: u64
+}
+
+priv fn screen_hashes(b: pour.Board) -> Map<str,str> {
+    let hashes: Map<str,str> = Map.new()
+    for it in b.items {
+        if it.kind == "save" { hashes.insert(it.id.clone(),it.hash.clone()) }
+    }
+    hashes
+}
+
+priv fn flow_revision(screens: Vec<PublicStep>) -> str fails { Problem } {
+    if screens.is_empty() || screens.len() > 128 { fail refused("Choose a public flow with 1–128 steps") }
+    let lines: Vec<str> = []
+    for screen in screens {
+        let step = screen.step
+        if step.item_id.len() != 16 || !std.enc.is_lower_hex(step.item_id) { fail refused("Invalid flow screen ID") }
+        check_hash(screen.hash)?
+        lines.push("${step.item_id}:${screen.hash}:${step.screen_name.len()}:${step.screen_name}:${step.caption.len()}:${step.caption}:${step.interaction.len()}:${step.interaction}")
+    }
+    pour.digest(std.text.join(lines,"\n"))
+}
+
+priv fn public_flow(f: pour.Flow, hashes: Map<str,str>) -> PublicFlow fails { Problem } {
+    if f.steps.is_empty() || f.steps.len() > 128 { fail refused("Choose a public flow with 1–128 steps") }
+    let steps: Vec<PublicStep> = []
+    for step in f.steps {
+        let hash = hashes.lookup(step.item_id) ?? { fail refused("Missing visual save in public flow") }
+        steps.push(PublicStep { step:step.clone(),hash })
+    }
+    PublicFlow { slug:f.slug.clone(),title:f.title.clone(),app_name:f.app_name.clone(),revision:flow_revision(steps)?,steps }
+}
+
+pub fn public_flows(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let cache = a.opts.contains("--cache")
+    let options: Vec<str> = ["--registry","--handle","--cache","--flow","--flow-revision"]
+    if a.words.len() != 2 || !a.steps.is_empty() || a.yes || a.opts.keys_view().any({ k => !options.contains(k) }) {
+        fail usage("Use public-flows @handle/board [--registry URL] or public-flows URL --handle HANDLE")
+    }
+    if cache != a.opts.contains("--flow") || cache != a.opts.contains("--flow-revision") || (cache && !pour.slug(a.get("flow"))) || (!cache && a.dry) {
+        fail usage("For previews use public-flows BOARD --cache --flow SLUG --flow-revision HEX [--dry-run]")
+    }
+    let until = std.sys.Clock.now()+PREVIEW_TIMEOUT*1_000_000_000
+    let link = peer_reference(root,a,true)?
+    let (owner,_,b) = peer_board(link,RepourBudget {})?
+    let result = PublicFlows { handle:owner,node_url:link.node_url.clone(),board_slug:link.board_slug.clone() }
+    if cache {
+        let selected = select_public_flow(mut b,link)?
+        let (changed,failed_hashes) = cache_flow_previews(root,link,b.items,selected,until,a.dry)?
+        let failed = failed_hashes.len()
+        result.flows.push(selected)
+        return std.json.encode(CachedFlow { changed,dry_run:a.dry,failed,failed_hashes,listing:move result })
+    }
+    let hashes = screen_hashes(b)
+    let count: u64 = 0
+    for f in b.flows {
+        if f.steps.is_empty() || f.steps.len() > 128 { continue }
+        count += f.steps.len()
+        if count > 4096 || result.flows.len() >= 1024 { fail refused("Too many public flow steps to preview together") }
+        result.flows.push(public_flow(f,hashes)?)
+    }
+    std.json.encode(result)
+}
+
+priv fn select_public_flow(mut b: pour.Board, link: SavedLink) -> PublicFlow fails { Problem } {
+    let .Set(slug) = link.flow_slug.clone() else { fail refused("Missing public flow slug") }
+    let selected = for f in b.flows {
+        if f.slug == slug { break f.clone() }
+    } else { fail missing("No such public flow on this board") }
+    let flow = public_flow(selected,screen_hashes(b))?
+    if !link.hash.is_empty() && link.hash != flow.revision { fail refused("Public flow changed. Review the sequence again.") }
+    let ids: Set<str> = Set.new()
+    for step in selected.steps { let _ = ids.insert(step.item_id.clone()) }
+    b.items = [it.clone() for it in b.items if ids.contains(it.id)]
+    b.flows = [selected]
+    flow
+}
+
+priv fn local_flow_slug(b: pour.Board, incoming: pour.Flow, alias_digest: str, credited: Set<str>) -> str fails { Problem } {
+    let digest = if b.flows.any({ f => f.source_digest == incoming.source_digest }) { incoming.source_digest.clone() }
+        else if !alias_digest.is_empty() && b.flows.any({ f => f.source_digest == alias_digest }) { alias_digest.clone() }
+        else { "" }
+    let slug: str = ""
+    for local in b.flows {
+        if local.source_digest != digest || !same_source_flow(local,incoming,alias_digest,credited) { continue }
+        if !slug.is_empty() { fail refused("More than one local flow has this source") }
+        if local.steps.len() != incoming.steps.len() { fail refused("The saved sequence differs. Choose another private board.") }
+        for i in 0..local.steps.len() {
+            if local.steps[i].item_id != incoming.steps[i].item_id { fail refused("The saved sequence differs. Choose another private board.") }
+        }
+        slug = local.slug.clone()
+    }
+    slug
+}

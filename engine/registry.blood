@@ -303,12 +303,61 @@ priv fn discovery_dir(root: str, handle: str, create: bool) -> str needs { std.s
     if handle.is_empty() { "$root/discover" } else { dir }
 }
 
-priv fn cache_preview(root: str, p: Preview, bytes: [u8]) -> bool needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+priv fn cache_preview(root: str, p: Preview, bytes: [u8], repair: bool) -> bool needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     let dir = discovery_dir(root,p.handle,false)?
     let path = "$dir/${p.hash}.png"
-    if present(path,false)? { return false }
+    if present(path,false)? && !repair { return false }
     put_bytes(path,bytes)?
     true
+}
+
+priv fn cache_flow_previews(root: str, link: SavedLink, items: Vec<pour.Item>, flow: PublicFlow, until: u64, dry: bool) -> (bool,Vec<str>) needs { World } fails { Problem, std.sys.IoError } {
+    let dir = discovery_dir(root,link.handle,false)?
+    let screens: Map<str,u64> = Map.new()
+    for i in 0..items.len() {
+        let it = items[i]
+        if screens.lookup(it.hash) is .Some(prior) {
+            if it.thumb_sha256.is_empty() { continue }
+            if !items[prior].thumb_sha256.is_empty() && it.thumb_sha256 != items[prior].thumb_sha256 {
+                fail refused("Conflicting flow thumbnail hashes")
+            }
+        }
+        screens.insert(it.hash.clone(),i)
+    }
+    let seen: Set<str> = Set.new()
+    let jobs: Vec<Preview> = []
+    for step in flow.steps {
+        if !seen.insert(step.hash.clone()) { continue }
+        let i = screens.lookup(step.hash) ?? { fail refused("Missing flow preview source") }
+        let path = "$dir/${step.hash}.png"
+        if present(path,false)? && valid_thumb(disk_bytes(path,8_000_000) ?? [],items[i]) { continue }
+        jobs.push(Preview { url:link.node_url.clone(),hash:step.hash.clone(),handle:link.handle.clone() })
+    }
+    let unavailable: Vec<str> = []
+    if dry || jobs.is_empty() { return (!jobs.is_empty(),unavailable) }
+    let remaining = PACK_LIMIT
+    let start: u64 = 0
+    let saved: Set<str> = Set.new()
+    while start < jobs.len() && std.sys.Clock.now() < until {
+        let end = std.num.min(start+PREVIEW_BATCH,jobs.len())
+        let limit = std.num.min(8_000_000u64,remaining/(end-start))
+        if limit == 0 { break }
+        let results = preview_batch(jobs.view_of()[start..end],true,limit,until)
+        for i in 0..results.len() {
+            let p = jobs[start+i]
+            let .Ok(bytes) = results[i] else { continue }
+            remaining -= bytes.len()
+            let index = screens.lookup(p.hash) ?? { fail refused("Missing flow preview source") }
+            if !valid_thumb(bytes,items[index]) { continue }
+            if saved.is_empty() { let _ = discovery_dir(root,link.handle,true)? }
+            if cache_preview(root,p,bytes,true)? { let _ = saved.insert(p.hash.clone()) }
+        }
+        start = end
+    }
+    for job in jobs {
+        if !saved.contains(job.hash) { unavailable.push(job.hash.clone()) }
+    }
+    (!saved.is_empty(),unavailable)
 }
 
 priv fn cache_listings(root: str, listings: Vec<Listing>, local: bool, dry: bool, until: u64) -> bool needs { World } fails { Problem, std.sys.IoError } {
@@ -334,7 +383,7 @@ priv fn cache_listings(root: str, listings: Vec<Listing>, local: bool, dry: bool
         let clock = std.sys.Clock.now()
         let timeout = if clock < until { (until-clock)/1_000_000_000 } else { 0u64 }
         if timeout > 0 && (try download(p.url,"/thumbs/${p.hash}",local,8_000_000,timeout)) is .Ok(bytes) && valid_png(bytes) {
-            let written: Option<bool> = try cache_preview(root,p,bytes)
+            let written: Option<bool> = try cache_preview(root,p,bytes,false)
             written
         } else { .Some(false) }
     }

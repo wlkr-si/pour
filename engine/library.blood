@@ -170,9 +170,25 @@ pub fn board_command(root: str, a: Args) -> str needs { World } fails { Problem,
     reply(changed, a.dry, "board", std.json.encode(b))
 }
 
+priv fn screen_steps(b: pour.Board, a: Args) -> Vec<pour.FlowStep> fails { Problem } {
+    let names: Map<str,str> = Map.new()
+    for item in b.items {
+        if item.kind == "save" { names.insert(item.id.clone(),item.title.clone()) }
+    }
+    let steps: Vec<pour.FlowStep> = []
+    for id in a.get("screens").split(",") {
+        if id.len() != 16 || !std.enc.is_lower_hex(id) { fail usage("Use --screens with comma-separated visual save IDs") }
+        let name = names.lookup(id) ?? { fail missing("A selected screen is missing. Refresh the board or restore the save.") }
+        steps.push(pour.FlowStep { item_id:id.clone(),screen_name:name })
+    }
+    if steps.is_empty() { fail usage("Choose at least one screen") }
+    steps
+}
+
 pub fn flow_command(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
     let op = a.word(1)
     let b = if op == "show" { view_board(root,a.word(2))? } else { board(root,a.word(2))? }
+    check_destination(b,a)?
     let slug = valid(a.word(3))?
     let index = b.flows.len()
     for i in 0..b.flows.len() {
@@ -181,10 +197,22 @@ pub fn flow_command(root: str, a: Args) -> str needs { World } fails { Problem, 
         index = i
     }
     let changed = false
+    let screens = a.opts.contains("--screens")
+    if screens && (op != "create" || a.words.len() != 4 || !a.steps.is_empty() || a.yes ||
+        a.opts.keys_view().any({ k => !["--screens","--title","--app","--app-name","--tags","--require-private"].any({ flag => k == flag }) })) {
+        fail usage("Use flow create BOARD SLUG --screens ID,ID [--require-private]")
+    }
+    let steps: Vec<pour.FlowStep> = if screens { screen_steps(b,a)? } else { [] }
     if index == b.flows.len() {
         if op != "create" { fail missing("Flow does not exist") }
-        b.flows.push(pour.Flow { slug: slug.clone(), id: "${b.slug}-$slug", title: a.opt("title",slug), app_name: a.opt("app-name",a.get("app")), tags: a.tags() })
+        b.flows.push(pour.Flow { slug: slug.clone(), id: "${b.slug}-$slug", title: a.opt("title",slug), app_name: a.opt("app-name",a.get("app")), tags: a.tags(),steps:move steps })
         changed = true
+    } else if screens {
+        let existing = b.flows[index].steps
+        if existing.len() != steps.len() { fail refused("A different flow already uses this name") }
+        for i in 0..steps.len() {
+            if existing[i].item_id != steps[i].item_id { fail refused("A different flow already uses this name") }
+        }
     }
     if op == "sheet" { return sheet(root,a,b,.Some(b.flows[index].clone()))? }
     if op == "add-step" {
@@ -412,6 +440,7 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
         return claim_command(root,a)?
     }
     if cmd == "discover" { return discover_command(root,a)? }
+    if cmd == "public-flows" { return public_flows(root,a)? }
     if cmd == "export" {
         let modes = ["--tokens","--static","--markdown","--slideshow","--single-file","--pdf","--svg"]
         let selected = [key.clone() for key in modes if a.opts.contains(key)]
@@ -420,7 +449,7 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
         if a.opts.contains("--static") { return export_site(root,a)? }
     }
     if cmd == "version" { return "{\"version\":\"${pour.VERSION}\"}" }
-    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status history trash list profile snapshot create|list|diff|restore board create|edit|list|show|cover|publish|delete|restore|purge save [--from-list FILE] annotate import --from|--css|--tokens backup create|verify|restore bundle create|import merge watch clip-url crawl diff note styleguide FILE|sheet flow create|add-step|edit-step|move-step|show|sheet tag add|remove|list|rename section list|rename move copy dedupe doctor gc item delete|restore|purge search [--save-smart SLUG] similar reindex serve export --static|--tokens|--markdown|--slideshow|--single-file|--pdf|--svg audit contrast theme color font [--out FILE.png] sample digest sheet deck portfolio palette [--all] [--cvd] palette-diff [--out FILE.png] harmony cluster related stats facets follow following starter-pack create|follow sync verify-node repour [--hash HASH] [--require-private] registry serve|refresh|index claim verify discover [--items QUERY] [--cache] daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\",\"board_publish\":\"board publish SLUG [--visibility private|unlisted|public] --dry-run returns current_visibility, proposed board, design_md and revision. Confirm with the same target and --if-revision REVISION. A revision matches reviewed content even after an edit is undone. If warning is present, check board.visibility and run pour reindex.\"}" }
+    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status history trash list profile snapshot create|list|diff|restore board create|edit|list|show|cover|publish|delete|restore|purge save [--from-list FILE] annotate import --from|--css|--tokens backup create|verify|restore bundle create|import merge watch clip-url crawl diff note styleguide FILE|sheet flow create|add-step|edit-step|move-step|show|sheet tag add|remove|list|rename section list|rename move copy dedupe doctor gc item delete|restore|purge search [--save-smart SLUG] similar reindex serve export --static|--tokens|--markdown|--slideshow|--single-file|--pdf|--svg audit contrast theme color font [--out FILE.png] sample digest sheet deck portfolio palette [--all] [--cvd] palette-diff [--out FILE.png] harmony cluster related stats facets follow following starter-pack create|follow sync verify-node public-flows BOARD_REF repour [--hash HASH | --flow SLUG [--flow-revision HEX]] [--require-private] registry serve|refresh|index claim verify discover [--items QUERY] [--cache] daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\",\"board_publish\":\"board publish SLUG [--visibility private|unlisted|public] --dry-run returns current_visibility, proposed board, design_md and revision. Confirm with the same target and --if-revision REVISION. A revision matches reviewed content even after an edit is undone. If warning is present, check board.visibility and run pour reindex.\"}" }
     if cmd == "status" || (a.dry && cmd == "init") { return dispatch(root, a)? }
     if cmd == "init" && !std.sys.Fs.exists(root)? {
         std.sys.Fs.make_dir_all(std.path.parent(root) ?? ".")?

@@ -103,10 +103,22 @@ priv fn drive(socket: str, op: str, value: str) needs { World } fails { Problem,
                 let v = inspect(socket,"")?
                 "{\"type\":\"wheel\",\"x\":${v.width/2},\"y\":${v.height/2},\"dy\":${std.json.encode(0.0-dy)}}"
             }
-            _ => fail usage("Use show, close, tree, shot, press, type, key, scroll or wait"),
+            _ => fail usage("Use show, close, tree, shot, press, drop, type, key, scroll or wait"),
         }
         let _ = rpc(socket,"input","{\"events\":[$event]}")?
     }
+    std.time.sleep(std.time.millis(90))
+}
+
+priv fn drop_files(socket: str, a: Args) needs { World } fails { Problem, std.sys.IoError } {
+    let here = std.sys.Fs.resolve(".")?
+    let paths: Vec<str> = []
+    for i in 3..a.words.len() {
+        let path = a.word(i)
+        paths.push(if path.starts_with("/") { path.clone() } else { std.path.join(here,path) })
+    }
+    let event = "{\"drop_files\":{\"key\":${std.json.encode(a.word(2))},\"paths\":${std.json.encode(paths)}}}"
+    let _ = rpc(socket,"input","{\"events\":[$event]}")?
     std.time.sleep(std.time.millis(90))
 }
 
@@ -184,6 +196,9 @@ pub fn window_command(base: str, a: Args) -> str needs { World } fails { Problem
     let socket = "$root/run/window.sock"
     let op = a.word(1)
     let arg = a.opt("page",a.word(2))
+    if a.word(0) == "window" && op == "drop" && (a.words.len() < 4 || a.words.any({ s => s.is_empty() }) || !a.opts.is_empty() || !a.steps.is_empty() || a.yes) {
+        fail usage("Use window drop CONTROL_KEY FILE [FILE ...]")
+    }
     if a.dry { return reply(true,true,"command",std.json.encode(a.word(0))) }
     if a.word(0) == "shot" { return offscreen(root,a)? }
     let open = online(socket)
@@ -208,6 +223,7 @@ pub fn window_command(base: str, a: Args) -> str needs { World } fails { Problem
         detach(move child)?
         std.time.sleep(std.time.millis(150))
     } else if op == "shot" { snap(root,socket,arg,a.opts.contains("--replace"))? }
+    else if op == "drop" { drop_files(socket,a)? }
     else if op != "tree" && !(op == "show" && arg.is_empty()) { drive(socket,op,arg)? }
     let v = inspect(socket,"")?
     v.changed = op != "tree" && op != "wait" && !(op == "show" && open && arg.is_empty())
