@@ -77,7 +77,9 @@ if [ "$name" = Pour.app ]; then
 else
   cp -R "$build/$name" "$stage/$name"
 fi
-for path in web/node.html engine/capture.mjs engine/clerk/verify.mjs engine/clerk/package.json engine/clerk/package-lock.json; do
+for asset in "$root/web/node.html" "$root/engine/capture.mjs" \
+  "$root"/engine/clerk/{verify.mjs,package.json,package-lock.json} "$root"/recipes/*.js; do
+  path=${asset#"$root"/}
   if [ ! -f "$stage/$name/$assets/$path" ]; then
     printf 'Bundle is missing %s.\n' "$path" >&2
     exit 1

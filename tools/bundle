@@ -33,11 +33,13 @@ if [ ! -x "$build/pour" ]; then
   mv -f "$stage/pour" "$build/pour"
 fi
 
-window=app/target/release/Pour
+window=${POUR_WINDOW_BIN:-app/target/release/Pour}
 copy_assets() {
   local destination=$1
   mkdir -p "$destination/engine/clerk"
   cp -R web "$destination/web"
+  mkdir "$destination/recipes"
+  install -m 644 recipes/*.js "$destination/recipes/"
   install -m 644 engine/capture.mjs "$destination/engine/"
   install -m 644 engine/clerk/{verify.mjs,package.json,package-lock.json} "$destination/engine/clerk/"
 }
@@ -63,6 +65,7 @@ case "$(uname -s)" in
     copy_assets "$contents/Resources"
     ln -s Resources/web "$contents/web"
     ln -s Resources/engine "$contents/engine"
+    ln -s Resources/recipes "$contents/recipes"
     cp LICENSE "$contents/Resources/"
     install -m 644 brand/icon/pour.icns "$contents/Resources/Pour.icns"
     if ! "$core" && [ -x "$window" ]; then

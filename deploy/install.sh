@@ -100,6 +100,10 @@ main() {
   for path in web/node.html engine/capture.mjs engine/clerk/verify.mjs engine/clerk/package.json engine/clerk/package-lock.json; do
     [ -f "$stage/payload/$path" ] || fail "Missing $path in $asset."
   done
+  if [ -e "$stage/payload/recipes" ]; then
+    [ -f "$stage/payload/recipes/contrast-audit.js" ] && [ -f "$stage/payload/recipes/figma-tokens.js" ] \
+      || fail "Missing built-in recipes in $asset."
+  fi
 
   release="releases/${stage##*.}"
   mv "$stage/payload" "$prefix/$release"

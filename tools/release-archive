@@ -3,8 +3,9 @@ set -euo pipefail
 export LC_ALL=C
 
 usage() {
-  printf '%s\n' 'Usage: tools/release-archive [--out DIR] [--version RELEASE_TAG]' \
-    'Defaults: build/release and the CLI version. Set POUR_BIN to package an existing executable.'
+  printf '%s\n' 'Usage: tools/release-archive [--core] [--out DIR] [--version RELEASE_TAG]' \
+    'Defaults: build/release and the CLI version. Set POUR_BIN to package an existing CLI.' \
+    'Includes the prebuilt desktop app when present. Set POUR_WINDOW_BIN to select its executable or use --core to omit it.'
 }
 
 fail() {
@@ -15,8 +16,10 @@ fail() {
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 out="$root/build/release"
 version=${POUR_VERSION:-}
+core=false
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --core) core=true; shift ;;
     --out|--version)
       [ "$#" -ge 2 ] && [ -n "$2" ] && [[ "$2" != --* ]] || { usage >&2; exit 2; }
       if [ "$1" = --out ]; then out=$2; else version=$2; fi
@@ -54,15 +57,25 @@ case "$version" in
   ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) fail 'The version must be a release tag.' ;;
 esac
 
-python3 - "$root" "$bin" "$out" "$stage" "$version" "$host" <<'PY'
+window=${POUR_WINDOW_BIN:-$root/app/target/release/Pour}
+case "$window" in /*) ;; *) window="$PWD/$window" ;; esac
+desktop=
+if ! "$core" && [ -x "$window" ]; then
+  mkdir "$stage/bundle"
+  install -m 755 "$bin" "$stage/bundle/pour"
+  desktop=$(POUR_BUILD_DIR="$stage/bundle" POUR_WINDOW_BIN="$window" "$root/tools/bundle")
+fi
+
+python3 - "$root" "$bin" "$out" "$stage" "$version" "$host" "$desktop" <<'PY'
 import gzip
 import hashlib
+import os
 import sys
 import tarfile
 from pathlib import Path
 
 root, binary, out, stage = map(Path, sys.argv[1:5])
-version, host = sys.argv[5:]
+version, host, desktop = sys.argv[5:]
 hosts = ["linux-arm64", "linux-x86_64", "macos-arm64"]
 name = f"pour-{version}-{host}.tar.gz"
 files = {
@@ -70,6 +83,19 @@ files = {
     "bin/pour": binary,
     **{path.relative_to(root).as_posix(): path for path in (root / "web").rglob("*") if path.is_file()},
 }
+recipes = sorted((root / "recipes").glob("*.js"))
+if not recipes:
+    sys.exit("release-archive: Missing built-in recipes.")
+files.update({path.relative_to(root).as_posix(): path for path in recipes})
+if desktop:
+    bundle = Path(desktop)
+    if bundle.name == "Pour.app":
+        files.update({
+            path.relative_to(bundle.parent).as_posix(): path
+            for path in bundle.rglob("*") if path.is_symlink() or path.is_file()
+        })
+    else:
+        files["bin/pour-window"] = bundle / "bin/pour-window"
 for asset in ("capture.mjs", "clerk/verify.mjs", "clerk/package.json", "clerk/package-lock.json"):
     files[f"engine/{asset}"] = root / "engine" / asset
 if "web/node.html" not in files:
@@ -85,8 +111,16 @@ with (stage / name).open("wb") as output:
                     entry.type = tarfile.DIRTYPE
                     entry.mode = 0o755
                     tar.addfile(entry)
+                elif files[path].is_symlink() and path.startswith("Pour.app/"):
+                    entry.type = tarfile.SYMTYPE
+                    entry.mode = 0o777
+                    entry.linkname = os.readlink(files[path])
+                    tar.addfile(entry)
                 else:
-                    entry.mode = 0o755 if path == "bin/pour" else 0o644
+                    entry.mode = 0o755 if path in {
+                        "bin/pour", "bin/pour-window",
+                        "Pour.app/Contents/MacOS/Pour", "Pour.app/Contents/Helpers/pour",
+                    } else 0o644
                     with files[path].open("rb") as source:
                         entry.size = files[path].stat().st_size
                         tar.addfile(entry, source)

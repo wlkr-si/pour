@@ -39,8 +39,9 @@ jobs:
         env:
           POUR_HOME: ${{ github.workspace }}/library
         run: |
-          "$HOME/.local/bin/pour" export --static public
-          test -s public/.well-known/pour.json
+          "$HOME/.local/bin/pour" export --static public --strip-exif --with-sheets
+          jq -e '.sheets == true' public/.well-known/pour.json
+          test -s public/profile.json
       - uses: actions/upload-pages-artifact@v5
         with:
           path: public

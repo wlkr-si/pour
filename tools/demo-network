@@ -85,7 +85,7 @@ capture_url="http://127.0.0.1:$capture_port"
 
 command_name() {
   case "$1" in
-    board|bundle|flow|registry|tag) printf 'pour %s %s' "$1" "$2" ;;
+    board|bundle|flow|item|registry|snapshot|tag) printf 'pour %s %s' "$1" "$2" ;;
     *) printf 'pour %s' "$1" ;;
   esac
 }
@@ -432,9 +432,42 @@ prove_registry_refresh() {
   grep -qi '^retry-after: [1-9][0-9]*' "$run/rate-limit.headers" || die 'The 429 response misses Retry-After.'
 }
 
+prove_public_profile() {
+  local bio=$1 website=$2 board=$3 path
+  http_get "$atelier_url/profile.json" > "$run/atelier-profile.json"
+  for path in "$run/atelier-manifest.json" "$run/atelier-profile.json"; do
+    require_json '.bio == $bio and .website == $website and .pinned_boards == [$board]' \
+      'The live profile lost public metadata or exposed a private pin' "$path" \
+      --arg bio "$bio" --arg website "$website" --arg board "$board"
+  done
+  require_json '.claim_token == ""' 'The public profile exposed the ownership challenge' "$run/atelier-profile.json"
+  http_get "$POUR_REGISTRY/api/discover" > "$run/discover-profile.json"
+  require_json 'any(.boards[]; .handle == "atelier" and .slug == $board and .bio == $bio)' \
+    'The registry listing lost the creator bio' "$run/discover-profile.json" --arg board "$board" --arg bio "$bio"
+}
+
+prove_public_embeds() {
+  local board=$1 private=$2 board_url="$atelier_url/b/$1/" status url
+  status=$(http_get --get --data-urlencode "url=$board_url" -o "$run/oembed.json" -w '%{http_code}' "$atelier_url/oembed.json")
+  [ "$status" = 200 ] || die "Public oEmbed returned HTTP $status."
+  require_json '.type == "rich" and .provider_url == $origin and .thumbnail_url == ($url + "og.png") and
+    (.html | contains($url + "?embed=1"))' 'The oEmbed response points to the wrong board' "$run/oembed.json" \
+    --arg origin "$atelier_url" --arg url "$board_url"
+  for url in "$atelier_url/b/$private/" "$mono_url/b/$board/"; do
+    status=$(curl -q --noproxy '*' --silent --show-error --connect-timeout 1 --max-time 5 \
+      --get --data-urlencode "url=$url" -o /dev/null -w '%{http_code}' "$atelier_url/oembed.json")
+    case "$status" in 400|404) ;; *) die "oEmbed unexpectedly returned HTTP $status for $url." ;; esac
+  done
+  status=$(http_get -D "$run/live-sheet.headers" -o "$run/live-sheet.png" -w '%{http_code}' "${board_url}sheet.png")
+  [ "$status" = 200 ] || die "Live sheet returned HTTP $status."
+  grep -qi '^content-type: image/png' "$run/live-sheet.headers" || die 'The live sheet was not served as PNG.'
+  require_sheet_png "$run/live-sheet.png"
+}
+
 prove_network() {
   local editorial="editorial-objects" design_board="mono-design-system" target_board="material-references"
   local source_id hash mono_pid status path remote="$run/remote-board.json" exported="$run/static"
+  local bio='Atelier curates objects, color, and material studies.' website='https://example.com/atelier' private=unpublished
   pour registry init >/dev/null
   start_server registry "$POUR_REGISTRY" / registry serve --port "$registry_port"
   for path in / /claim; do
@@ -443,11 +476,16 @@ prove_network() {
   done
   claim_node atelier "$atelier_url"
   claim_node mono "$mono_url"
+  pour atelier board create "$private" --visibility private >/dev/null
+  pour atelier profile --bio "$bio" --website "$website" --pin-boards "$editorial,$private" > "$run/profile-edit.json"
+  require_json '.changed' 'Pour did not update the creator profile' "$run/profile-edit.json"
   start_server atelier "$atelier_url" /.well-known/pour.json serve --port "$atelier_port"
   start_server mono "$mono_url" /.well-known/pour.json serve --port "$mono_port"
   mono_pid=$server_pid
   prove_node atelier "$atelier_url"
   prove_node mono "$mono_url"
+  prove_public_profile "$bio" "$website" "$editorial"
+  prove_public_embeds "$editorial" "$private"
   pour mono discover > "$run/discover.json"
   require_json '(.boards | map(.handle) | unique) == ["atelier","mono"]' \
     'Discovery did not list both verified nodes' "$run/discover.json"
@@ -481,9 +519,10 @@ prove_network() {
   cmp -s "$run/source-blob.png" "$run/repoured-blob.png" || die 'The repoured blob differs from the source blob.'
 
   mkdir "$exported"
-  pour mono export --static "$exported" > "$run/export.json"
-  require_json '.protocol == 1 and .handle == "mono" and (.boards | length) == 3' \
-    'Static export is missing a public board' "$exported/.well-known/pour.json"
+  pour mono export --static "$exported" --with-sheets > "$run/export.json"
+  require_json '.protocol == 1 and .handle == "mono" and (.boards | length) == 3 and .sheets == true' \
+    'Static export is missing a public board or did not advertise sheets' "$exported/.well-known/pour.json"
+  require_sheet_png "$exported/b/$design_board/sheet.png"
   require_json 'any(.items[]; .hash == $hash and .source.handle == "atelier")' \
     'The static export dropped repour attribution' "$exported/boards/$target_board/board.json" --arg hash "$hash"
   cmp -s "$run/source-blob.png" "$exported/blobs/$hash" || die 'The static export does not contain the original repoured blob.'
@@ -629,25 +668,91 @@ PY
 }
 
 prove_sheets() {
-  local theme height poster
+  local theme poster
   for theme in dark light; do
     poster="$run/sheet-$theme.png"
     pour migrations sheet markdown-study --out "$poster" --theme "$theme" --cols 4 --palette > "$run/sheet-$theme.json"
     require_json '.changed and (.dry_run | not) and .width == 2400 and .items == 4 and (.palette | length) > 0' \
       "$theme sheet did not render the full board and palette" "$run/sheet-$theme.json"
-    height=$(jq -er '.height | select(. > 0)' "$run/sheet-$theme.json")
-    python3 - "$poster" "$height" <<'PY'
+    require_sheet_png "$poster" "$(jq -er '.height' "$run/sheet-$theme.json")"
+  done
+  if cmp -s "$run/sheet-dark.png" "$run/sheet-light.png"; then die 'Dark and light sheets are identical.'; fi
+}
+
+require_sheet_png() {
+  python3 - "$1" "${2:-}" <<'PY' || die "Invalid 2400px sheet: $1"
 from pathlib import Path
-from struct import pack
+from struct import unpack
 import sys
 
 with Path(sys.argv[1]).open("rb") as poster:
-    assert poster.read(24) == b"\x89PNG\r\n\x1a\n" + pack(">I4sII", 13, b"IHDR", 2400, int(sys.argv[2]))
+    signature, size, kind, width, height = unpack(">8sI4sII", poster.read(24))
+    assert (signature, size, kind, width) == (b"\x89PNG\r\n\x1a\n", 13, b"IHDR", 2400)
+    assert height > 0 and (not sys.argv[2] or height == int(sys.argv[2]))
     poster.seek(-12, 2)
     assert poster.read(12) == b"\0\0\0\0IEND\xaeB\x60\x82"
 PY
+}
+
+prove_storyboards() {
+  local theme poster
+  for theme in dark light; do
+    poster="$run/storyboard-$theme.png"
+    pour mono flow sheet mobile-onboarding-flow onboarding --out "$poster" --theme "$theme" --cols 5 > "$run/storyboard-$theme.json"
+    require_json '.changed and (.dry_run | not) and .width == 2400 and .items == ($flow[0].flow.steps | length)' \
+      "The $theme storyboard is missing screens or uses the wrong width" "$run/storyboard-$theme.json" \
+      --slurpfile flow "$run/flow-onboarding.json"
+    require_sheet_png "$poster" "$(jq -er '.height' "$run/storyboard-$theme.json")"
   done
-  if cmp -s "$run/sheet-dark.png" "$run/sheet-light.png"; then die 'Dark and light sheets are identical.'; fi
+  if cmp -s "$run/storyboard-dark.png" "$run/storyboard-light.png"; then die 'Dark and light storyboards are identical.'; fi
+}
+
+prove_snapshots() {
+  local library=snapshots board=studio id hash original
+  local fixture="$demo/assets/editorial-objects/blue-hour.png"
+  local manifest="$run/$library/boards/$board/board.json"
+  pour "$library" init >/dev/null
+  pour "$library" board create "$board" >/dev/null
+  pour "$library" save "$fixture" --board "$board" --title 'Blue Hour' > "$run/snapshot-save.json"
+  id=$(jq -er '.item.id' "$run/snapshot-save.json")
+  hash=$(jq -er '.item.hash' "$run/snapshot-save.json")
+  original="$run/$library/blobs/${hash:0:2}/$hash.png"
+  cp "$manifest" "$run/snapshot-original-board.json"
+  pour "$library" snapshot create "$board" before --note 'Before changing the board' > "$run/snapshot-create.json"
+  require_json '.changed and .snapshot.name == "before" and .snapshot.items == 1' \
+    'Snapshot did not capture the original board' "$run/snapshot-create.json"
+
+  pour "$library" item delete "$id" --board "$board" >/dev/null
+  pour "$library" item purge "$id" --board "$board" --yes > "$run/snapshot-purge.json"
+  require_json '.changed and .id == $id' 'The item was not purged' "$run/snapshot-purge.json" --arg id "$id"
+  require_json '.items == []' 'The purged item is still on the board' "$manifest"
+  [ ! -e "$run/$library/trash/items/$board/$id.json" ] || die 'The purged item is still in the trash.'
+  pour "$library" gc --yes > "$run/snapshot-gc.json"
+  require_json '(.dry_run | not) and .orphan_blobs == 0 and .deleted == 0' \
+    'GC did not preserve the snapshot reference' "$run/snapshot-gc.json"
+  cmp -s "$original" "$fixture" || die 'GC did not retain the original blob bytes.'
+  pour "$library" snapshot diff "$board" before > "$run/snapshot-diff.json"
+  require_json '.diff.saves.removed == [$hash] and .diff.items.removed == [$hash]' \
+    'Snapshot diff did not identify the purged save' "$run/snapshot-diff.json" --arg hash "$hash"
+  pour "$library" snapshot restore "$board" before > "$run/snapshot-restore.json"
+  require_json '.changed and .missing_blobs == [] and (.backup | startswith("pre-restore-"))' \
+    'Snapshot restore did not recover the board' "$run/snapshot-restore.json"
+  cmp -s "$manifest" "$run/snapshot-original-board.json" || die 'Restored board differs from the original.'
+  cmp -s "$original" "$fixture" || die 'Restored blob differs from the original.'
+}
+
+prove_recipes() {
+  pour atelier recipe editorial-objects "$root/recipes/contrast-audit.js" --out "$run/contrast.json" > "$run/recipe-contrast.json"
+  require_json '(.swatches | length) as $count |
+    .board == "editorial-objects" and $count > 1 and (.pairs | length) == ($count * ($count - 1) / 2) and
+    all(.pairs[]; .ratio >= 1 and .ratio <= 21 and (.level | IN("AAA", "AA", "AA Large", "Fail")))' \
+    'The contrast recipe did not audit every swatch pair' "$run/contrast.json"
+
+  pour mono recipe mono-design-system "$root/recipes/figma-tokens.js" --out "$run/figma-tokens.json" > "$run/recipe-figma.json"
+  require_json '.board as $board | ."$metadata".tokenSetOrder == ["board"] and
+    all(["color", "typography", "borderRadius", "spacing"][]; . as $group |
+      ($board[$group] | length) > 0 and all($board[$group][]; has("value") and has("type")))' \
+    'The Figma recipe did not produce the expected Tokens Studio JSON' "$run/figma-tokens.json"
 }
 
 prove_diff_and_crawl() {
@@ -865,10 +970,18 @@ else
   prove_milestone 14 prove_migration_and_tokens import 'export:--tokens'
   prove_milestone 15 prove_bundle_and_merge 'bundle create' 'bundle import' merge
   prove_milestone 18 prove_curation 'board create:--smart' dedupe doctor gc 'tag add' move
+  printf 'demo-network: verifying #28 snapshots and flow storyboards\n' >&2
+  prove_snapshots
+  prove_storyboards
+  printf '{"status":"passed"}\n' > "$run/issue-28.json"
+  printf 'demo-network: verifying #32 recipes\n' >&2
+  prove_recipes
+  printf '{"status":"passed"}\n' > "$run/issue-32.json"
   jq -n --slurpfile diff "$run/issue-13.json" --slurpfile migration "$run/issue-14.json" \
     --slurpfile portability "$run/issue-15.json" --slurpfile curation "$run/issue-18.json" \
-    --slurpfile v05 "$run/issue-24.json" \
-    '{"13": $diff[0], "14": $migration[0], "15": $portability[0], "18": $curation[0], "24": $v05[0]}' > "$run/milestones.json"
+    --slurpfile v05 "$run/issue-24.json" --slurpfile v06 "$run/issue-28.json" --slurpfile recipes "$run/issue-32.json" \
+    '{"13": $diff[0], "14": $migration[0], "15": $portability[0], "18": $curation[0], "24": $v05[0],
+      "28": $v06[0], "32": $recipes[0]}' > "$run/milestones.json"
 fi
 pour atelier status > "$run/atelier-status.json"
 pour mono status > "$run/mono-status.json"

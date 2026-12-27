@@ -18,8 +18,11 @@ Set the HTTPS origin on the library, publish a board and preview it locally.
 ```sh
 pour init --handle gallery --node-url https://node.example.com
 pour board publish studio
+pour profile --bio "A collection of material and type studies." --website https://example.com --pin-boards studio
 pour serve --port 4190
 ```
+
+The live node serves your bio, website and public pinned boards in `/.well-known/pour.json` and `/profile.json`. Verified boards carry the creator bio in the registry's `/api/discover` listings. Refresh the registry listing after editing your profile.
 
 On a Linux host with systemd and Caddy, run the following commands from a Pour source checkout matching the installed release. Copy your library to the host first if it lives elsewhere. For the first install, seed systemd's state directory from that library.
 
@@ -33,7 +36,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now pour-node
 ```
 
-Keep `web/` and `engine/` at the same level as `bin/`. The executable resolves these paths from its own location. Restart the service after copying a newer release.
+Keep `web/`, `engine/` and `recipes/` at the same level as `bin/`. Pour resolves web assets and adapters from the executable's location. Restart the service after copying a newer release.
 
 Add the creator block from [the Caddyfile](../deploy/Caddyfile) to your Caddy configuration and replace `node.example.com` with your hostname. Point its DNS at the server and allow inbound TCP 80 and 443 for Caddy. Reload Caddy. Pour listens on loopback, and Caddy handles HTTPS and immutable media caching.
 
@@ -41,14 +44,30 @@ Add the creator block from [the Caddyfile](../deploy/Caddyfile) to your Caddy co
 sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 sudo systemctl reload caddy
 curl -fsS https://node.example.com/.well-known/pour.json
+curl -fsS https://node.example.com/profile.json
 journalctl -u pour-node -n 30
+```
+
+Public board pages advertise `/oembed.json` with a `rel="alternate"` link of type `application/json+oembed`. Pass the full public board URL to the endpoint. Public board poster PNGs are served under `/b/<board>/sheet.png`.
+
+```sh
+curl -fsSG --data-urlencode 'url=https://node.example.com/b/studio/' https://node.example.com/oembed.json
+curl -fsS https://node.example.com/b/studio/sheet.png -o studio.png
 ```
 
 ## 2. Deploy a static node
 
-Run `pour export --static public` with an empty output directory. Deploy its contents at the root of a site and keep `.well-known/pour.json`. The site's HTTPS origin must match the library's `--node-url`.
+Before exporting, publish the boards and set the profile on the library you will deploy. Run the export into a new or empty directory.
 
-**GitHub Pages.** Start with a public repository for the free plan. Put a separate, public-only Pour library in `library/` so the repository itself contains only material you intend to share. Copy [the workflow](../deploy/github-pages/pour-publish.yml) to `.github/workflows/pour-publish.yml`. In **Settings → Pages**, set the source to **GitHub Actions**. Use a user or organization root site or configure a custom domain. A project site served under a repository subpath cannot serve Pour's root-relative URLs. Run **Publish Pour node** from **Actions**. Set the optional repository variable `POUR_VERSION` to pin the CLI release.
+```sh
+pour export --static public --strip-exif --with-sheets
+```
+
+`--strip-exif` removes camera fields from exported records and strips JPEG APP1 and APP13 metadata from the exported copies. `--with-sheets` writes a poster at `b/<board>/sheet.png` for each public board and sets `sheets: true` in the manifest. The live node handles oEmbed requests. A static host can serve the exported sheets and profile directly.
+
+Deploy the export at the root of a site and keep `.well-known/pour.json`. The site's HTTPS origin must match the library's `--node-url`.
+
+**GitHub Pages.** Start with a public repository for the free plan. Put a separate, public-only Pour library in `library/` so the repository itself contains only material you intend to share. Copy [the workflow](../deploy/github-pages/pour-publish.yml) to `.github/workflows/pour-publish.yml`. It uses both export flags shown above. In **Settings → Pages**, set the source to **GitHub Actions**. Use a user or organization root site or configure a custom domain. A project site served under a repository subpath cannot serve Pour's root-relative URLs. Run **Publish Pour node** from **Actions**. Set the optional repository variable `POUR_VERSION` to pin the CLI release.
 
 **Cloudflare Pages.** Create a Pages Direct Upload project and deploy the export with `npx wrangler pages deploy public --project-name pour-library`. Keep the generated `_headers` file so Pages applies the media headers.
 
@@ -108,10 +127,22 @@ After publishing changes on a verified node, run `pour registry refresh` with `P
 
 `pour clip-url` uses Node.js 22 or newer and a local Chrome or Chromium executable. The default adapter is `engine/capture.mjs` from the installed release. Set `POUR_CAPTURE_ADAPTER` to an absolute script path to use a different adapter, or `POUR_CHROMIUM` to point the bundled adapter at a specific browser executable.
 
+## Use the bundled recipes
+
+The self-hosting installer places the ten built-in scripts under `$HOME/.local/pour/current/recipes/`. Pass a script path to `pour recipe` for any board in your library.
+
+```sh
+pour recipe studio "$HOME/.local/pour/current/recipes/contrast-audit.js" --out contrast.json
+```
+
+On macOS, the desktop bundle also ships them under `Pour.app/Contents/Resources/recipes/`. See the [recipe guide](recipes.md) for available scripts and their output formats.
+
 ## Release assets
 
-On each supported host, run `tools/release-archive --version v0.2.0` from a checkout of the release source. Python 3 is required. The command defaults to `build/release/` and builds the CLI in a temporary directory. Use `--out DIR` to choose another output directory or set `POUR_BIN` to package an existing executable, such as a signed macOS helper. Use the same release tag on all hosts.
+On each supported host, run `tools/release-archive --core --version v0.6.0` from a checkout of the release source. Python 3 is required. The command defaults to `build/release/` and builds the CLI in a temporary directory. Use `--out DIR` to choose another output directory or set `POUR_BIN` to package an existing executable, such as a signed macOS helper. Use the same release tag on all hosts.
 
-The builder writes `pour-<version>-<host>.tar.gz` for `macos-arm64`, `linux-x86_64` or `linux-arm64`, and writes `SHA256SUMS.txt` for the archives of that version already in the output directory. For a combined manifest, put the other two host archives in the final host's output directory before building its archive. Upload all three archives and that manifest to one [GitHub release](https://github.com/wlkr-si/pour/releases). Publish the desktop app separately.
+The builder writes `pour-<version>-<host>.tar.gz` for `macos-arm64`, `linux-x86_64` or `linux-arm64`, and writes `SHA256SUMS.txt` for the archives of that version already in the output directory. For a combined manifest, put the other two host archives in the final host's output directory before building its archive. Upload all three archives and that manifest to one [GitHub release](https://github.com/wlkr-si/pour/releases).
 
-Each archive contains `bin/pour`, `web/`, `engine/capture.mjs`, `engine/clerk/` and the license. Archive order, timestamps, ownership and permissions are normalized so identical input files yield identical bytes. The installer chooses the archive for the current host from the manifest, verifies its SHA-256 and checks the layout before switching the active release. Set `POUR_RELEASE_URL` to a directory on an HTTPS mirror or to a loopback HTTP origin for a local installer check.
+Each archive contains `bin/pour`, `web/`, `recipes/`, `engine/capture.mjs`, `engine/clerk/` and the license. Omit `--core` to include the desktop app when a prebuilt window executable is available at `app/target/release/Pour` or the path set by `POUR_WINDOW_BIN`. Use a separate `--out` directory to keep both variants.
+
+Archive order, timestamps, ownership and permissions are normalized so identical input files yield identical bytes. The installer chooses the archive for the current host from the manifest, verifies its SHA-256 and checks the layout before switching the active release. Set `POUR_RELEASE_URL` to a directory on an HTTPS mirror or to a loopback HTTP origin for a local installer check.
