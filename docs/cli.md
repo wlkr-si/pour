@@ -94,6 +94,7 @@ pour sample FILE [--count 1..8]
 pour facets [BOARD] [--dry-run]
 pour harmony HEX_OR_BOARD [--scheme complementary|analogous|triadic|split|ramp] [--board SLUG]
 pour palette (BOARD [--cvd] | IMAGE) [--count 5..8] [--out FILE.png] [--theme light|dark] [--replace]
+pour palette --all [--count 1..8] [--cvd] [--out FILE.png] [--theme light|dark] [--replace] [--dry-run]
 pour palette-diff BOARD_A BOARD_B [--out FILE.png [--theme dark|light] [--replace]] [--dry-run]
 pour contrast BOARD [--out FILE.png] [--theme dark|light] [--replace] [--dry-run]
 pour cluster BOARD [--groups 3..6] [--by color|visual] [--apply-sections] [--replace] [--dry-run]
@@ -121,6 +122,10 @@ The `kinds`, `sections`, `tags`, `domains`, `cameras`, `orientations`, `moods` a
 `palette` extracts 5–8 swatches from a board or image and can render a 1600 × 900 PNG.
 
 `palette BOARD --cvd` accepts a local or smart board. It returns four aligned arrays, `normal`, `protanopia`, `deuteranopia` and `tritanopia`, with `hex`, `ink` and `contrast_ink` for each swatch. The three simulated rows use full-severity Machado transforms. `collisions` lists pairs whose OkLab distance drops from at least 0.08 to below 0.05, and `collision_count` counts those entries. Each entry gives the `mode`, original hex values (`a_hex` and `b_hex`), simulated hex values (`sim_a` and `sim_b`) and the two distances (`normal_delta` and `sim_delta`). Add `--out FILE.png` to write the four-row 1600 × 900 specimen in either theme. The export response includes `file`, `width` and `height`. Use `--dry-run` to preview the export and `--replace` to overwrite an existing file.
+
+`palette --all` combines colors across regular local boards, including private boards. It excludes smart boards and followed caches. Each item counts once per board. The JSON includes `board: "all"`, the `boards` and `items` totals, `changed` and `dry_run`. Use `--count` to request 1–8 OkLab swatches. The default is six in `swatches`, or five per row with `--cvd`, which returns the simulation rows and collision report above. A library without visible colors returns `refused` with exit code 4.
+
+Add `--out FILE.png` to export either library palette as a 1600 × 900 card. The default theme is light. The receipt keeps the palette and adds `file`, `width` and `height`. Use `--dry-run` to preview the receipt before writing. An existing PNG returns `refused` with exit code 4 unless you supply `--replace`. Review the library palette before sharing because it includes colors from private boards.
 
 `palette-diff` compares the visible swatches in two local, smart or cached followed boards. Use `@handle/slug` for a board in the follow cache. The comparison works offline and returns `board_a`, `board_b`, `changed: false` and `dry_run`. `distance` averages the nearest-swatch OkLab distances in both directions. `similarity` is 1 at distance 0 and falls to 0 at distance 0.5. `delta_l`, `delta_c` and `delta_warm_share` report board B minus board A with each visible swatch weighted equally. `shared_moods` lists the moods in both palettes. `pairs` and `reverse_pairs` give each direction's nearest matches as `from_hex`, `to_hex` and `delta_oklab`.
 
@@ -233,7 +238,7 @@ pour deck BOARD --out DIRECTORY [--format portrait|square|landscape] [--theme da
 pour export --single-file BOARD --out FILE.html [--theme light|dark] [--replace] [--dry-run]
 pour export --pdf BOARD --out FILE.pdf [--theme light|dark] [--replace] [--dry-run]
 pour export --svg BOARD --out FILE.svg [--theme light|dark] [--replace] [--dry-run]
-pour font FILE.ttf|FILE.otf
+pour font FILE.ttf|FILE.otf [--out FILE.png] [--theme dark|light] [--replace] [--dry-run]
 ```
 
 `audit` checks a regular board or the results of a smart board. It reports `board`, `changed: false`, a `score` from 0 to 100 and `counts` for `error`, `warn` and `info`. The score starts at 100 and deducts 15 per error, 5 per warning and 1 per info finding, with a floor of zero. `--dry-run` returns the same read-only report.
@@ -251,6 +256,8 @@ The response contains `changed`, `dry_run`, `board`, `dir`, `format`, `theme`, `
 `export --svg` writes a self-contained 1600px-wide vector sheet from a regular or smart board. It includes editable SVG text and palette swatches, plus embedded PNG previews among the first 18 items. It defaults to `light` and is limited to 16 MB. The response contains `changed`, `dry_run`, `board`, `file`, `theme`, `width`, `height`, `items` and `bytes`. Use `--dry-run` to measure the sheet without writing it. An existing output returns `refused` with exit code 4 unless you supply `--replace`. Review the sheet before sharing because it can include private previews and captions.
 
 `font` inspects a local TrueType or OpenType file up to 16 MB and can run without a library. The response includes `format`, family and style names, `version`, license and copyright text when present, `weight_class`, `width_class`, `italic`, `bold`, `regular`, `glyphs`, `bytes` and `tables` (table tags). Invalid or truncated font data returns `refused` with exit code 4.
+
+Add `--out FILE.png` to write a 1600 × 900 Font Spec Card with the font’s names, weight, style, glyph count, license and table tags. The default theme is light. The receipt retains the metadata and adds `changed: true`, `dry_run`, `file`, `width` and `height`. Use `--dry-run` to preview that receipt without writing. An existing PNG returns `refused` with exit code 4 unless you supply `--replace`.
 
 ## Markdown vaults
 
@@ -366,7 +373,7 @@ Supported command groups are `status`, `history`, `trash list`, `profile`, `snap
 pour mcp
 ```
 
-Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tool array as `pour describe --json` under `mcp.tools`. The table covers all 70 v1.12 tools.
+Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tool array as `pour describe --json` under `mcp.tools`. The table covers all 71 v1.13 tools.
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"library_history","arguments":{"board":"studio","limit":10}}}
@@ -374,7 +381,7 @@ Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimit
 
 Tool results carry `structuredContent`, a `content` array with the same payload as JSON text and `isError`. Engine errors set `isError: true` and put the problem object in `structuredContent`. Protocol errors use JSON-RPC `error`. These include `-32700` for parse errors, `-32600` for invalid or oversized requests, `-32601` for unknown methods and `-32602` for unknown tools or invalid tool arguments. Request frames are capped at 1,048,576 bytes.
 
-Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `groups`, `limit`, `min_width`, `pages` and `threshold`. The boolean fields include `all`, `apply_sections`, `clear`, `dry_run`, `fix`, `headless`, `include_following`, `mirror`, `mobile`, `palette`, `public`, `replace` and `styleguide`. Use comma-separated strings where the corresponding CLI uses CSV. Unknown fields are rejected.
+Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `groups`, `limit`, `min_width`, `pages` and `threshold`. The boolean fields are `all`, `apply_sections`, `clear`, `cvd`, `dry_run`, `fix`, `headless`, `include_following`, `mirror`, `mobile`, `palette`, `public`, `replace` and `styleguide`. Use comma-separated strings where the corresponding CLI uses CSV. Unknown fields are rejected.
 
 | Tool | Required | Optional | Operation |
 | --- | --- | --- | --- |
@@ -389,7 +396,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `gro
 | `export_board_pdf` | `board`, `out` | `theme`, `replace`, `dry_run` | Write a [US Letter PDF lookbook](#board-audits-and-offline-handoff) with previews, quotes and flow storyboards. |
 | `export_board_svg` | `board`, `out` | `theme`, `replace`, `dry_run` | Write a [vector SVG sheet](#board-audits-and-offline-handoff) with editable text, swatches and embedded PNG previews. |
 | `export_single_file_board` | `board`, `out` | `theme`, `replace`, `dry_run` | Write one [offline HTML file](#board-audits-and-offline-handoff) with embedded previews, notes and flows. |
-| `inspect_font` | `path` | — | Read [font metadata and table tags](#board-audits-and-offline-handoff) from a local TrueType or OpenType file. |
+| `inspect_font` | `path` | `out`, `theme`, `replace`, `dry_run` | Read [font metadata and table tags](#board-audits-and-offline-handoff) from a local TrueType or OpenType file and optionally render a 1600 × 900 PNG. Runs without a library. |
 | `inspect_color` | `color` | — | [Inspect a color](#searching-and-visual-intelligence) without a library. Returns OkLab, OkLCh, WCAG grades, simulated colors and five harmonies. |
 | `sample_image` | `path` | `count` | [Sample a local image](#searching-and-visual-intelligence) without a library for dimensions, dHash, swatches and camera metadata without GPS. |
 | `export_markdown_vault` | `out` | `board`, `dry_run` | Write a [Markdown vault](#markdown-vaults) to a new or empty directory. |
@@ -416,6 +423,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `gro
 | `library_digest` | — | `days`, `out`, `theme`, `replace`, `dry_run` | Summarize [recent library activity](#taste-analytics), including private saves, and optionally render a digest card. |
 | `library_stats` | — | `board`, `public`, `out`, `theme`, `replace`, `dry_run` | Read [taste analytics](#taste-analytics) and optionally render a Taste Card. Set `public: true` for published data. |
 | `extract_palette` | `source` | `count`, `theme`, `out`, `replace`, `dry_run` | Extract a palette and optionally render a PNG. |
+| `library_palette` | — | `count`, `cvd`, `out`, `theme`, `replace`, `dry_run` | [Combine colors across regular local boards](#searching-and-visual-intelligence), including private boards. Set `cvd: true` for simulations and collisions. Set `out` for a 1600 × 900 PNG. |
 | `simulate_palette_cvd` | `board` | `count`, `theme`, `out`, `replace`, `dry_run` | Simulate three types of color vision deficiency, list collisions and optionally render a specimen PNG. |
 | `diff_palettes` | `board_a`, `board_b` | `out`, `theme`, `replace`, `dry_run` | [Compare palettes](#searching-and-visual-intelligence) from local, smart or cached followed boards. Returns distance, similarity, deltas and nearest matches in both directions. Set `out` for a 1600 × 900 PNG. |
 | `list_tags` | — | `board` | Count item tags. |
@@ -451,7 +459,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `gro
 
 The search tools return `total` and `results`, with at most 20 returned hits by default. An explicit `search_saves.limit` applies before `total` is calculated. `dedupe` returns `clusters` of references with `board`, `id` and `title`. `list_boards` without `board` gives summaries with `slug`, `title`, `visibility`, `cover_item_id`, `items`, `flows` and `smart` when applicable. `repour` returns a board summary.
 
-The history, harmony, cluster, related, stats, facets, color inspection, image sampling, library digest, palette simulation, palette diff, backup, board edit, audit, contrast matrix, deck export, PDF export, SVG export, single-file HTML export, search promotion, font inspection, vault export, batch save, copy, trash, portfolio and Starter Pack tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
+The history, harmony, cluster, related, stats, facets, color inspection, image sampling, library digest, library palette, palette simulation, palette diff, backup, board edit, audit, contrast matrix, deck export, PDF export, SVG export, single-file HTML export, search promotion, font inspection, vault export, batch save, copy, trash, portfolio and Starter Pack tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
 
 `import_css_styleguide` and `import_dtcg_tokens` return the token-import receipt in `structuredContent`. Use `dry_run: true` to preview the style guide before saving it.
 

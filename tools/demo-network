@@ -2375,6 +2375,82 @@ PY
   cmp -s "$run/vector-light.svg" "$path" || die 'SVG replacement did not write the light sheet.'
 }
 
+prove_v113() {
+  local font="$root/brand/fonts/geist-400.ttf" library=palette-studies
+  local theme path receipt preview mode report status=0
+
+  pour no-font-library font "$font" > "$run/font-spec.json"
+  require_json '.changed == false and .format == "ttf" and .family == "Geist" and .weight_class == 400 and .glyphs > 0' \
+    'Standalone font inspection did not identify the bundled Geist font' "$run/font-spec.json"
+  for theme in dark light; do
+    path="$run/font-spec-$theme.png"
+    preview="$run/font-spec-$theme-preview.json"
+    receipt="$run/font-spec-$theme.json"
+    pour no-font-library font "$font" --out "$path" --theme "$theme" --dry-run > "$preview"
+    require_json '. == ($font[0] + {changed:true, dry_run:true, file:$file, width:1600, height:900})' \
+      "The $theme font card preview did not preserve the font metadata or report its output" "$preview" \
+      --slurpfile font "$run/font-spec.json" --arg file "$path"
+    [ ! -e "$path" ] || die "The $theme font card dry run wrote a PNG."
+    pour no-font-library font "$font" --out "$path" --theme "$theme" > "$receipt"
+    require_json '. == ($preview[0] | .dry_run = false)' "The $theme font card differed from its dry run" \
+      "$receipt" --slurpfile preview "$preview"
+    require_png "$path" 1600 900
+  done
+  if cmp -s "$run/font-spec-dark.png" "$run/font-spec-light.png"; then die 'Font card PNG themes are identical.'; fi
+
+  path="$run/font-spec-replace.png"
+  cp "$run/font-spec-dark.png" "$path"
+  POUR_HOME="$run/no-font-library" "$binary" font "$font" --out "$path" --theme light --json \
+    > "$run/font-spec-refused.json" 2> "$run/logs/font-spec-refused.stderr" || status=$?
+  [ "$status" -eq 4 ] || die "Font card overwrite without --replace returned $status instead of 4."
+  require_json '.code == "refused" and .changed == false and (.message | contains("--replace"))' \
+    'Font card did not explain the overwrite refusal' "$run/font-spec-refused.json"
+  cmp -s "$run/font-spec-dark.png" "$path" || die 'Refused font card changed the existing PNG.'
+  pour no-font-library font "$font" --out "$path" --theme light --replace > "$run/font-spec-replaced.json"
+  require_json '. == ($light[0] | .file = $file)' 'Font card replacement returned a different receipt' \
+    "$run/font-spec-replaced.json" --slurpfile light "$run/font-spec-light.json" --arg file "$path"
+  cmp -s "$run/font-spec-light.png" "$path" || die 'Font card replacement did not write the light PNG.'
+  [ ! -e "$run/no-font-library" ] || die 'Standalone font inspection created a library.'
+
+  pour "$library" init > "$run/palette-studies-init.json"
+  status=0
+  POUR_HOME="$run/$library" "$binary" palette --all --json \
+    > "$run/library-palette-refused.json" 2> "$run/logs/library-palette-refused.stderr" || status=$?
+  [ "$status" -eq 4 ] || die "Palette for an empty library returned $status instead of 4."
+  require_json '.code == "refused" and .changed == false and (.message | contains("No visible colors"))' \
+    'Library palette did not explain the empty-library refusal' "$run/library-palette-refused.json"
+
+  pour "$library" board create cobalt --visibility private >/dev/null
+  pour "$library" board create kiln --visibility private >/dev/null
+  pour "$library" save "$demo/assets/editorial-objects/blue-hour.png" --board cobalt >/dev/null
+  pour "$library" save "$demo/assets/editorial-objects/kiln-signal.png" --board kiln >/dev/null
+  pour "$library" search --kind save --save-smart both-studies >/dev/null
+  pour "$library" palette --all > "$run/library-palette.json"
+  require_json '.board == "all" and .boards == 2 and .items == 2 and .changed == false and .dry_run == false and
+    (.swatches | length == 6 and any(.[]; .h > 250 and .h < 285 and .weight > 0) and
+      any(.[]; .h > 20 and .h < 50 and .weight > 0))' \
+    'Library palette did not combine blue and red from both private boards' "$run/library-palette.json"
+  pour "$library" palette --all --cvd > "$run/library-palette-cvd.json"
+  require_json '.board == "all" and .boards == 2 and .items == 2 and .changed == false and .dry_run == false and
+    ([.normal, .protanopia, .deuteranopia, .tritanopia] | all(length == 5)) and .collision_count == (.collisions | length)' \
+    'Library CVD palette did not return four rows and a collision report' "$run/library-palette-cvd.json"
+
+  for mode in library-palette library-palette-cvd; do
+    set -- --all
+    if [ "$mode" = library-palette-cvd ]; then set -- --all --cvd; fi
+    report="$run/$mode.json"
+    for theme in dark light; do
+      path="$run/$mode-$theme.png"
+      receipt="$run/$mode-$theme.json"
+      pour "$library" palette "$@" --out "$path" --theme "$theme" > "$receipt"
+      require_json '. == ($report[0] + {changed:true, file:$file, width:1600, height:900})' \
+        "The $theme $mode card did not preserve the palette report" "$receipt" --slurpfile report "$report" --arg file "$path"
+      require_png "$path" 1600 900
+    done
+    if cmp -s "$run/$mode-dark.png" "$run/$mode-light.png"; then die "$mode PNG themes are identical."; fi
+  done
+}
+
 prove_milestone() {
   local issue=$1 proof=$2 requirement name flag
   shift 2
@@ -2473,6 +2549,7 @@ else
   prove_milestone 94 prove_token_roundtrip 'export:--tokens' 'import:--css' 'import:--tokens'
   prove_milestone 96 prove_v111 color 'palette-diff:--out'
   prove_milestone 100 prove_v112 'export:--svg' 'search:--save-smart'
+  prove_milestone 112 prove_v113 'font:--out' 'palette:--all'
   jq -n --slurpfile diff "$run/issue-13.json" --slurpfile migration "$run/issue-14.json" \
     --slurpfile portability "$run/issue-15.json" --slurpfile curation "$run/issue-18.json" \
     --slurpfile v05 "$run/issue-24.json" --slurpfile v06 "$run/issue-28.json" --slurpfile recipes "$run/issue-32.json" \
@@ -2481,11 +2558,11 @@ else
     --slurpfile v13 "$run/issue-60.json" --slurpfile v14 "$run/issue-71.json" --slurpfile v15 "$run/issue-74.json" \
     --slurpfile v16 "$run/issue-78.json" --slurpfile v17 "$run/issue-81.json" --slurpfile v18 "$run/issue-84.json" \
     --slurpfile v19 "$run/issue-89.json" --slurpfile v110 "$run/issue-94.json" --slurpfile v111 "$run/issue-96.json" \
-    --slurpfile v112 "$run/issue-100.json" \
+    --slurpfile v112 "$run/issue-100.json" --slurpfile v113 "$run/issue-112.json" \
     '{"13": $diff[0], "14": $migration[0], "15": $portability[0], "18": $curation[0], "24": $v05[0],
       "28": $v06[0], "32": $recipes[0], "33": $v07[0], "38": $v08[0], "42": $v09[0], "46": $v10[0], "50": $v11[0],
       "55": $v12[0], "60": $v13[0], "71": $v14[0], "74": $v15[0], "78": $v16[0], "81": $v17[0], "84": $v18[0],
-      "89": $v19[0], "94": $v110[0], "96": $v111[0], "100": $v112[0]}' > "$run/milestones.json"
+      "89": $v19[0], "94": $v110[0], "96": $v111[0], "100": $v112[0], "112": $v113[0]}' > "$run/milestones.json"
 fi
 pour atelier status > "$run/atelier-status.json"
 pour mono status > "$run/mono-status.json"

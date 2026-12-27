@@ -418,3 +418,25 @@ pour export --svg figma-picks --out "$work/figma-picks-light.svg" --theme light 
 pour export --svg figma-picks --out "$work/figma-picks-light.svg" --theme light --json
 pour export --svg figma-picks --out "$work/figma-picks-dark.svg" --theme dark --json
 ```
+
+## 16. Font Spec Card & Library Palette
+
+Preview and write a Font Spec Card from the bundled Geist font. Both commands work with an absent library path.
+
+```sh
+POUR_HOME="$work/no-font-library" pour font brand/fonts/geist-400.ttf --out "$work/font-card.png" --theme dark --dry-run --json
+POUR_HOME="$work/no-font-library" pour font brand/fonts/geist-400.ttf --out "$work/font-card.png" --theme dark --json
+```
+
+Add references on two boards, then read the combined palette and export a color-vision specimen. Review it before sharing because it includes colors from private boards.
+
+```sh
+export POUR_HOME="$work/library"
+pour board create palette-cobalt --visibility private
+pour board create palette-kiln --visibility private
+pour save examples/demo/assets/editorial-objects/blue-hour.png --board palette-cobalt
+pour save examples/demo/assets/editorial-objects/kiln-signal.png --board palette-kiln
+pour palette --all --json | jq '{boards, items, swatches}'
+pour palette --all --cvd --out "$work/library-cvd.png" --theme light --dry-run --json
+pour palette --all --cvd --out "$work/library-cvd.png" --theme light --json
+```

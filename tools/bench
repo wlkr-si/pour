@@ -14,6 +14,7 @@ cp "$source_bin" "$scratch/pour"
 cmp -s "$source_bin" "$scratch/pour" || { echo "CLI changed during copy. Retry after the build." >&2; exit 1; }
 chmod 700 "$scratch/pour"
 cp -R "$root/web" "$scratch/web"
+cp "$root/brand/fonts/geist-400.ttf" "$scratch/"
 cd "$scratch"
 export HOME="$scratch" TMPDIR="$scratch" POUR_WEB="$scratch/web"
 desktop="$root/app/target/release/Pour"
@@ -196,6 +197,23 @@ require(not color["changed"] and color["hex"] == "#98904a" and
         len(color["cvd"]) == 3 and len(color["harmonies"]) == 5 and not Path("no-library").exists(),
         "Unexpected standalone color report")
 print(f"Standalone color median {seconds * 1000:.3f} ms (#98904a, 5 harmonies)")
+
+font = run("font", "geist-400.ttf", "--json", home="no-library")[1]
+require(not font["changed"] and font["format"] == "ttf" and font["family"] == "Geist" and
+        font["weight_class"] == 400 and font["glyphs"] > 0, "Unexpected font metadata")
+for theme in ("dark", "light"):
+    samples = []
+    for i in range(10):
+        path = f"font-{theme}-{i}.png"
+        seconds, report = run("font", "geist-400.ttf", "--out", path, "--theme", theme, "--json", home="no-library")
+        require(report == dict(font, changed=True, dry_run=False, file=path, width=1600, height=900),
+                f"Unexpected {theme} Font Spec Card report")
+        check_png(path, 1600, 900)
+        samples.append(seconds)
+    print(f"Font Spec Card {theme} render median {median(samples) * 1000:.3f} ms "
+          f"(1600 × 900, {font['glyphs']} glyphs, {font['bytes']} font bytes)")
+require(not Path("no-library").exists(), "Font Spec Card created a library")
+
 generate()
 source = Path("images", f"000 {subjects[0]}.png")
 seconds, report = run("sample", str(source), "--json", home="no-library", repeats=10)
@@ -285,6 +303,22 @@ require(report["width"] == 1600 and report["height"] == 900 and len(report["swat
         "Unexpected palette card report")
 check_png("palette.png", 1600, 900)
 print(f"Palette card render {seconds * 1000:.3f} ms (1600 × 900, {len(report['swatches'])} swatches)")
+
+library_palette = run("palette", "--all", "--json")[1]
+require(library_palette["board"] == "all" and library_palette["boards"] == 2 and
+        library_palette["items"] == len(items) + len(sample) and not library_palette["changed"] and
+        len(library_palette["swatches"]) == 6, "Unexpected library palette aggregation")
+for theme in ("dark", "light"):
+    samples = []
+    for i in range(10):
+        path = f"library-palette-{theme}-{i}.png"
+        seconds, report = run("palette", "--all", "--out", path, "--theme", theme, "--json")
+        require(report == dict(library_palette, changed=True, file=path, width=1600, height=900),
+                f"Unexpected {theme} library palette report")
+        check_png(path, 1600, 900)
+        samples.append(seconds)
+    print(f"Library palette {theme} render median {median(samples) * 1000:.3f} ms "
+          f"(1600 × 900, {library_palette['boards']} boards, {library_palette['items']} items)")
 
 cvd = run("palette", "sample", "--cvd", "--json")[1]
 rows = ("normal", "protanopia", "deuteranopia", "tritanopia")
