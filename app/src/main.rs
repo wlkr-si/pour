@@ -42,7 +42,8 @@ use rune::{App, AppHandle, AppSpec, Key, KeyEvent, TextEdit, Titlebar, Tx};
 use std::{
     cell::OnceCell,
     os::unix::{fs::DirBuilderExt, net::UnixStream},
-    path::PathBuf,
+    path::{Path, PathBuf},
+    sync::LazyLock,
 };
 
 const TABS: [&str; 4] = ["Wall", "Pinboard", "Flows", "Discover"];
@@ -173,12 +174,12 @@ struct Pour {
 }
 
 impl Pour {
-    fn new(handle: AppHandle<Self>, socket: PathBuf, page: usize, scene: bool, managed: bool) -> Self {
+    fn new(handle: AppHandle<Self>, mut socket: PathBuf, page: usize, scene: bool, managed: bool) -> Self {
         let mut startup_error = None;
         let (boards, network) = if scene {
             demo::library()
         } else {
-            library::connect(&socket, managed, false).unwrap_or_else(|error| {
+            library::connect(&mut socket, managed, false).unwrap_or_else(|error| {
                 startup_error = Some(error);
                 Default::default()
             })
@@ -314,15 +315,16 @@ impl Pour {
             return;
         }
         self.busy = true;
-        let (handle, socket, managed) = (self.handle.clone(), self.socket.clone(), self.managed);
+        let (handle, mut socket, managed) = (self.handle.clone(), self.socket.clone(), self.managed);
         let restart = self.startup_error.as_deref() == Some(library::RESTART_SERVICE);
         std::thread::spawn(move || {
-            let result = library::connect(&socket, managed, restart);
+            let result = library::connect(&mut socket, managed, restart);
             handle.update(move |s, tx| {
                 s.busy = false;
                 match result {
                     Err(error) => s.startup_error = Some(error),
                     Ok((boards, network)) => {
+                        s.socket = socket;
                         let recovered = s.startup_error.take().is_some();
                         s.replace_library(boards, network);
                         if s.choosing_draft_board() {
@@ -1134,9 +1136,14 @@ impl Pour {
     }
     fn already_saved(&self, b: usize, i: usize) -> bool {
         self.writable_board().is_some_and(|dest| {
-            self.boards[dest].items.iter().any(|it| {
-                if self.demo { it.id == format!("repour-{b}-{i}") } else { it.hash == self.network[b].items[i].hash && !it.hash.is_empty() }
-            })
+            let items = &self.boards[dest].items;
+            if self.demo {
+                let id = format!("repour-{b}-{i}");
+                return items.iter().any(|it| it.id == id);
+            }
+            let board = &self.network[b];
+            let key = board.items[i].published_key(board);
+            items.iter().any(|it| it.repour_key() == Some(key))
         })
     }
     fn repour(&mut self, b: usize, index: Option<usize>) {
@@ -1298,6 +1305,26 @@ fn keys(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
+fn launch_path(path: impl AsRef<Path>) -> PathBuf {
+    static LAUNCH_DIR: LazyLock<PathBuf> = LazyLock::new(|| std::env::current_dir().unwrap_or_default());
+    LAUNCH_DIR.join(path)
+}
+
+fn prepare_inspector(run: &Path, supplied: Option<&Path>, args: &mut Vec<String>) {
+    let door = run.join("window.sock");
+    if supplied.is_some_and(|path| path != door)
+        || std::fs::DirBuilder::new().recursive(true).mode(0o700).create(run).is_err()
+        || !std::fs::symlink_metadata(run).is_ok_and(|m| m.is_dir())
+        || UnixStream::connect(&door).is_ok()
+        || std::env::set_current_dir(run).is_err()
+    {
+        return;
+    }
+    if supplied.is_none() {
+        args.extend(["--inspect-socket".to_string(), door.display().to_string()]);
+    }
+}
+
 fn main() {
     rune::set_app_id("si.wlkr.pour");
     let run = library::home().join("run");
@@ -1316,6 +1343,10 @@ fn main() {
                 explicit_socket = true;
                 socket = given.next().unwrap_or_else(|| usage()).into();
             }
+            "--inspect-socket" => {
+                args.push(arg);
+                args.push(launch_path(given.next().unwrap_or_else(|| usage())).display().to_string());
+            }
             "--page" => {
                 let name = given.next().unwrap_or_default();
                 page = TABS.iter().position(|t| t.eq_ignore_ascii_case(&name)).unwrap_or_else(|| usage());
@@ -1324,19 +1355,14 @@ fn main() {
         }
     }
     let scene = args.iter().any(|a| a == "--scene" || a.starts_with("--scene="));
-    let headless = rune::tooling::Args::parse_from(args.clone()).headless();
+    let tooling = rune::tooling::Args::parse_from(args.clone());
+    let headless = tooling.headless();
     let managed = !headless && !scene && (!explicit_socket || socket == run.join("pour.sock"));
-    if explicit_socket && let Ok(resolved) = socket.canonicalize() {
-        socket = resolved;
+    if explicit_socket {
+        socket = socket.canonicalize().unwrap_or_else(|_| launch_path(&socket));
     }
-    if !args.iter().any(|a| a.starts_with("--inspect-socket")) && !headless {
-        let door = run.join("window.sock");
-        if std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&run).is_ok() && UnixStream::connect(&door).is_err() {
-            if managed {
-                let _ = std::env::set_current_dir(&run);
-            }
-            args.extend(["--inspect-socket".to_string(), door.display().to_string()]);
-        }
+    if !headless {
+        prepare_inspector(&run, tooling.inspect_socket.as_deref(), &mut args);
     }
     let spec = AppSpec::<Pour> {
         min_size: Some((760., 540.)),

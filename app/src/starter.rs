@@ -285,12 +285,7 @@ impl Pour {
             state.preview = Some(Preview::sample(&state.following));
             return;
         }
-        let raw = state.path.text.trim();
-        let path = if let Some(tail) = raw.strip_prefix("~/") {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(tail)
-        } else {
-            PathBuf::from(raw)
-        };
+        let path = crate::curate::local_path(state.path.text.trim());
         self.studio_request_tx(
             move |socket| Preview::load(socket, path),
             |s, tx, preview| {

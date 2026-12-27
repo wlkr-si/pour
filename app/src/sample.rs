@@ -51,10 +51,7 @@ fn inspect(socket: &Path, source: &str, demo: bool) -> Result<Image, String> {
     if source.is_empty() || source.contains('\0') {
         return Err("Enter a local PNG, JPEG, WebP or GIF file path.".into());
     }
-    let path = match (source.strip_prefix("~/"), std::env::var_os("HOME")) {
-        (Some(rest), Some(home)) => Path::new(&home).join(rest),
-        _ => std::path::absolute(source).map_err(|_| "Couldn’t resolve this image path.")?,
-    };
+    let path = crate::curate::local_path(source);
     read(socket, &path, demo)
 }
 

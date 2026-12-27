@@ -169,6 +169,7 @@ pub struct Board {
     pub owner: String,
     pub palette: Vec<Swatch>,
     pub thumbnails: Vec<String>,
+    pub thumbnail_ids: Vec<String>,
     pub item_count: usize,
     pub tags: Vec<String>,
     pub node_url: String,
@@ -289,7 +290,7 @@ pub fn matches_color(palette: &[Swatch], color: Color) -> bool {
 pub fn home() -> PathBuf {
     let home =
         std::env::var_os("POUR_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".pour"));
-    std::path::absolute(&home).unwrap_or(home)
+    crate::launch_path(home)
 }
 
 pub const RESTART_SERVICE: &str =
@@ -310,7 +311,11 @@ fn check_service(socket: &Path) -> Result<(), String> {
     }
 }
 
-pub fn connect(socket: &Path, managed: bool, restart: bool) -> Result<(Vec<Board>, Vec<Board>), String> {
+pub fn connect(socket: &mut PathBuf, managed: bool, restart: bool) -> Result<(Vec<Board>, Vec<Board>), String> {
+    if !managed {
+        *socket = socket.canonicalize().map_err(|_| "Couldn’t reach this library. Try again when it’s ready.")?;
+    }
+    let socket = socket.as_path();
     if managed && restart && UnixStream::connect(socket).is_ok() && check_service(socket).is_err_and(|e| e == RESTART_SERVICE) {
         let status = call(socket, &["status"])?;
         if !status["version"].as_str().is_some_and(earlier_service) {
@@ -568,9 +573,19 @@ fn read_boards(root: &Path, mut v: Value, local: bool) -> Option<Vec<Board>> {
             continue;
         }
         if b.items.is_empty() && !b.thumbnails.is_empty() && valid_slug(&b.owner) {
-            for url in b.thumbnails.iter().take(3) {
+            for (index, url) in b.thumbnails.iter().take(3).enumerate() {
                 let hash = url.rsplit('/').next().unwrap_or_default().trim_end_matches(".png");
                 if hash.len() != 64 || !hash.bytes().all(|c| c.is_ascii_hexdigit()) {
+                    continue;
+                }
+                let id = if b.thumbnail_ids.is_empty() {
+                    &hash[..16]
+                } else if b.thumbnail_ids.len() == b.thumbnails.len() {
+                    b.thumbnail_ids[index].as_str()
+                } else {
+                    continue;
+                };
+                if id.len() != 16 || !id.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')) || b.items.iter().any(|it| it.id == id) {
                     continue;
                 }
                 let pixels = discovery_thumbnail(root, &b.owner, hash);
@@ -579,7 +594,7 @@ fn read_boards(root: &Path, mut v: Value, local: bool) -> Option<Vec<Board>> {
                     pixels,
                     width,
                     height,
-                    id: hash[..16].into(),
+                    id: id.into(),
                     hash: hash.into(),
                     title: b.title.clone(),
                     tags: b.tags.clone(),

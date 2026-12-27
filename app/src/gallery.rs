@@ -1,12 +1,28 @@
 use crate::{
     Pick, Pour,
     brand::*,
-    library::Swatch,
+    library::{Board, Item, Swatch},
     spatial::{Camera, Card},
     view::{action, canvas_width, image, link, outside_canvas, picture_name},
 };
 use rune::{Cursor, Drag, El, GrowthSpec, Key, Phase, ScrollSpec, Tx, col, el, row};
 use std::collections::HashSet;
+
+type RepourKey<'a> = (&'a str, &'a str, &'a str, &'a str);
+
+impl Item {
+    pub(super) fn repour_key(&self) -> Option<RepourKey<'_>> {
+        let source = self.source.as_ref()?;
+        if source.node_url.is_empty() || source.board_slug.is_empty() || source.item_id.is_empty() || self.hash.is_empty() {
+            return None;
+        }
+        Some((&source.node_url, &source.board_slug, &source.item_id, &self.hash))
+    }
+
+    pub(super) fn published_key<'a>(&'a self, board: &'a Board) -> RepourKey<'a> {
+        (&board.node_url, &board.slug, &self.id, &self.hash)
+    }
+}
 
 #[derive(Default)]
 pub struct Explorer {
@@ -174,7 +190,7 @@ impl Pour {
         self.covers.get_or_init(|| {
             let filter = self.feed_color.and_then(rune::hex);
             let mut unfollowed = true;
-            let saved_hashes: HashSet<_> = self.writable_board().into_iter().flat_map(|b| &self.boards[b].items).map(|it| it.hash.as_str()).collect();
+            let saved_keys: HashSet<_> = self.writable_board().into_iter().flat_map(|b| &self.boards[b].items).filter_map(Item::repour_key).collect();
             self.network
                 .iter()
                 .enumerate()
@@ -186,9 +202,11 @@ impl Pour {
                     let first_follow = !board.following && std::mem::take(&mut unfollowed);
                     let saved = !board.items.is_empty()
                         && board.item_count <= board.items.len()
-                        && board.items.iter().enumerate().all(|(i, it)| {
-                            if self.demo { self.already_saved(b, i) } else { !it.hash.is_empty() && saved_hashes.contains(it.hash.as_str()) }
-                        });
+                        && board
+                            .items
+                            .iter()
+                            .enumerate()
+                            .all(|(i, it)| if self.demo { self.already_saved(b, i) } else { saved_keys.contains(&it.published_key(board)) });
                     let pictures = board.cover_indices().take(3).collect();
                     Cover { board: b, pictures, saved, first_follow, strip: Default::default() }
                 })

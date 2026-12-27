@@ -106,7 +106,7 @@ pub fn caption(s: &Pour, k: Theme, p: Pick, width: f32) -> El {
 pub fn local_path(source: &str) -> PathBuf {
     match source.strip_prefix("~/") {
         Some(rest) => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(rest),
-        None => PathBuf::from(source),
+        None => crate::launch_path(source),
     }
 }
 

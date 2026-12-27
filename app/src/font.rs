@@ -105,10 +105,8 @@ impl Pour {
             f.face = None;
         }
         let source = f.input.text.trim();
-        let path = match (source.strip_prefix("~/"), std::env::var_os("HOME")) {
-            (Some(rest), Some(home)) => Path::new(&home).join(rest).display().to_string(),
-            _ => source.to_owned(),
-        };
+        let path =
+            if source.is_empty() || source.starts_with('-') { source.to_owned() } else { crate::curate::local_path(source).display().to_string() };
         let demo = self.demo;
         self.studio_request_tx(
             move |socket| Ok(read(socket, &path, demo, card)),
