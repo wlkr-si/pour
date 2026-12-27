@@ -7,6 +7,12 @@ Pour is a local-first visual board, UI flow library, and decentralized taste net
 - **Small (100% local, zero account):** one fast Blood binary and native Rune desktop app. Everything you save lives in plain folders on disk with a SQLite index. Works completely offline forever.
 - **Big (decentralized visual web):** your library is also your public visual site whenever you choose to publish. Claim a `@handle` on the lightweight registry, host your own node via `pour serve` or zero-cost static export (`pour export --static` to GitHub Pages, Cloudflare Pages, or object storage), and own everything you host and post. The public registry never stores anyone's media — it resolves `@handle -> node_url`, verifies node ownership, and indexes public board metadata so anyone can discover, follow, and repour across the network.
 
+## Launch focus
+
+The [web and Mac launch](../wiki/launch.md) follows one reference through the product. Find something worth keeping, follow its creator, collect it privately, and give an agent the context to use it. Publish only the boards you choose. A person can reserve a handle before setting up a site. A private library always works without an account.
+
+The current desktop target is Rune on macOS. Use the [manual](README.md) for shipped behavior. The original milestones below include longer-term design targets.
+
 ## Priority order
 
 Build strictly in this order so each milestone ships a real, runnable, visually provable layer before starting the next:

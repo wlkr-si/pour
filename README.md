@@ -1,76 +1,52 @@
 # Pour
 
-Pour is a local-first visual reference library for screenshots, artwork, UI flows and style guides. The Blood engine stores your library in plain folders with a rebuildable SQLite index. Use the native Rune GPU desktop app, the CLI or a coding agent without creating an account.
+Keep a collection of images, everyday objects, type, and the small decisions that make a screen work. Put a note beside a picture. Save a whole signup flow in order. Give an agent the board so it can see what you mean.
 
-Publish selected boards through the decentralized [Open Pour Protocol](docs/protocol.md). Your live or static node serves its own media. The registry at [pour.sh](https://pour.sh) resolves `pour.sh/@handle` profiles to creator nodes and indexes public boards for discovery.
+[Explore public boards](https://pour.sh/discover) · [Get Pour for Mac](https://pour.sh/download/mac) · [Claim a handle](https://pour.sh/claim)
 
-## What's in v1.15
+## Start with one picture
 
-- Turn a board palette into a [semantic UI theme](docs/workflows.md#18-semantic-ui-theme). In Rune, open **Palette → UI theme** or press **Cmd+K → UI theme** to see the UI Theme Studio. The pure-Blood command `pour theme studio --json` returns 11 tokens per mode for Light and Dark. In both modes, all six checked text and background pairs meet the WCAG AA minimum of 4.5:1.
-- Run `pour theme studio --out theme.png` to see both modes on one 1600 × 900 UI Theme Specimen Card PNG. The [50-save benchmark](docs/benchmarks.md) measured about **21.8 ms median** per card.
-- Press **Cmd+K → Sample image** to open Rune’s Image Sampler Studio. Enter a local PNG, JPEG, WebP or GIF path, select **Sample** and use **Copy palette** to reuse the colors.
-- Select a pin in Rune’s Pinboard and nudge it with the arrow keys. Hold Shift for larger steps, turn on **Snap 24px** to align pins and watch the live X/Y coordinates. Press **0** or choose **Fit** to bring every pin into view. **Reset layout** rearranges the pins.
-- Browse the masonry wall and annotate ordered UI flows. Capture images, screenshots, quotes and computed styles with [Chromium Clipper v1.1](#chromium-clipper-v11).
-- Search by text, OkLab color or visual similarity. Promote a query and its filters to a private live smart board with `pour search --save-smart`.
-- Choose **Inspect font** in Rune’s command palette to open the Font Inspector Studio. Enter a TTF or OTF path to see the font’s weight on a 100–900 ruler and browse its OpenType tables. Choose **Dark** or **Light**, then **Export font card** to save a 1600 × 900 Font Spec Card PNG.
-- Before you initialize a library, you can inspect a color with `pour color`, sample a local image with `pour sample` or read font metadata with `pour font FILE.ttf`. The native OpenType parser reads `post.isFixedPitch` for the `monospace` boolean. Add `--out font.png` to save the card. Use `pour contrast` to grade foreground and background pairs in a WCAG contrast matrix.
-- Export a library-wide palette or color vision deficiency (CVD) simulation from Rune’s Taste view. Use `pour palette --all [--cvd] [--out FILE.png]` to combine colors from all local regular boards, including private boards. Add `--cvd` for Machado color vision simulations and `--out` for a 1600 × 900 PNG.
-- Import CSS custom properties or W3C Design Tokens Community Group (DTCG) JSON as a style guide with `pour import --css` or `pour import --tokens`. Export either format with `pour export --tokens css` or `pour export --tokens dtcg`.
-- Present a board offline from Rune’s **Share / Export** drawer. Choose **Slideshow HTML** or run `pour export studio --slideshow studio.html`. The [interactive HTML slideshow](docs/self-hosting.md#offline-html-slideshow) embeds previews, blocks network requests and supports keyboard navigation, a grid overview and fullscreen.
-- Export a board as a Figma-editable vector layout with embedded image previews using `pour export --svg`. Use `pour export --pdf` for a pure-Blood multi-page PDF lookbook, `pour export --single-file` for self-contained HTML with zero network requests, or `pour deck` for a multi-slide PNG carousel.
-- Recover deleted boards and items, compare board snapshots and verify or restore private `.pourbackup` archives. Follow public nodes, mirror verified originals for offline use and repour references with attribution.
-- Connect a coding agent through the stdio server’s [73 MCP tools](docs/cli.md#mcp-tools). Use `board_theme` to derive tokens and render a specimen or `export_slideshow` to generate the same HTML from an agent. The [23 bundled Psychoscript recipes](docs/recipes.md) include `shadcn-theme.js`, `figma-variables.js` and `brand-kit-md.js`.
+Open [@atelier](https://pour.sh/@atelier), choose **Objects in color**, and look for the yellow chair in *The Bedroom*. Save the picture to a board, then follow the creator. [Saved](https://pour.sh/discover?view=saved) keeps your links and credits in this browser. Clearing site data removes them. Export the collection to keep a copy.
 
-The v1.12 [offscreen Rune benchmark](docs/benchmarks.md#offscreen-rune-run) measured **0.687 ms p50 / 1.203 ms p95** while panning a Wall of 4,096 saves over 120 frames. The workload used one real preview and 4,095 synthetic entries.
+On an Apple silicon Mac running macOS 15 or later, unzip Pour, move it to Applications, and open it. Drop an image on the Wall or choose **Create a board**. The library works offline without an account. **Discover** lets you follow a creator and **Repour** copies an item or board to your library with its source.
 
-## Chromium Clipper v1.1
+To bring browser saves to the Mac, choose **Export JSON** in Saved. Drop `pour-references.json` on the Wall or choose **⌘K → Import from web**. Review the boards, then choose **Import to private boards**. Pour retrieves the originals from their public sites. If Saved offers numbered parts, download and import each in order. Keep the files to retry unavailable items. Your follows stay in the browser.
 
-- Capture a region or a full-page screenshot. Use **Harvest page** to select images or inline SVGs. Highlight text before opening the popup, then press **Cmd+Enter** or **Ctrl+Enter** in the quote card to save it.
-- Hover over or focus a swatch to see its WCAG contrast against Paper and Obsidian. The **Style guide** preview shows the live page’s typography scale with family, size and weight for H1, H2, Body and Mono where available.
-- Click **Copy DTCG JSON** beside **Copy CSS**. Save the clipboard contents as `theme.json` and run `pour import --tokens theme.json --board studio`. For CSS, save the variables as `theme.css` and use `pour import --css theme.css --board studio`.
-- Use **Filter boards** when the picker has six or more boards. **Clipped earlier** flags a page already saved to the selected board. The **Recent** log shows the last eight clips and whether they were saved or queued.
+## Share a board
 
-See the [Clipper setup and shortcuts](docs/clipper.md). The extension in this checkout reports version `0.1.0` in Chromium.
+A [handle](https://pour.sh/claim) gives you a profile you can share immediately. Connect your site when you have something to show. Choose the boards to publish, review the originals and captions, then [serve your library or export a static site](docs/self-hosting.md). Your site hosts the files. The registry verifies ownership, resolves your handle and lists public boards.
 
-## Quickstart
+Open a published board or picture and choose **Share** to copy the link or a brief for an agent. For a private collection, connect a trusted local client to `pour mcp`. Try asking it to “find three references with the same blue, explain how each one uses it, and cite the originals.”
 
-Install the CLI on Apple silicon macOS or on x86-64 or ARM64 Linux.
+## Use the command line
+
+The [installer](https://pour.sh/install) checks the release archive against its checksum. The Mac archive includes the Rune app. An x86-64 Linux command-line archive is available for self-hosting.
 
 ```sh
 curl -fsSL https://pour.sh/install | sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Use a local image for `reference.png`.
+From a fresh library, follow a creator and make a private copy of a board.
 
 ```sh
 pour init
-pour board create studio --title "Studio references"
-pour save ./reference.png --board studio --tags typography
-pour board show studio --json
-pour search --color '#dc1f3a' --json
-pour search --tag typography --save-smart type-studies --json
-pour theme studio --out theme.png
-pour export --svg studio --out studio.svg
-pour export studio --slideshow studio.html
+pour discover --json
+pour follow @atelier --json
+pour repour @atelier/objects-in-color --json
+pour board show inbox --json
 ```
 
-The library defaults to `~/.pour`. Set `POUR_HOME` to use another directory. With the desktop app installed, run `pour window show`. Use `pour describe --json` for the CLI contract or run `pour mcp` from a trusted MCP client.
+Use `pour save ./reference.png` with a local image of your own. The default library is `~/.pour`. Set `POUR_HOME` to keep a separate library. Use `pour describe --json` for the command contract or [read the CLI and MCP guide](docs/cli.md).
 
 ## Build and verify
 
-From a checkout, install [Blood 0.0.21](https://github.com/anomalyco/blood) and Clang 16 or newer. The first build fetches pinned Blood packages. Run the core build, then put `build/pour` on your path if you want to use that build for the quickstart.
+The [Blood](https://github.com/anomalyco/blood) 0.0.21 engine stores your library in plain folders with a rebuildable SQLite index. [Rune](https://github.com/anomalyco/rune) draws the Mac window. [Psychoscript](https://github.com/anomalyco/psychoscript) runs optional recipes. See [Contributing](CONTRIBUTING.md) for prerequisites.
 
 ```sh
-POUR_JOBS=4 ./tools/check --core
-export PATH="$PWD/build:$PATH"
+POUR_JOBS=4 ./tools/check
 ```
 
-With Node.js 22 or newer, check the scripts and all nine served web assets. The demo uses the built CLI, Python 3, `jq`, `curl` and Chrome or Chromium to exercise disposable libraries, a local registry and creator nodes.
+For the engine alone, run `POUR_JOBS=4 ./tools/check --core`. With Node.js 22 or newer, run `./tools/check --scripts` to check the web and deployment scripts. The [network demo](tools/demo-network) uses temporary libraries, a real registry and creator sites.
 
-```sh
-/bin/bash tools/check --scripts
-/bin/bash tools/demo-network
-```
-
-See the [Pour manual](docs/README.md) for workflows, deployment and the CLI reference. [Contributing](CONTRIBUTING.md) covers the Rune toolchain and desktop verification. [MIT license](LICENSE).
+[Manual](docs/README.md) · [Clipper](docs/clipper.md) · [Open Pour Protocol](docs/protocol.md) · [Project decisions](wiki/index.md) · [MIT license](LICENSE)

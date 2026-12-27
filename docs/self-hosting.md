@@ -2,7 +2,7 @@
 
 Choose a dedicated HTTPS origin for your creator node. The node serves published boards, their originals, captions and source URLs. Private and unlisted boards stay out of the public routes and static export. Review the originals, metadata and flow captions before publishing. For a local handoff, see [Export files for sharing](#export-files-for-sharing).
 
-Install the CLI on Apple silicon macOS or on x86-64 or ARM64 Linux.
+The installer supports the published Apple silicon Mac and x86-64 Linux archives.
 
 ```sh
 curl -fsSL https://pour.sh/install | sh
@@ -160,7 +160,7 @@ The HTML embeds previews, notes and flows and works offline. The PDF is a multi-
 
 ### UI Theme Specimen Card
 
-In Pour v1.15, open **Palette → UI theme** or **Cmd+K → UI theme** in Rune to inspect a board before sharing its colors. To export locally without publishing the board, run these commands against the library that contains `studio`.
+Open **Palette → UI theme** or **Cmd+K → UI theme** in Rune to inspect a board before sharing its colors. To export locally without publishing the board, run these commands against the library that contains `studio`.
 
 ```sh
 pour theme studio --json
@@ -220,4 +220,16 @@ On each supported host, run `tools/release-archive --core --version RELEASE_TAG`
 
 Each archive contains `bin/pour`, `web/`, `recipes/`, the capture and Clerk adapters, and the license. Omit `--core` to include the desktop app when a prebuilt window executable is available at `app/target/release/Pour` or the path in `POUR_WINDOW_BIN`.
 
-The script writes `pour-<version>-<host>.tar.gz` and generates `SHA256SUMS.txt` from archives for that version already in the output directory. Collect the other platform archives in the final host's output directory before packaging there. Upload the archives for `macos-arm64`, `linux-x86_64` and `linux-arm64` and the combined manifest to one [GitHub release](https://github.com/wlkr-si/pour/releases). Set `POUR_RELEASE_URL` to an HTTPS mirror or a loopback HTTP origin to exercise the installer with another release directory.
+The script writes `pour-<version>-<host>.tar.gz` and generates `SHA256SUMS.txt` from archives for that version already in the output directory. Collect the other platform archives in the final host's output directory before packaging there. Upload the archives for the platforms built from this release and the combined manifest to one [GitHub release](https://github.com/wlkr-si/pour/releases). Set `POUR_RELEASE_URL` to an HTTPS mirror or a loopback HTTP origin to exercise the installer with another release directory.
+
+On macOS, use `POUR_SIGNED_APP=/path/to/Pour.app tools/release-archive --version vX.Y.Z` to package the already signed and stapled app. The version must match both the app and helper. The archive links `bin/pour` to that helper so window commands find Rune. Package the same app as `Pour-macOS-arm64.zip` with `ditto -c -k --keepParent --sequesterRsrc`, include its checksum in the final manifest, and verify the extracted app before publication. The web download at `/download/mac` resolves to this asset on the latest release.
+
+For an isolated web deployment, `PORT` selects the gateway listener. `POUR_INTERNAL_PORT` selects the first of three consecutive loopback ports for the registry and two showcase sites, starting at 4191 by default. Choose a separate data directory and unused ports when rehearsing an upgrade.
+
+### The public Pour showcase
+
+Only the studio sites at `pour.sh`, `atelier.pour.sh` and `mono.pour.sh` use [the showcase proxy](../deploy/showcase.caddy). A personal site can use the standard Caddy setup above.
+
+From a clean release checkout, run `POUR_BIN=/path/to/pour node deploy/edge-assets.mjs NEW_DIRECTORY` with the matching Linux binary and its media tools. It builds a fresh temporary library from the public examples and writes only the selected site files, raster originals and previews. It never takes a path to a running library. The origin still serves profiles, sign-in, publishing, manifests, SVG originals and file misses.
+
+Compare the generated media hashes with the public board manifests before serving the files. Activate the complete directory alongside the matching server revision. Set `POUR_ORIGIN` to the existing gateway upstream. Set `POUR_PUBLIC_FILES` to the read-only release directory or point `/srv/pour-public/current` at it. Validate the configuration before reloading Caddy and retain the previous directory and proxy configuration for rollback. Treat these demo images as permanently public. Removing a board from the origin does not remove files already served by the proxy or cached by visitors.
