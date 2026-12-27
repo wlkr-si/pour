@@ -96,7 +96,7 @@ impl Kind {
             });
             let caption = if s.busy { "Exporting…".into() } else { format!("Export {title}") };
             let export = button(k, format!("btn-export-{}", self.id()), &caption, true, move |s, tx| s.export_card(self, dark, tx));
-            head = head.child(themes).child(export.disabled(s.busy));
+            head = head.child(themes).child(export.aria_disabled(s.busy));
         }
         body = body.child(head);
         if let Some(file) = &state.file {

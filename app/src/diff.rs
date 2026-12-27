@@ -119,6 +119,14 @@ pub struct Comparison {
     dark: Option<bool>,
 }
 
+const SELECTORS: [&str; 2] = ["diff-choose-a", "diff-choose-b"];
+
+impl Comparison {
+    pub fn cancel_choice(&mut self) -> Option<String> {
+        self.choosing.take().map(|side| SELECTORS[side].into())
+    }
+}
+
 impl Pour {
     pub fn open_diff(&mut self, trigger: &str) {
         if self.busy {
@@ -286,7 +294,7 @@ fn selector(s: &Pour, diff: &Comparison, k: Theme, side: usize, width: f32) -> E
     let letter = ["A", "B"][side];
     let title = format!("Board {letter}  ·  {}", source.reference);
     let change = if diff.choosing == Some(side) { "Cancel" } else { "Change" };
-    action(format!("diff-choose-{}", letter.to_ascii_lowercase()), format!("{title} {} {change}", board.title), move |s, tx| {
+    action(SELECTORS[side], format!("{title} {} {change}", board.title), move |s, tx| {
         if let Some(Studio::Diff(d)) = &mut s.studio {
             d.choosing = (d.choosing != Some(side)).then_some(side);
             tx.scroll_to_instant("diff-options", 0., 0.);
@@ -294,7 +302,7 @@ fn selector(s: &Pour, diff: &Comparison, k: Theme, side: usize, width: f32) -> E
     })
     .w(width)
     .h(64.)
-    .disabled(s.busy)
+    .aria_disabled(s.busy)
     .justify_between()
     .gap(16.)
     .border_sides([0., 0., 1., 0.], k.soft)
@@ -309,7 +317,7 @@ fn options(s: &Pour, diff: &Comparison, side: usize, k: Theme, w: f32, h: f32) -
         let b = source.board(s);
         let name = format!("{} · {}", b.title, source.reference);
         let selected = diff.sides[side] == index;
-        let mut option = action(format!("diff-board-{}", source.reference), name, move |s, _| {
+        let mut option = action(format!("diff-board-{}", source.reference), name, move |s, tx| {
             let Some(Studio::Diff(d)) = &mut s.studio else { return };
             if d.sides[1 - side] == index {
                 d.sides.swap(0, 1);
@@ -317,6 +325,7 @@ fn options(s: &Pour, diff: &Comparison, side: usize, k: Theme, w: f32, h: f32) -
                 d.sides[side] = index;
             }
             d.choosing = None;
+            tx.focus(SELECTORS[side], tx.by_keys());
             d.report = None;
             d.file = None;
             d.palette_file = None;
@@ -325,6 +334,7 @@ fn options(s: &Pour, diff: &Comparison, side: usize, k: Theme, w: f32, h: f32) -
         })
         .w_full()
         .h(48.)
+        .focus_ring(2., -2., k.focus)
         .gap(16.)
         .px(12.)
         .radius(6.)
@@ -399,7 +409,7 @@ fn palette_actions(s: &Pour, diff: &Comparison, k: Theme) -> El {
 }
 
 pub fn view(s: &Pour, diff: &Comparison, k: Theme, w: f32, h: f32, now: i64) -> El {
-    let mut body = col().w(w).h(h).gap(24.).pb(24.).scroll(ScrollSpec::default());
+    let mut body = crate::studio::page(w, h).pt(6.).gap(if h < 600. { 16. } else { 24. }).pb(24.);
     if diff.choices.len() < 2 {
         return body.child(label("Choose two local or followed boards to compare.", "body", k.soft));
     }

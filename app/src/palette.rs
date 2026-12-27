@@ -6,7 +6,7 @@ use crate::{
     studio::Studio as Panel,
     view::{action, button, link},
 };
-use rune::{El, ScrollSpec, Tx, col, el, row};
+use rune::{El, Tx, col, el, row};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
@@ -335,6 +335,7 @@ fn swatch(s: &Pour, sample: &Specimen, k: Theme, n: usize, width: f32, height: f
     let mut column = col().w(width).child(
         action(key.clone(), format!("Copy {hex} {mood}"), move |s, tx| s.copy(&key, value.clone(), tx))
             .w(width)
+            .focus_ring(2., -2., k.focus)
             .hover_fill(k.tint)
             .press_fill(k.pressed)
             .child(col().w(width).child(el().w(width).h(height).fill(rgb(&hex)).border(1., k.edge)).child(sample_label)),
@@ -355,7 +356,14 @@ fn swatch(s: &Pour, sample: &Specimen, k: Theme, n: usize, width: f32, height: f
     }
     let key = format!("palette-inspect-{n}");
     let title = format!("Inspect color {hex}");
-    column.child(link(k, key.clone(), "Inspect color", false, move |s, _| s.open_color(&key, &hex)).label(title).ml(pad).mt(8.).disabled(s.busy))
+    column.child(
+        link(k, key.clone(), "Inspect color", false, move |s, _| s.open_color(&key, &hex))
+            .press_on_return()
+            .label(title)
+            .mx(pad)
+            .mt(8.)
+            .disabled(s.busy),
+    )
 }
 
 pub fn modes(p: &Studio, k: Theme, busy: bool) -> El {
@@ -367,7 +375,7 @@ pub fn modes(p: &Studio, k: Theme, busy: bool) -> El {
         (Mode::Card(cards::Kind::Cvd), "cvd", "Color vision"),
         (Mode::Card(cards::Kind::Contrast), "contrast", "Contrast matrix"),
     ] {
-        tabs = tabs.child(link(k, format!("palette-mode-{key}"), name, p.mode == mode, move |s, _| s.palette_mode(mode)).disabled(busy));
+        tabs = tabs.child(link(k, format!("palette-mode-{key}"), name, p.mode == mode, move |s, _| s.palette_mode(mode)).aria_disabled(busy));
     }
     tabs
 }
@@ -378,7 +386,7 @@ pub fn view(s: &Pour, p: &Studio, k: Theme, width: f32, height: f32, now: i64) -
         Mode::Card(kind) => return kind.view(s, p, k, width, height, now),
         Mode::Specimen => {}
     }
-    let mut body = col().key("palette-specimen").w(width).h(height).pb(32.).scroll(ScrollSpec::default());
+    let mut body = crate::studio::page(width, height).key("palette-specimen").pb(32.);
     let Some(board) = p.board.map(|i| &s.boards[i]) else {
         return body.child(label("No boards yet.", "body", k.soft));
     };

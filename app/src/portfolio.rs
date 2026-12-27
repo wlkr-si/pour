@@ -63,7 +63,8 @@ pub fn view(s: &Pour, k: Theme, now: i64, width: f32, busy: bool, edited: bool) 
     let name = if state.working { "Exporting…" } else { "Export portfolio poster" };
     let export = button(k, "btn-export-portfolio", name, false, move |s, tx| s.export_portfolio(dark, tx))
         .border(1., if disabled { k.line } else { k.strong })
-        .disabled(disabled);
+        .disabled(disabled && !state.working)
+        .aria_disabled(disabled);
     let themes = share::theme_picker(k, "portfolio", "Portfolio theme", dark, busy || state.working, |s, value| {
         s.portfolio.dark = Some(value);
         s.portfolio.result = None;

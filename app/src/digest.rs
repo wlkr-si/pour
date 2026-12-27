@@ -7,7 +7,7 @@ use crate::{
     taste::{self, Entry, Taste},
     view::{button, image, radio},
 };
-use rune::{El, ScrollSpec, Tx, col, row};
+use rune::{El, Tx, col, row};
 use serde::Deserialize;
 use std::path::Path;
 
@@ -230,7 +230,7 @@ fn highlights(s: &Pour, entries: &[Highlight], k: Theme, width: f32) -> El {
 }
 
 pub fn view(s: &Pour, d: &Digest, k: Theme, width: f32, height: f32, now: i64) -> El {
-    let mut page = col().key("digest-overview").w(width).h(height).pt(8.).pb(24.).scroll(ScrollSpec::default());
+    let mut page = crate::studio::page(width, height).key("digest-overview").pt(8.).pb(24.);
     let data = match &d.report {
         None => return page.child(label("Reading library…", "body", k.soft).role("status")),
         Some(Err(error)) => return page.child(label(error, "body", k.soft).role("status").wrap().max_w(width)),
@@ -277,8 +277,8 @@ pub fn view(s: &Pour, d: &Digest, k: Theme, width: f32, height: f32, now: i64) -
         row()
             .mt(24.)
             .gap(gap)
-            .child(taste::top(k, "Top tags", &data.top_tags, column))
-            .child(taste::top(k, "Top domains", &data.top_domains, column))
+            .child(taste::top(k, "Top tags", &data.top_tags, column, 24.))
+            .child(taste::top(k, "Top domains", &data.top_domains, column, 24.))
             .child(highlights(s, &data.highlights, k, width - 2. * (column + gap))),
     )
 }

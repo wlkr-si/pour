@@ -7,7 +7,7 @@ use crate::{
     studio::Studio,
     view::{link, radio},
 };
-use rune::{El, ScrollSpec, col, row};
+use rune::{El, row};
 use serde::Deserialize;
 use std::path::Path;
 
@@ -79,18 +79,19 @@ impl Pour {
 }
 
 pub(super) fn view(s: &Pour, data: &Facets, scope: Option<usize>, k: Theme, width: f32, height: f32) -> El {
-    let mut page = col().key("taste-facets").w(width).h(height).pt(16.).pb(32.).gap(24.).scroll(ScrollSpec::default());
+    let compact = height < 624.;
+    let mut page = crate::studio::page(width, height).key("taste-facets").pt(16.).pb(16.).gap(if compact { 16. } else { 24. });
     if let Some(i) = s.active_board() {
         let choices = row()
             .role("radiogroup")
             .label("Facet scope")
             .center_y()
             .gap(4.)
-            .child(radio(k, "facets-library", "Library", scope.is_none(), |s, _| s.scope_facets(None)).disabled(s.busy))
+            .child(radio(k, "facets-library", "Library", scope.is_none(), |s, _| s.scope_facets(None)).aria_disabled(s.busy))
             .child(
                 radio(k, "facets-board", "Board", scope.is_some(), move |s, _| s.scope_facets(Some(i)))
                     .label(format!("Board · {}", s.boards[i].title))
-                    .disabled(s.busy),
+                    .aria_disabled(s.busy),
             );
         let mut header = row().w_full().center_y().gap(16.).child(choices);
         if scope.is_some() {
@@ -109,7 +110,7 @@ pub(super) fn view(s: &Pour, data: &Facets, scope: Option<usize>, k: Theme, widt
         let mut line = row().gap(gap);
         for (title, entries) in groups {
             more |= entries.len() > limit;
-            line = line.child(top(k, title, &entries[..entries.len().min(limit)], column));
+            line = line.child(top(k, title, &entries[..entries.len().min(limit)], column, if compact { 20. } else { 24. }));
         }
         page = page.child(line);
     }

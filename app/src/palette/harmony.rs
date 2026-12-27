@@ -185,7 +185,7 @@ fn seeds(s: &Pour, p: &Studio, k: Theme, width: f32) -> El {
         .fill(fill)
         .border(1., k.edge)
         .a11y_selected(selected)
-        .disabled(s.busy);
+        .aria_disabled(s.busy);
         if selected {
             tile = tile.outline(2., 2., k.focus);
         }
@@ -231,7 +231,7 @@ fn schemes(s: &Pour, state: &State, k: Theme) -> El {
                     s.match_harmony();
                 }
             })
-            .disabled(s.busy),
+            .aria_disabled(s.busy),
         );
     }
     options

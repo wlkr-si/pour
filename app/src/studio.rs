@@ -41,6 +41,7 @@ impl Pour {
 
     pub fn dismiss_studio(&mut self, tx: &mut Tx) {
         let trigger = match &mut self.studio {
+            Some(Studio::Diff(d)) => d.cancel_choice(),
             Some(Studio::Cluster(c)) => c.cancel().then(|| "cluster-apply".to_owned()),
             Some(Studio::Taxonomy(t)) if !self.busy => t.cancel_rename(),
             Some(Studio::Snapshots(t)) if !self.busy => t.cancel_restore(),
@@ -77,7 +78,7 @@ impl Pour {
         }
         self.studio = match self.studio.take() {
             Some(Studio::Digest(d)) => d.back.map(Studio::Taste),
-            Some(Studio::Color(c)) => c.back.map(Studio::Palette),
+            Some(Studio::Color(c)) => c.back,
             _ => None,
         };
         if self.undo.is_none() {
@@ -129,6 +130,11 @@ impl Pour {
             });
         });
     }
+}
+
+pub fn page(width: f32, height: f32) -> El {
+    let inset = shared("stroke", "focus") + shared("stroke", "focusOffset");
+    col().w(width + 2. * inset).h(height).px(inset).scroll(rune::ScrollSpec::default())
 }
 
 pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {

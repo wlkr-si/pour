@@ -2,12 +2,12 @@ use crate::{
     MOODS, Pour,
     brand::*,
     library,
-    palette::{self, Grade, Sample},
+    palette::{Grade, Sample},
     share,
     studio::Studio,
     view::{action, button, field_rule},
 };
-use rune::{El, ScrollSpec, TextEdit, col, el, row, text_input};
+use rune::{El, TextEdit, col, el, row, text_input};
 use serde::Deserialize;
 use std::path::Path;
 
@@ -112,7 +112,7 @@ impl Report {
 }
 
 pub struct Inspector {
-    pub back: Option<Box<palette::Studio>>,
+    pub back: Option<Studio>,
     pub trigger: String,
     input: TextEdit,
     result: Option<Result<Report, String>>,
@@ -123,10 +123,7 @@ impl Pour {
         if self.busy {
             return;
         }
-        let back = match self.studio.take() {
-            Some(Studio::Palette(p)) => Some(p),
-            _ => None,
-        };
+        let back = self.studio.take();
         let mut input = TextEdit::new(hex);
         input.set_selection(0, hex.len());
         let opener = if back.is_some() { self.layer_trigger.clone() } else { trigger.into() };
@@ -188,7 +185,7 @@ pub fn controls(s: &Pour, c: &Inspector, k: Theme) -> El {
         .center_y()
         .gap(16.)
         .child(field_rule(input, s, k, "color-input", invalid))
-        .child(button(k, "color-inspect", "Inspect", true, |s, _| s.inspect_color()).disabled(s.busy))
+        .child(button(k, "color-inspect", "Inspect", true, |s, _| s.inspect_color()).aria_disabled(s.busy))
 }
 
 fn hero(s: &Pour, data: &Report, k: Theme, width: f32, height: f32, now: i64) -> El {
@@ -199,7 +196,10 @@ fn hero(s: &Pour, data: &Report, k: Theme, width: f32, height: f32, now: i64) ->
     let copied = s.copied.as_ref().is_some_and(|(id, until)| id == key && *until > now);
     let text = if copied { "Copied" } else { "Copy hex" };
     let header = row().w_full().center_y().justify_between().child(label(mood, "label", ink)).child(
-        action(key, format!("{text} {}", data.hex), move |s, tx| s.copy(key, hex.clone(), tx)).h(32.).child(label(text, "label", ink).a11y_hidden()),
+        action(key, format!("{text} {}", data.hex), move |s, tx| s.copy(key, hex.clone(), tx))
+            .h(32.)
+            .focus_ring(2., 3., ink)
+            .child(label(text, "label", ink).a11y_hidden()),
     );
     let mut code = font("code");
     code.size = if width < 300. { 36. } else { 44. };
@@ -326,7 +326,7 @@ fn harmonies(s: &Pour, data: &Report, k: Theme, width: f32, height: f32, now: i6
 }
 
 pub fn view(s: &Pour, c: &Inspector, k: Theme, width: f32, height: f32, now: i64) -> El {
-    let mut page = col().key("color-report").w(width).h(height).pt(12.).pb(24.).scroll(ScrollSpec::default());
+    let mut page = crate::studio::page(width, height).key("color-report").pt(12.).pb(24.);
     let data = match &c.result {
         Some(Ok(data)) => data,
         Some(Err(message)) => return page.child(label(message, "body", k.danger).role("alert")),

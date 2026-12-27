@@ -7,7 +7,7 @@ use crate::{
     studio::Studio,
     view::{action, button, link},
 };
-use rune::{El, ScrollSpec, Tx, col, el, row};
+use rune::{El, Tx, col, el, row};
 use serde::Deserialize;
 use std::{
     collections::BTreeMap,
@@ -256,25 +256,29 @@ pub fn strip(s: &Pour, palette: &[Swatch], prefix: &str, k: Theme, width: f32, h
     let cell = width / palette.len() as f32;
     for (i, swatch) in palette.iter().enumerate() {
         let hex = swatch.hex.to_ascii_lowercase();
+        let ink = if Sample::from_hex(&hex).is_some_and(|c| c.contrast([0; 3]) >= 4.5) { rune::Color::BLACK } else { rune::Color::WHITE };
+        let inspect_key = format!("{prefix}-inspect-{i}");
+        let value = hex.clone();
+        let inspect = action(inspect_key.clone(), format!("Inspect {hex}"), move |s, _| s.open_color(&inspect_key, &value))
+            .press_on_return()
+            .size(cell, height)
+            .fill(rgb(&hex))
+            .border(1., k.edge)
+            .hover_border(ink)
+            .focus_ring(2., -5., ink)
+            .disabled(s.busy);
         let key = format!("{prefix}-swatch-{i}");
         let copied = s.copied.as_ref().is_some_and(|(id, until)| id == &key && *until > now);
         let code = if copied { "Copied" } else { hex.trim_start_matches('#') };
         let value = hex.clone();
-        colors = colors.child(
-            action(key.clone(), format!("Copy {hex}"), move |s, tx| s.copy(&key, value.clone(), tx))
-                .w(cell)
-                .hover_fill(k.tint)
-                .press_fill(k.pressed)
-                .child(
-                    col()
-                        .w(cell)
-                        .items_center()
-                        .gap(8.)
-                        .pb(8.)
-                        .child(el().size(cell, height).fill(rgb(&hex)).border(1., k.edge))
-                        .child(label(code, "code", k.soft)),
-                ),
-        );
+        let copy = action(key.clone(), format!("Copy {hex}"), move |s, tx| s.copy(&key, value.clone(), tx))
+            .press_on_return()
+            .size(cell, 32.)
+            .focus_ring(2., -3., k.focus)
+            .hover_fill(k.tint)
+            .press_fill(k.pressed)
+            .child(label(code, "code", k.soft).a11y_hidden());
+        colors = colors.child(col().w(cell).child(inspect).child(copy));
     }
     colors
 }
@@ -291,13 +295,13 @@ fn line(k: Theme, name: &str, value: impl ToString) -> El {
     ))
 }
 
-pub fn top(k: Theme, title: &str, entries: &[Entry], width: f32) -> El {
+pub fn top(k: Theme, title: &str, entries: &[Entry], width: f32, row_height: f32) -> El {
     let mut list = table(k, title, width);
     if entries.is_empty() {
         return list.child(label("None recorded", "body", k.soft));
     }
     for entry in entries {
-        list = list.child(line(k, &entry.name, entry.count));
+        list = list.child(line(k, &entry.name, entry.count).h(row_height));
     }
     list
 }
@@ -337,7 +341,9 @@ pub fn view(s: &Pour, t: &Taste, k: Theme, width: f32, height: f32, now: i64) ->
     {
         return facets::view(s, data, t.scope, k, width, height);
     }
-    let mut page = col().key("taste-overview").w(width).h(height).pt(16.).pb(32.).scroll(ScrollSpec::default());
+    let compact = height < 624.;
+    let row_height = if compact { 20. } else { 24. };
+    let mut page = crate::studio::page(width, height).key("taste-overview").pt(16.).pb(if compact { 12. } else { 32. });
     let Some(data) = &t.stats else { return page.child(label("Reading library…", "body", k.soft)) };
     if let Some(path) = &t.file {
         page = page.child(share::copy_button(s, k, now, "btn-copy-taste-path", "taste card path", path.display().to_string(), true).mb(16.));
@@ -363,15 +369,17 @@ pub fn view(s: &Pour, t: &Taste, k: Theme, width: f32, height: f32, now: i64) ->
         .map_or_else(|| if s.demo { "In memory".into() } else { "—".into() }, |v| library::byte_size(v.blobs + v.thumbs + v.mirrored));
     dimensions = dimensions.child(label("Storage", "heading", k.ink).mt(16.).mb(8.)).child(line(k, "Media", storage));
     let ranked_rows = data.top_tags.len().max(data.top_cameras.len()).max(data.top_domains.len()).max(5);
-    let strip_height = (height - 344. - 24. * ranked_rows as f32).clamp(120., 300.);
+    let fixed = if compact { 300. } else { 344. };
+    let receipt = if t.file.is_some() { 52. } else { 0. };
+    let strip_height = (height - fixed - receipt - row_height * ranked_rows as f32).clamp(40., 300.);
     page.child(strip(s, &data.palette, "taste", k, width, strip_height, now))
-        .child(row().mt(24.).gap(gap).child(moods(k, data, col_width)).child(totals).child(dimensions))
+        .child(row().mt(if compact { 16. } else { 24. }).gap(gap).child(moods(k, data, col_width)).child(totals).child(dimensions))
         .child(
             row()
-                .mt(32.)
+                .mt(if compact { 16. } else { 32. })
                 .gap(gap)
-                .child(top(k, "Top tags", &data.top_tags, col_width))
-                .child(top(k, "Top cameras", &data.top_cameras, col_width))
-                .child(top(k, "Top source domains", &data.top_domains, col_width)),
+                .child(top(k, "Top tags", &data.top_tags, col_width, row_height))
+                .child(top(k, "Top cameras", &data.top_cameras, col_width, row_height))
+                .child(top(k, "Top source domains", &data.top_domains, col_width, row_height)),
         )
 }

@@ -293,8 +293,8 @@ pub fn controls(s: &Pour, c: &Studio, k: Theme) -> El {
     let Settings { mode, count, .. } = c.settings;
     let mut modes = row().gap(16.).key("cluster-modes").label("Cluster by");
     for (value, name) in [("color", "Color"), ("visual", "Visual")] {
-        modes =
-            modes.child(link(k, format!("cluster-mode-{value}"), name, mode == value, move |s, _| s.preview_clusters(value, count)).disabled(s.busy));
+        modes = modes
+            .child(link(k, format!("cluster-mode-{value}"), name, mode == value, move |s, _| s.preview_clusters(value, count)).aria_disabled(s.busy));
     }
     let mut groups = row().key("cluster-groups").label("Number of groups").center_y().child(label("Groups", "body", k.soft).mr(8.));
     for n in 3..=6 {
@@ -305,7 +305,7 @@ pub fn controls(s: &Pour, c: &Studio, k: Theme) -> El {
             .a11y_selected(selected)
             .hover_fill(k.tint)
             .press_fill(k.pressed)
-            .disabled(s.busy)
+            .aria_disabled(s.busy)
             .child(label(n.to_string(), "label", if selected { k.ink } else { k.soft }).a11y_hidden());
         if selected {
             choice = choice.fill(k.pressed);

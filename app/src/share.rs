@@ -669,7 +669,8 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
         if !pictures.is_empty() {
             let mut cover = row().w(inside).gap(8.);
             let cell = (inside + 8.) / pictures.len() as f32 - 8.;
-            let height = pictures.iter().map(|&i| board.items[i].aspect() * cell).fold(144., f32::min).max(88.);
+            let max_height = (h - 504.).clamp(88., 144.);
+            let height = pictures.iter().map(|&i| board.items[i].aspect() * cell).fold(max_height, f32::min).max(88.);
             for i in pictures {
                 cover = cover.child(image(&board.items[i], cell, height, k));
             }
