@@ -4,6 +4,7 @@ const embedded = params.get("embed") === "1"
 if (embedded) root.dataset.embed = "true"
 const pathFor = board => "/boards/" + encodeURIComponent(board.slug)
 const boardLink = board => "/b/" + encodeURIComponent(board.slug) + "/"
+const validSlug = name => typeof name === "string" && /^(?!-)[a-z0-9_-]{1,80}$/.test(name) && !name.endsWith("-")
 const validSwatch = value => typeof (value?.hex ?? value) === "string" && /^#[0-9a-f]{6}$/i.test(value.hex ?? value)
 const paletteFor = item => [...(Array.isArray(item.palette) ? item.palette : []), ...Object.values(item.styleguide?.colors || {})]
   .filter(validSwatch)
@@ -194,15 +195,18 @@ function compare(board, current, step) {
   $("inspector").scrollTop = 0
   back.focus()
 }
+const trimmed = value => typeof value === "string" ? value.trim() : ""
+function cameraName(exif) {
+  const make = trimmed(exif?.make)
+  const model = trimmed(exif?.model)
+  const brand = text => text.toLowerCase().split(/\s+/, 1)[0]
+  return brand(make) === brand(model) ? model : [make, model].filter(Boolean).join(" ")
+}
 function cameraLine(exif) {
-  const text = value => typeof value === "string" ? value.trim() : ""
-  const make = text(exif.make)
-  const model = text(exif.model)
-  const camera = model.toLowerCase().startsWith(make.toLowerCase()) ? model : [make, model].filter(Boolean).join(" ")
   const focal = Number(exif.focal_mm), aperture = Number(exif.aperture), iso = Number(exif.iso)
-  return [camera, text(exif.lens), Number.isFinite(focal) && focal > 0 && focal + "mm",
+  return [cameraName(exif), trimmed(exif.lens), Number.isFinite(focal) && focal > 0 && focal + "mm",
     Number.isFinite(aperture) && aperture > 0 && "f/" + (Number.isInteger(aperture) ? aperture.toFixed(1) : aperture),
-    Number.isInteger(iso) && iso > 0 && "ISO " + iso, text(exif.taken_at)].filter(Boolean).join(" · ")
+    Number.isInteger(iso) && iso > 0 && "ISO " + iso, trimmed(exif.taken_at)].filter(Boolean).join(" · ")
 }
 function copyButton(label, value, cls, key, title) {
   let timer
@@ -272,7 +276,7 @@ function unifiedPalette(items) {
     for (const [index, sum] of sums.entries()) {
       if (!sum.mass) continue
       const hex = "#" + sum.rgb.map(v => Math.round(v / sum.mass).toString(16).padStart(2, "0")).join("").toUpperCase()
-      centers[index] = {hex, lab:lab(hex)}
+      centers[index] = {hex, lab:lab(hex), mass:sum.mass}
     }
   }
   for (const p of points) {
@@ -318,12 +322,14 @@ function coordinates({l, c, h}) {
   }
   return coords
 }
+function swatchMood({l, c, h}) {
+  return c >= .12 ? "Vivid" : l < .45 ? "Dark" : l >= .75 ? "Light" :
+    c < .08 ? "Muted" : h < 110 || h >= 330 ? "Warm" : "Cool"
+}
 function colorColumn(sample, dialog) {
   const {hex} = sample
   const code = hex.slice(1).toLowerCase()
-  const {l, c, h} = oklch(sample.lab)
-  const tone = c >= .12 ? "Vivid" : l < .45 ? "Dark" : l >= .75 ? "Light" :
-    c < .08 ? "Muted" : h < 110 || h >= 330 ? "Warm" : "Cool"
+  const color = oklch(sample.lab)
   const column = el("figure")
   const light = luminance(hex)
   const filter = action("Filter board", () => {
@@ -331,7 +337,7 @@ function colorColumn(sample, dialog) {
     filterColor(hex)
   }, "", "filter-palette-" + code)
   filter.setAttribute("aria-label", "Filter board by #" + code)
-  column.append(sampleColor(hex, "copy-palette-" + code), el("figcaption", "", tone), coordinates({l,c,h}),
+  column.append(sampleColor(hex, "copy-palette-" + code), el("figcaption", "", swatchMood(color)), coordinates(color),
     contrastRow("Paper", "#F7F6F3", light), contrastRow("Obsidian", "#0B0B0C", light), filter)
   return column
 }
@@ -447,6 +453,86 @@ function harmonyPanel(board, samples, dialog) {
   render()
   return panel
 }
+function colorBand(samples) {
+  const band = el("div", "band")
+  band.setAttribute("aria-label", "OkLab board palette")
+  for (const sample of samples.filter(validSwatch)) {
+    const swatch = el("span")
+    swatch.title = sample.hex ?? sample
+    swatch.style.backgroundColor = swatch.title
+    band.append(swatch)
+  }
+  return band
+}
+function tastePanel(board, samples) {
+  const moods = new Map(["Warm", "Cool", "Dark", "Light", "Vivid", "Muted"].map(name => [name, 0]))
+  const tags = new Map(), cameras = new Map(), sources = new Map()
+  const orientation = {Portrait:0, Landscape:0, Square:0}
+  let saves = 0, notes = 0, guides = 0, classified = 0
+  function tally(counts, name) {
+    if (name) counts.set(name, (counts.get(name) || 0) + 1)
+  }
+  for (const item of board.items) {
+    for (const tag of new Set(itemTags(item).map(trimmed))) tally(tags, tag)
+    const source = item.source_url && http(item.source_url)
+    if (source) tally(sources, new URL(source).hostname.replace(/\.$/, ""))
+    const kind = itemKind(item)
+    if (kind === "note") notes++
+    if (kind === "styleguide") guides++
+    if (kind !== "save") continue
+    saves++
+    tally(cameras, cameraName(item.exif))
+    const {width, height} = item
+    if (width > 0 && height > 0) {
+      orientation[width > height ? "Landscape" : width < height ? "Portrait" : "Square"]++
+    }
+    const first = item.palette?.[0]
+    if (!validSwatch(first)) continue
+    const values = [first.l, first.a, first.b]
+    tally(moods, swatchMood(oklch(values.every(Number.isFinite) ? values : lab(first.hex ?? first))))
+    classified++
+  }
+  const panel = el("div", "taste")
+  if (samples.length) panel.append(colorBand(samples))
+  const layout = el("div", "taste-layout")
+  const chart = el("div", "taste-moods")
+  chart.append(el("h3", "", "Mood"))
+  for (const [name, count] of moods) {
+    const percent = classified ? count / classified * 100 : 0
+    const row = el("div", "taste-mood")
+    row.title = count + " of " + classified + " saves with a palette"
+    const track = el("div", "taste-track")
+    const fill = el("span")
+    fill.style.width = percent + "%"
+    track.append(fill)
+    row.append(el("span", "", name), track, el("span", "", Number(percent.toFixed(2)) + "%"))
+    chart.append(row)
+  }
+  const details = el("dl")
+  function detail(label, values) {
+    if (!values.length) return
+    details.append(el("dt", "muted", label), el("dd", "", values.join(" · ")))
+  }
+  function top(counts, limit) {
+    return [...counts].sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1)).slice(0, limit)
+      .map(([name, n]) => name + "\u00a0(" + n + ")")
+  }
+  const total = (n, name) => n + " " + name + (n === 1 ? "" : "s")
+  detail("Board", [total(saves, "save"), total(notes, "note"), total(board.flows?.length || 0, "flow"), total(guides, "style guide")])
+  detail("Orientation", Object.entries(orientation).map(([name, count]) => name + " " + count))
+  detail("Top tags", top(tags, 8))
+  detail("Cameras", top(cameras, 5))
+  detail("Sources", top(sources, 5))
+  layout.append(chart, details)
+  panel.append(layout)
+  if (validSlug(slug)) {
+    const command = "pour stats --board " + slug + " --out taste-card.png"
+    const line = el("div", "palette-actions palette-command")
+    line.append(el("code", "", command), copyButton("Copy pour stats", command, "", "copy-stats-command"))
+    panel.append(line)
+  }
+  return panel
+}
 function paletteButton(board, samples) {
   const dialog = el("dialog")
   dialog.id = "board-palette"
@@ -464,6 +550,24 @@ function paletteButton(board, samples) {
     dialog.close()
     trigger.focus({preventScroll:true})
   }
+  function specimenPanel() {
+    if (!samples.length) return el("p", "muted", "No colors on this board yet.")
+    const sheet = el("div", "color-sheet")
+    sheet.style.setProperty("--samples", samples.length)
+    for (const sample of samples) sheet.append(colorColumn(sample, dialog))
+    const actions = el("div", "row palette-actions")
+    const css = cssTokens({color:samples.map(s => s.hex.toLowerCase())}, false)
+    actions.append(copyButton("Copy CSS variables", css, "", "copy-palette-css"))
+    if (validSlug(slug)) {
+      const command = "pour palette " + slug + " --out palette.png"
+      const line = el("div", "palette-command")
+      line.append(el("code", "", command), copyButton("Copy", command, "", "copy-palette-command", "Copy pour palette command"))
+      actions.prepend(line)
+    }
+    const specimen = el("div")
+    specimen.append(el("p", "meta", "OkLab · Lightness / Chroma / Hue · WCAG 2.1 contrast"), sheet, actions)
+    return specimen
+  }
   function build() {
     const header = el("div", "row palette-head")
     const title = el("h2", "", "Palette")
@@ -472,44 +576,29 @@ function paletteButton(board, samples) {
     close.autofocus = true
     close.setAttribute("aria-keyshortcuts", "Escape")
     header.append(title, el("span", "muted", board.title || slug), close)
-    dialog.append(header)
-    if (!samples.length) {
-      dialog.append(el("p", "muted", "No colors on this board yet."))
-      return
-    }
-    const sheet = el("div", "color-sheet")
-    sheet.style.setProperty("--samples", samples.length)
-    for (const sample of samples) sheet.append(colorColumn(sample, dialog))
-    const actions = el("div", "row palette-actions")
-    const css = cssTokens({color:samples.map(s => s.hex.toLowerCase())}, false)
-    actions.append(copyButton("Copy CSS variables", css, "", "copy-palette-css"))
-    if (/^(?!-)[a-z0-9_-]{1,80}$/.test(slug) && !slug.endsWith("-")) {
-      const command = "pour palette " + slug + " --out palette.png"
-      const line = el("div", "palette-command")
-      line.append(el("code", "", command), copyButton("Copy", command, "", "copy-palette-command", "Copy pour palette command"))
-      actions.prepend(line)
-    }
     const modes = el("div", "actions palette-modes")
     modes.setAttribute("role", "group")
     modes.setAttribute("aria-label", "Palette view")
-    const specimen = el("div")
-    specimen.append(el("p", "meta", "OkLab · Lightness / Chroma / Hue · WCAG 2.1 contrast"), sheet, actions)
-    let harmonies
-    const showSpecimen = action("Specimen", () => switchMode(false), "", "palette-specimen")
-    const showHarmonies = action("Harmonies", () => switchMode(true), "", "palette-harmonies")
-    function switchMode(show) {
-      if (show && !harmonies) {
-        harmonies = harmonyPanel(board, samples, dialog)
-        dialog.append(harmonies)
-      }
-      showSpecimen.setAttribute("aria-pressed", !show)
-      showHarmonies.setAttribute("aria-pressed", show)
-      specimen.hidden = show
-      if (harmonies) harmonies.hidden = !show
+    dialog.append(header, modes)
+    const views = new Map()
+    function mode(name, buildPanel) {
+      const button = action(name, () => {
+        if (!views.has(button)) {
+          const panel = buildPanel()
+          views.set(button, panel)
+          dialog.append(panel)
+        }
+        for (const view of modes.children) view.setAttribute("aria-pressed", view === button)
+        for (const [view, panel] of views) panel.hidden = view !== button
+        dialog.scrollTop = 0
+      }, "", "palette-" + name.toLowerCase())
+      modes.append(button)
+      return button
     }
-    switchMode(false)
-    modes.append(showSpecimen, showHarmonies)
-    dialog.append(modes, specimen)
+    const specimen = mode("Specimen", specimenPanel)
+    mode("Harmonies", () => harmonyPanel(board, samples, dialog)).disabled = !samples.length
+    mode("Taste", () => tastePanel(board, samples))
+    specimen.click()
   }
   $("exporter").before(dialog)
   return trigger
@@ -710,6 +799,77 @@ function boardCard({board, cover}) {
     boardCredit(board.featured, board.items.length, board.flows?.length || 0))
   return card
 }
+function boardTags(board) {
+  const tags = new Set()
+  function add(entry) {
+    for (const tag of itemTags(entry)) tags.add(tag.trim().toLowerCase())
+  }
+  add(board)
+  for (const item of board.items) add(item)
+  for (const flow of board.flows || []) add(flow)
+  return tags
+}
+function paletteDistance(from, to) {
+  let distance = 0, mass = 0
+  for (const sample of from) {
+    const nearest = Math.min(...to.map(other => labDistanceSquared(sample.lab, other.lab)))
+    distance += Math.sqrt(nearest) * sample.mass
+    mass += sample.mass
+  }
+  return distance / mass
+}
+function boardSimilarity(palette, tags, otherPalette, otherTags) {
+  const shared = [...tags].filter(tag => otherTags.has(tag)).length
+  const union = tags.size + otherTags.size - shared
+  const weight = (union ? 1 : 0) + (palette.length || otherPalette.length ? 2 : 0)
+  let score = union ? shared / union : 0
+  if (palette.length && otherPalette.length) {
+    const distance = paletteDistance(palette, otherPalette) + paletteDistance(otherPalette, palette)
+    score += 2 * Math.max(0, 1 - distance)
+  }
+  return weight ? score / weight : 0
+}
+function relatedCard({slug, title, cover, count, palette}) {
+  const card = link(boardLink({slug}), "", "tile")
+  card.dataset.key = "related-" + slug
+  const preview = el("div", "board-cover")
+  preview.append(cover ? media(cover) : el("span", "unavailable", "Empty board"))
+  card.append(preview)
+  if (palette.length) {
+    card.append(colorBand(Array.from({length:5}, (_, i) => palette[Math.floor(i * palette.length / 5)])))
+  }
+  card.append(el("h3", "", title || slug), el("span", "muted", count + (count === 1 ? " save" : " saves")))
+  return card
+}
+async function showRelated(board, samples) {
+  if (nodeBoards.length < 2 || !nodeBoards.includes(slug) || board.visibility && board.visibility !== "public") return
+  const siblings = nodeBoards.filter(name => name !== slug)
+  const tags = boardTags(board)
+  const ranked = []
+  async function candidate(name) {
+    const other = await request(pathFor({slug:name}) + "/board.json", {priority:"low"})
+    if (other.slug !== name || other.visibility && other.visibility !== "public" || !Array.isArray(other.items)) return
+    const palette = unifiedPalette(other.items)
+    const saves = other.items.filter(item => itemKind(item) === "save")
+    const cover = other.items.find(item => item.id === other.cover_item_id) || saves[0] || other.items[0]
+    const score = boardSimilarity(samples, tags, palette, boardTags(other))
+    const swatches = palette.sort((a, b) => b.mass - a.mass).slice(0, 5).sort((a, b) => a.lab[0] - b.lab[0])
+    ranked.push({slug:name, title:other.title, cover, count:saves.length, palette:swatches.map(s => s.hex), score})
+  }
+  for (let i = 0; i < siblings.length; i += 4) {
+    await Promise.allSettled(siblings.slice(i, i + 4).map(candidate))
+  }
+  if (!ranked.length) return
+  ranked.sort((a, b) => b.score - a.score || a.slug.localeCompare(b.slug))
+  const section = el("section", "related")
+  const heading = el("h2", "", handle ? "More from " + handle : "Related boards")
+  heading.id = "related-title"
+  section.setAttribute("aria-labelledby", heading.id)
+  const cards = el("div", "related-boards")
+  cards.append(...ranked.slice(0, 4).map(relatedCard))
+  section.append(heading, cards)
+  document.querySelector("main").after(section)
+}
 let flows = []
 function renderFlows() {
   $("flows").replaceChildren()
@@ -819,8 +979,8 @@ function render() {
   if (!showWall) return
   const allColors = activeColor && !hues.includes(activeColor) ? [activeColor, ...hues] : hues
   const selected = boards[0]
-  const label = slug ? "save" : "board"
   const displayed = slug ? selected.items.filter(included) : boards.flatMap(overview)
+  const label = !slug ? "board" : displayed.some(item => itemKind(item) !== "save") ? "item" : "save"
   if (slug) {
     const ids = new Set(displayed.map(item => item.id))
     flows = (selected.flows || []).filter(flow => flow.steps.some(step => ids.has(step.item_id)))
@@ -1069,14 +1229,7 @@ function setupPrint(board) {
     const heading = el("div", "sheet-heading")
     const title = el("div")
     title.append(el("h1", "", board.title || board.slug), el("p", "muted", handle || location.host))
-    const band = el("div", "band")
-    band.setAttribute("aria-label", "OkLab board palette")
-    for (const hex of embedded ? unifiedPalette(board.items).map(sample => sample.hex) : hues) {
-      const swatch = el("span")
-      swatch.style.backgroundColor = hex
-      band.append(swatch)
-    }
-    heading.append(title, band)
+    heading.append(title, colorBand(embedded ? unifiedPalette(board.items) : hues))
     const grid = el("div", "sheet-grid")
     for (const item of board.items) {
       const card = el("figure")
@@ -1130,10 +1283,11 @@ async function loadNode() {
   })
   const name = typeof manifest.handle === "string" ? manifest.handle.replace(/^@/, "") : ""
   handle = name ? "@" + name : ""
-  nodeBoards = (manifest.boards || []).map(board => board.slug || board).filter(name => /^[a-z0-9_-]+$/.test(name))
+  nodeBoards = [...new Set((manifest.boards || []).filter(board => !board?.visibility || board.visibility === "public")
+    .map(board => board?.slug || board).filter(validSlug))]
   const slugs = slug ? [slug] : nodeBoards
   const results = await Promise.allSettled(slugs.map(async key => {
-    if (!/^[a-z0-9_-]+$/.test(key)) throw new Error("Invalid board address")
+    if (!validSlug(key)) throw new Error("Invalid board address")
     return request(pathFor({slug:key}) + "/board.json")
   }))
   boards = results.filter(r => r.status === "fulfilled").map(r => r.value)
@@ -1168,6 +1322,7 @@ async function loadNode() {
     for (const sample of samples) colorGroups.set(sample.hex, sample.members)
     hues = samples.map(sample => sample.hex)
     controls.append(action("Repour", () => command(boardRef(board), "inbox"), "", "repour-board"), paletteButton(board, samples))
+    showRelated(board, samples)
   } else hues = selection(boards.flatMap(boardColors))
   const exportButton = action("Export", () => openExporter(slug ? board : undefined), "", "export")
   exportButton.setAttribute("aria-haspopup", "dialog")
@@ -1191,7 +1346,13 @@ if (!embedded) quickJump(add => {
     add("Board", board?.title || name.replaceAll("-", " "), "board-" + name, () => location.assign(boardLink({slug:name})), name)
   }
   const palette = $("intro").querySelector('[data-key="palette"]')
-  if (palette) add("Action", "Palette", "palette", () => palette.click(), "WCAG contrast colors CSS OkLCh harmonies")
+  if (palette) {
+    add("Action", "Palette", "palette", () => palette.click(), "WCAG contrast colors CSS OkLCh harmonies")
+    add("Action", "Board taste", "palette-taste", () => {
+      palette.click()
+      document.querySelector('[data-key="palette-taste"]').click()
+    }, "Stats moods orientation cameras sources")
+  }
   if (hasFilters()) add("Action", "Clear filters", "clear-filters", resetFilters)
   for (const button of $("filters").querySelectorAll("[data-filter]")) {
     const field = button.dataset.filter

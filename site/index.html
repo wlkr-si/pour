@@ -101,12 +101,16 @@
     </section>
     <section class="benchmarks" aria-label="Performance measurements">
       <dl>
-        <div><dt>Import · 500 PNGs</dt><dd>109.54 <span>images/s</span></dd></div>
-        <div><dt>Median queries · 500 saves</dt><dd>6.2–7.2 <span>ms</span></dd></div>
+        <div><dt>Import · 500 PNGs</dt><dd>112.25 <span>images/s</span></dd></div>
+        <div><dt>Median queries · 500 saves</dt><dd>7.0–8.3 <span>ms</span></dd></div>
         <div><dt>Rune pan · 4,096 entries</dt><dd>1.8 <span>ms p95</span></dd></div>
         <div><dt>Web canvas · 10,000 saves</dt><dd>60 <span>fps</span></dd></div>
+        <div><dt>Palette card · 5 swatches</dt><dd>16.6 <span>ms</span></dd></div>
+        <div><dt>Storyboard · 5 steps</dt><dd>45.4 <span>ms</span></dd></div>
+        <div><dt>Contact sheet · 50 saves</dt><dd>392.6 <span>ms</span></dd></div>
+        <div><dt>Static export · 50 saves, 1 flow</dt><dd>92.8 <span>ms</span></dd></div>
       </dl>
-      <p>CLI and offscreen Rune on an M1 Max. Chromium measured separately. <a href="https://github.com/wlkr-si/pour/blob/main/docs/benchmarks.md">How we measured →</a></p>
+      <p>Pure Blood CLI and offscreen Rune on an M1 Max. Chromium measured separately. An <a href="https://github.com/wlkr-si/pour/blob/f7a55e8fe2d623700635744482c6d3cd3598b344/docs/benchmarks.md">earlier run</a> measured 109.54 images/s and 6.2–7.2 ms median queries. <a href="https://github.com/wlkr-si/pour/blob/main/docs/benchmarks.md">How we measured →</a></p>
     </section>
     <section class="features">
       <div><h2>Start small.</h2><p>Drop a file into a board. Pour keeps the originals in local folders. The native Rune app lets you skim a wall, match a color or compare screens offline, without an account.</p><a href="/docs/">Install Pour →</a></div>

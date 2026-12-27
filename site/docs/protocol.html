@@ -56,6 +56,18 @@
       <pre id="public-profile"><code>pour profile --bio "Studies in paper and ink." --website https://art.example --pin-boards studio,sketches</code></pre>
       <p>After a <a href="#refresh">registry refresh</a>, <code>/api/handles/&lt;handle&gt;</code> carries the public profile. Discover searches creator handles and bios alongside board titles and tags. Choose a mood to filter by the first OkLab swatch. Press <kbd>Escape</kbd> to clear the filters and center the canvas.</p>
       <p><a href="/docs/#snapshots">Board snapshots</a>, <a href="/docs/agents.html#history">activity history</a> and <a href="/docs/agents.html#pack">multi-board packs</a> stay in the local library. Restoring a public board changes what a live node serves. Export and upload a static site again to update it.</p>
+      <h2 id="related">Taste and related boards</h2>
+      <p>On a public board, <strong>Palette</strong> → <strong>Taste</strong> reads the full <code>board.json</code> in the browser. Each save with a valid first swatch contributes to one mood. Dimensions give the orientation. The viewer counts tags, source hostnames and any published camera models.</p>
+      <p>Below the canvas, the viewer compares public boards listed in <code>/.well-known/pour.json</code> by OkLab palette and shared tags. It shows up to four other boards on that node. Embeds and printouts omit this strip.</p>
+      <p>In a local library, <code>pour related</code> also compares visual fingerprints. Add <code>--include-following</code> to search cached boards from other nodes. Rune’s <a href="/docs/#taste">Taste studio</a> covers the library. Use <code>--board</code> to make a card for a single board.</p>
+      <pre id="local-taste"><code>pour related studio --include-following
+pour stats --out taste.png
+pour stats --board studio --out taste-card.png</code></pre>
+      <h3 id="cluster">Publish section names</h3>
+      <p>In Rune’s <a href="/docs/#cluster">Cluster studio</a>, group saves by color or visual similarity. The preview stays local. Applying groups writes each assigned name to the item’s <code>section</code> field.</p>
+      <pre id="preview-sections"><code>pour cluster studio --by color
+pour cluster studio --by visual --apply-sections --dry-run</code></pre>
+      <p>Remove <code>--dry-run</code> to apply the second command. On a public board, the live node serves the updated sections immediately. For a static site, export and upload it again. Taste cards stay local unless you share them.</p>
       <h2 id="exif">Camera details and location privacy</h2>
       <p>Pour v0.5 reads JPEG and PNG EXIF locally in Blood. The optional <code>exif</code> object on a save can include <code>make</code>, <code>model</code>, <code>lens</code>, <code>focal_mm</code>, <code>aperture</code>, <code>iso</code> and <code>taken_at</code>. Clients should skip missing fields. The reader ignores GPS coordinates.</p>
       <p><strong>Original files can still contain GPS data.</strong> The live node serves originals, as does a default static export. To remove camera details from exported manifests and strip EXIF and GPS metadata from JPEG copies, use a new directory.</p>

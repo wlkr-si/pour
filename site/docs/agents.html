@@ -117,6 +117,20 @@ pour palette studio --count 8 --out card.png --theme dark --json</code></pre>
       <p>In v0.9, the MCP tool <code>color_harmony</code> accepts a hex code or board slug as <code>source</code>. Set <code>scheme</code> to a <a href="/docs/#harmonies">harmony scheme</a> and optionally scope matches with <code>board</code>.</p>
       <pre id="inspect-harmony"><code>pour harmony '#dc1f3a' --scheme triadic --board studio --json</code></pre>
       <p>Each entry in <code>swatches</code> includes a hex code, OkLCh coordinates, contrast ratios and up to three <code>matches</code> ordered by OkLab distance. Use each match’s <code>board</code> and <code>id</code> to identify the save.</p>
+      <h2 id="taste">Read a collection’s visual patterns</h2>
+      <p>Use <code>library_stats</code> over MCP or run <code>pour stats</code>. The report covers all regular boards unless you supply a board slug. Read <code>counts</code>, <code>orientations</code>, <code>top_tags</code>, <code>top_cameras</code> and <code>top_domains</code>. Each mood’s <code>share</code> is a fraction of saves with a usable first swatch.</p>
+      <pre id="inspect-taste"><code>pour stats --board studio --json
+pour stats --out taste.png --json</code></pre>
+      <p>With <code>--out</code>, check <code>file</code>, <code>width</code> and <code>height</code> in the response. Rune’s Taste studio opens with <code>cmd-taste</code> in the command menu and shows the whole library.</p>
+      <h3 id="related">Choose boards to compare</h3>
+      <p>Use <code>related_boards</code> to rank boards by palette, tags and visual similarity. Read <code>score</code>, <code>shared_tags</code> and <code>palette_distance</code> before choosing a pair for <a href="#diff">a detailed comparison</a>. Include cached follows only when you want them in the results.</p>
+      <pre id="rank-boards"><code>pour related studio --include-following --limit 4 --json</code></pre>
+      <h3 id="cluster">Preview section assignments</h3>
+      <p>Use <code>cluster_board</code> with <code>by</code> set to <code>color</code> or <code>visual</code>. Choose three to six groups. Inspect the labels and item IDs in <code>clusters</code>, then preview the change with <code>apply_sections</code> and <code>dry_run</code> enabled.</p>
+      <pre id="preview-clusters"><code>pour cluster studio --by color --groups 4 --json
+pour cluster studio --by visual --groups 4 --json
+pour cluster studio --by visual --groups 4 --apply-sections --dry-run --json</code></pre>
+      <p>Check <code>assigned</code> before removing <code>--dry-run</code>. Existing section names stay in place unless you pass <code>--replace</code>. Read back <code>pour section list --board studio --json</code>. To review the groups in Rune’s Cluster studio, select the board and choose <code>cmd-cluster</code> in the command menu.</p>
       <h2 id="tokens">Export design tokens</h2>
       <p>Choose a format for the target project. CSS, Tailwind v4 and DTCG JSON include captured styles alongside board colors. SwiftUI and Rune export palettes.</p>
       <pre id="export-tokens"><code>pour export --tokens css studio --out palette.css

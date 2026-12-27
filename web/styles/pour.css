@@ -383,8 +383,30 @@ dialog::backdrop { background: var(--over-picture-scrim) }
 .palette-command { display: flex; gap: 8px; align-items: center; min-width: 0 }
 .palette-command code { overflow-wrap: anywhere }
 .palette-command button { min-width: 80px }
-.harmonies .palette-command { justify-content: space-between; flex-wrap: wrap }
-.harmonies .palette-command button { min-width: 168px }
+:is(.harmonies, .taste) .palette-command { justify-content: space-between; flex-wrap: wrap }
+:is(.harmonies, .taste) .palette-command button { min-width: 168px }
+.taste .band span, .related .band span { outline: 1px solid var(--over-picture-edge); outline-offset: -1px }
+.taste-layout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 24px clamp(32px, 6vw, 96px);
+  margin-block: 32px;
+  font-variant-numeric: tabular-nums;
+}
+.taste-moods { display: grid; gap: 16px }
+.taste-moods h3, .related h3 { margin: 0; font: 500 16px/24px var(--sans); letter-spacing: -.16px }
+.taste-mood { display: grid; grid-template-columns: 48px 1fr 64px; align-items: center; gap: 12px }
+.taste-mood > :last-child { text-align: right }
+.taste-track { height: 8px; background: var(--control-pressed) }
+.taste-track span { display: block; height: 100%; background: var(--text-primary) }
+.taste dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 24px 32px; overflow-wrap: anywhere }
+.taste dd { margin: 0; text-wrap: pretty }
+@media (max-width: 899px) {
+  .taste-layout { grid-template-columns: minmax(0, 1fr); margin-block: 24px }
+  .taste-moods { gap: 12px }
+  .taste dl { gap: 16px }
+}
 .harmonies .color-sheet figure { container-type: inline-size }
 .harmony-matches { display: flex; justify-content: center; gap: 8px; margin: 0 auto; width: min(88%, 304px) }
 .harmony-matches .tile { min-width: 0; max-width: 96px; margin: 0; aspect-ratio: 1 }
@@ -416,7 +438,12 @@ dialog::backdrop { background: var(--over-picture-scrim) }
   .harmony-controls .swatch { width: 34px }
   .harmony-controls > .actions { width: 100%; justify-content: space-between }
   .harmony-controls .palette { flex: 1; justify-content: space-between }
-  .harmonies .palette-command button { width: 100% }
+  :is(.harmonies, .taste) .palette-command button { width: 100% }
+  .taste-layout { margin-block: 16px }
+  .taste-mood { gap: 8px }
+  .taste dl { gap: 12px 16px }
+  .taste dt { font-size: 12px }
+  .taste .palette-command { padding-top: 12px }
   .color-sheet dl { margin-block: 12px }
   .contrast { margin-bottom: 12px }
   .palette-actions > button { width: 100% }
@@ -711,6 +738,22 @@ footer > a { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacin
 .grid .board { margin: 0; min-width: 0 }
 .grid .board > :is(img, .specimen, .unavailable, .note) { aspect-ratio: 1.28 !important; max-height: 52svh; min-height: 0 }
 .grid .board h2 { margin-top: 12px }
+.related { padding-top: 64px }
+.related > h2 { margin-bottom: 24px; font-size: 28px; line-height: 32px; letter-spacing: -.7px }
+.related-boards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px var(--gap) }
+.related .tile { min-width: 0; margin: 0 }
+.related .board-cover { aspect-ratio: 3 / 2 }
+.related .board-cover > * { width: 100%; min-height: 0 }
+.related .board-cover img { aspect-ratio: auto !important }
+.related .unavailable { display: grid; place-items: center }
+.related .band { min-height: 12px; margin-top: 4px }
+.related h3 { margin-top: 12px; overflow-wrap: anywhere }
+.related a:hover h3 { text-decoration: underline; text-underline-offset: 3px }
+@media (max-width: 899px) {
+  .related { padding-top: 32px }
+  .related > h2 { margin-bottom: 16px; font-size: 24px }
+  .related-boards { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}
 .spatial {
   position: absolute;
   inset: 0;

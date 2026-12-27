@@ -102,6 +102,19 @@ pour board show prints --json</code></pre>
       <h3 id="studios">Rune’s Taxonomy and Palette studios</h3>
       <p>Choose <strong>Manage tags &amp; sections</strong> in the command menu. Select a name to see its saves, or choose <strong>Rename</strong> and enter a new name. <strong>Preview rename</strong> shows how many saves and boards will change. Review the counts before choosing <strong>Confirm rename</strong>.</p>
       <p>Open a board and choose <strong>Palette studio</strong>. Select a swatch to copy its hex code or choose <strong>Export palette PNG</strong> for a card you can share.</p>
+      <h2 id="taste">See what you collect</h2>
+      <p>In Pour v1.0, choose <strong>Library taste</strong> in Rune’s command menu. The Taste studio shows the colors, moods and camera models that recur in your library. Choose <strong>Export Taste Card PNG</strong> to save a 1600 × 900 card.</p>
+      <pre id="taste-card"><code>pour stats --out taste.png
+pour stats --board studio --out studio-taste.png</code></pre>
+      <p>The first card covers all regular boards. The second covers just <code>studio</code>. Leave off <code>--out</code> to read the counts without writing a file.</p>
+      <h3 id="related">Find related boards</h3>
+      <p>For a starting point on your next board, look for collections with similar palettes, tags and images. Add <code>--include-following</code> to include boards you’ve already synced.</p>
+      <pre id="related-boards"><code>pour related studio --limit 4</code></pre>
+      <h3 id="cluster">Group pictures into sections</h3>
+      <p>Open a regular board and choose <strong>Cluster board</strong> in Rune’s command menu. In the Cluster studio, compare groups by <strong>Color</strong> or <strong>Visual</strong> similarity. Choose <strong>Apply as sections</strong>, review the number of unsectioned saves and choose <strong>Confirm apply</strong>.</p>
+      <pre id="cluster-board"><code>pour cluster studio --by color --groups 4
+pour cluster studio --by visual --apply-sections --dry-run</code></pre>
+      <p>Choose three to six groups. The default is four. The second command previews which pictures would get a section. Remove <code>--dry-run</code> to apply the names. Pour keeps existing sections unless you add <code>--replace</code>.</p>
       <h2 id="sheet">Make a contact sheet</h2>
       <p>Turn a board’s pictures and notes into one 2400-pixel-wide PNG poster. Choose three, four or five columns. Add <code>--palette</code> to include a strip of colors with their hex codes.</p>
       <pre id="sheet-poster"><code>pour sheet studio --out studio.png --cols 4 --theme light --palette</code></pre>
@@ -156,6 +169,7 @@ pour serve --port 4190</code></pre>
       <p>On a mixed board, choose <strong>Images</strong>, <strong>Notes</strong> or <strong>Guides</strong>. Select a tag to narrow the results. The canvas and Grid share the same filters. Choose <strong>Clear</strong> or press <kbd>Escape</kbd> to see the whole board again.</p>
       <p>Open <strong>Palette</strong> to compare up to eight colors across the whole board. Click a hex code to copy it or choose <strong>Copy CSS variables</strong> for the full set. <strong>Filter board</strong> finds saves with that color. The <a href="#palette">palette command</a> runs in a local library containing the board.</p>
       <p>Switch from <strong>Specimen</strong> to <strong>Harmonies</strong>, pick a seed swatch and choose a scheme. Click a matching picture to open it or choose <strong>Copy pour harmony</strong> to run the same colors against your own library.</p>
+      <p>Choose <strong>Taste</strong> for the whole board’s mood and orientation breakdown. Copy the <a href="#taste">taste card command</a> to run it in a library containing that board. Scroll past the canvas to find <a href="/docs/protocol.html#related">other public boards by the same creator</a>.</p>
       <p>Choose <strong>Export</strong> → <strong>Links and commands</strong> to <a href="/docs/protocol.html#sharing">print a contact sheet</a>, open the moodboard at <code>/b/studio/sheet.png</code> or copy the <a href="/docs/protocol.html#oembed">oEmbed URL</a> for a site that accepts rich previews.</p>
       <p>Open a picture and press <kbd>←</kbd> or <kbd>→</kbd> to browse the filtered board. Click a swatch to copy its hex value, then choose <strong>Filter by color</strong> to find related saves. Open a style guide to see its type scale, corner radii and spacing.</p>
       <p>Choose <strong>Flows</strong>, then <strong>Present</strong> beside a flow title. Press <kbd>→</kbd> or <kbd>Space</kbd> to advance, <kbd>←</kbd> to go back and <kbd>Escape</kbd> to return to the strip. You can also <a href="/docs/protocol.html#embed">embed a board or flow</a> on another page.</p>
