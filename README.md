@@ -4,16 +4,20 @@ Pour is a local-first visual reference library for screenshots, artwork, UI flow
 
 Publish selected boards through the decentralized [Open Pour Protocol](docs/protocol.md). Your live or static node serves its own media. The registry at [pour.sh](https://pour.sh) resolves `pour.sh/@handle` profiles to creator nodes and indexes public boards for discovery.
 
-## What's in v1.13
+## What's in v1.14
 
-- Arrange references on a spatial canvas or masonry wall and annotate ordered UI flows. Capture images, screenshots, quotes and computed styles with [Chromium Clipper v1.0](#chromium-clipper-v10).
+- Select a pin in Rune’s Pinboard and nudge it with the arrow keys. Hold Shift for larger steps, turn on **Snap 24px** to align pins and watch the live X/Y coordinates. Press **0** or choose **Fit** to fit the board in view. **Reset layout** rearranges the pins.
+- Browse the masonry wall and annotate ordered UI flows. Capture images, screenshots, quotes and computed styles with [Chromium Clipper v1.0](#chromium-clipper-v10).
 - Search by text, OkLab color or visual similarity. Promote a query and its filters to a private live smart board with `pour search --save-smart`.
-- Inspect a color with `pour color`, sample a local image with `pour sample` or read TrueType or OpenType metadata with `pour font`. Use `pour font FILE.ttf --out font.png` to save a 1600 × 900 Font Spec Card. These commands work before you initialize a library.
-- Grade foreground and background pairs in a WCAG contrast matrix with `pour contrast`. Use `pour palette --all [--cvd] [--out FILE.png]` to combine colors from all local regular boards, including private boards. Add `--cvd` for Machado color vision simulations and `--out` for a 1600 × 900 PNG.
+- Inspect a color with `pour color`, sample a local image with `pour sample` or read TrueType or OpenType metadata with `pour font`. Use `pour font FILE.ttf --out font.png` to save a 1600 × 900 Font Spec Card. These commands work before you initialize a library. Use `pour contrast` to grade foreground and background pairs in a WCAG contrast matrix.
+- Export a library-wide palette or color vision deficiency (CVD) simulation from Rune’s Taste view. Use `pour palette --all [--cvd] [--out FILE.png]` to combine colors from all local regular boards, including private boards. Add `--cvd` for Machado color vision simulations and `--out` for a 1600 × 900 PNG.
 - Import CSS custom properties or W3C Design Tokens Community Group (DTCG) JSON as a style guide with `pour import --css` or `pour import --tokens`. Export either format with `pour export --tokens css` or `pour export --tokens dtcg`.
+- Present a board offline with `pour export studio --slideshow studio.html`. The [interactive HTML slideshow](docs/self-hosting.md#offline-html-slideshow) embeds previews, blocks network requests and supports keyboard navigation, a grid overview and fullscreen.
 - Export a board as a Figma-editable vector layout with embedded image previews using `pour export --svg`. Use `pour export --pdf` for a pure-Blood multi-page PDF lookbook, `pour export --single-file` for self-contained HTML with zero network requests, or `pour deck` for a multi-slide PNG carousel.
 - Recover deleted boards and items, compare board snapshots and verify or restore private `.pourbackup` archives. Follow public nodes, mirror verified originals for offline use and repour references with attribution.
-- Connect a coding agent through the [71-tool stdio MCP server](docs/cli.md#mcp-tools). The [20 bundled Psychoscript recipes](docs/recipes.md) include `ios-uikit.js` for adaptive Apple colors, `android-compose.js` for Material 3 color schemes and `changelog-md.js` for a Markdown design changelog.
+- Connect a coding agent through the [72-tool stdio MCP server](docs/cli.md#mcp-tools). Use `export_slideshow` to generate the same HTML from an agent. The [23 bundled Psychoscript recipes](docs/recipes.md) include `shadcn-theme.js`, `figma-variables.js` and `brand-kit-md.js`.
+
+The v1.12 [offscreen Rune benchmark](docs/benchmarks.md#offscreen-rune-run) measured **0.687 ms p50 / 1.203 ms p95** while panning a Wall of 4,096 saves over 120 frames. The workload used one real preview and 4,095 synthetic entries.
 
 ## Chromium Clipper v1.0
 
@@ -42,6 +46,7 @@ pour board show studio --json
 pour search --color '#dc1f3a' --json
 pour search --tag typography --save-smart type-studies --json
 pour export --svg studio --out studio.svg
+pour export studio --slideshow studio.html
 ```
 
 The library defaults to `~/.pour`. Set `POUR_HOME` to use another directory. With the desktop app installed, run `pour window show`. Use `pour describe --json` for the CLI contract or run `pour mcp` from a trusted MCP client.

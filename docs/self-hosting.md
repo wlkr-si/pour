@@ -158,6 +158,21 @@ pour deck studio --out studio-slides --format portrait
 
 The HTML embeds previews, notes and flows and works offline. The PDF is a multi-page print lookbook. The SVG has editable text and shapes with embedded raster previews for Figma. The carousel is a directory of numbered PNG slides. See the [export options](cli.md#board-audits-and-offline-handoff) for supported themes, dry runs and replacement.
 
+### Offline HTML slideshow
+
+In v1.14, use `pour export BOARD --slideshow FILE.html [--theme dark|light] [--force]` to present a board without publishing it. Preview the slide count and file size before writing the file.
+
+```sh
+pour export studio --slideshow studio-talk.html --theme dark --dry-run --json
+pour export studio --slideshow studio-talk.html --theme dark
+```
+
+The initial theme defaults to light. Add `--force` to replace an existing file. The presentation includes a cover, a palette, up to 24 board items and flow steps. The [MCP tool](cli.md#mcp-tools) `export_slideshow` accepts `board` and `out`, with optional `theme`, `dry_run` and `force`.
+
+Open the HTML file directly in a browser. Press **←** for the previous slide or **→** or **Space** for the next. Press **G** for the grid overview, **T** to switch themes and **F** to toggle fullscreen. With JavaScript disabled, scroll vertically through the slides using the pure CSS scroll-snap layout.
+
+Previews, styles and controls live in the file. A strict Content Security Policy blocks network requests and allows only embedded data images and inline styles and scripts. Anyone with the file can view the embedded material. Keep private presentations outside the public site directory.
+
 ## Back up and recover a library
 
 Create the archive from the library you want to protect. Keep it outside the published site and restrict access. It contains private boards, their referenced originals, history and snapshots. The backup clears the ownership challenge and excludes the Clipper token, trash and followed peer cache. Back up registry state and its protected environment file separately.
@@ -181,7 +196,7 @@ Verification checks archive member sizes, hashes and references to originals. Re
 
 `pour clip-url` uses Node.js 22 or newer and Chrome or Chromium. The default adapter is `engine/capture.mjs` in the installed release. Set `POUR_CHROMIUM` to choose the executable or `POUR_CAPTURE_ADAPTER` to choose a different adapter script.
 
-The CLI archive includes 17 recipes under `$HOME/.local/pour/current/recipes/`. The macOS app bundle puts them in `Pour.app/Contents/Resources/recipes/`. See the [recipe guide](recipes.md) for inputs and formats.
+The CLI archive includes 23 bundled Psychoscript recipes under `$HOME/.local/pour/current/recipes/`. The macOS app bundle puts them in `Pour.app/Contents/Resources/recipes/`. See the [recipe guide](recipes.md) for inputs and formats, including `shadcn-theme.js`, `figma-variables.js` and `brand-kit-md.js`.
 
 ```sh
 pour recipe studio "$HOME/.local/pour/current/recipes/contrast-audit.js" --out contrast.json

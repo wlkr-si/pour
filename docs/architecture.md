@@ -20,7 +20,7 @@ flowchart LR
 
 ## Source map
 
-This map follows the v1.13 source at `0d29165`. Module paths in each table are relative to the directory named above it.
+This map follows the v1.14 source at `8de3a4f`. Module paths in each table are relative to the directory named above it.
 
 ### Blood core
 
@@ -52,6 +52,7 @@ The modules in [`engine/`](../engine/) connect the core to disk, SQLite, process
 | `sheet.blood`, `og.blood`, `lettering.blood` | PNG contact sheets, storyboards, library-wide palette specimens and color vision cards, social cards and shared raster lettering. |
 | [`deck.blood`](../engine/deck.blood), [`deck_output.blood`](../engine/deck_output.blood) | Carousel slide layout and rendering, staged PNG output and replacement checks. |
 | `export_html.blood`, `export_md.blood`, `export_pdf.blood`, [`export_svg.blood`](../engine/export_svg.blood) | Self-contained HTML, Markdown vaults, multi-page PDF lookbooks and Figma-editable SVG board layouts. |
+| [`export_slideshow.blood`](../engine/export_slideshow.blood) | Builds a single offline HTML presentation with embedded previews, inline controls and a pure CSS scroll-snap fallback. |
 | `backup.blood`, `bundle.blood`, `merge.blood`, `doctor.blood` | Verified backups and recovery, portable board bundles, library merges and repair. |
 | `history.blood`, `inventory.blood`, `snapshot.blood` | Recorded activity, trash and library inventory, and board snapshots. |
 | `node.blood`, `peer.blood`, `feed.blood` | Live nodes and static exports, following and mirroring, repours and Starter Packs, and Atom feeds. |
@@ -64,7 +65,7 @@ PDF export renders saved previews, text and flow steps to pages and writes the P
 
 | Path | Responsibility |
 | --- | --- |
-| [`cli/`](../cli/) | `main.blood` handles entry and exit status, `describe.blood` exposes the CLI contract, `skill.blood` emits the bundled guide, `mcp.blood` handles stdio JSON-RPC and `tools.blood` defines and dispatches the 71 MCP tools, including `inspect_font` for metadata and optional PNG cards and `library_palette` for colors across all local regular boards. `package.blood` declares the package. |
+| [`cli/`](../cli/) | `main.blood` handles entry and exit status, `describe.blood` exposes the CLI contract, `skill.blood` emits the bundled guide, `mcp.blood` handles stdio JSON-RPC and `tools.blood` defines and dispatches the [72 MCP tools](cli.md#mcp-tools), including `export_slideshow` for offline HTML, `inspect_font` for metadata and optional PNG cards and `library_palette` for colors across all local regular boards. `package.blood` declares the package. |
 | [`app/src/`](../app/src/) | `main.rs` wires the Rune app, `library.rs` handles library data and socket requests, and `commands.rs` implements the command palette. `brand.rs`, `view.rs`, `art.rs` and `demo.rs` supply the theme, UI elements and demo content. |
 | Rune browsing and curation in `app/src/` | `gallery.rs`, `spatial.rs`, `board.rs`, `flows.rs`, `screens.rs`, `phone.rs`, `search.rs`, `curate.rs`, `smart.rs` and `taxonomy.rs`. |
 | Rune inspection and comparison in `app/src/` | [`color.rs`](../app/src/color.rs), `palette.rs`, `palette/cards.rs`, `palette/contrast.rs`, `palette/harmony.rs`, `palette/vision.rs`, `audit.rs`, `audit/demo.rs`, `compare.rs`, `diff.rs`, `cluster.rs` and `duplicates.rs`. |
@@ -72,7 +73,7 @@ PDF export renders saved previews, text and flow steps to pages and writes the P
 | Rune library and network views in `app/src/` | `activity.rs`, `health.rs`, `trash.rs`, `snapshots.rs`, `profile.rs`, `peers.rs` and `starter.rs`. |
 | [`web/`](../web/) | The nine served assets are `mark.svg`, `styles/pour.css`, `pour.js`, `node.html`, `node.js`, `claim.html`, `claim.js`, `discover.html` and `discover.js`. The creator node renders `node.html` for live and static board pages. The registry uses the claim and discovery assets. |
 | [`clipper/`](../clipper/) | Chromium Manifest V3 extension. `background.js` handles browser actions and the local queue, `content.js` and `styleguide.js` inspect the page, and `popup.html`, `popup.css` and `popup.js` provide capture controls. |
-| [`recipes/`](../recipes/) and [`vendor/psychoscript/`](../vendor/psychoscript/) | 20 shipped scripts and the vendored JavaScript compiler and runtime. Recipes receive board data and tokens. Execution and output are bounded, and scripts have no filesystem, network, clock, randomness or host functions. |
+| [`recipes/`](../recipes/) and [`vendor/psychoscript/`](../vendor/psychoscript/) | 23 bundled Psychoscript recipes (including `shadcn-theme.js`, `figma-variables.js` and `brand-kit-md.js`) and the vendored JavaScript compiler and runtime. Recipes receive board data and tokens. Execution and output are bounded, and scripts have no filesystem, network, clock, randomness or host functions. |
 | [`site/`](../site/) and [`deploy/`](../deploy/) | Static product site and public docs, plus deployment templates and installer for creator nodes and the registry. |
 
 ## Library layout
@@ -100,6 +101,10 @@ Saves with identical bytes share an original. Use `pour reindex` to rebuild SQLi
 ## Local interfaces and locks
 
 The daemon listens at `$POUR_HOME/run/pour.sock` with mode `0600`. Clients open one connection per newline-terminated JSON request and receive one JSON reply. The app uses a separate Rune inspector at `$POUR_HOME/run/window.sock`. Use `pour shot` for offscreen PNG and text-tree capture or `pour window` to drive the live app by stable control key. See the [CLI reference](cli.md#daemon-socket-protocol).
+
+The daemon accepts `export BOARD --slideshow FILE.html`, `font` and `sample`. These requests reach the same engine functions as the CLI and the MCP tools `export_slideshow`, `inspect_font` and `sample_image`. At `8de3a4f`, use the CLI or MCP for font inspection and [slideshow export](self-hosting.md#offline-html-slideshow). The planned Rune **Font Inspector Studio** and **Slideshow HTML** controls are absent from this checkout.
+
+Rune’s [Pinboard](../app/src/screens.rs) displays live X/Y coordinates. Arrow keys move a selected pin 16 px, or 64 px with Shift. With **Snap 24px** enabled, those steps become 24 and 72 px. **Fit** (`0`) changes the view and **Reset layout** rearranges the pins. The [Taste view](../app/src/taste.rs) requests `palette --all` and adds `--cvd` for color vision simulations. Both exports include private regular boards.
 
 The engine normally takes a nonblocking shared `flock` on `$POUR_HOME/.lock` for reads and dry runs, and an exclusive lock for library writes. Independent readers can proceed together. Board writes and corresponding index updates run under the writer lock. The daemon also holds `run/daemon.lock` for its lifetime.
 

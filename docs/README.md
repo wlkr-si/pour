@@ -1,11 +1,14 @@
-# Pour v1.13 manual
+# Pour v1.14 manual
 
 ## Use Pour
 
+Start with the [v1.14 highlights](../README.md#whats-in-v114) for Pinboard controls and library-wide palette and CVD exports. See [Rune and the daemon](architecture.md#local-interfaces-and-locks) for the desktop features available in this revision.
+
 - [Workflows](workflows.md) covers migration, flow capture, curation, design-token round trips, color, image and font inspection, library palettes, accessibility checks and offline handoff.
-- [CLI and MCP reference](cli.md) lists commands, JSON responses, stable errors and the daemon socket protocol. Find all [71 MCP tools](cli.md#mcp-tools) there.
+- [CLI and MCP reference](cli.md) lists commands, JSON responses, stable errors and the daemon socket protocol. Find all [72 MCP tools](cli.md#mcp-tools) there, including `export_slideshow`.
 - [Clipper](clipper.md) covers Chromium setup, screenshots, quotes, flow recording, recent clips, contrast badges and the offline queue. See the [Clipper v1.0 feature summary](../README.md#chromium-clipper-v10) for the CSS round trip and capture options.
-- [Recipes](recipes.md) lists all 20 bundled Psychoscript recipes and explains how to write your own. It includes `ios-uikit.js` for adaptive Apple colors, `android-compose.js` for Material 3 color schemes and `changelog-md.js` for a Markdown design changelog.
+- [Recipes](recipes.md) lists all 23 bundled Psychoscript recipes and explains how to write your own. Use `shadcn-theme.js` for theme CSS, `figma-variables.js` for light and dark variables in JSON and `brand-kit-md.js` for a Markdown brand kit.
+- [Offline HTML slideshow](self-hosting.md#offline-html-slideshow) explains how to present a board without a server, navigate slides and switch themes.
 
 ## Publish a library
 
@@ -15,7 +18,7 @@
 
 ## Work on Pour
 
-- [Architecture](architecture.md) maps the v1.13 source from the [pure Blood core](architecture.md#blood-core) and [engine](architecture.md#blood-engine) to the [CLI, MCP, Rune app and nine served web assets](architecture.md#clients-and-assets). It also explains the library files and how local and public clients access them.
+- [Architecture](architecture.md) maps the v1.14 source from the [pure Blood core](architecture.md#blood-core) and [engine](architecture.md#blood-engine) to the [CLI, MCP, Rune app and nine served web assets](architecture.md#clients-and-assets). It also explains the library files and how local and public clients access them.
 - [Benchmarks](benchmarks.md) gives measured CLI and Rune results with workloads, build revisions and reproduction steps.
 - [Contributing](../CONTRIBUTING.md) covers toolchains, repository conventions and verification.
 - [Design system](../DESIGN.md) defines interface tokens, themes, typography and components.
