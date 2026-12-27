@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+core=false
+case "${1:-}" in
+  --core) core=true; shift ;;
+  --help|-h) printf 'Usage: %s [--core]\n' "$0"; exit ;;
+esac
+if [ "$#" -ne 0 ]; then
+  printf 'Usage: %s [--core]\n' "$0" >&2
+  exit 2
+fi
+
+cd "$(dirname "$0")/.."
+build=${POUR_BUILD_DIR:-build}
+mkdir -p "$build"
+stage=$(mktemp -d "$build/.bundle.XXXXXXXX")
+cleanup() {
+  if [ -e "$stage/previous" ] || [ -L "$stage/previous" ]; then
+    printf 'Previous bundle retained at %s/previous\n' "$stage" >&2
+  else
+    rm -rf "$stage"
+  fi
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+if [ ! -x "$build/pour" ]; then
+  if [ "$build" != build ] && [ -x build/pour ]; then
+    install -m 755 build/pour "$stage/pour"
+  else
+    BLOOD_JOBS="${POUR_JOBS:-4}" blood build pour.cli.main --opt 3 -o "$stage/pour"
+  fi
+  mv -f "$stage/pour" "$build/pour"
+fi
+
+window=app/target/release/Pour
+case "$(uname -s)" in
+  Linux)
+    name=Pour
+    app="$stage/$name"
+    mkdir -p "$app/bin"
+    install -m 755 "$build/pour" "$app/bin/pour"
+    if ! "$core" && [ -x "$window" ]; then
+      install -m 755 "$window" "$app/bin/pour-window"
+    fi
+    cp -R web "$app/web"
+    cp LICENSE "$app/"
+    ;;
+  Darwin)
+    name=Pour.app
+    app="$stage/$name"
+    contents="$app/Contents"
+    mkdir -p "$contents/MacOS" "$contents/Helpers" "$contents/Resources"
+    install -m 755 "$build/pour" "$contents/Helpers/pour"
+    cp -R web "$contents/Resources/web"
+    ln -s Resources/web "$contents/web"
+    cp LICENSE "$contents/Resources/"
+    install -m 644 brand/icon/pour.icns "$contents/Resources/Pour.icns"
+    if ! "$core" && [ -x "$window" ]; then
+      install -m 755 "$window" "$contents/MacOS/Pour"
+    else
+      install -m 755 "$build/pour" "$contents/MacOS/Pour"
+    fi
+    version=$(sed -n 's/^version = "\([0-9][0-9.]*\)"/\1/p' app/Cargo.toml)
+    version=${version:-0.1.0}
+    cat > "$contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>si.wlkr.pour</string>
+  <key>CFBundleName</key>
+  <string>Pour</string>
+  <key>CFBundleIconFile</key>
+  <string>Pour</string>
+  <key>CFBundleExecutable</key>
+  <string>Pour</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>$version</string>
+  <key>CFBundleVersion</key>
+  <string>$version</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>15.0</string>
+</dict>
+</plist>
+PLIST
+    plutil -lint -s "$contents/Info.plist"
+    identity=${POUR_SIGN_IDENTITY:-}
+    stamp=--timestamp
+    if [ -z "$identity" ]; then
+      stamp=--timestamp=none
+      identities=$(security find-identity -v -p codesigning 2>/dev/null || true)
+      identity=$(printf '%s\n' "$identities" |
+        sed -n 's/.*) \([0-9A-F]\{40\}\) "Apple Development: .*/\1/p' |
+        sed -n '1p')
+    fi
+    if [ -z "$identity" ] || [ "$identity" = "-" ]; then
+      identity=-
+      stamp=--timestamp=none
+      printf 'Using ad-hoc signing. macOS may reset privacy grants when the app changes.\n' >&2
+    fi
+    sign() {
+      local team
+      codesign --force --options runtime "$stamp" --sign "$identity" --identifier "$2" "$1"
+      team=$(codesign -dv "$1" 2>&1 | sed -n 's/^TeamIdentifier=\([A-Z0-9]\{10\}\)$/\1/p')
+      if [ -n "$team" ]; then
+        codesign --force --options runtime "$stamp" --sign "$identity" --identifier "$2" \
+          --requirements "=designated => identifier \"$2\" and anchor apple generic and certificate leaf[subject.OU] = \"$team\"" "$1"
+      fi
+    }
+    sign "$contents/Helpers/pour" si.wlkr.pour.command
+    sign "$app" si.wlkr.pour
+    codesign --verify --strict --deep "$app"
+    ;;
+  *)
+    printf 'Pour bundles support macOS and Linux.\n' >&2
+    exit 1
+    ;;
+esac
+
+target="$build/$name"
+if [ -e "$target" ] || [ -L "$target" ]; then
+  mv "$target" "$stage/previous"
+fi
+if ! mv "$app" "$target"; then
+  if [ -e "$stage/previous" ] || [ -L "$stage/previous" ]; then
+    mv "$stage/previous" "$target"
+  fi
+  exit 1
+fi
+rm -rf "$stage/previous"
+printf '%s\n' "$target"

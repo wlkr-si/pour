@@ -1,0 +1,60 @@
+name: Publish Pour node
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - id: pages
+        uses: actions/configure-pages@v5
+      - name: Check site root
+        env:
+          BASE_PATH: ${{ steps.pages.outputs.base_path }}
+        run: |
+          case "$BASE_PATH" in
+            ''|/) ;;
+            *) printf '%s\n' 'Pour requires a Pages site at the root of its domain.' >&2; exit 1 ;;
+          esac
+      - name: Install Pour
+        env:
+          POUR_VERSION: ${{ vars.POUR_VERSION }}
+        run: |
+          curl -fsSL https://pour.sh/install | sh
+      - name: Export published boards
+        env:
+          POUR_HOME: ${{ github.workspace }}/library
+        run: |
+          "$HOME/.local/bin/pour" export --static public
+          test -s public/.well-known/pour.json
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: public
+          include-hidden-files: true
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: export
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

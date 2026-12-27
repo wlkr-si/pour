@@ -1,0 +1,40 @@
+{
+  "id": "mobile-onboarding-flow-onboarding",
+  "board": "mobile-onboarding-flow",
+  "slug": "onboarding",
+  "title": "First-run onboarding",
+  "app_name": "Fieldnote",
+  "tags": ["onboarding", "mobile", "preferences"],
+  "steps": [
+    {
+      "asset": "welcome.png",
+      "screen_name": "Welcome",
+      "caption": "A short invitation lets new collectors see the purpose of Fieldnote before setting up their library.",
+      "interaction": "Tap Get started."
+    },
+    {
+      "asset": "handle-claim.png",
+      "screen_name": "Handle Claim",
+      "caption": "Availability appears beside the handle field and the profile link previews the current value.",
+      "interaction": "Enter an available handle and tap Claim handle."
+    },
+    {
+      "asset": "theme-pick.png",
+      "screen_name": "Theme Pick",
+      "caption": "Both themes preview the same saves so the surface treatment is easy to compare.",
+      "interaction": "Select Paper or Night and tap Continue."
+    },
+    {
+      "asset": "import-saves.png",
+      "screen_name": "Import Saves",
+      "caption": "Offer Photos, Web links, and Files, with a skip action when someone wants an empty library.",
+      "interaction": "Pick an import source or tap Skip for now."
+    },
+    {
+      "asset": "ready.png",
+      "screen_name": "Ready",
+      "caption": "The first board preview shows where imported saves will live.",
+      "interaction": "Tap Open my library."
+    }
+  ]
+}

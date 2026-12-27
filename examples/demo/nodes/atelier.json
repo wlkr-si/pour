@@ -1,0 +1,24 @@
+{
+  "protocol": 1,
+  "handle": "atelier",
+  "display_name": "Atelier",
+  "bio": "A material library of folds, surfaces, and small objects. Collected by color, finish, and the way each holds light.",
+  "boards": [
+    {
+      "slug": "editorial-objects",
+      "title": "Editorial Objects",
+      "description": "Eight material studies in paper, glass, clay, basalt, reed, enamel, plaster, and alloy.",
+      "tags": ["art-direction", "materials", "still-life"],
+      "assets": [
+        {"file": "paper-weight.png", "title": "Paper Weight", "tags": ["paper", "warm", "fold"]},
+        {"file": "blue-hour.png", "title": "Blue Hour", "tags": ["cobalt", "glass", "optic"]},
+        {"file": "clay-study.png", "title": "Clay Study", "tags": ["terracotta", "ceramic", "relief"]},
+        {"file": "night-seam.png", "title": "Night Seam", "tags": ["obsidian", "stone", "seam"]},
+        {"file": "reed-panel.svg", "title": "Reed Panel", "tags": ["sage", "fiber", "weave"]},
+        {"file": "kiln-signal.png", "title": "Kiln Signal", "tags": ["vermilion", "enamel", "dial"]},
+        {"file": "chalk-cast.png", "title": "Chalk Cast", "tags": ["bone", "plaster", "fold"]},
+        {"file": "silver-gel.svg", "title": "Silver Gel", "tags": ["silver", "metal", "ribbon"]}
+      ]
+    }
+  ]
+}

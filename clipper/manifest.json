@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Pour Clipper",
+  "version": "0.1.0",
+  "description": "Save images, screens, style guides and complete UI flows to your local Pour library.",
+  "permissions": ["activeTab", "contextMenus", "scripting", "storage"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "icons": {
+    "16": "icons/pour-16.png",
+    "32": "icons/pour-32.png",
+    "48": "icons/pour-48.png",
+    "128": "icons/pour-128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Save to Pour"
+  },
+  "background": { "service_worker": "background.js" },
+  "commands": {
+    "capture-step": {
+      "suggested_key": { "default": "Alt+Shift+P" },
+      "description": "Capture the next step in your active Pour flow"
+    }
+  }
+}

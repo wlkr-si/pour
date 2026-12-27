@@ -1,0 +1,30 @@
+[Unit]
+Description=Pour handle registry
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+DynamicUser=true
+StateDirectory=pour-registry
+StateDirectoryMode=0700
+Environment=POUR_HOME=/var/lib/pour-registry
+Environment=POUR_WEB=/usr/local/share/pour/web
+Environment=POUR_CLERK_ADAPTER=/usr/local/share/pour/clerk/verify.mjs
+EnvironmentFile=/etc/pour/registry.env
+ExecStartPre=/bin/sh -ec 'test -n "$$CLERK_PUBLISHABLE_KEY" && test -n "$$CLERK_SECRET_KEY" && test -n "$$CLERK_JWKS_URL" && test -n "$$POUR_REGISTRY"'
+ExecStart=/usr/local/bin/pour registry serve --port 4191
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,331 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  printf '%s\n' 'Usage: tools/demo-network [--seed-only] [pour-binary [scratch-directory]]' \
+    'Defaults: $POUR_BIN or ./build/pour, with a fresh run under /tmp/pour-demo-net.' \
+    'Requires bash, python3, jq, and curl. --seed-only prepares the libraries and runs visual search.'
+}
+
+die() {
+  printf 'demo-network: %s\n' "$*" >&2
+  exit 1
+}
+
+seed_only=false
+case "${1:-}" in
+  --help|-h) usage; exit 0 ;;
+  --seed-only) seed_only=true; shift ;;
+  --*) usage >&2; exit 2 ;;
+esac
+if [ "$#" -gt 2 ]; then usage >&2; exit 2; fi
+
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+demo="$root/examples/demo"
+binary="${1:-${POUR_BIN:-$root/build/pour}}"
+if [[ "$binary" != /* ]]; then binary="$PWD/$binary"; fi
+[ -x "$binary" ] && [ -f "$binary" ] || die "Pour binary is unavailable. Build ./build/pour or pass an executable."
+for dependency in python3 jq curl; do
+  command -v "$dependency" >/dev/null || die "Install $dependency to run the demo."
+done
+
+umask 077
+scratch="${2:-/tmp/pour-demo-net}"
+if [[ "$scratch" != /* ]]; then scratch="$PWD/$scratch"; fi
+mkdir -p -- "$scratch"
+scratch=$(cd "$scratch" && pwd -P)
+run=$(mktemp -d "$scratch/run.XXXXXXXX")
+mkdir "$run/logs"
+printf 'demo-network: proof files are in %s\n' "$run" >&2
+
+pids=()
+cleanup() {
+  local pid
+  for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
+  for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+unset CLERK_PUBLISHABLE_KEY CLERK_SECRET_KEY CLERK_JWKS_URL POUR_SESSION
+export NO_PROXY=127.0.0.1,localhost
+export no_proxy="$NO_PROXY"
+
+ports=$(python3 - <<'PY'
+from contextlib import ExitStack
+import socket
+
+with ExitStack() as stack:
+    sockets = [stack.enter_context(socket.socket()) for _ in range(3)]
+    for server in sockets:
+        server.bind(("127.0.0.1", 0))
+    print(*(server.getsockname()[1] for server in sockets))
+PY
+)
+read -r registry_port atelier_port mono_port <<< "$ports"
+export POUR_REGISTRY="http://127.0.0.1:$registry_port"
+export POUR_WEB="$root/web"
+atelier_url="http://127.0.0.1:$atelier_port"
+mono_url="http://127.0.0.1:$mono_port"
+
+command_name() {
+  case "$1" in
+    board|flow|registry) printf 'pour %s %s' "$1" "$2" ;;
+    *) printf 'pour %s' "$1" ;;
+  esac
+}
+
+describe_failure() {
+  local name=$1 status=$2 output=$3 message
+  message=$(jq -rs 'map(objects | select(.code or .message)) | last | .message // .code // empty' <<< "$output" 2>/dev/null || true)
+  if [[ "$message" =~ ([Uu]nknown|[Uu]nsupported).*(command|option) || "$message" =~ [Nn]ot[[:space:]](wired|implemented) ]]; then
+    die "$name is unavailable in this build (exit $status). $message"
+  fi
+  die "$name failed (exit $status).${message:+ $message} See $run."
+}
+
+pour() {
+  local library=$1 output status name
+  shift
+  name=$(command_name "$@")
+  if output=$(POUR_HOME="$run/$library" "$binary" "$@" --json 2>"$run/logs/$library-cli.stderr"); then
+    jq -es 'length == 1 and (.[0] | type == "object") and (.[0] | has("code") | not)' >/dev/null <<< "$output" \
+      || die "$name returned an invalid JSON response. See $run."
+    printf '%s\n' "$output"
+  else
+    status=$?
+    describe_failure "$name" "$status" "$output"
+  fi
+}
+
+require_json() {
+  local condition=$1 description=$2 file=$3
+  shift 3
+  jq -e "$@" "$condition" "$file" >/dev/null || die "$description. See $file."
+}
+
+seed_flow() {
+  local library=$1 board=$2 slug=$3
+  local fixture="$demo/flows/$slug.json" title app tags count step asset screen caption interaction result item
+  title=$(jq -er '.title' "$fixture")
+  app=$(jq -er '.app_name' "$fixture")
+  tags=$(jq -er '.tags | join(",")' "$fixture")
+  count=$(jq -er '.steps | length | select(. > 0)' "$fixture")
+  pour "$library" flow create "$board" "$slug" --title "$title" --app-name "$app" --tags "$tags" >/dev/null
+  while IFS= read -r step; do
+    asset=$(jq -er '.asset' <<< "$step")
+    screen=$(jq -er '.screen_name' <<< "$step")
+    caption=$(jq -er '.caption' <<< "$step")
+    interaction=$(jq -er '.interaction' <<< "$step")
+    result=$(pour "$library" save "$demo/assets/$board/$asset" --board "$board" --title "$screen" --tags "$tags")
+    item=$(jq -er '.item.id | strings | select(length > 0)' <<< "$result") || die 'Flow save returned no item ID.'
+    pour "$library" flow add-step "$board" "$slug" "$item" --screen-name "$screen" \
+      --caption "$caption" --interaction "$interaction" >/dev/null
+  done < <(jq -c '.steps[]' "$fixture")
+  pour "$library" flow show "$board" "$slug" > "$run/flow-$slug.json"
+  require_json '[.flow.steps[] | {screen_name,caption,interaction}] == [$fixture[0].steps[] | {screen_name,caption,interaction}] and (.flow.steps | length) == $count' \
+    "Flow $slug is missing steps or annotations" "$run/flow-$slug.json" --argjson count "$count" --slurpfile fixture "$fixture"
+}
+
+seed_styleguide() {
+  local library=$1 board=$2 slug=$3 name
+  local fixture="$demo/styleguides/$slug.json" import="$run/$slug-styleguide-import.json"
+  name=$(jq -er '.name' "$fixture")
+  jq -e '{
+    colors: [.colors[]], fonts: [.fonts[]],
+    type_scale: [.type_scale | to_entries[] | "\(.key): \(.value.size)px/\(.value.line_height)px, \(.value.weight), \(.value.family)"],
+    radii: [.radii | to_entries[] | "\(.key): \(.value)px"],
+    spacing: [.spacing | to_entries[] | "\(.key): \(.value)px"]
+  }' "$fixture" > "$import"
+  pour "$library" styleguide "$import" --board "$board" --title "$name Style Guide" \
+    --tags styleguide,tokens > "$run/styleguide-$slug.json"
+  require_json '.item.kind == "styleguide" and .item.styleguide == $tokens[0]' \
+    "Style guide $slug did not retain its tokens" "$run/styleguide-$slug.json" --slurpfile tokens "$import"
+  cp "$demo/design-briefs/$slug.design.md" "$run/$library/boards/$board/design.md"
+}
+
+seed_node() {
+  local library=$1 url=$2
+  local profile="$demo/nodes/$library.json" name bio record board title description tags asset file flow styleguide
+  name=$(jq -er '.display_name' "$profile")
+  bio=$(jq -er '.bio' "$profile")
+  pour "$library" init --handle "$library" --display-name "$name" --bio "$bio" --node-url "$url" >/dev/null
+  while IFS= read -r record; do
+    board=$(jq -er '.slug' <<< "$record")
+    title=$(jq -er '.title' <<< "$record")
+    description=$(jq -er '.description' <<< "$record")
+    tags=$(jq -er '.tags | join(",")' <<< "$record")
+    pour "$library" board create "$board" --title "$title" --description "$description" --tags "$tags" >/dev/null
+    while IFS= read -r asset; do
+      file=$(jq -er '.file' <<< "$asset")
+      title=$(jq -er '.title' <<< "$asset")
+      tags=$(jq -er '.tags | join(",")' <<< "$asset")
+      pour "$library" save "$demo/assets/$board/$file" --board "$board" --title "$title" --tags "$tags" >/dev/null
+    done < <(jq -c '.assets[]?' <<< "$record")
+    flow=$(jq -r '.flow // empty' <<< "$record")
+    styleguide=$(jq -r '.styleguide // empty' <<< "$record")
+    if [ -n "$flow" ]; then seed_flow "$library" "$board" "$flow"; fi
+    if [ -n "$styleguide" ]; then seed_styleguide "$library" "$board" "$styleguide"; fi
+    pour "$library" board publish "$board" > "$run/$board.json"
+    require_json '.board.visibility == "public" and (.board.items | length) > 0' \
+      "Board $board is empty or unpublished" "$run/$board.json"
+  done < <(jq -c '.boards[]' "$profile")
+  pour "$library" status > "$run/$library-status.json"
+}
+
+search_visuals() {
+  local color hex title cobalt_id paper_id
+  for color in cobalt vermilion; do
+    case "$color" in
+      cobalt) hex='#2349DC'; title='Blue Hour' ;;
+      vermilion) hex='#E4482C'; title='Kiln Signal' ;;
+    esac
+    pour atelier search --color "$hex" --kind save --board editorial-objects > "$run/color-$color.json"
+    require_json '.results[0] | .item.title == $title and (.item.palette | length) > 0 and (.distance | type) == "number"' \
+      "OkLab search for $hex did not rank $title first" "$run/color-$color.json" --arg title "$title"
+  done
+  cobalt_id=$(jq -er '.results[0].item.id' "$run/color-cobalt.json")
+  paper_id=$(jq -er '.board.items[] | select(.title == "Paper Weight") | .id' "$run/editorial-objects.json")
+  pour atelier similar "$paper_id" --board editorial-objects > "$run/similar.json"
+  require_json '(.results | length) > 0 and all(.results[]; .item.id != $source and (.hamming | type) == "number") and .results[0].item.title == "Chalk Cast"' \
+    'Visual similarity did not rank Chalk Cast closest to Paper Weight' "$run/similar.json" --arg source "$paper_id"
+  jq -n --arg cobalt_id "$cobalt_id" --arg reference "$paper_id" \
+    --slurpfile cobalt "$run/color-cobalt.json" --slurpfile vermilion "$run/color-vermilion.json" \
+    --slurpfile similar "$run/similar.json" '{
+      color: {
+        "#2349DC": ($cobalt[0].results[0] | {id: $cobalt_id, title: .item.title, distance}),
+        "#E4482C": ($vermilion[0].results[0] | {id: .item.id, title: .item.title, distance})
+      },
+      similar: {reference: $reference, nearest: ($similar[0].results[0] | {id: .item.id, title: .item.title, hamming, distance})}
+    }' > "$run/visual.json"
+}
+
+http_get() {
+  curl -q --noproxy '*' --fail --silent --show-error --connect-timeout 1 --max-time 5 "$@"
+}
+
+start_server() {
+  local library=$1 url=$2 path=$3 logfile pid attempt status
+  shift 3
+  logfile="$run/logs/$library-server.log"
+  POUR_HOME="$run/$library" "$binary" "$@" --json > "$logfile" 2>&1 &
+  pid=$!
+  pids+=("$pid")
+  for ((attempt = 0; attempt < 50; attempt++)); do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      status=0
+      wait "$pid" || status=$?
+      describe_failure "$(command_name "$@")" "$status" "$(cat "$logfile")"
+    fi
+    if http_get "$url$path" > /dev/null 2>&1; then return; fi
+    sleep .1
+  done
+  die "$(command_name "$@") did not answer at $url$path. See $logfile."
+}
+
+claim_node() {
+  local library=$1 url=$2 claim token
+  claim=$(pour "$library" claim "@$library" --node-url "$url")
+  token=$(jq -er '.claim_token | strings | select(length > 0)' <<< "$claim") \
+    || die "pour claim @$library returned no ownership challenge."
+  pour "$library" init --claim-token "$token" >/dev/null
+}
+
+prove_node() {
+  local library=$1 url=$2 receipt="$run/$1-manifest.json" registry_record="$run/registry-$1.json"
+  pour "$library" verify "@$library" --node-url "$url" > "$run/verified-$library.json"
+  http_get "$POUR_REGISTRY/api/handles/$library" > "$registry_record" || die "Registry cannot resolve @$library."
+  require_json '.verified == true and .node_url == $url' \
+    "The registry did not confirm @$library's ownership" "$registry_record" --arg url "$url"
+  http_get "$url/.well-known/pour.json" > "$receipt" || die "Cannot read @$library's live manifest."
+  require_json '.protocol == 1 and .handle == $handle and .node_url == $url and (.boards | sort) == ($profile[0].boards | map(.slug) | sort)' \
+    "Node @$library does not list the seeded public boards" "$receipt" \
+    --arg handle "$library" --arg url "$url" --slurpfile profile "$demo/nodes/$library.json"
+}
+
+prove_network() {
+  local editorial="editorial-objects" design_board="mono-design-system" target_board="material-references"
+  local source_id hash remote="$run/remote-board.json" exported="$run/static"
+  pour registry init >/dev/null
+  start_server registry "$POUR_REGISTRY" / registry serve --port "$registry_port"
+  claim_node atelier "$atelier_url"
+  claim_node mono "$mono_url"
+  start_server atelier "$atelier_url" /.well-known/pour.json serve --port "$atelier_port"
+  start_server mono "$mono_url" /.well-known/pour.json serve --port "$mono_port"
+  prove_node atelier "$atelier_url"
+  prove_node mono "$mono_url"
+
+  http_get "$atelier_url/boards/$editorial/board.json" > "$remote" || die 'Cannot fetch the live editorial board.'
+  source_id=$(jq -er '.color["#2349DC"].id' "$run/visual.json")
+  hash=$(jq -er --arg id "$source_id" '.items[] | select(.id == $id) | .hash' "$remote") \
+    || die 'The live editorial board is missing the cobalt save.'
+  http_get "$atelier_url/blobs/$hash" > "$run/source-blob.png" || die 'Cannot read the source blob over HTTP.'
+  cmp -s "$demo/assets/$editorial/blue-hour.png" "$run/source-blob.png" || die 'The live source blob differs from its fixture.'
+  http_get "$atelier_url/thumbs/$hash" > "$run/source-thumb.png" || die 'Cannot read the source thumbnail over HTTP.'
+  [ -s "$run/source-thumb.png" ] || die 'The source thumbnail is empty.'
+
+  pour mono follow @atelier > "$run/follow.json"
+  local followed="$run/mono/following/atelier"
+  require_json '.handle == "atelier" and .node_url == $url and (.boards | index("editorial-objects") != null)' \
+    'Following @atelier did not cache the source manifest' "$followed/manifest.json" --arg url "$atelier_url"
+  require_json 'any(.items[]; .id == $id and .hash == $hash)' \
+    'Following @atelier did not cache the source board' "$followed/boards/$editorial.json" --arg id "$source_id" --arg hash "$hash"
+
+  cmp -s "$run/source-thumb.png" "$followed/thumbs/$hash.png" || die 'Following @atelier did not cache the original thumbnail.'
+
+  pour mono board create "$target_board" --title 'Material References' --tags repour,materials >/dev/null
+  pour mono repour "@atelier/$editorial/$source_id" --into "$target_board" > "$run/repour.json"
+  pour mono board publish "$target_board" >/dev/null
+  http_get "$mono_url/boards/$target_board/board.json" > "$run/repoured-board.json" || die 'Cannot read the repoured board over HTTP.'
+  require_json 'any(.items[]; .hash == $hash and .source == {handle:"atelier", node_url:$url, board_slug:$board, item_id:$id})' \
+    'The repoured save lacks the source attribution or changed its blob hash' "$run/repoured-board.json" \
+    --arg hash "$hash" --arg id "$source_id" --arg url "$atelier_url" --arg board "$editorial"
+  http_get "$mono_url/blobs/$hash" > "$run/repoured-blob.png" || die 'Cannot fetch the repoured blob from @mono.'
+  cmp -s "$run/source-blob.png" "$run/repoured-blob.png" || die 'The repoured blob differs from the source blob.'
+
+  mkdir "$exported"
+  pour mono export --static "$exported" > "$run/export.json"
+  require_json '.protocol == 1 and .handle == "mono" and (.boards | length) == 3' \
+    'Static export is missing a public board' "$exported/.well-known/pour.json"
+  require_json 'any(.items[]; .hash == $hash and .source.handle == "atelier")' \
+    'The static export dropped repour attribution' "$exported/boards/$target_board/board.json" --arg hash "$hash"
+  cmp -s "$run/source-blob.png" "$exported/blobs/$hash" || die 'The static export does not contain the original repoured blob.'
+  cmp -s "$demo/design-briefs/mono.design.md" "$exported/boards/$design_board/design.md" \
+    || die 'The static export does not include the Mono design brief.'
+  require_json '.flows[0].steps == $flow[0].flow.steps' \
+    'The static export dropped onboarding steps' "$exported/boards/mobile-onboarding-flow/board.json" --slurpfile flow "$run/flow-onboarding.json"
+  [ -s "$exported/thumbs/$hash" ] && [ -s "$exported/index.html" ] \
+    || die 'The static export is missing a thumbnail or HTML viewer.'
+
+  pour mono status > "$run/mono-status.json"
+  jq -n --arg registry "$POUR_REGISTRY" --arg atelier "$atelier_url" --arg mono "$mono_url" \
+    --arg bundle "$exported" --arg hash "$hash" --arg item "$source_id" --arg target "$target_board" '{
+      registry: $registry,
+      verified: {"@atelier": $atelier, "@mono": $mono},
+      follow: {follower: "@mono", handle: "@atelier", cached_board: "editorial-objects"},
+      repour: {from: "@atelier", into: ("@mono/" + $target), source_item: $item, hash: $hash, identical_blob: true},
+      static_export: {handle: "@mono", path: $bundle, public_boards: 3}
+    }' > "$run/network.json"
+}
+
+seed_node atelier "$atelier_url"
+seed_node mono "$mono_url"
+search_visuals
+if $seed_only; then
+  printf 'null\n' > "$run/network.json"
+else
+  prove_network
+fi
+jq -n --arg run "$run" --argjson seed_only "$seed_only" \
+  --slurpfile atelier "$run/atelier-status.json" --slurpfile mono "$run/mono-status.json" \
+  --slurpfile flow "$run/flow-onboarding.json" --slurpfile style "$run/styleguide-mono.json" \
+  --slurpfile visual "$run/visual.json" --slurpfile network "$run/network.json" '{
+    ok: true, seed_only: $seed_only, run: $run,
+    libraries: {"@atelier": ($atelier[0] | {library, boards, items}), "@mono": ($mono[0] | {library, boards, items})},
+    onboarding: ($flow[0].flow.steps | map(.screen_name)),
+    styleguide: ($style[0].item | {id, title}),
+    visual: $visual[0], network: $network[0]
+  }' > "$run/proof.json"
+cat "$run/proof.json"

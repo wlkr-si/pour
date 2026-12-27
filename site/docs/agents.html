@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Search a Pour library from the CLI, capture a Rune window offscreen and connect an MCP client over stdio.">
+  <title>Coding agents — Pour</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles/site.css">
+  <script src="/scripts/site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header>
+    <a class="logo" href="/"><span class="mark"></span>Pour</a>
+    <nav aria-label="Main">
+      <a href="/#discover">Discover</a>
+      <a href="/docs/" aria-current="true">Docs</a>
+      <a href="https://github.com/wlkr-si/pour">GitHub</a>
+      <button id="theme" aria-label="Toggle dark mode" aria-pressed="false"></button>
+    </nav>
+  </header>
+  <main id="main" class="guide">
+    <nav aria-label="Documentation" class="contents">
+      <strong>Documentation</strong>
+      <a href="/docs/">Quickstart</a>
+      <a href="/docs/protocol.html">Open Node Protocol</a>
+      <a href="/docs/agents.html" aria-current="page">Coding agents</a>
+    </nav>
+    <article>
+      <h1>Coding agents</h1>
+      <p>Give your agent a board to work from. Ask it to find a matching color, compare the steps in a flow or capture the current wall without opening a window.</p>
+      <h2>The CLI contract</h2>
+      <p><a href="/docs/">Initialize a library</a> first. Run the agent with the same <code>POUR_HOME</code> as the desktop app. Use <code>--json</code> for machine-readable output and <code>--dry-run</code> to preview a change.</p>
+      <pre id="inspect-library"><code>pour status --json
+pour board list --json
+pour search --color '#dc1f3a' --json
+pour save poster.png --board studio --dry-run --json</code></pre>
+      <p>Read the exit status first. On failure, branch on the JSON <code>code</code> field. On a successful change, check <code>changed</code> before reporting an update.</p>
+      <dl>
+        <dt>0 · Success</dt><dd>Read the result from standard output.</dd>
+        <dt>1 · Failure</dt><dd>Check the error and its context before retrying.</dd>
+        <dt>2 · Usage</dt><dd>Correct the command or arguments.</dd>
+        <dt>3 · Missing resource</dt><dd>Check the item ID or board slug.</dd>
+        <dt>4 · Refused or busy</dt><dd>Resolve the refusal or wait for the current operation.</dd>
+        <dt>5 · Service stopped</dt><dd>Start the required service before retrying.</dd>
+      </dl>
+      <h2>Inspect Rune offscreen</h2>
+      <p>With the desktop bundle installed, capture a PNG and a text tree of the controls. Choose <code>wall</code>, <code>pinboard</code>, <code>flows</code> or <code>discover</code>. Use a fresh output path for each capture.</p>
+      <pre id="capture-wall"><code>pour shot wall.png --page wall --theme dark --size 1280x800 --tree --json</code></pre>
+      <p>Use keys from the tree to drive the live app. These commands open the wall in the background, switch to Flows and read the resulting controls.</p>
+      <pre id="drive-window"><code>pour window show wall
+pour window press tab-flows
+pour window tree --json</code></pre>
+      <h2 id="mcp">Connect over MCP</h2>
+      <p>The client starts <code>pour mcp</code> over standard input and output. It needs access to the Pour executable and your library. Use a separate <code>POUR_HOME</code> if you want to share only a subset of references.</p>
+      <h3>Codex</h3>
+      <pre id="codex"><code>codex mcp add pour -- pour mcp</code></pre>
+      <h3>Claude Code</h3>
+      <pre id="claude"><code>claude mcp add --transport stdio pour -- pour mcp</code></pre>
+      <h3>OpenCode</h3>
+      <p>Use the <a href="https://opencode.ai/docs/mcp-servers/">OpenCode v2 local server command</a>.</p>
+      <pre id="opencode"><code>opencode mcp add pour -- pour mcp</code></pre>
+      <h3>T3 Code</h3>
+      <p>Ask your T3 agent to add a project MCP server named <code>pour</code> with <code>t3_mcp_server_update</code>. Use this server definition and the current project ID.</p>
+      <pre id="t3"><code>{"name":"pour","server":{"command":"pour","args":["mcp"]}}</code></pre>
+      <h2>Check the connection</h2>
+      <p>Start a new session and ask the agent to call <code>list_boards</code>. Compare the slugs with <code>pour board list --json</code>. If they differ, check the client’s environment and the path to Pour.</p>
+      <p><a href="/docs/">Return to Quickstart →</a></p>
+    </article>
+  </main>
+  <footer>
+    <a class="logo" href="/">Pour</a>
+    <p>©2026 <a href="https://wlkr.si">WLKR.SI</a> · <a href="https://github.com/wlkr-si/pour">GitHub</a> · <a href="https://x.com/wlkrsi">X</a></p>
+  </footer>
+  <div role="status" id="notice"></div>
+</body>
+</html>

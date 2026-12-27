@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Pour Clipper</title>
+  <link rel="stylesheet" href="popup.css">
+  <script defer src="popup.js"></script>
+</head>
+<body>
+  <header>
+    <h1><img alt="" src="icons/pour.svg" width="10" height="14">Pour</h1>
+    <button id="connection" aria-controls="settings" aria-expanded="false">Connecting…</button>
+  </header>
+  <form id="settings" hidden>
+    <label>Local port<input type="number" id="port" min="1" max="65535" required value="4190"></label>
+    <label>Token from $POUR_HOME/clipper.token<input id="token" type="password" autocomplete="off" placeholder="Paste your token"></label>
+    <button class="primary" id="connect">Connect</button>
+  </form>
+  <fieldset id="tools" disabled>
+    <label for="board">Save to</label>
+    <select id="board" aria-label="Board"></select>
+    <button id="screen" class="primary">Clip visible screenshot</button>
+    <button id="guide">Extract style guide</button>
+    <section>
+      <div class="row"><h2>Flow recorder</h2><span id="count"></span></div>
+      <form id="new-flow">
+        <input id="title" placeholder="Flow name" aria-label="Flow name" required maxlength="120">
+        <input id="app" placeholder="App" aria-label="App" required maxlength="100">
+        <button id="start">Start flow</button>
+      </form>
+      <div id="recording" hidden>
+        <p id="summary"></p>
+        <input id="screen-name" placeholder="Screen name (optional)" aria-label="Screen name" maxlength="120">
+        <input id="caption" placeholder="Caption (optional)" aria-label="Caption" maxlength="300">
+        <button id="step" class="primary">Capture step <kbd id="hotkey"></kbd></button>
+        <div class="row"><button id="finish">Finish flow</button><button id="discard">Cancel</button></div>
+      </div>
+    </section>
+  </fieldset>
+  <p id="message" role="status"></p>
+</body>
+</html>

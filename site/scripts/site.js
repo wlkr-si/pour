@@ -1,0 +1,430 @@
+const byId = id => document.getElementById(id)
+const dark = matchMedia("(prefers-color-scheme: dark)")
+const valid = name => /^(?!-)[a-z0-9_-]{2,23}[a-z0-9_]$/.test(name)
+let choice
+try { choice = localStorage.getItem("pour-theme") } catch {}
+document.documentElement.dataset.theme = choice || (dark.matches ? "dark" : "light")
+
+document.addEventListener("DOMContentLoaded", start)
+
+function start() {
+  const header = document.querySelector("header")
+  const onScroll = () => header.classList.toggle("scrolled", scrollY > 0)
+  onScroll()
+  addEventListener("scroll", onScroll, {passive:true})
+  const theme = byId("theme")
+
+  function setTheme(mode) {
+    document.documentElement.dataset.theme = mode
+    theme.setAttribute("aria-pressed", mode === "dark")
+  }
+
+  setTheme(document.documentElement.dataset.theme)
+  dark.onchange = () => { if (!choice) setTheme(dark.matches ? "dark" : "light") }
+  theme.onclick = () => {
+    setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark")
+    choice = document.documentElement.dataset.theme
+    try { localStorage.setItem("pour-theme", choice) } catch {}
+  }
+
+  let timer
+  function notify(message) {
+    const notice = byId("notice")
+    notice.textContent = message
+    clearTimeout(timer)
+    timer = setTimeout(() => notice.textContent = "", 2600)
+  }
+
+  async function copy(node) {
+    try {
+      await navigator.clipboard.writeText(node.textContent.trim())
+      notify("Copied to clipboard")
+    } catch {
+      const selection = getSelection()
+      selection.selectAllChildren(node)
+      if (document.execCommand("copy")) {
+        selection.removeAllRanges()
+        notify("Copied to clipboard")
+      } else notify("Text selected. Use your keyboard to copy.")
+    }
+  }
+  for (const button of document.querySelectorAll("[data-copy]")) {
+    button.onclick = () => copy(button.querySelector("code"))
+  }
+  for (const pre of document.querySelectorAll("pre")) {
+    const button = document.createElement("button")
+    button.className = "copy"
+    button.setAttribute("aria-label", "Copy " + pre.id.replaceAll("-", " "))
+    button.id = "copy-" + pre.id
+    button.onclick = () => copy(pre.querySelector("code"))
+    pre.append(button)
+  }
+
+  const requested = new URLSearchParams(location.search).get("name")
+  if (byId("chosen") && requested && valid(requested)) {
+    for (const element of document.querySelectorAll("[data-name]")) element.textContent = requested
+  }
+
+  if (byId("gallery")) {
+    claim()
+    demo()
+  }
+}
+
+function claim() {
+  const input = byId("handle")
+  const status = byId("availability")
+  const address = input.parentElement
+  const context = document.createElement("canvas").getContext("2d")
+  let timeout, checking, current, taken, generation = 0
+  function fit() {
+    const width = address.parentElement.clientWidth
+    for (const size of [64,48,44,32,24,20,16]) {
+      if (size > parseFloat(getComputedStyle(address.parentElement).fontSize)) continue
+      context.font = "500 " + size + "px Geist"
+      context.letterSpacing = -size * .04 + "px"
+      address.style.fontSize = size + "px"
+      if (context.measureText("pour.sh/@" + (input.value || input.placeholder)).width + 6 < width) break
+    }
+  }
+  function message(text, style = "") {
+    status.textContent = text
+    status.className = style
+    input.setAttribute("aria-invalid", style === "error")
+  }
+  async function check(name, revision) {
+    const looking = setTimeout(() => { if (revision === generation) message("Looking") },150)
+    try {
+      const response = await fetch("/api/handles/check?name=" + encodeURIComponent(name), {signal: AbortSignal.timeout(4000)})
+      if (!response.ok) throw Error()
+      const result = await response.json()
+      if (typeof result.available !== "boolean") throw Error()
+      if (revision !== generation) return
+      if (result.available) message("Nobody has it. It suits you.", "success")
+      else {
+        taken = name
+        byId("ending").textContent = "too late"
+        message("That name is taken. Try another.")
+      }
+    } catch {
+      if (revision === generation) message("Cannot check right now.")
+    } finally { clearTimeout(looking) }
+  }
+  function request(name) {
+    if (current !== name) {
+      current = name
+      checking = check(name, generation)
+    }
+    return checking
+  }
+  input.oninput = () => {
+    clearTimeout(timeout)
+    generation++
+    current = taken = ""
+    input.value = input.value.toLowerCase().replace(/^@/, "")
+    const name = input.value
+    fit()
+    byId("ending").textContent = "before it’s gone"
+    if (!name) return message("Free, and your pictures stay with you.")
+    if (name.length < 3) return message("At least 3 characters.")
+    if (!valid(name)) return message("Use letters, digits, _ or internal hyphens.", "error")
+    message("")
+    timeout = setTimeout(() => request(name), 220)
+  }
+  byId("claim").onsubmit = async event => {
+    event.preventDefault()
+    const name = input.value
+    clearTimeout(timeout)
+    await request(name)
+    if (input.value !== name || taken === name) return input.focus()
+    try { sessionStorage.setItem("pour-pending", name) } catch {}
+    location.assign("/claim?name=" + encodeURIComponent(name))
+  }
+  new ResizeObserver(fit).observe(address.parentElement)
+  document.fonts.ready.then(fit)
+  input.oninput()
+}
+
+function oklab(hex) {
+  const [r, g, b] = hex.slice(1).match(/../g).map(pair => {
+    const c = parseInt(pair, 16) / 255
+    return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4
+  })
+  const l = Math.cbrt(.4122214708 * r + .5363325363 * g + .0514459929 * b)
+  const m = Math.cbrt(.2119034982 * r + .6806995451 * g + .1073969566 * b)
+  const s = Math.cbrt(.0883024619 * r + .2817188376 * g + .6299787005 * b)
+  return [
+    .2104542553 * l + .793617785 * m - .0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + .4505937099 * s,
+    .0259040371 * l + .7827717662 * m - .808675766 * s
+  ]
+}
+
+function distance(a, b) {
+  return Math.hypot(...a.map((value, i) => value - b[i]))
+}
+
+const repeat = (count, draw) => Array.from({ length: count }, (_, i) => draw(i)).join("")
+const radians = i => i * Math.PI / 180
+function print(height, paper, artwork, grain = .24) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="540" height="${height}" viewBox="0 0 540 ${height}">
+    <filter id="noise"><feTurbulence type="fractalNoise" baseFrequency=".64" numOctaves="3" stitchTiles="stitch"/></filter>
+    <rect width="100%" height="100%" fill="${paper}"/>
+    ${artwork}
+    <rect width="100%" height="100%" filter="url(#noise)" opacity="${grain}" style="mix-blend-mode:overlay"/>
+  </svg>`
+  return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg)
+}
+
+function mountain() {
+  return repeat(8, i => {
+    const y = 157 + 36 * i
+    const points = repeat(271, j => {
+      const x = j * 2
+      const h = 29 * Math.sin(x / 104 + i * 2) + 18 * Math.cos(x / 66 + i * 1.5) + 5 * Math.cos(x / 11 + i) + 2 * Math.cos(j * .61) + 2 * Math.sin(j * i * 2.1)
+      return x + "," + (y + h).toFixed(1) + " "
+    })
+    return `<polygon points="0,430 ${points} 540,430" fill="#0e2421" opacity="${.1 + i * .07}"/>`
+  })
+}
+
+function collection() {
+  return [
+    ["Poppy study", ["#e93716","#921712","#ece8d9","#1b2216"], print(655, "#ece8d9", `
+      <radialGradient id="ink" cy="1" r="1"><stop stop-color="#1c100b"/><stop offset=".25" stop-color="#8a1510"/><stop offset=".65" stop-color="#ea2b0f"/><stop offset="1" stop-color="#ff5120"/></radialGradient>
+      <path d="M288 280Q420 388 276 683" stroke="#223122" fill="none" stroke-width="10"/>
+      <path d="M337 523Q387 461 395 451L395 472L444 421L433 470L478 446Q454 497 337 535" fill="#263622"/>
+      <g transform="translate(274 266) rotate(-23) scale(1 .94)">
+      ${repeat(9,i => `<g transform="rotate(${i*41}) scale(${1 - i*.018} ${1 + .14 * Math.sin(i*2.3) - i*.023})">
+        <path d="M-6 8C-43-1-129-89-140-148S-107-215-90-217Q-69-246-47-238Q-14-263 12-243Q34-254 67-224C147-228 164-167 118-114Q74-40-6 8" fill="url(#ink)"/>
+        ${repeat(38,j=>`<path d="M0 0Q${j*5-95} -118 ${j*6-113} ${-174-43*Math.sin(j*.084)}" fill="none" stroke="#8d1006" opacity=".25" stroke-width="1.1"/>`)}
+      </g>`)}
+      ${repeat(86,i=>`<g transform="rotate(${i*137.5})"><path d="M0 0L3 -${44+i%21}" stroke="#20170a" stroke-width="2"/><ellipse cy="-${44+i%21}" rx="4" ry="7" fill="#21170e"/></g>`)}
+      <circle r="32" fill="#889047"/>${repeat(15,i=>`<path transform="rotate(${24*i})" d="M0 0L-4 -29L5-24Z" fill="#2e2f18"/>`)}</g>`,.6)],
+    ["The far side", ["#d2d3c2","#778977","#233f38","#f36a38"], print(410, "#d2d3c2", `
+      <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#799ba2"/><stop offset=".51" stop-color="#efe3bf"/></linearGradient>
+      <rect width="540" height="410" fill="url(#sky)"/>
+      <circle cx="349" cy="116" r="45" fill="#f36a38"/>
+      ${mountain()}
+      <path d="M96 110q6-2 10 4q5-7 12-6M129 88q4-1 7 3q5-6 9-5M150 107q4-1 6 2q6-4 8-4" stroke="#273932" fill="none" stroke-width="2"/>`,.55)],
+    ["Forma, issue 08", ["#183bd0","#f2efd8","#0d2471"], print(720, "#183bd0", `
+      <g fill="#f2efd8"><text x="22" y="142" font-family="Times,serif" letter-spacing="-14" font-size="182">Forma</text>
+      <g font-size="14" font-family="Arial,sans-serif"><text x="32" y="178">Objects in motion</text><text x="400" y="178">Vol. 08 — 26</text></g></g>
+      <g fill="none" stroke="#f2efd8" stroke-width="3.8" transform="translate(270 444) rotate(-33)">
+      ${repeat(68,i=>`<ellipse cx="${125*Math.cos(i/67*Math.PI)}" cy="${60*Math.sin(i/67*Math.PI*2)}" rx="${124-i*.59}" ry="${168-i*.46}" transform="rotate(${i*1.9} ${125*Math.cos(i/67*Math.PI)} 0)"/>`)}
+      </g>`,.38)],
+    ["Atrium", ["#211d19","#898078","#d3cdc3","#f2efe6"], print(510, "#d3cdc3", `
+      <linearGradient id="wall"><stop stop-color="#8a827b"/><stop offset="1" stop-color="#e7dfce"/></linearGradient>
+      <linearGradient id="shade" x2="0" y2="1"><stop stop-color="#1a1917"/><stop offset="1" stop-color="#666056"/></linearGradient>
+      <path d="M0 0H540V510H0Z" fill="url(#wall)"/><path d="M0 0H359L0 410Z" fill="#f4f0e8"/>
+      <path d="M274 510V201A105 105 0 0 1 484 201V510" fill="url(#shade)"/>
+      <path d="M324 510V204Q324 115 405 99A105 105 0 0 0 274 201V510" fill="#736c65"/>
+      <path d="M324 350L484 158V510H324Z" fill="#ada899"/>
+      ${repeat(10,i=>`<g transform="translate(${245-i*31} ${312+i*22})"><path d="M0 0H341L312 9H-30Z" fill="#eee9de"/><path d="M-30 9H312V25H-30Z" fill="url(#wall)"/></g>`)}
+      <path d="M-5 205L232 510H0Z" fill="#282622" opacity=".61"/>`,.56)],
+    ["Orbit in bloom", ["#171815","#bdcf67","#839139"], print(664, "#171815", `
+      <linearGradient id="leaf" x2="1" y2=".18"><stop stop-color="#1f2c11"/><stop offset=".52" stop-color="#839139"/><stop offset="1" stop-color="#e2ee84"/></linearGradient>
+      <g transform="translate(263 328) scale(1.13)">${repeat(90, i=>`<path transform="rotate(${i*137.508}) scale(${1.14-i*.012})" fill="url(#leaf)" d="M0 4Q-112-88 10-257Q59-131 0 4"/>`)}</g>`,.55)],
+    ["Counterform", ["#f6a3b9","#321e20"], print(404, "#f6a3b9", `<text x="-37" y="377" font-family="Times,serif" font-size="603" letter-spacing="-50" fill="#321e20">g&amp;</text>`)],
+    ["After hours", ["#ff561e","#1c1815","#ffc14a"], print(645, "#ff561e", `
+      <g fill="#1c1815" font-family="Helvetica,Arial,sans-serif" font-weight="bold">
+      <text x="21" y="94" font-size="99" letter-spacing="-7">After hours</text><text x="26" y="139" font-size="32" letter-spacing="-1">Jazz in the garden</text>
+      ${repeat(18,i=>`<ellipse cx="270" cy="390" rx="${248-12*i}" ry="${29-i}" transform="rotate(${i*10+4} 270 390)"/>`)}</g><circle cx="270" cy="390" r="42" fill="#ffc14a"/>`)],
+    ["Still water", ["#a4badc","#46568c","#faf2df"], print(412, "#a4badc", `
+      <circle cx="270" cy="166" r="103" fill="#faf2df"/>
+      <path d="M0 204H540V412H0Z" fill="#46568c"/>${repeat(49,i=>`<ellipse cx="${270+Math.sin(i*16)*i}" cy="${204+i*4.45}" rx="${95-i*1.7+Math.sin(i*4)*20}" ry="1.5" fill="#faf2df"/>`)}`,.55)],
+    ["Peeling citrus", ["#fbba29","#224a34","#f0eaD4"], print(550, "#f0ead4", `
+      <radialGradient id="peel" cx=".28" cy=".26" r=".8"><stop stop-color="#ffe883"/><stop offset=".85" stop-color="#fbab13"/><stop offset="1" stop-color="#ce530d"/></radialGradient>
+      <path d="M254 200Q391 21 524 91Q410 203 254 200M254 200Q82 21 18 99Q139 237 254 200" fill="#224a34"/>
+      <path d="M264 212L239 104" stroke="#254632" stroke-width="10"/>
+      <ellipse cx="260" cy="329" rx="172" ry="151" fill="url(#peel)"/><path d="M262 203l-27-4 17-6-6-13 18 7 19-3-9 12 12 9z" fill="#274126"/>`,.72)],
+    ["Offset", ["#422755","#ae96d8","#f1bad2"], print(440, "#ae96d8", `
+      ${repeat(40,i=>`<path d="M-4 ${-140+15*i}Q180 ${400+i*6} 319 ${148+i*6}T600 ${120+i*12}" fill="none" stroke="${i%2?"#f1bad2":"#422755"}" stroke-width="8"/>`)}`)]
+  ].map(([title, colors, src], index) => ({ title, colors, src, index, height: [655,410,720,510,664,404,645,412,550,440][index], labs: colors.map(oklab) }))
+}
+
+function button(id, label, action) {
+  const node = document.createElement("button")
+  node.id = id
+  node.type = "button"
+  node.setAttribute("aria-label", label)
+  node.onclick = action
+  return node
+}
+
+function swatch(id, hex, action) {
+  const node = button(id, hex ? "Find colors near " + hex : "All colors", action)
+  node.className = "swatch"
+  node.style.setProperty("--color", hex || "transparent")
+  node.title = node.getAttribute("aria-label")
+  if (!hex) node.textContent = "All"
+  return node
+}
+
+function flow(gallery, items) {
+  const names = ["Explore", "Exhibition", "Choose a date", "Admission", "Your visit"]
+  const screens = [
+    '<h3>What’s on</h3><img alt="" src="' + items[0].src + '"><b>In bloom</b><small>Gallery 02 · Through July 30</small>',
+    '<img alt="" src="' + items[0].src + '"><h3>In bloom</h3><p>A collection of botanical prints from the permanent archive.</p><b class="next">Plan a visit</b>',
+    '<h3>July</h3><div class="month">' + repeat(31, i => '<span>' + (i + 1) + '</span>') + '</div><p>Saturday 18<br>10 am – 6 pm</p><b class="next">Continue</b>',
+    '<h3>Admission</h3><p>In bloom<br>Saturday, July 18</p><div class="row">Adult <b>−　2　+</b></div><div class="row">Student <b>−　0　+</b></div><div class="row">Total <b>$24</b></div><b class="next">Confirm</b>',
+    '<h3>See you<br>on the 18th.</h3><img alt="" src="' + items[0].src + '"><b>In bloom</b><p>Two adults · Gallery 02</p>'
+  ]
+  const steps = byId("steps")
+  steps.replaceChildren()
+  screens.forEach((content, i) => {
+    const frame = document.createElement("figure")
+    frame.className = "step"
+    frame.innerHTML = '<div class="screen"><div class="museum">Museo <span>☰</span></div>' + content + '</div><figcaption>0' + (i + 1) + '　' + names[i] + '</figcaption>'
+    const jump = button("step-" + i, names[i], () => {
+      gallery.scrollTo({left: frame.offsetLeft - gallery.offsetLeft})
+      for (const child of steps.children) child.setAttribute("aria-pressed", child === jump)
+      for (const child of gallery.children) child.classList.toggle("selected", child === frame)
+    })
+    jump.textContent = i + 1
+    steps.append(jump)
+    gallery.append(frame)
+  })
+  steps.firstChild.click()
+}
+
+function movePin(node, item) {
+  let start
+  const move = (x, y) => {
+    const parent = node.parentElement
+    node.style.left = Math.max(0, Math.min(parent.clientWidth - node.offsetWidth, x)) / parent.clientWidth * 100 + "%"
+    node.style.top = Math.max(0, Math.min(parent.clientHeight - node.offsetHeight, y)) / parent.clientHeight * 100 + "%"
+    item.position = [node.style.left, node.style.top]
+    parent.querySelector(".front")?.classList.remove("front")
+    node.classList.add("front")
+  }
+  node.onpointerdown = event => {
+    if (event.button !== 0) return
+    start = [event.clientX, event.clientY, node.offsetLeft, node.offsetTop]
+    node.setPointerCapture(event.pointerId)
+  }
+  node.onpointermove = event => {
+    if (!start || !node.hasPointerCapture(event.pointerId)) return
+    const dx = event.clientX - start[0], dy = event.clientY - start[1]
+    if (Math.hypot(dx, dy) < 4) return
+    node.dataset.moved = "true"
+    move(start[2] + dx, start[3] + dy)
+  }
+  node.onlostpointercapture = () => start = null
+  node.onkeydown = event => {
+    const step = event.shiftKey ? 40 : 10
+    const offset = { ArrowUp: [0,-step], ArrowDown: [0,step], ArrowLeft: [-step,0], ArrowRight: [step,0] }[event.key]
+    if (!offset) return
+    event.preventDefault()
+    move(node.offsetLeft + offset[0], node.offsetTop + offset[1])
+  }
+}
+
+function demo() {
+  const items = collection()
+  const gallery = byId("gallery")
+  const colors = byId("colors")
+  const dialog = byId("inspector")
+  let view = "wall", filter = ""
+  const filters = ["", "#ec4219", "#f8b32e", "#94a347", "#1841ce", "#af91cf", "#f4a8bc", "#231f1d", "#eae4d7"]
+  filters.forEach(hex => {
+    const node = swatch("color-" + (hex.slice(1) || "all"), hex, () => {
+      filter = filter === hex ? "" : hex
+      render()
+    })
+    node.dataset.color = hex
+    colors.append(node)
+  })
+  byId("close").onclick = () => dialog.close()
+  dialog.onclick = event => { if (event.target === dialog) dialog.close() }
+  function inspect(item) {
+    byId("title").textContent = item.title
+    byId("art").replaceChildren(byId("save-" + item.index).firstChild.cloneNode())
+    byId("palette").replaceChildren(...item.colors.map(hex => swatch("detail-" + hex.slice(1), hex, () => {
+      dialog.close()
+      filter = hex
+      render()
+      byId("color-all").focus()
+    })))
+    dialog.dataset.item = item.index
+    dialog.showModal()
+  }
+  function render() {
+    gallery.removeAttribute("style")
+    gallery.className = view
+    gallery.replaceChildren()
+    colors.hidden = view === "flows"
+    byId("steps").hidden = !colors.hidden
+    for (const node of byId("views").children) node.setAttribute("aria-pressed", node.dataset.view === view)
+    for (const node of colors.children) node.setAttribute("aria-pressed", node.dataset.color === filter)
+    if (view === "flows") return flow(gallery, items)
+    const target = filter && oklab(filter)
+    const visible = target ? items.map(item => ({item, score: Math.min(...item.labs.map(lab => distance(target, lab)))}))
+      .filter(match => match.score <= .145).sort((a,b) => a.score - b.score).map(match => match.item) : items
+    const cols = parseInt(getComputedStyle(gallery).getPropertyValue("--cols"))
+    const columns = Array.from({ length: cols }, () => ({ y: 0, count: 0 }))
+    visible.forEach((item, i) => {
+      const pin = view === "pinboard"
+      const tile = button("save-" + item.index, item.title + (pin ? ". Drag or use arrow keys to move." : ""), event => {
+        if (tile.dataset.moved && event.detail) return
+        inspect(item)
+      })
+      tile.className = "tile"
+      const img = new Image()
+      img.alt = item.title
+      img.width = 540
+      img.height = item.height
+      img.src = item.src
+      img.draggable = false
+      tile.append(img)
+      if (pin) {
+        const positions = [[4,8,-7],[34,12,6],[74,5,5],[52,30,-7],[21,40,4],[5,64,-5],[74,60,-8],[42,72,6],[52,2,4],[29,68,-8]]
+        const [x,y,tilt] = positions[i]
+        tile.style.cssText = "left:" + x + "%;top:" + y + "%;rotate:" + tilt + "deg"
+        gallery.append(tile)
+        tile.addEventListener("pointerdown", () => delete tile.dataset.moved)
+        if (item.position) [tile.style.left, tile.style.top] = item.position
+        movePin(tile, item)
+      } else {
+        const shortest = columns.reduce((a,b) => b.y + .1*b.count < a.y + .1*a.count - .02 ? b : a)
+        const note = document.createElement("span")
+        note.className = "note"
+        note.textContent = item.title
+        for (const color of item.colors) {
+          const dot = document.createElement("i")
+          dot.style.setProperty("--color",color)
+          note.append(dot)
+        }
+        tile.append(note)
+        tile.style.setProperty("--column",columns.indexOf(shortest))
+        tile.style.setProperty("--row",shortest.count++)
+        tile.style.setProperty("--y",shortest.y)
+        shortest.y += item.height / 540
+        gallery.append(tile)
+      }
+    })
+    if (view === "wall") {
+      gallery.style.height = "max(" + columns.filter(c => c.count).map(c => "calc(" + c.y + " * var(--width) + " + (c.count - 1) + " * var(--gutter))").join(",") + ")"
+    }
+  }
+  for (const tab of byId("views").children) tab.onclick = () => {
+    if (view === tab.dataset.view) return
+    view = tab.dataset.view
+    render()
+  }
+  for (const width of [600,900,1200,1680]) matchMedia("(min-width:" + width + "px)").onchange = () => { if (view === "wall") render() }
+  document.addEventListener("keydown", event => {
+    if (view !== "wall" || !["ArrowRight","ArrowLeft","ArrowUp","ArrowDown"].includes(event.key)) return
+    const tiles = Array.from(gallery.children)
+    const position = tiles.indexOf(dialog.open ? byId("save-" + dialog.dataset.item) : document.activeElement)
+    if (position < 0) return
+    event.preventDefault()
+    const cols = parseInt(getComputedStyle(gallery).getPropertyValue("--cols"))
+    const step = { ArrowLeft:-1, ArrowRight:1, ArrowUp:-cols, ArrowDown:cols }[event.key]
+    const next = tiles[position + step]
+    if (!next) return
+    if (dialog.open) { dialog.close(); next.focus(); next.click() }
+    else next.focus()
+  })
+  render()
+}

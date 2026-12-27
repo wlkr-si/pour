@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="How a Pour node publishes boards, verifies a handle and keeps the source attached when someone repours an item.">
+  <title>Open Node Protocol — Pour</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles/site.css">
+  <script src="/scripts/site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header>
+    <a class="logo" href="/"><span class="mark"></span>Pour</a>
+    <nav aria-label="Main">
+      <a href="/#discover">Discover</a>
+      <a href="/docs/" aria-current="true">Docs</a>
+      <a href="https://github.com/wlkr-si/pour">GitHub</a>
+      <button id="theme" aria-label="Toggle dark mode" aria-pressed="false"></button>
+    </nav>
+  </header>
+  <main id="main" class="guide">
+    <nav aria-label="Documentation" class="contents">
+      <strong>Documentation</strong>
+      <a href="/docs/">Quickstart</a>
+      <a href="/docs/protocol.html" aria-current="page">Open Node Protocol</a>
+      <a href="/docs/agents.html">Coding agents</a>
+    </nav>
+    <article>
+      <h1>Open Node Protocol</h1>
+      <p>A node is a website that serves public boards and their files. You can follow it directly by URL. A registry gives that URL a shorter name.</p>
+      <h2>What a node serves</h2>
+      <p>Both <code>pour serve</code> and <code>pour export --static</code> expose the same read-only paths at the domain root. Clients use HTTP GET.</p>
+      <dl>
+        <dt><code>/.well-known/pour.json</code></dt>
+        <dd>Start here. The manifest identifies protocol version 1, the handle, node URL, public boards and last update. It also carries the public ownership challenge.</dd>
+        <dt><code>/boards/&lt;slug&gt;/board.json</code></dt>
+        <dd>Each board lists images, flows, tags, palette swatches, file hashes and attribution. A board may also include a <code>design.md</code> file beside its manifest.</dd>
+        <dt><code>/blobs/&lt;sha256&gt;</code></dt>
+        <dd>The original file. Its address is the SHA-256 digest of its bytes. Previews live at <code>/thumbs/&lt;sha256&gt;</code>.</dd>
+        <dt><code>/b/&lt;slug&gt;/</code></dt>
+        <dd>The board in a browser. The domain root lists published boards.</dd>
+      </dl>
+      <h2 id="claim">Claim and verify a handle</h2>
+      <p>Use a registry where you’re signed in. Set <code>POUR_REGISTRY</code> to its origin and supply the session through <code>POUR_SESSION</code> when required. Replace <code>gallery</code> and <code>https://art.example</code> with your name and HTTPS origin.</p>
+      <pre id="claim-handle"><code>pour claim @gallery --node-url https://art.example --json</code></pre>
+      <p>Take the returned <code>claim_token</code> and set it as <code>CHALLENGE</code> in your shell. This value will be public. Keep your sign-in credentials out of the manifest.</p>
+      <pre id="set-challenge"><code>pour init --handle gallery --node-url https://art.example --claim-token "$CHALLENGE"</code></pre>
+      <p>Serve the updated node or export and upload it again. The registry reads the challenge from your domain when you verify. Repeat verification to refresh the listing.</p>
+      <pre id="verify-handle"><code>pour verify @gallery</code></pre>
+      <p>The registry indexes public metadata and links. Images come from your host. Keep private boards out of the exported directory and serve only the export, never your library folder.</p>
+      <h2>Follow and repour</h2>
+      <p>With a registry configured, follow a handle. You can also replace the handle with a node URL. Sync refreshes local board manifests and thumbnails for offline browsing.</p>
+      <pre id="follow"><code>pour follow @gallery
+pour sync
+pour following --json</code></pre>
+      <p>Repour copies a board’s originals into your library and records their source. To save just one image, append its item ID to the board reference.</p>
+      <pre id="repour"><code>pour board create inbox
+pour repour @gallery/studio --into inbox</code></pre>
+      <p><a href="/docs/agents.html">Use your library with a coding agent →</a></p>
+    </article>
+  </main>
+  <footer>
+    <a class="logo" href="/">Pour</a>
+    <p>©2026 <a href="https://wlkr.si">WLKR.SI</a> · <a href="https://github.com/wlkr-si/pour">GitHub</a> · <a href="https://x.com/wlkrsi">X</a></p>
+  </footer>
+  <div role="status" id="notice"></div>
+</body>
+</html>

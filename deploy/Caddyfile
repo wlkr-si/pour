@@ -1,0 +1,21 @@
+node.example.com {
+	@media path /blobs/* /thumbs/*
+	header @media {
+		Cache-Control "public, max-age=31536000, immutable"
+		match status 200 206 304
+	}
+	reverse_proxy 127.0.0.1:4190
+}
+
+pour.sh {
+	handle /install {
+		root * /usr/local/share/pour
+		rewrite * /install.sh
+		header Content-Type "text/plain; charset=utf-8"
+		file_server
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:4191
+	}
+}

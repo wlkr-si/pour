@@ -1,0 +1,28 @@
+{
+  "protocol": 1,
+  "handle": "mono",
+  "display_name": "Mono",
+  "bio": "An interface notebook for quiet tools. We collect the flows, tokens, and small interactions that make everyday software easier to use.",
+  "boards": [
+    {
+      "slug": "mobile-onboarding-flow",
+      "title": "Mobile Onboarding Flow",
+      "description": "Fieldnote takes a new collector from the first welcome to a working library.",
+      "tags": ["onboarding", "mobile", "product-design"],
+      "flow": "onboarding"
+    },
+    {
+      "slug": "mono-design-system",
+      "title": "Mono Design System",
+      "description": "Color, type, and components for a compact workbench.",
+      "tags": ["design-system", "typography", "components"],
+      "styleguide": "mono",
+      "assets": [
+        {"file": "typography-scale.png", "title": "Typography Scale", "tags": ["typography", "hierarchy"]},
+        {"file": "surface-tokens.png", "title": "Surface Tokens", "tags": ["color", "tokens"]},
+        {"file": "command-bar.png", "title": "Command Bar", "tags": ["command-bar", "keyboard", "dark-mode"]},
+        {"file": "masonry-card.png", "title": "Masonry Card", "tags": ["gallery", "cards", "metadata"]}
+      ]
+    }
+  ]
+}

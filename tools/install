@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+core=false
+dry_run=false
+for arg in "$@"; do
+  case "$arg" in
+    --core) core=true ;;
+    --dry-run) dry_run=true ;;
+    --help|-h) printf 'Usage: %s [--core] [--dry-run]\n' "$0"; exit ;;
+    *) printf 'Usage: %s [--core] [--dry-run]\n' "$0" >&2; exit 2 ;;
+  esac
+done
+
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+case "$(uname -s)" in
+  Darwin)
+    name=Pour.app
+    app_dir=${POUR_APP_DIR:-/Applications}
+    helper=Contents/Helpers/pour
+    move_link=(-fh)
+    ;;
+  Linux)
+    name=Pour
+    app_dir=${POUR_APP_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}}
+    helper=bin/pour
+    move_link=(-fT)
+    ;;
+  *)
+    printf 'Pour bundles support macOS and Linux.\n' >&2
+    exit 1
+    ;;
+esac
+
+bin_dir=${POUR_BIN_DIR:-$HOME/.local/bin}
+build=${POUR_BUILD_DIR:-build}
+case "$build" in /*) ;; *) build="$root/$build" ;; esac
+case "$app_dir" in /*) ;; *) app_dir="$PWD/$app_dir" ;; esac
+case "$bin_dir" in /*) ;; *) bin_dir="$PWD/$bin_dir" ;; esac
+target="$app_dir/$name"
+link="$bin_dir/pour"
+if "$dry_run"; then
+  mode=
+  if "$core"; then mode=" (core only)"; fi
+  printf 'Would bundle and install %s%s at %s\nWould link %s -> %s/%s\n' "$name" "$mode" "$target" "$link" "$target" "$helper"
+  exit
+fi
+if [ -e "$link" ] && [ ! -L "$link" ]; then
+  printf 'Move the existing file at %s before installing.\n' "$link" >&2
+  exit 1
+fi
+
+if "$core"; then
+  "$root/tools/bundle" --core
+else
+  "$root/tools/bundle"
+fi
+mkdir -p "$app_dir" "$bin_dir"
+stage=$(mktemp -d "$app_dir/.pour-install.XXXXXXXX")
+link_stage=
+cleanup() {
+  if [ -e "$stage/previous" ] || [ -L "$stage/previous" ]; then
+    printf 'Previous bundle retained at %s/previous\n' "$stage" >&2
+  else
+    rm -rf "$stage"
+  fi
+  if [ -n "$link_stage" ]; then rm -rf "$link_stage"; fi
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+link_stage=$(mktemp -d "$bin_dir/.pour-link.XXXXXXXX")
+if [ "$name" = Pour.app ]; then
+  ditto "$build/$name" "$stage/$name"
+  codesign --verify --strict --deep "$stage/$name"
+else
+  cp -R "$build/$name" "$stage/$name"
+fi
+ln -s "$target/$helper" "$link_stage/pour"
+if [ -e "$target" ] || [ -L "$target" ]; then
+  mv "$target" "$stage/previous"
+fi
+if ! mv "$stage/$name" "$target"; then
+  if [ -e "$stage/previous" ] || [ -L "$stage/previous" ]; then mv "$stage/previous" "$target"; fi
+  exit 1
+fi
+if ! mv "${move_link[@]}" "$link_stage/pour" "$link"; then
+  mv "$target" "$stage/$name"
+  if [ -e "$stage/previous" ] || [ -L "$stage/previous" ]; then mv "$stage/previous" "$target"; fi
+  exit 1
+fi
+rm -rf "$stage/previous"
+printf 'Installed %s\nLinked %s\n' "$target" "$link"

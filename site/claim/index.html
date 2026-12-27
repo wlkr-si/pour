@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Connect your Pour handle to your own domain and verify your node.">
+  <title>Claim your handle — Pour</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles/site.css">
+  <script src="/scripts/site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header>
+    <a class="logo" href="/"><span class="mark"></span>Pour</a>
+    <nav aria-label="Main">
+      <a href="/#discover">Discover</a>
+      <a href="/docs/">Docs</a>
+      <a href="https://github.com/wlkr-si/pour">GitHub</a>
+      <button id="theme" aria-label="Toggle dark mode" aria-pressed="false"></button>
+    </nav>
+  </header>
+  <main id="main" class="guide">
+
+    <article>
+      <h1 id="chosen">Claim @<span data-name>yourname</span></h1>
+      <p>This static page can’t reserve a name. You can still claim it through a running Pour registry. Your handle is unconfirmed until the registry accepts it.</p>
+      <h2>Connect your domain</h2>
+      <p>Set <code>POUR_REGISTRY</code> to your registry address and sign in. Replace the example domain with your node’s public URL.</p>
+      <pre id="claim-command"><code>pour claim @<span data-name>yourname</span> --node-url https://art.example --json</code></pre>
+      <p><a href="/docs/protocol.html#claim">Verify your node →</a></p>
+      <p><a href="/docs/">Start a local library without a handle →</a></p>
+    </article>
+  </main>
+  <footer>
+    <a class="logo" href="/">Pour</a>
+    <p>©2026 <a href="https://wlkr.si">WLKR.SI</a> · <a href="https://github.com/wlkr-si/pour">GitHub</a> · <a href="https://x.com/wlkrsi">X</a></p>
+  </footer>
+  <div role="status" id="notice"></div>
+</body>
+</html>

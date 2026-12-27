@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Collect images, arrange boards and study UI flows offline. Publish from your own domain and follow other collections with Pour.">
+  <title>Pour — A local-first visual library</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles/site.css">
+  <script src="/scripts/site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header>
+    <a class="logo" href="/"><span class="mark"></span>Pour</a>
+    <nav aria-label="Main">
+      <a href="/#discover">Discover</a>
+      <a href="/docs/">Docs</a>
+      <a href="https://github.com/wlkr-si/pour">GitHub</a>
+      <button id="theme" aria-label="Toggle dark mode" aria-pressed="false"></button>
+    </nav>
+  </header>
+  <main id="main">
+
+    <section class="hero">
+      <figure>
+        <img src="/bedroom.jpg" width="1686" height="1320" alt="Vincent van Gogh’s bedroom in Arles, with small paintings hung above a wooden bed." fetchpriority="high">
+        <figcaption><a href="https://www.artic.edu/artworks/28560/the-bedroom">The Bedroom, 1889.</a> Vincent hung his own pictures too.</figcaption>
+      </figure>
+      <div class="label">
+        <p class="pitch">A local-first library for images, boards and UI flows.</p>
+        <form id="claim" action="/claim" method="get">
+          <h1>Claim
+            <span class="address"><label for="handle">pour.sh/@</label><input id="handle" name="name" type="text" placeholder="yourname" aria-label="Your handle" aria-describedby="availability" maxlength="24" minlength="3" required autocomplete="off" autocapitalize="none" spellcheck="false" pattern="(?!-)[a-z0-9_\-]{2,23}[a-z0-9_]" title="Use 3–24 lowercase letters, digits, underscores or internal hyphens."></span>
+            <span id="ending">before it’s gone</span>
+          </h1>
+          <p id="availability" role="status">Free, and your pictures stay with you.</p>
+          <button class="primary" id="submit">Claim it</button>
+        </form>
+        <button class="install" id="copy-install" data-copy aria-label="Copy installation command"><code>curl -fsSL https://pour.sh/install | sh</code><span>Copy</span></button>
+      </div>
+    </section>
+    <section id="discover" aria-label="Interactive example library">
+      <div class="intro">
+        <h2>A visual library of your own.</h2>
+        <p>Collect images and UI flows locally. Share a board from your own domain.</p>
+      </div>
+      <div class="tools">
+        <div id="views" role="group" aria-label="Library view">
+          <button id="tab-wall" aria-pressed="true" data-view="wall">Wall</button>
+          <button id="tab-pinboard" data-view="pinboard" aria-pressed="false">Pinboard</button>
+          <button id="tab-flows" data-view="flows" aria-pressed="false">Flows</button>
+        </div>
+        <div id="colors" role="group" aria-label="Filter by color in OkLab"></div>
+        <div id="steps" role="group" aria-label="Flow steps" hidden></div>
+      </div>
+      <div id="gallery" class="wall"></div>
+      <noscript>Enable JavaScript to explore the interactive library.</noscript>
+    </section>
+    <section class="features">
+      <div><h2>Start small.</h2><p>Drop a file into a board. Pour keeps the originals in local folders. The native Rune app lets you skim a wall, match a color or compare screens offline, without an account.</p><a href="/docs/">Install Pour →</a></div>
+      <div><h2>Share a board.</h2><p>Run <code>pour serve</code> or export a static site. Your images stay on your host. Follow an @handle and repour a favorite to your own library with the source attached.</p><a href="/docs/protocol.html">Explore the protocol →</a></div>
+      <div><h2>Build from it.</h2><p>Give your coding agent the same references you see. It can search by color, read a flow or save a new screen through the CLI or MCP.</p><a href="/docs/agents.html">Connect an agent →</a></div>
+    </section>
+    <dialog id="inspector" aria-labelledby="title">
+      <button aria-label="Close preview" id="close">×</button>
+      <div id="art"></div>
+      <div class="caption"><h2 id="title"></h2><div id="palette"></div></div>
+    </dialog>
+  </main>
+  <footer>
+    <a class="logo" href="/">Pour</a>
+    <p>©2026 <a href="https://wlkr.si">WLKR.SI</a> · <a href="https://github.com/wlkr-si/pour">GitHub</a> · <a href="https://x.com/wlkrsi">X</a></p>
+  </footer>
+  <div role="status" id="notice"></div>
+</body>
+</html>

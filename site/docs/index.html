@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Install Pour, save your first image, serve a public board and export a static site.">
+  <title>Quickstart — Pour</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles/site.css">
+  <script src="/scripts/site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header>
+    <a class="logo" href="/"><span class="mark"></span>Pour</a>
+    <nav aria-label="Main">
+      <a href="/#discover">Discover</a>
+      <a href="/docs/" aria-current="true">Docs</a>
+      <a href="https://github.com/wlkr-si/pour">GitHub</a>
+      <button id="theme" aria-label="Toggle dark mode" aria-pressed="false"></button>
+    </nav>
+  </header>
+  <main id="main" class="guide">
+    <nav aria-label="Documentation" class="contents">
+      <strong>Documentation</strong>
+      <a href="/docs/" aria-current="page">Quickstart</a>
+      <a href="/docs/protocol.html">Open Node Protocol</a>
+      <a href="/docs/agents.html">Coding agents</a>
+    </nav>
+    <article>
+      <h1>Quickstart</h1>
+      <p>Start with one picture. You can build a whole library offline without choosing a handle or creating an account.</p>
+      <h2 id="install">Install Pour</h2>
+      <p>The installer downloads a release for Apple silicon or Linux on x86-64 or ARM64. Check the <a href="https://github.com/wlkr-si/pour/releases">release files</a> for your platform first.</p>
+      <pre id="install-command"><code>curl -fsSL https://pour.sh/install | sh</code></pre>
+      <p>Make sure <code>~/.local/bin</code> is on your shell’s <code>PATH</code>. If there’s no release yet, use the <a href="https://github.com/wlkr-si/pour#start-a-library">source build instructions</a>.</p>
+      <h2>Make your first board</h2>
+      <p>Run these commands from a folder with an image in it. Replace <code>poster.png</code> with its filename.</p>
+      <pre id="create-board"><code>pour init
+pour board create studio --title "Studio references"
+pour save poster.png --board studio --tags print
+pour board show studio</code></pre>
+      <p>Boards start private. Pour stores the original file once, even if you save it to several boards. Look in <code>~/.pour</code> for the library, or set <code>POUR_HOME</code> before you run <code>pour init</code> to choose another folder.</p>
+      <h2>Find it by color</h2>
+      <p>Pour extracts five swatches per image. Search for a red close to one of those swatches using perceptual distance in OkLab.</p>
+      <pre id="search-color"><code>pour search --color '#dc1f3a' --kind save</code></pre>
+      <h2>Preview a public board</h2>
+      <p>Check the originals and source URLs first. Once you publish a board, both are included in the site. The default server listens only on your computer.</p>
+      <pre id="serve-board"><code>pour board publish studio
+pour serve --port 4190</code></pre>
+      <p>Open <code>http://127.0.0.1:4190/b/studio/</code> in a browser. Stop the preview with Control-C.</p>
+      <h2>Export a static site</h2>
+      <p>Choose a new or empty directory. Upload its contents to the root of your own site, including the hidden <code>.well-known</code> folder. Run the export again whenever you want to publish changes.</p>
+      <pre id="export-site"><code>pour export --static public-site</code></pre>
+      <p><a href="/docs/protocol.html">Connect your domain and handle →</a></p>
+    </article>
+  </main>
+  <footer>
+    <a class="logo" href="/">Pour</a>
+    <p>©2026 <a href="https://wlkr.si">WLKR.SI</a> · <a href="https://github.com/wlkr-si/pour">GitHub</a> · <a href="https://x.com/wlkrsi">X</a></p>
+  </footer>
+  <div role="status" id="notice"></div>
+</body>
+</html>
