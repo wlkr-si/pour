@@ -412,7 +412,7 @@ Use `--selection` to compile an ordered set of references from one regular board
 pour pack studio --selection '[{"item_id":"ITEM_ID","use_for":"framing, skip color"},{"flow_slug":"onboarding","use_for":"sequence"}]' --require-private --dry-run --json
 ```
 
-Review `pack.design_md` and `pack.selection`. `pack.item_ids` lists the included items in first-encounter order, including flow screens, and `pack.flow_slugs` lists the included flows. A dry run without `--out` returns an empty directory value and file list. Selected packs stay local and reject `--publish`, `--all` and multiple board slugs.
+Review `pack.design_md` and `pack.selection`. For a named preview, `pack.review.items` gives each selected item’s ID, title, kind and content hash, including the screens of a flow. Each entry in `pack.review.flows` gives its slug, title and ordered step IDs. These fields describe the same snapshot as the document. `pack.item_ids` lists the included items in first-encounter order, including flow screens, and `pack.flow_slugs` lists the included flows. A dry run without `--out` returns an empty directory value and file list. Selected packs stay local and reject `--publish`, `--all` and multiple board slugs.
 
 To save the reviewed brief, repeat the selection with `--out DIRECTORY` in place of `--dry-run` and use `--if-revision REVISION` with `pack.revision` from the preview. The revision is 64 lowercase hexadecimal characters and works with any eligible output directory. If the revision no longer matches, preview again. Add `--require-private` to require a private source board.
 

@@ -1,6 +1,6 @@
 namespace pour
 
-pub const VERSION: str = "0.8.0"
+pub const VERSION: str = "0.8.1"
 pub const CAPTION_LIMIT: u64 = 2048
 
 @derive(std.Json)

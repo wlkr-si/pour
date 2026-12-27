@@ -234,9 +234,15 @@ fn references(count: usize, flows: usize) -> String {
 }
 
 fn totals(saved: usize, failed: usize) -> String {
-    let mut text = if saved == 0 { "No new saves".into() } else { format!("{saved} saved") };
-    if failed > 0 {
-        text.push_str(&format!(" · {} failed", links(failed)));
+    let mut text = match saved {
+        0 => "No new items saved".into(),
+        1 => "1 new item saved".into(),
+        n => format!("{n} new items saved"),
+    };
+    match failed {
+        0 => {}
+        1 => text.push_str(" · 1 reference failed"),
+        n => text.push_str(&format!(" · {n} references failed")),
     }
     text
 }
@@ -254,9 +260,13 @@ fn results(s: &Pour, k: Theme, report: &Report, height: f32) -> El {
     let mut content = col().w_full().gap(12.).child(label(summary, "heading", k.ink).key("import-counts").role("status"));
     if report.dry_run && report.references > 0 {
         content = content.child(
-            label("Pour will download the originals from the creators’ sites and save them privately on this Mac.", "body", k.soft)
-                .max_w(452.)
-                .wrap(),
+            label(
+                "Pour downloads originals from the creators’ sites to this private library. A board or flow can include several items.",
+                "body",
+                k.soft,
+            )
+            .max_w(452.)
+            .wrap(),
         );
     }
     if report.reindex && !report.dry_run {
@@ -328,7 +338,7 @@ fn results(s: &Pour, k: Theme, report: &Report, height: f32) -> El {
             list = list.child(entry);
         }
         for error in report.errors.iter().filter(|e| e.board == board.slug) {
-            list = list.child(label(format!("Link {} · {}", error.index + 1, error.message), "body", k.danger).max_w(452.).wrap().pb(12.));
+            list = list.child(label(format!("Reference {} · {}", error.index + 1, error.message), "body", k.danger).max_w(452.).wrap().pb(12.));
         }
     }
     content.child(list)

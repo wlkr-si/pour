@@ -27,8 +27,30 @@ priv struct SelectedReferences {
 }
 
 @derive(std.Json)
+priv struct ReviewItem {
+    id: str
+    title: str
+    kind: str
+    hash: str
+}
+
+@derive(std.Json)
+priv struct ReviewFlow {
+    slug: str
+    title: str
+    steps: Vec<str>
+}
+
+@derive(std.Json)
+priv struct SelectionReview {
+    items: Vec<ReviewItem>
+    flows: Vec<ReviewFlow>
+}
+
+@derive(std.Json)
 priv struct SelectedPack {
     revision: str
+    review: SelectionReview
     @std.Json(flatten: true)
     choices: Selection
     @std.Json(flatten: true)
@@ -201,6 +223,10 @@ priv fn selected_pack(root: str, a: Args) -> str needs { std.sys.Fs, std.sys.Ran
     let media = selected_media(root,b)?
     let payload = Pack { directory:dir.clone(),files:[],design_md:selection_design(b,choices)?,tokens:pour.tokens(b),references:b.items.len(),flows:b.flows.len() }
     let details = Selection { slug:b.slug.clone(),selection:choices,item_ids:[it.id.clone() for it in b.items],flow_slugs:[f.slug.clone() for f in b.flows] }
+    let review = SelectionReview {
+        items:[ReviewItem { id:it.id.clone(),title:it.title.clone(),kind:it.kind.clone(),hash:it.hash.clone() } for it in b.items],
+        flows:[ReviewFlow { slug:f.slug.clone(),title:f.title.clone(),steps:[s.item_id.clone() for s in f.steps] } for f in b.flows]
+    }
     let manifest = SelectedReferences { choices:details.clone(),items:move b.items,flows:move b.flows }
     let docs = pack_documents(payload.design_md,payload.tokens,std.json.encode(manifest))
     let revision = selection_revision(docs,media)
@@ -211,7 +237,7 @@ priv fn selected_pack(root: str, a: Args) -> str needs { std.sys.Fs, std.sys.Ran
         for file in media { payload.files.push("$dir/${file.path}") }
         changed = export_selection(dest,docs,media,a.dry)?
     }
-    reply(changed,a.dry,"pack",std.json.encode(SelectedPack { revision,choices:details,pack:payload }))
+    reply(changed,a.dry,"pack",std.json.encode(SelectedPack { revision,review,choices:details,pack:payload }))
 }
 
 priv struct SelectedMedia { path: str, source: str, hash: str }

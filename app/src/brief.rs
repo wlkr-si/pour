@@ -52,7 +52,46 @@ impl Entry {
 }
 
 #[derive(Deserialize)]
+struct ReviewItem {
+    id: String,
+    title: String,
+    kind: String,
+    hash: String,
+}
+
+#[derive(Deserialize)]
+struct ReviewFlow {
+    slug: String,
+    title: String,
+    steps: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Review {
+    items: Vec<ReviewItem>,
+    flows: Vec<ReviewFlow>,
+}
+
+impl Review {
+    fn matches(&self, board: &Board, entries: &[Entry]) -> bool {
+        let items: std::collections::HashMap<_, _> = self.items.iter().map(|it| (&it.id, it)).collect();
+        let matches_item = |it: &library::Item| items.get(&it.id).is_some_and(|r| r.title == it.title && r.kind == it.kind && r.hash == it.hash);
+        entries.iter().all(|entry| match entry.source {
+            Source::Item(i) => matches_item(&board.items[i]),
+            Source::Flow(i) => {
+                let flow = &board.flows[i];
+                self.flows
+                    .iter()
+                    .any(|r| r.slug == flow.slug && r.title == flow.title && r.steps.iter().eq(flow.steps.iter().map(|step| &step.item_id)))
+                    && flow.steps.iter().all(|step| board.items.iter().find(|it| it.id == step.item_id).is_some_and(matches_item))
+            }
+        })
+    }
+}
+
+#[derive(Deserialize)]
 struct Pack {
+    review: Option<Review>,
     revision: String,
     design_md: String,
     directory: String,
@@ -68,10 +107,19 @@ pub struct Drawer {
     focused: Option<Source>,
     pending: Option<Arc<()>>,
     pack: Option<Pack>,
+    raw: bool,
     error: Option<String>,
 }
 
 impl Drawer {
+    fn editing(&self) -> bool {
+        self.pending.is_none() && self.pack.is_none()
+    }
+
+    fn selection(&self, board: &Board) -> Vec<Value> {
+        self.entries.iter().map(|e| e.selection(board)).collect()
+    }
+
     fn valid(&self) -> bool {
         (1..=LIMIT).contains(&self.entries.len()) && self.entries.iter().all(|e| e.direction.text.len() <= BYTES)
     }
@@ -97,7 +145,7 @@ pub fn open(s: &mut Pour, _: &mut Tx) {
     }
     s.message.clear();
     let entries = picks.iter().map(|p| Source::Item(p.i).entry()).collect();
-    s.brief = Some(Drawer { board, entries, focused: None, pending: None, pack: None, error: None });
+    s.brief = Some(Drawer { board, entries, focused: None, pending: None, pack: None, raw: false, error: None });
 }
 
 pub fn close(s: &mut Pour, tx: &mut Tx) {
@@ -158,7 +206,7 @@ fn start(s: &mut Pour, tx: &mut Tx, save: bool) {
         return;
     }
     let board = &s.boards[d.board];
-    let entries = d.entries.iter().map(|e| e.selection(board)).collect::<Vec<_>>();
+    let entries = d.selection(board);
     let reviewed = d.pack.as_ref().map(|p| (tx.unix_ms(), p.revision.clone()));
     let job = Arc::new(());
     d.pending = Some(job.clone());
@@ -173,7 +221,11 @@ fn start(s: &mut Pour, tx: &mut Tx, save: bool) {
             }
             d.pending = None;
             match result {
-                Ok(pack) => {
+                Ok(pack) if !save && d.selection(&s.boards[d.board]) != pack.selection => {
+                    d.error = Some(STALE.into());
+                }
+                Ok(mut pack) => {
+                    pack.review = pack.review.filter(|review| review.matches(&s.boards[d.board], &d.entries));
                     d.pack = Some(pack);
                     tx.focus(if save { "brief-done" } else { "brief-edit" }, false);
                 }
@@ -194,7 +246,6 @@ fn entry_row(d: &Drawer, board: &Board, index: usize, k: Theme, width: f32) -> E
     let entry = &d.entries[index];
     let source = entry.source;
     let id = source.key(board);
-    let busy = d.pending.is_some();
     let mut head = row().w(width).center_y().gap(12.);
     let (title, kind, item) = match source {
         Source::Item(i) => {
@@ -209,13 +260,25 @@ fn entry_row(d: &Drawer, board: &Board, index: usize, k: Theme, width: f32) -> E
         Source::Flow(i) => {
             let flow = &board.flows[i];
             let cover = flow.steps.first().and_then(|step| board.items.iter().find(|it| it.id == step.item_id));
-            (&flow.title, format!("Flow · {} steps", flow.steps.len()), cover)
+            let steps = flow.steps.len();
+            (&flow.title, format!("Flow · {steps} step{}", if steps == 1 { "" } else { "s" }), cover)
         }
     };
     if let Some(item) = item {
         let aspect = (item.width.max(1) as f32 / item.height.max(1) as f32).clamp(0.25, 4.);
         head = head.child(el().size(48., 48.).center().child(image(item, 48. * aspect.min(1.), 48. / aspect.max(1.), k)));
     }
+    let mut details = col().gap(4.).child(label(format!("{}  ·  {kind}", index + 1), "caption", k.soft));
+    if let Some(pack) = &d.pack {
+        let text_width = width - if item.is_some() { 60. } else { 0. };
+        details = details.w(text_width).child(label(title, "label", k.ink).w(text_width).wrap_anywhere());
+        if let Some(direction) = pack.selection[index]["use_for"].as_str().filter(|text| !text.trim().is_empty()) {
+            details = details.child(label(direction, "body", k.ink).key(format!("brief-direction-{id}")).w(text_width).wrap_anywhere());
+        }
+        return head.key(format!("brief-review-{id}")).items_start().child(details);
+    }
+    head = head.child(details.grow(1.).min_w(0.).child(label(title, "label", k.ink).w_full().truncate()));
+    let busy = d.pending.is_some();
     let mut controls = row().gap(12.).center_y();
     for (key, name, to) in
         [("up", "Up", index.checked_sub(1)), ("down", "Down", Some(index + 1).filter(|&i| i < d.entries.len())), ("remove", "Remove", None)]
@@ -226,7 +289,7 @@ fn entry_row(d: &Drawer, board: &Board, index: usize, k: Theme, width: f32) -> E
         }
         let row_key = format!("brief-entry-{id}");
         let control = link(k, format!("brief-{key}-{id}"), name, false, move |s, tx| {
-            let Some(d) = &mut s.brief else { return };
+            let Some(d) = s.brief.as_mut().filter(|d| d.editing()) else { return };
             d.error = None;
             if let Some(to) = to {
                 d.entries.swap(index, to);
@@ -240,14 +303,6 @@ fn entry_row(d: &Drawer, board: &Board, index: usize, k: Theme, width: f32) -> E
         .disabled(busy);
         controls = controls.child(control);
     }
-    head = head.child(
-        col()
-            .grow(1.)
-            .min_w(0.)
-            .gap(4.)
-            .child(label(format!("{}  ·  {kind}", index + 1), "caption", k.soft))
-            .child(label(title, "label", k.ink).w_full().truncate()),
-    );
     let narrow = width < 356.;
     let invalid = entry.direction.text.len() > BYTES;
     let focused = d.focused == Some(source);
@@ -271,7 +326,9 @@ fn entry_row(d: &Drawer, board: &Board, index: usize, k: Theme, width: f32) -> E
                 tx.instant();
             }
         })
-        .on_edit_opt(move |s: &mut Pour| s.brief.as_mut()?.entries.iter_mut().find(|e| e.source == source).map(|e| &mut e.direction))
+        .on_edit_opt(move |s: &mut Pour| {
+            s.brief.as_mut().filter(|d| d.editing())?.entries.iter_mut().find(|e| e.source == source).map(|e| &mut e.direction)
+        })
         .on_input_change(|s: &mut Pour, _| {
             if let Some(d) = &mut s.brief {
                 d.error = None;
@@ -320,7 +377,7 @@ fn editor(mut list: El, board: &Board, d: &Drawer, k: Theme, width: f32) -> El {
         }
         let input = format!("brief-use-{}", source.key(board));
         let add = link(k, format!("brief-add-flow-{}", flow.slug), "Add flow", true, move |s, tx| {
-            let Some(d) = &mut s.brief else { return };
+            let Some(d) = s.brief.as_mut().filter(|d| d.editing()) else { return };
             d.error = None;
             d.entries.push(source.entry());
             tx.focus(input.clone(), tx.by_keys());
@@ -385,21 +442,45 @@ pub fn view(s: &Pour, d: &Drawer, k: Theme, w: f32, h: f32) -> El {
                 .child(label("Saved to a private folder", "label", k.ink).key("brief-saved").role("status"))
                 .child(label(&pack.directory, "code", k.soft).key("brief-directory").w(inside).wrap());
         }
+        let selections = pack.selection.len();
         let caption = format!(
-            "DESIGN.md  ·  {} reference{}  ·  {} flow{}",
+            "{selections} selection{}  ·  {} item{}  ·  {} flow{}",
+            if selections == 1 { "" } else { "s" },
             pack.references,
             if pack.references == 1 { "" } else { "s" },
             pack.flows,
             if pack.flows == 1 { "" } else { "s" }
         );
-        list = list
-            .child(label(caption, "caption", k.soft).key("brief-summary").w(inside).wrap())
-            .child(label(&pack.design_md, "body", k.ink).key("brief-design").w(inside).wrap());
+        let mut summary = row()
+            .w(inside)
+            .center_y()
+            .justify_between()
+            .gap(12.)
+            .child(label(caption, "caption", k.soft).key("brief-summary").min_w(0.).shrink().wrap());
+        if pack.review.is_some() {
+            let toggle = link(k, "brief-toggle-design", if d.raw { "Show references" } else { "Show DESIGN.md" }, false, |s, tx| {
+                if let Some(d) = &mut s.brief {
+                    d.raw = !d.raw;
+                    tx.scroll_to_instant("brief-scroll", 0., 0.);
+                }
+            })
+            .disabled(busy);
+            summary = summary.child(toggle);
+        }
+        list = list.child(summary);
+        if d.raw || pack.review.is_none() {
+            list = list.child(label(&pack.design_md, "body", k.ink).key("brief-design").w(inside).wrap_anywhere());
+        } else {
+            for index in 0..pack.selection.len() {
+                list = list.child(entry_row(d, &s.boards[d.board], index, k, inside));
+            }
+        }
         footer = footer
             .child(
                 link(k, "brief-edit", "Edit", false, |s, tx| {
                     if let Some(d) = &mut s.brief {
                         d.pack = None;
+                        d.raw = false;
                         d.error = None;
                         tx.scroll_to_instant("brief-scroll", 0., 0.);
                         tx.focus("brief-preview", tx.by_keys());
