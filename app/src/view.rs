@@ -19,6 +19,14 @@ pub fn link(k: Theme, key: impl Into<String>, name: &str, active: bool, f: impl 
         .child(label(name, "label", if active { k.ink } else { k.soft }).group_color(k.ink).a11y_hidden())
 }
 
+pub fn quiet_link(k: Theme, key: &'static str, name: &str, disabled: bool, f: impl Fn(&mut Pour, &mut Tx) + 'static) -> El {
+    if disabled {
+        action(key, name, |_, _| {}).h(shared("control", "height")).disabled(true).child(label(name, "label", k.disabled).a11y_hidden())
+    } else {
+        link(k, key, name, false, f)
+    }
+}
+
 pub fn button(k: Theme, key: impl Into<String>, name: &str, filled: bool, f: impl Fn(&mut Pour, &mut Tx) + 'static) -> El {
     let [rest, hover, pressed, ink] = k.action;
     let btn = action(key, name, f).px(shared("control", "padX")).h(shared("control", "height")).radius(shared("radius", "control"));
@@ -505,6 +513,20 @@ pub fn image(item: &Item, w: f32, h: f32, k: Theme) -> El {
         return note_plate(item, w, h, k);
     }
     let tile = el().size(w, h).clip_rounded(0.).border(1., k.edge);
+    if item.kind == "styleguide" && !item.palette.is_empty() && item.pixels.is_none() {
+        let count = item.palette.len().min(5);
+        let mut strip = row().w(w).h(h * 0.36);
+        for swatch in item.palette.iter().take(count) {
+            strip = strip.child(el().size(w / count as f32, h * 0.36).fill(rgb(&swatch.hex)));
+        }
+        let pad = (w * 0.08).min(24.);
+        let specimen = rune::TextStyle { size: w * 0.24, line_height: w * 0.28, tracking: -w * 0.01, ..font("heading") };
+        return tile
+            .fill(k.raised)
+            .child(strip)
+            .child(text("Aa").font(specimen).color(k.ink).absolute(pad, h * 0.42).a11y_hidden())
+            .child(label(&item.title, "caption", k.soft).truncate().max_w(w - pad * 2.).absolute(pad, h - pad - 16.));
+    }
     let Some(pixels) = &item.pixels else {
         return tile.fill(k.tint).child(label(&item.title, "caption", k.soft).truncate().max_w((w - 24.).max(0.)).absolute(12., (h - 28.).max(0.)));
     };
@@ -664,6 +686,9 @@ fn brief(s: &Pour, p: Pick) -> String {
     let item = s.item(p);
     let board = s.group(p);
     let mut lines = vec![if item.kind == "note" { item.note.clone() } else { item.title.clone() }, format!("Board: {}", board.title)];
+    if !item.caption.is_empty() {
+        lines.push(item.caption.clone());
+    }
     if !item.author.is_empty() {
         lines.push(format!("Author: {}", item.author));
     }
@@ -710,7 +735,10 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, now: i64) -> El {
     if s.can_compare(p) {
         head = head.child(link(k, "btn-compare", "Compare", true, move |s, _| s.compare(p)));
     }
-    head = head.child(link(k, "close-inspector", "Close", false, |s, _| s.selection = None));
+    head = head.child(link(k, "close-inspector", "Close", false, |s, _| {
+        s.caption = None;
+        s.selection = None;
+    }));
     let preview = action("preview-image", if item.kind == "note" { "Read full note" } else { "View full picture" }, move |s, _| s.preview(p))
         .w(inner)
         .child(image(item, pw, pw * item.aspect(), k));
@@ -726,9 +754,9 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, now: i64) -> El {
         .scroll(ScrollSpec::default())
         .child(head)
         .child(preview);
-    let mut contents = col().w(inner).pt(16.).gap(16.);
-    if item.kind != "note" || !item.note.starts_with(&item.title) {
-        contents = contents.child(label(&item.title, "heading", k.ink).wrap().max_w(inner));
+    let mut contents = col().w(inner).pt(12.).gap(16.).child(curate::caption(s, k, p, inner));
+    if item.kind == "styleguide" && !p.remote {
+        contents = contents.child(share::guide_button(k, "inspector-export-styleguide", s.busy, false));
     }
     if let Some(exif) = &item.exif {
         let caption = exif.caption();
@@ -846,13 +874,14 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, now: i64) -> El {
 
 fn lightbox(s: &Pour, k: Theme, p: Pick, width: f32, height: f32) -> El {
     let item = s.item(p);
-    let w = (width - 96.).min((height - 128.) / item.aspect());
+    let available = height - 128. - if item.caption.is_empty() { 0. } else { 76. };
+    let w = (width - 96.).min(available / item.aspect());
     let h = w * item.aspect();
     let pic = if item.kind == "note" {
         let width = (width - 96.).min(760.);
         col()
             .w(width)
-            .max_h(height - 128.)
+            .max_h(available)
             .px(40.)
             .py(40.)
             .gap(32.)
@@ -866,6 +895,13 @@ fn lightbox(s: &Pour, k: Theme, p: Pick, width: f32, height: f32) -> El {
     } else {
         image(item, w, h, k)
     };
+    let mut content = col().center().gap(16.).child(action("dismiss-preview", "Return to inspector", |s, _| s.close_preview()).child(pic));
+    if !item.caption.is_empty() {
+        let line = (width - 96.).min(w.clamp(360., 680.));
+        content = content.child(
+            col().w(line).max_h(60.).scroll(ScrollSpec::default()).child(label(&item.caption, "body", k.soft).key("lightbox-caption").w(line).wrap()),
+        );
+    }
     col()
         .absolute(0., 0.)
         .w_full()
@@ -891,7 +927,7 @@ fn lightbox(s: &Pour, k: Theme, p: Pick, width: f32, height: f32) -> El {
                 .child(label(&item.title, "heading", k.ink).max_w(width - 200.).truncate())
                 .child(link(k, "close-lightbox", "Close", true, |s, _| s.close_preview()).autofocus()),
         )
-        .child(action("dismiss-preview", "Return to inspector", |s, _| s.close_preview()).child(pic))
+        .child(content)
 }
 
 pub fn view(s: &Pour, cx: &mut Cx<Pour>) -> El {

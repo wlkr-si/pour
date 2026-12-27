@@ -27,7 +27,16 @@ fn close_word(a: &str, b: &str) -> bool {
 }
 
 pub fn rank(item: &Item, slug: &str, query: &str) -> Option<usize> {
-    let fields = [(&*item.title, 12), (&item.author, 9), (&item.section, 8), (&item.note, 7), (&item.source_url, 5), (slug, 4), (&item.id, 3)];
+    let fields = [
+        (&*item.title, 12),
+        (&item.author, 9),
+        (&item.section, 8),
+        (&item.caption, 8),
+        (&item.note, 7),
+        (&item.source_url, 5),
+        (slug, 4),
+        (&item.id, 3),
+    ];
     let tags = item.tags.iter().map(|t| (t.as_str(), 10));
     let fonts = item.styleguide["fonts"].as_array().into_iter().flatten().filter_map(|v| Some((v.as_str()?, 9)));
     let terms: Vec<_> = query.split_whitespace().collect();

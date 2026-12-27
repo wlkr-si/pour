@@ -21,6 +21,7 @@ pub struct Drawer {
     bundle: Option<PathBuf>,
     sheet: Option<PathBuf>,
     poster: Option<PathBuf>,
+    guide: Option<PathBuf>,
     error: Option<&'static str>,
 }
 
@@ -115,7 +116,13 @@ fn add_sample(root: &Path, board: &Board) -> Option<()> {
     cli(root, &["board", "create", &board.slug, "--title", &board.title])?;
     let path = root.join("picture.png");
     let mut ids = std::collections::HashMap::new();
-    for item in board.items.iter().filter(|it| it.kind != "styleguide") {
+    for item in &board.items {
+        if item.kind == "styleguide" {
+            let guide = root.join("guide.json");
+            std::fs::write(&guide, serde_json::to_vec(&item.styleguide).ok()?).ok()?;
+            cli(root, &["styleguide", guide.to_str()?, "--board", &board.slug, "--title", &item.title])?;
+            continue;
+        }
         let tags = item.tags.join(",");
         let mut args = if item.kind == "note" {
             vec!["note", &item.note, "--author", &item.author]
@@ -125,6 +132,9 @@ fn add_sample(root: &Path, board: &Board) -> Option<()> {
             vec!["save", path.to_str()?]
         };
         args.extend(["--board", &board.slug, "--title", &item.title, "--section", &item.section, "--source-url", &item.source_url, "--tags", &tags]);
+        if !item.caption.is_empty() {
+            args.extend(["--caption", &item.caption]);
+        }
         let value = cli(root, &args)?;
         let id = value["item"]["id"].as_str()?.to_owned();
         if board.cover_item_id == item.id {
@@ -175,13 +185,24 @@ fn pack_boards(boards: &[Board]) -> impl Iterator<Item = &Board> {
     boards.iter().filter(|board| !board.smart() && !board.items.is_empty())
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Export {
+    Guide { dark: bool },
+    Poster,
+    Sheet,
+    Bundle,
+    Design,
+    Library,
+    Tokens(&'static str),
+}
+
 enum Output {
     Copy(String),
     Bundle(PathBuf),
     Sheet(PathBuf),
 }
 
-fn export(socket: &Path, slug: &str, format: &str, now: i64, demo: Option<&[Board]>, flow: Option<&str>) -> Option<Output> {
+fn export(socket: &Path, slug: &str, format: Export, now: i64, demo: Option<&[Board]>, flow: Option<&str>) -> Option<Output> {
     let root = library::root(socket);
     let execute = |args: &[&str]| {
         if let Some(boards) = demo {
@@ -197,30 +218,37 @@ fn export(socket: &Path, slug: &str, format: &str, now: i64, demo: Option<&[Boar
         }
     };
     match format {
-        "sheet" | "poster" => {
-            let path = if format == "poster" {
-                let path = root.join("exports/flow-now.png");
-                if path.exists() { root.join("exports").join(format!("flow-{now}.png")) } else { path }
-            } else {
-                root.join("exports").join(format!("{slug}-{now}.png"))
+        Export::Sheet | Export::Poster | Export::Guide { .. } => {
+            let dir = root.join("exports");
+            let poster = |name: &str| {
+                let path = dir.join(format!("{name}-now.png"));
+                if path.exists() { dir.join(format!("{name}-{now}.png")) } else { path }
+            };
+            let path = match format {
+                Export::Poster => poster("flow"),
+                Export::Guide { .. } => poster("styleguide"),
+                _ => dir.join(format!("{slug}-{now}.png")),
             };
             let file = path.to_str()?;
-            let result =
-                if format == "poster" { execute(&["flow", "sheet", slug, flow?, "--out", file])? } else { execute(&["sheet", slug, "--out", file])? };
+            let result = match format {
+                Export::Poster => execute(&["flow", "sheet", slug, flow?, "--out", file])?,
+                Export::Guide { dark } => execute(&["styleguide", "sheet", slug, "--out", file, "--theme", if dark { "dark" } else { "light" }])?,
+                _ => execute(&["sheet", slug, "--out", file])?,
+            };
             verified_png(&path, &result).then_some(Output::Sheet(path))
         }
-        "bundle" => {
+        Export::Bundle => {
             let path = root.join("exports").join(format!("{slug}-{now}.pourpack"));
             let result = execute(&["bundle", "create", slug, "--out", path.to_str()?])?;
             let bytes = std::fs::metadata(&path).ok()?.len();
             (bytes > 0 && result["bytes"].as_u64() == Some(bytes)).then_some(Output::Bundle(path))
         }
-        "design" | "library" => {
-            let result = execute(&["pack", if format == "library" { "--all" } else { slug }, "--dry-run"])?;
+        Export::Design | Export::Library => {
+            let result = execute(&["pack", if format == Export::Library { "--all" } else { slug }, "--dry-run"])?;
             let brief = result["pack"]["design_md"].as_str()?;
             (result["dry_run"] == true && !brief.trim().is_empty()).then(|| Output::Copy(brief.to_owned()))
         }
-        _ => Some(Output::Copy(execute(&["export", "--tokens", format, slug])?["tokens"].as_str()?.to_owned())),
+        Export::Tokens(format) => Some(Output::Copy(execute(&["export", "--tokens", format, slug])?["tokens"].as_str()?.to_owned())),
     }
 }
 
@@ -248,7 +276,8 @@ impl Pour {
         };
         self.message.clear();
         self.undo = None;
-        self.share = Some(Drawer { board, profile, related: vec![], working: None, bundle: None, sheet: None, poster: None, error: None });
+        self.share =
+            Some(Drawer { board, profile, related: vec![], working: None, bundle: None, sheet: None, poster: None, guide: None, error: None });
         let Some(b) = board.filter(|_| !self.selection.is_some_and(|p| p.remote)) else { return };
         if self.demo {
             self.related_ready(b, None);
@@ -302,20 +331,25 @@ impl Pour {
             self.message = "Connect to the library to export this poster.".into();
             return;
         }
-        self.export_board("share-export-poster", "poster", tx);
+        self.export_board("share-export-poster", Export::Poster, tx);
     }
 
-    fn export_board(&mut self, key: &'static str, format: &'static str, tx: &mut Tx) {
+    fn export_board(&mut self, key: &'static str, format: Export, tx: &mut Tx) {
         let Some(index) = self.share.as_ref().and_then(|d| d.board) else { return };
         if self.busy || self.share.as_ref().is_some_and(|d| d.working.is_some()) {
             return;
         }
-        if format == "library" && self.demo && !self.scene {
+        if format == Export::Library && self.demo && !self.scene {
             self.message = "Connect to your library to copy all boards.".into();
             tx.scroll_into_view("share-status");
             return;
         }
-        let (board, flow) = if format == "poster" {
+        if matches!(format, Export::Guide { .. }) && self.demo && !self.scene {
+            self.message = "Connect to your library to export a style guide.".into();
+            tx.scroll_into_view("share-status");
+            return;
+        }
+        let (board, flow) = if format == Export::Poster {
             let Some((b, f)) = self.current_flow() else { return };
             (self.flow_source(b, f), Some(f.slug.clone()))
         } else {
@@ -323,6 +357,11 @@ impl Pour {
         };
         let sample_board = |board: &Board| {
             let mut sample = board.clone();
+            if matches!(format, Export::Guide { .. }) {
+                sample.items.retain(|item| item.kind == "styleguide");
+                sample.flows.clear();
+                return sample;
+            }
             for step in board.flows.iter().flat_map(|flow| &flow.steps) {
                 if !sample.items.iter().any(|it| it.id == step.item_id)
                     && let Some(item) = self.boards.iter().flat_map(|b| &b.items).find(|it| it.id == step.item_id)
@@ -332,12 +371,15 @@ impl Pour {
             }
             sample
         };
-        let demo =
-            self.demo.then(|| if format == "library" { pack_boards(&self.boards).map(sample_board).collect() } else { vec![sample_board(board)] });
+        let demo = self
+            .demo
+            .then(|| if format == Export::Library { pack_boards(&self.boards).map(sample_board).collect() } else { vec![sample_board(board)] });
         let slug = board.slug.clone();
         let Some(drawer) = &mut self.share else { return };
-        if format == "poster" {
+        if format == Export::Poster {
             drawer.poster = None;
+        } else if matches!(format, Export::Guide { .. }) {
+            drawer.guide = None;
         }
         drawer.working = Some(key);
         drawer.error = None;
@@ -359,22 +401,31 @@ impl Pour {
                         drawer.bundle = Some(path);
                         tx.scroll_into_view("btn-copy-bundle-path");
                     }
-                    Some(Output::Sheet(path)) if format == "poster" => {
+                    Some(Output::Sheet(path)) if format == Export::Poster => {
                         drawer.poster = Some(path);
                         tx.scroll_into_view("btn-copy-poster-path");
+                    }
+                    Some(Output::Sheet(path)) if matches!(format, Export::Guide { .. }) => {
+                        drawer.guide = Some(path);
+                        tx.scroll_into_view("btn-copy-styleguide-path");
+                        tx.focus("btn-copy-styleguide-path", true);
                     }
                     Some(Output::Sheet(path)) => {
                         drawer.sheet = Some(path);
                         tx.scroll_into_view("btn-copy-sheet-path");
                     }
-                    None if format == "poster" => {
+                    None if format == Export::Poster => {
                         drawer.error = Some("Couldn’t export the poster. Check the previews and update Pour for flow sheet support.");
                         tx.scroll_into_view("share-error");
                     }
-                    None if format == "sheet" => {
+                    None if matches!(format, Export::Guide { .. }) => {
+                        drawer.error = Some("Couldn’t export the style guide. Check the saved tokens and update Pour and its daemon.");
+                        tx.scroll_into_view("share-error");
+                    }
+                    None if format == Export::Sheet => {
                         drawer.error = Some("Couldn’t export the PNG. Check that Pour supports sheet and the thumbnails are available.")
                     }
-                    None if format == "library" => {
+                    None if format == Export::Library => {
                         drawer.error = Some("Couldn’t compile the library. Update the Pour CLI to copy all boards.");
                         tx.scroll_into_view("share-error");
                     }
@@ -417,6 +468,18 @@ impl Pour {
             self.change(vec![], |_| {});
         }
     }
+}
+
+pub fn guide_button(k: Theme, key: &'static str, busy: bool, working: bool) -> El {
+    let name = if working { "Exporting…" } else { "Export style guide PNG" };
+    link(k, key, name, true, move |s, tx| {
+        if s.share.is_none() {
+            s.open_share();
+        }
+        s.export_board("btn-export-styleguide", Export::Guide { dark: k.dark }, tx);
+    })
+    .justify_start()
+    .disabled(busy)
 }
 
 pub fn copy_button(s: &Pour, k: Theme, now: i64, key: &'static str, title: &str, value: String, mono: bool) -> El {
@@ -602,20 +665,29 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
         } else {
             "Copy full library DESIGN.md"
         };
-        tools = tools.child(link(k, key, name, true, move |s, tx| s.export_board(key, "library", tx)).justify_start().disabled(busy));
+        tools = tools.child(link(k, key, name, true, move |s, tx| s.export_board(key, Export::Library, tx)).justify_start().disabled(busy));
     }
     if remote.is_none() && board.is_some_and(|b| b.items.iter().any(|it| matches!(it.kind.as_str(), "save" | "note"))) {
         let name = if drawer.working == Some("btn-export-sheet") { "Exporting…" } else { "Export moodboard PNG" };
-        tools = tools
-            .child(link(k, "btn-export-sheet", name, true, |s, tx| s.export_board("btn-export-sheet", "sheet", tx)).justify_start().disabled(busy));
+        tools = tools.child(
+            link(k, "btn-export-sheet", name, true, |s, tx| s.export_board("btn-export-sheet", Export::Sheet, tx)).justify_start().disabled(busy),
+        );
         if let Some(path) = &drawer.sheet {
             tools = tools.child(copy_button(s, k, now, "btn-copy-sheet-path", "PNG path", path.display().to_string(), true));
+        }
+    }
+    if remote.is_none() && board.is_some_and(|b| b.items.iter().any(|it| it.kind == "styleguide")) {
+        tools = tools.child(guide_button(k, "btn-export-styleguide", busy, drawer.working == Some("btn-export-styleguide")));
+        if let Some(path) = &drawer.guide {
+            tools = tools.child(copy_button(s, k, now, "btn-copy-styleguide-path", "style guide path", path.display().to_string(), true));
         }
     }
     if remote.is_none() && board.is_some_and(|b| !b.smart()) {
         let bundle = if drawer.working == Some("btn-export-bundle") { "Exporting…" } else { "Export .pourpack bundle" };
         tools = tools.child(
-            link(k, "btn-export-bundle", bundle, true, |s, tx| s.export_board("btn-export-bundle", "bundle", tx)).justify_start().disabled(busy),
+            link(k, "btn-export-bundle", bundle, true, |s, tx| s.export_board("btn-export-bundle", Export::Bundle, tx))
+                .justify_start()
+                .disabled(busy),
         );
         if let Some(path) = &drawer.bundle {
             tools = tools.child(copy_button(s, k, now, "btn-copy-bundle-path", "bundle path", path.display().to_string(), true));
@@ -629,7 +701,7 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
                 "Copy DESIGN.md brief"
             };
             tools = tools.child(
-                link(k, "btn-copy-design-brief", name, true, |s, tx| s.export_board("btn-copy-design-brief", "design", tx))
+                link(k, "btn-copy-design-brief", name, true, |s, tx| s.export_board("btn-copy-design-brief", Export::Design, tx))
                     .justify_start()
                     .disabled(busy),
             );
@@ -642,7 +714,7 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
                 ("rune", "btn-tokens-rune", "Rune"),
             ] {
                 formats = formats.child(
-                    action(key, format!("Copy {name} tokens"), move |s, tx| s.export_board(key, format, tx))
+                    action(key, format!("Copy {name} tokens"), move |s, tx| s.export_board(key, Export::Tokens(format), tx))
                         .h(36.)
                         .px(8.)
                         .radius(6.)

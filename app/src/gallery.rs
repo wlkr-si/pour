@@ -201,10 +201,13 @@ impl Pour {
         }
     }
 
-    fn inspect(&mut self, p: Pick, tx: &mut Tx) {
+    pub fn inspect(&mut self, p: Pick, tx: &mut Tx) {
         if self.bulk.is_some() && !p.remote {
             self.toggle_pick(p);
             return;
+        }
+        if self.selection != Some(p) {
+            self.caption = None;
         }
         self.selection = Some(p);
         tx.scroll_to_instant("inspector-drawer", 0., 0.);

@@ -25,6 +25,8 @@ pub struct Item {
     pub title: String,
     pub kind: String,
     pub note: String,
+    #[serde(default)]
+    pub caption: String,
     pub author: String,
     pub section: String,
     pub hash: String,
@@ -164,15 +166,16 @@ impl Swatch {
         Self { hex, weight: 1., ..Default::default() }
     }
 
+    fn oklab(&self) -> Option<[f64; 3]> {
+        if let Some(l) = self.l {
+            return Some([l, self.a, self.b]);
+        }
+        let [l, a, b, _] = rune::hex(&self.hex)?.to_oklab();
+        Some([l, a, b].map(f64::from))
+    }
+
     fn matches_mood(&self, mood: &str) -> bool {
-        let [l, a, b] = if let Some(l) = self.l {
-            [l, self.a, self.b]
-        } else if let Some(color) = rune::hex(&self.hex) {
-            let [l, a, b, _] = color.to_oklab();
-            [l, a, b].map(f64::from)
-        } else {
-            return false;
-        };
+        let Some([l, a, b]) = self.oklab() else { return false };
         let chroma = (a * a + b * b).sqrt();
         let hue = b.atan2(a).rem_euclid(std::f64::consts::TAU);
         let warm = !(1.92..5.76).contains(&hue);
@@ -189,6 +192,10 @@ impl Swatch {
 }
 
 impl Item {
+    pub fn lightness(&self) -> f64 {
+        self.palette.first().and_then(Swatch::oklab).map_or(f64::INFINITY, |lab| lab[0])
+    }
+
     pub fn matches_mood(&self, mood: &str) -> bool {
         self.palette.first().is_some_and(|c| c.matches_mood(mood))
     }
@@ -211,7 +218,7 @@ impl Item {
 
     pub fn matches(&self, query: &str, color: Option<Color>) -> bool {
         (query.is_empty()
-            || [&self.title, &self.note, &self.author, &self.section].iter().any(|s| s.to_lowercase().contains(query))
+            || [&self.title, &self.note, &self.caption, &self.author, &self.section].iter().any(|s| s.to_lowercase().contains(query))
             || self.tags.iter().any(|t| t.to_lowercase().contains(query))
             || self.source_url.to_lowercase().contains(query))
             && color.is_none_or(|color| matches_color(&self.palette, color))
@@ -238,6 +245,19 @@ pub fn command(socket: &Path, args: &[String]) -> Result<Value, String> {
     call(socket, &args.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
+pub fn pin(socket: &Path, slug: &str, id: &str, [x, y]: [f32; 2]) -> Result<(), String> {
+    let reply = call(socket, &["pin", slug, id, "--x", &x.to_string(), "--y", &y.to_string()])?;
+    if reply["dry_run"] != false
+        || reply["board"]["slug"] != slug
+        || !reply["board"]["items"].as_array().is_some_and(|items| {
+            items.iter().any(|it| it["id"] == id && it["x"].as_f64().map(|v| v as f32) == Some(x) && it["y"].as_f64().map(|v| v as f32) == Some(y))
+        })
+    {
+        return Err("Pin position not confirmed".into());
+    }
+    Ok(())
+}
+
 pub fn call(socket: &Path, args: &[&str]) -> Result<Value, String> {
     let v = exchange(socket, args).ok_or("Library unavailable")?;
     if v.get("error").is_some() || (v.get("ok") == Some(&Value::Bool(false)) && args.first() != Some(&"doctor")) || v.get("code").is_some() {
@@ -250,7 +270,7 @@ fn exchange(socket: &Path, args: &[&str]) -> Option<Value> {
     let mut stream = UnixStream::connect(socket).ok()?;
     let timeout = Some(Duration::from_secs(match args.first().copied().unwrap_or_default() {
         "stats" | "cluster" | "related" | "tag" | "section" | "palette" | "diff" | "sync" | "following" | "doctor" | "snapshot" | "flow"
-        | "dedupe" | "sheet" | "follow" | "repour" | "discover" | "save" | "bundle" => 20,
+        | "dedupe" | "sheet" | "styleguide" | "follow" | "repour" | "discover" | "save" | "bundle" => 20,
         _ => 4,
     }));
     stream.set_write_timeout(timeout).ok()?;

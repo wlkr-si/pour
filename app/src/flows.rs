@@ -60,6 +60,7 @@ impl Pour {
     }
 
     fn choose_step(&mut self, i: usize, tx: &mut Tx) {
+        self.caption = None;
         self.selection = None;
         self.step = i;
         self.message.clear();
@@ -162,6 +163,7 @@ impl Pour {
     fn edit_step(&mut self, tx: &mut Tx) {
         let Some(step) = self.current_flow().and_then(|(_, f)| f.steps.get(self.step)) else { return };
         self.editor = Some(Editor { name: TextEdit::new(&step.screen_name), caption: TextEdit::new(&step.caption), original: step.clone() });
+        self.caption = None;
         self.selection = None;
         tx.focus("step-name", true);
     }

@@ -82,6 +82,7 @@ struct Pour {
     undo_hover: bool,
     step: usize,
     editor: Option<flows::Editor>,
+    caption: Option<curate::Caption>,
     note_section: TextEdit,
     dialog: Option<Dialog>,
     field_focus: Option<&'static str>,
@@ -156,6 +157,7 @@ impl Pour {
             undo_hover: false,
             step: 0,
             editor: None,
+            caption: None,
             note_section: TextEdit::new(""),
             dialog: None,
             field_focus: None,
@@ -242,6 +244,7 @@ impl Pour {
             self.apply_filters();
         }
         self.selection = None;
+        self.caption = None;
         self.pan = [0., 0.];
         self.zoom = 1.;
     }
@@ -447,6 +450,7 @@ impl Pour {
         self.wall.center();
         self.saves.take();
         self.selection = None;
+        self.caption = None;
         self.matches = None;
         self.similar = None;
         self.request_id += 1;
@@ -671,15 +675,15 @@ impl Pour {
         let id = self.item(p).id.clone();
         self.busy = true;
         std::thread::spawn(move || {
-            let response = library::request(&socket, &["pin", &slug, &id, "--x", &position[0].to_string(), "--y", &position[1].to_string()]);
+            let response = library::pin(&socket, &slug, &id, position);
             handle.update(move |s, tx| {
                 tx.instant();
                 s.busy = false;
-                if response.is_none() {
+                if let Err(error) = response {
                     let item = &mut s.boards[p.b].items[p.i];
                     item.x = Some(origin[0]);
                     item.y = Some(origin[1]);
-                    s.message = "Pin position not confirmed".into();
+                    s.message = error;
                 } else {
                     s.message.clear();
                 }
@@ -808,6 +812,7 @@ fn keys(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Command('k') if !s.lightbox => s.open_commands(tx),
         Key::Escape if s.show_boards => s.show_boards = false,
         Key::Escape if s.bulk.is_some() => s.clear_bulk(),
+        Key::Escape if s.caption.is_some() => s.cancel_caption(tx),
         Key::Escape if s.editor.is_some() => s.editor = None,
         Key::Escape if s.selection.is_some() => s.selection = None,
         Key::Escape if s.searching => s.reset(),

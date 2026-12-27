@@ -80,6 +80,7 @@ pub fn library() -> (Vec<Board>, Vec<Board>) {
         boards[b].items.push(item.clone());
         art.push(item);
     }
+    boards[0].items[0].caption = "Keep the horizon low. The band of peach between the blues gives the title room to breathe.".into();
     for (b, order, id, body, author) in [
         (1, 3, "circles", "The eye is the first circle.", "Ralph Waldo Emerson"),
         (0, 7, "possibility", "I dwell in Possibility —", "Emily Dickinson"),
@@ -146,7 +147,12 @@ pub fn library() -> (Vec<Board>, Vec<Board>) {
         id: "print-guide".into(),
         title: "Type and colour".into(),
         kind: "styleguide".into(),
-        styleguide: art[8].styleguide.clone(),
+        palette: art[8].palette.clone(),
+        styleguide: {
+            let mut guide = art[8].styleguide.clone();
+            guide["colors"] = json!(art[8].palette.iter().map(|sw| &sw.hex).collect::<Vec<_>>());
+            guide
+        },
         demo_order: 36,
         ..Default::default()
     });

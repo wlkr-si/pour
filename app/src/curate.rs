@@ -2,14 +2,105 @@ use crate::{
     Dialog, Pick, Pour,
     brand::*,
     library::{self, Board, Item},
-    view::{action, button, image, link},
+    view::{action, button, field_rule, image, link, quiet_link},
 };
-use rune::{El, ScrollSpec, Tx, col, el, row};
+use rune::{El, Key, ScrollSpec, TextEdit, Tx, col, el, row, text_input};
 use std::{collections::BTreeMap, path::PathBuf};
 
 pub enum Undo {
     Demo(Vec<Board>),
     Live(Vec<(String, String)>),
+}
+
+pub struct Caption {
+    pick: Pick,
+    draft: TextEdit,
+    error: Option<String>,
+}
+
+impl Caption {
+    fn invalid(&self) -> Option<&'static str> {
+        let text = self.draft.text.trim();
+        if self.draft.text.len() > 2048 {
+            Some("Use up to 2,048 bytes for a note.")
+        } else if text.starts_with("--") || matches!(text, "-h" | "-V") {
+            Some("A note can’t start with a command flag.")
+        } else {
+            None
+        }
+    }
+}
+
+pub fn caption(s: &Pour, k: Theme, p: Pick, width: f32) -> El {
+    let item = s.item(p);
+    let saved = &item.caption;
+    let mut block = col().w(width).gap(8.);
+    let mut heading = row().w(width).gap(12.).min_h(36.).center_y().justify_between();
+    let titled = item.kind != "note" || !item.note.starts_with(&item.title);
+    if titled {
+        heading = heading.child(label(&item.title, "heading", k.ink).wrap().min_w(0.).shrink());
+    }
+    let Some(editor) = s.caption.as_ref().filter(|editor| editor.pick == p) else {
+        let title = if saved.is_empty() { "Add note" } else { "Edit note" };
+        let opener = quiet_link(k, "edit-caption", title, s.busy || !s.can_annotate(p), move |s, tx| {
+            if !s.busy && s.can_annotate(p) {
+                s.caption = Some(Caption { pick: p, draft: TextEdit::new(&s.item(p).caption), error: None });
+                tx.focus("caption-input", false);
+                tx.scroll_into_view("save-caption");
+            }
+        });
+        block = block.child(heading.child(opener));
+        if !saved.is_empty() {
+            block = block.child(label(saved, "body", k.soft).key("inspector-caption").wrap().max_w(width));
+        }
+        return block;
+    };
+    if titled {
+        block = block.child(heading);
+    }
+    let invalid = editor.invalid();
+    let error = invalid.or(editor.error.as_deref());
+    let field = text_input(&editor.draft, font("body"))
+        .key("caption-input")
+        .label("Design rationale")
+        .placeholder("Add note", k.soft)
+        .w(width)
+        .h(84.)
+        .color(k.ink)
+        .selection_color(k.selected)
+        .return_inserts_newline(true)
+        .indent_with_tab(false)
+        .disabled(s.busy)
+        .on_edit(|s: &mut Pour| &mut s.caption.as_mut().unwrap().draft)
+        .on_input_change(|s: &mut Pour, _| s.caption.as_mut().unwrap().error = None)
+        .on_key_preview(|s: &mut Pour, event, tx| {
+            if event.key != Key::Escape {
+                return false;
+            }
+            s.cancel_caption(tx);
+            tx.instant();
+            true
+        });
+    block = block.child(field_rule(field, s, k, "caption-input", error.is_some()));
+    if let Some(message) = error {
+        block = block.child(label(message, "caption", k.danger).role("alert").max_w(width).wrap());
+    }
+    let disabled = s.busy || invalid.is_some() || editor.draft.text.trim().is_empty();
+    let save = if disabled {
+        action("save-caption", "Save", |_, _| {}).disabled(true).h(36.).px(14.).child(label("Save", "label", k.disabled))
+    } else {
+        button(k, "save-caption", "Save", true, |s, tx| s.save_caption(false, tx))
+    };
+    block.child(
+        row()
+            .w_full()
+            .center_y()
+            .gap(16.)
+            .child(quiet_link(k, "clear-caption", "Clear", s.busy || saved.is_empty(), |s, tx| s.save_caption(true, tx)))
+            .child(el().grow(1.))
+            .child(quiet_link(k, "cancel-caption", "Cancel", s.busy, Pour::cancel_caption))
+            .child(save),
+    )
 }
 
 fn tags(value: &str) -> Vec<String> {
@@ -23,6 +114,78 @@ fn tags(value: &str) -> Vec<String> {
 }
 
 impl Pour {
+    fn can_annotate(&self, p: Pick) -> bool {
+        !p.remote && !self.group(p).smart() && !self.viewing_smart_flow()
+    }
+
+    pub fn cancel_caption(&mut self, tx: &mut Tx) {
+        if !self.busy {
+            self.caption = None;
+            tx.focus("edit-caption", true);
+        }
+    }
+
+    fn apply_caption(&mut self, p: Pick, text: String, tx: &mut Tx) {
+        self.boards[p.b].items[p.i].caption.clone_from(&text);
+        for item in self.boards.iter_mut().filter(|b| b.smart()).flat_map(|b| &mut b.items).filter(|it| it.original == Some(p)) {
+            item.caption.clone_from(&text);
+        }
+        self.saves.take();
+        if self.selection == Some(p) && self.caption.as_ref().is_some_and(|editor| editor.pick == p) {
+            self.cancel_caption(tx);
+        }
+    }
+
+    fn save_caption(&mut self, clear: bool, tx: &mut Tx) {
+        let Some(editor) = &self.caption else { return };
+        let p = editor.pick;
+        if self.busy || self.selection != Some(p) || !self.can_annotate(p) {
+            return;
+        }
+        let text = if clear {
+            String::new()
+        } else {
+            if editor.invalid().is_some() || editor.draft.text.trim().is_empty() {
+                return;
+            }
+            editor.draft.text.clone()
+        };
+        if self.demo {
+            self.apply_caption(p, text, tx);
+            return;
+        }
+        let (slug, id) = (self.group(p).slug.clone(), self.item(p).id.clone());
+        let (handle, socket) = (self.handle.clone(), self.socket.clone());
+        self.busy = true;
+        self.message.clear();
+        std::thread::spawn(move || {
+            let reply = library::call(&socket, &["annotate", &slug, &id, if clear { "--clear" } else { &text }]);
+            handle.update(move |s, tx| {
+                tx.instant();
+                s.busy = false;
+                let error = match reply {
+                    Ok(v) if v["dry_run"] == false && v["item"]["id"] == id && v["item"]["caption"].as_str().unwrap_or_default() == text => {
+                        if let Some(p) = s.pick(&slug, &id) {
+                            s.apply_caption(p, text, tx);
+                        }
+                        return;
+                    }
+                    Err(e) if e == "Unsupported socket command" || e == "Unknown option --clear" || e.starts_with("Unknown command") => {
+                        "Update Pour and restart the daemon to save notes.".into()
+                    }
+                    Err(e) => e,
+                    Ok(_) => "Couldn’t confirm the note.".into(),
+                };
+                if let Some(editor) = s.caption.as_mut().filter(|editor| editor.pick == p) {
+                    editor.error = Some(error);
+                    tx.focus("caption-input", false);
+                } else {
+                    s.message = error;
+                }
+            });
+        });
+    }
+
     pub fn pick(&self, slug: &str, id: &str) -> Option<Pick> {
         let b = self.boards.iter().position(|b| b.slug == slug)?;
         let i = self.boards[b].items.iter().position(|item| item.id == id)?;
@@ -56,6 +219,7 @@ impl Pour {
             self.go(0);
         }
         self.selection = None;
+        self.caption = None;
         self.show_boards = false;
         self.message.clear();
         self.undo = None;

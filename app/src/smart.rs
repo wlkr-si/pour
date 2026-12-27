@@ -102,9 +102,10 @@ pub fn resolve(boards: &mut [Board], demo: bool) {
                         && spec.matches_metadata(it)
                         && (spec.query.is_empty()
                             || format!(
-                                "{} {} {} {} {} {} {} {}",
+                                "{} {} {} {} {} {} {} {} {}",
                                 it.title,
                                 it.note,
+                                it.caption,
                                 it.author,
                                 it.section,
                                 it.source_url,
