@@ -1,6 +1,6 @@
 namespace pour.engine
 
-priv const ASSETS: [str; 4] = ["mark.svg","styles/pour.css","node.js","pour.js"]
+priv const ASSETS: [str; 5] = ["mark.svg","styles/pour.css","styles/fonts.css","node.js","pour.js"]
 
 pub fn web(name: str) -> str needs { World } fails { Problem, std.sys.IoError } {
     let program = std.sys.Fs.resolve(std.sys.Process.self_path()?)?
@@ -77,7 +77,22 @@ priv fn gallery_count(count: u64, label: str) -> str {
     if count == 1 { "1 $label" } else { "$count ${label}s" }
 }
 
-priv fn gallery_media(it: pour.Item, root: str) -> str fails { Problem } {
+priv fn compact_jpeg(png: [u8]) -> Option<Vec<u8>> {
+    let src = image.decode(png,image.Caps { max_pixels:6_553_600 }) ?? { return .None }
+    for i in 0..(src.pixels.len()/4) {
+        if src.pixels[4*i+3] != 255 { return .None }
+    }
+    let jpeg = image.jpeg_encode_420(src,80) ?? { return .None }
+    if jpeg.len() < png.len { .Some(jpeg) } else { .None }
+}
+
+priv struct Gallery {
+    dir: str = ""
+    requested: str = ""
+    eager: bool = true
+}
+
+priv fn gallery_media(it: pour.Item, root: str, mut gallery: Gallery) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     check_hash(it.hash)?
     if it.kind == "note" {
         let note = if it.note.is_empty() { it.title.clone() } else { it.note.clone() }
@@ -94,17 +109,24 @@ priv fn gallery_media(it: pour.Item, root: str) -> str fails { Problem } {
         return "<span class=\"specimen\"><span class=\"meta\">${escape(it.title)}</span><span class=\"sample\">Aa</span><span class=\"band\">$band</span></span>"
     }
     let size = if it.width > 0 && it.height > 0 { " width=\"${it.width}\" height=\"${it.height}\"" } else { "" }
-    "<img loading=\"lazy\" src=\"${root}thumbs/${it.hash}\"$size alt=\"${escape(it.title)}\">"
+    let src = if gallery.dir.is_empty() { "previews/${it.hash}" }
+        else if std.sys.Fs.exists("${gallery.dir}/previews/${it.hash}.jpg")? { "previews/${it.hash}.jpg" }
+        else { "thumbs/${it.hash}" }
+    let priority = if gallery.eager && (gallery.requested.is_empty() || gallery.requested == it.id) {
+        gallery.eager = false
+        "loading=\"eager\" fetchpriority=\"high\""
+    } else { "loading=\"lazy\"" }
+    "<img $priority src=\"${root}$src\"$size alt=\"${escape(it.title)}\">"
 }
 
-priv fn gallery_cover(b: pour.Board, root: str, featured: bool) -> str fails { Problem } {
+priv fn gallery_cover(b: pour.Board, root: str, featured: bool, mut gallery: Gallery) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     let cover: u64 = 0
     for i in 0..b.items.len() {
         let it = b.items[i]
         if it.id == b.cover_item_id { cover = i; break }
         if it.kind == "save" && b.items[cover].kind != "save" { cover = i }
     }
-    let image = if b.items.is_empty() { "<span class=\"unavailable\">Empty board</span>" } else { gallery_media(b.items[cover],root)? }
+    let image = if b.items.is_empty() { "<span class=\"unavailable\">Empty board</span>" } else { gallery_media(b.items[cover],root,mut gallery)? }
     let id = if b.items.is_empty() { "" } else { escape(b.items[cover].id) }
     let palette: Vec<str> = []
     for it in b.items {
@@ -177,7 +199,7 @@ priv fn gallery_notes(b: pour.Board, root: str) -> str {
     html
 }
 
-priv fn page(m: pour.NodeManifest, list: Vec<pour.Board>, slug: str, root: str) -> str needs { World } fails { Problem, std.sys.IoError } {
+priv fn page(m: pour.NodeManifest, list: Vec<pour.Board>, slug: str, root: str, move gallery: Gallery) -> str needs { World } fails { Problem, std.sys.IoError } {
     let handle = if m.handle.is_empty() { "" } else { "@${m.handle}" }
     let creator = if !m.display_name.is_empty() { m.display_name.clone() } else if !handle.is_empty() { handle.clone() } else { "Library" }
     let title = creator.clone()
@@ -196,10 +218,10 @@ priv fn page(m: pour.NodeManifest, list: Vec<pour.Board>, slug: str, root: str) 
         for pin in m.pinned_boards {
             if pinned.contains(pin) { continue }
             for b in list {
-                if pin == b.slug { html.push(gallery_cover(b,root,true)?); pinned.insert(pin.clone()); break }
+                if pin == b.slug { html.push(gallery_cover(b,root,true,mut gallery)?); pinned.insert(pin.clone()); break }
             }
         }
-        for b in list { if !pinned.contains(b.slug) { html.push(gallery_cover(b,root,false)?) } }
+        for b in list { if !pinned.contains(b.slug) { html.push(gallery_cover(b,root,false,mut gallery)?) } }
         if list.is_empty() { html.push("<p class=\"muted\">No public boards yet.</p>") }
     } else {
         for b in list {
@@ -216,7 +238,7 @@ priv fn page(m: pour.NodeManifest, list: Vec<pour.Board>, slug: str, root: str) 
             for i in 0..b.items.len() {
                 let item = b.items[i]
                 let dest = if item.kind == "save" { "${root}blobs/${item.hash}" } else { "#credit-$i" }
-                html.push("<a id=\"art-$i\" class=\"tile\" href=\"$dest\" data-key=\"save-${escape(item.id)}\" aria-label=\"${escape(item.title)}\">${gallery_media(item,root)?}</a>")
+                html.push("<a id=\"art-$i\" class=\"tile\" href=\"$dest\" data-key=\"save-${escape(item.id)}\" aria-label=\"${escape(item.title)}\">${gallery_media(item,root,mut gallery)?}</a>")
             }
             if b.items.is_empty() { html.push("<p class=\"muted\">This board has no saves yet.</p>") }
             notes = gallery_notes(b,root)
@@ -253,7 +275,11 @@ priv fn export_media(root: str, dir: str, mut b: pour.Board, strip: bool, dry: b
             let _ = std.sys.Fs.copy_file(path,"$dir/blobs/${it.hash}")?
         }
         if seen.insert(item.hash.clone()) && !dry && it.kind != "styleguide" {
-            let _ = std.sys.Fs.copy_file("$root/thumbs/${it.hash}_400.png","$dir/thumbs/${item.hash}")?
+            let png = disk_bytes("$root/thumbs/${it.hash}_400.png",PART_LIMIT)?
+            put_bytes("$dir/thumbs/${item.hash}",png)?
+            if it.kind == "save" && compact_jpeg(png) is .Some(jpeg) {
+                put_bytes("$dir/previews/${item.hash}.jpg",jpeg)?
+            }
         }
         items.push(item)
     }
@@ -289,7 +315,7 @@ pub fn export_site(root: str, a: Args) -> str needs { World } fails { Problem, s
     let designs = design_boards(root,source)
     m.design_boards = .Some(designs.clone())
     if !a.dry {
-        for name in [".well-known","blobs","thumbs","styles","boards","b"] { std.sys.Fs.make_dir_all("$dir/$name")? }
+        for name in [".well-known","blobs","thumbs","previews","styles","boards","b"] { std.sys.Fs.make_dir_all("$dir/$name")? }
     }
     if strip || !a.dry {
         for b in mut list { export_media(root,dir,mut b,strip,a.dry)? }
@@ -310,7 +336,7 @@ pub fn export_site(root: str, a: Args) -> str needs { World } fails { Problem, s
         put("$dir/profile.json",std.json.encode(profile))?
         put("$dir/feed.xml",atom_feed(m,list))?
         put_bytes("$dir/og.png",card_png(root,m,source,true)?)?
-        put("$dir/index.html",page(m,list,"","./")?)?
+        put("$dir/index.html",page(m,list,"","./",Gallery { dir:dir.clone() })?)?
         if m.sheets == .Some(true) && !list.is_empty() {
             put_bytes("$dir/taste.png",taste_card(stats_public(list)?,m.display_name,m.handle,Paper {})?)?
         }
@@ -325,7 +351,7 @@ pub fn export_site(root: str, a: Args) -> str needs { World } fails { Problem, s
                 put_bytes("$dir/b/${b.slug}/sheet.png",contact_sheet(root,source[i])?)?
                 put_bytes("$dir/b/${b.slug}/taste.png",taste_card(stats_public([b.clone()])?,b.title,m.handle,Paper {})?)?
             }
-            put("$dir/b/${b.slug}/index.html",page(m,list,b.slug,"../../")?)?
+            put("$dir/b/${b.slug}/index.html",page(m,list,b.slug,"../../",Gallery { dir:dir.clone() })?)?
             let design = "$root/boards/${b.slug}/design.md"
             if designs.contains(b.slug) { put("$target/design.md",read(design)?)? }
         }
@@ -426,14 +452,14 @@ priv fn serve_node(root: str, path: str, req: http.Request, port: u64) -> http.R
         return public_read(http.Response.json(200,m))
     }
     if path == "/oembed.json" { return public_read(embed_response(m,list,req,embed_origin(m,req,port)?)?) }
-    if path == "/" || path == "/index.html" { return http.Response.text(200,page(m,list,"","/")?).with_content_type("text/html; charset=utf-8") }
+    if path == "/" || path == "/index.html" { return http.Response.text(200,page(m,list,"","/",Gallery {})?).with_content_type("text/html; charset=utf-8") }
     for b in list {
         let slug = b.slug.clone()
         if path == "/b/$slug/taste.png" { return public_read(taste_response([b.clone()],b.title,m.handle)?) }
         if path == "/b/$slug/og.png" { return public_read(http.Response.bytes(200,card_png(root,m,[b.clone()],false)?).with_content_type("image/png")) }
         if path == "/b/$slug/sheet.png" { return public_read(http.Response.bytes(200,contact_sheet(root,b)?).with_content_type("image/png")) }
         if path == "/b/$slug" || path == "/b/$slug/" || path == "/b/$slug/index.html" {
-            let html = page(m,list,slug,"/")?
+            let html = page(m,list,slug,"/",Gallery { requested:query(req,"item") ?? "" })?
             let origin = embed_origin(m,req,port) ?? ""
             if !origin.is_empty() {
                 let endpoint = "$origin/oembed.json?url="
@@ -448,6 +474,13 @@ priv fn serve_node(root: str, path: str, req: http.Request, port: u64) -> http.R
             if path == "/blobs/${it.hash}" {
                 let bytes = std.sys.Fs.read(blob(root,it)?)?
                 return public_read(http.Response.bytes(200,bytes).with_content_type(it.mime).with_header("Content-Security-Policy","sandbox; default-src 'none'").with_header("Cache-Control","public, max-age=31536000, immutable"))
+            }
+            if path == "/previews/${it.hash}" && it.kind == "save" {
+                check_hash(it.hash)?
+                let png = disk_bytes("$root/thumbs/${it.hash}_400.png",PART_LIMIT) ?? { fail missing("Preview unavailable") }
+                let preview = if compact_jpeg(png) is .Some(jpeg) { http.Response.bytes(200,jpeg).with_content_type("image/jpeg") }
+                    else { http.Response.bytes(200,png).with_content_type("image/png") }
+                return public_read(preview.with_header("Cache-Control","public, max-age=31536000, immutable"))
             }
             if path == "/thumbs/${it.hash}" && it.kind != "styleguide" {
                 check_hash(it.hash)?

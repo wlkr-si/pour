@@ -1,4 +1,12 @@
 const $ = id => document.getElementById(id)
+const baseStyle = document.querySelector('link[href$="styles/pour.css"]')
+if (baseStyle) {
+  const fonts = document.createElement("link")
+  fonts.rel = "stylesheet"
+  fonts.fetchPriority = "low"
+  fonts.href = new URL("fonts.css", baseStyle.href)
+  document.head.append(fonts)
+}
 const el = (tag, cls = "", text = "") => {
   const element = document.createElement(tag)
   element.className = cls
@@ -1014,7 +1022,7 @@ window.PourSocial = (() => {
         video.dataset.key = "play-save"
         return video
       }
-      return large ? pic(blob, ref.title) : pic(ref.node_url + "/thumbs/" + ref.hash, "", blob)
+      return large ? pic(blob, ref.title) : pic(ref.node_url + "/thumbs/" + ref.hash, "")
     }
     const thumb = ref.thumbnails?.[0]
     if (validThumbnail(ref.node_url, thumb)) return pic(thumb, "")
@@ -1304,5 +1312,5 @@ window.PourSocial = (() => {
     $("notice").append(undo)
     undo.focus({preventScroll:true})
   }
-  return {followButton, saveButton, snapshot, listing, manifest, reference, sourceLink, preview, confirmAction, newBoard, remove, unfollow}
+  return {followButton, saveButton, snapshot, listing, manifest, reference, resolveReference, sourceLink, preview, confirmAction, newBoard, remove, unfollow}
 })()

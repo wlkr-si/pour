@@ -20,8 +20,9 @@ function destination(path, label, key, cls = "") {
   return anchor
 }
 function boardPath(handle, slug) {
-  const search = new URLSearchParams({handle, board:slug})
-  if (view !== "discover") search.set("view", view)
+  const search = browseParams()
+  search.set("handle", handle)
+  search.set("board", slug)
   return "/discover?" + search
 }
 function creatorLink(handle, key) {
@@ -37,6 +38,8 @@ function card(board) {
   if (board.kinds?.includes("flow")) article.classList.add("screen-flow")
   const anchor = listingLink(board, board.node_url, key)
   anchor.href = boardPath(handle, slug)
+  anchor.referrerPolicy = "same-origin"
+  anchor.onclick = () => { anchor.href = boardPath(handle, slug) }
   anchor.querySelector(".band").remove()
   anchor.setAttribute("aria-label", "Open " + title + " by @" + handle)
   const info = el("div", "board-credit")
@@ -48,7 +51,7 @@ function card(board) {
   article.append(anchor, info)
   return article
 }
-const showWall = spatialWall($("wall"), card, 88, {toggleHost:$("browse-tools")})
+const showWall = spatialWall($("wall"), card, 88, {toggleHost:$("wall-controls")})
 const mood = moodSelector(render)
 mood.hidden = true
 $("moods").before(mood)
@@ -62,8 +65,177 @@ for (const option of mood.options) {
   $("moods").append(button)
 }
 
+function browseParams() {
+  const url = new URLSearchParams(location.search)
+  const search = new URLSearchParams()
+  if (view !== "discover") search.set("view", view)
+  if (view === "saved") return search
+  for (const name of ["q", "kind", "tag", "mood", "color", "sort"]) {
+    const value = url.get(name)
+    if (value) search.set(name, value)
+  }
+  return search
+}
+function browsePath(search) {
+  return "/discover" + (search.size ? "?" + search : "")
+}
+let returning
+function restoreSearch() {
+  const search = browseParams()
+  $("search").value = search.get("q") || ""
+  for (const id of ["kind", "tag", "mood", "sort"]) {
+    $(id).value = search.get(id) || ""
+    if ($(id).selectedIndex < 0) $(id).selectedIndex = 0
+  }
+  active = /^#[0-9a-f]{6}$/i.test(search.get("color")) ? search.get("color").toUpperCase() : ""
+  returning = history.state
+  $("filters").hidden = !returning?.filters
+  $("filter-toggle").setAttribute("aria-expanded", !$("filters").hidden)
+}
+function rememberSearch() {
+  history.replaceState({top:scrollY, key:document.activeElement.dataset.key, filters:!$("filters").hidden}, "")
+}
+function syncSearch() {
+  const search = new URLSearchParams()
+  if (view === "following") search.set("view", view)
+  const q = $("search").value.trim()
+  if (q) search.set("q", q)
+  for (const id of ["kind", "tag", "mood"]) if ($(id).value) search.set(id, $(id).value)
+  if (active) search.set("color", active)
+  if ($("sort").value === "recent") search.set("sort", "recent")
+  const alternate = view === "following" ? "discover" : "following"
+  const target = new URLSearchParams()
+  if (alternate === "following") target.set("view", alternate)
+  for (const [name, value] of search) if (name !== "view") target.set(name, value)
+  $("views").querySelector('[data-key="' + alternate + '"]').href = browsePath(target)
+  const previous = browseParams()
+  if (search.toString() === previous.toString()) return
+  returning = null
+  const start = q && !previous.has("q")
+  if (start) rememberSearch()
+  history[start ? "pushState" : "replaceState"](null, "", browsePath(search))
+}
+if (feed) {
+  restoreSearch()
+  window.addEventListener("pagehide", rememberSearch)
+  window.addEventListener("popstate", () => {
+    if (!loaded) return
+    restoreSearch()
+    render()
+  })
+}
+
+let searchResult
+function findSaves(query) {
+  const filters = browseParams()
+  filters.delete("mood")
+  filters.delete("view")
+  const path = query && "/api/discover?items=1&" + filters.toString().replaceAll("+", "%20")
+  if (path === searchResult?.path) return
+  if (searchResult) {
+    clearTimeout(searchResult.timer)
+    searchResult.controller.abort()
+  }
+  searchResult = null
+  if (!query) return
+  const result = searchResult = {path, controller:new AbortController(), loading:true, boards:[]}
+  if (new TextEncoder().encode(query).length > 256 || query.split(/\s+/).length > 16) {
+    result.loading = false
+    result.message = "Try a shorter search."
+    return
+  }
+  result.timer = setTimeout(async () => {
+    const timeout = setTimeout(() => result.controller.abort(), 10000)
+    try {
+      const data = await request(path, {cache:"no-store", redirect:"error", signal:result.controller.signal})
+      if (data.item_search !== true) result.message = "Only board search is available."
+      else {
+        result.boards = data.boards.map(social.listing).filter(Boolean)
+        result.truncated = data.truncated
+      }
+    } catch {
+      result.message = "Couldn’t search saves."
+      result.retry = true
+    } finally {
+      clearTimeout(timeout)
+    }
+    if (result !== searchResult) return
+    result.loading = false
+    showSearch(result.pool, true)
+    restorePosition()
+  }, 220)
+}
+function matchingReferences(pool) {
+  const entries = []
+  if (!searchResult?.boards.length) return entries
+  const eligible = new Map(pool.map(board => [board.handle + "/" + board.slug, board.node_url]))
+  const seen = new Set()
+  for (const board of searchResult.boards) {
+    const key = board.handle + "/" + board.slug
+    if (eligible.get(key) !== board.node_url || !Array.isArray(board.items)) continue
+    for (const item of board.items) {
+      if (item?.kind !== "save" || typeof item.id !== "string" || !/^[a-f0-9]{16}$/.test(item.id) ||
+          typeof item.hash !== "string" || !/^[a-f0-9]{64}$/.test(item.hash) || seen.has(key + "/" + item.id)) continue
+      seen.add(key + "/" + item.id)
+      const ref = social.reference(board, item)
+      entries.push({ref, caption:ref.caption})
+    }
+  }
+  return entries
+}
+function showSearch(pool, hasFilters) {
+  if (searchResult?.loading) searchResult.pool = pool
+  const summary = $("matches")
+  const entries = matchingReferences(pool)
+  if (entries.length || pictures.length) {
+    if (lightbox.open) lightbox.close()
+    showReferences(entries)
+  }
+  $("collection").setAttribute("aria-busy", !!searchResult?.loading)
+  $("search-summary").hidden = $("reset").hidden = !hasFilters
+  const separate = searchResult && shown.length
+  $("board-heading").hidden = !separate
+  $("board-matches").textContent = separate ? count(shown.length, "board") : ""
+  const tools = $("wall-controls")
+  if (separate && tools.parentElement !== $("board-heading")) $("board-heading").append(tools)
+  else if (!separate && tools.parentElement !== $("browse-tools")) $("browse-tools").prepend(tools)
+  summary.replaceChildren()
+  if (searchResult?.loading) summary.textContent = "Searching saves…"
+  else if (searchResult?.message) {
+    summary.textContent = searchResult.message
+    if (searchResult.retry) summary.append(" ", action("Try again", () => {
+      searchResult = null
+      render()
+      $("search").focus({preventScroll:true})
+    }, "", "retry-saves"))
+  } else if (entries.length) {
+    summary.textContent = count(entries.length, "save")
+    if (separate) summary.append(" · ", action(count(shown.length, "board") + " ↓", () => {
+      $("board-matches").focus()
+      $("board-matches").scrollIntoView()
+    }, "muted", "jump-boards"))
+  } else if (separate) summary.textContent = "No matching saves."
+  else if (hasFilters && shown.length) summary.textContent = count(shown.length, "board")
+  if (searchResult?.truncated) summary.append(el("span", "muted", "Some saves may be missing. Try a more specific search."))
+  let empty = ""
+  if (!shown.length && !summary.textContent) {
+    if (searchResult) empty = "No saves or boards found."
+    else empty = hasFilters ? "No boards match these filters." : "No public boards yet."
+  }
+  $("state").textContent = empty
+}
+function restorePosition() {
+  if (returning && !searchResult?.loading) {
+    const {top, key} = returning
+    returning = null
+    if (key) document.querySelector('[data-key="' + CSS.escape(key) + '"]')?.focus({preventScroll:true})
+    window.scrollTo(0, top)
+  }
+}
+
 function render() {
   if (!feed || !loaded) return
+  syncSearch()
   const saved = social.snapshot()
   const following = view === "following"
   const people = saved?.following || []
@@ -82,12 +254,13 @@ function render() {
     $("hues").querySelector(`[value="${selected}"]`)?.focus()
   }))
   const pool = following ? boards.filter(board => people.some(person => person.handle === board.handle && person.node_url === board.node_url)) : boards
-  const result = pool.filter(board =>
+  const filtered = pool.filter(board =>
     (!kind || board.kinds?.includes(kind)) &&
     (!tag || board.tags.includes(tag)) &&
     matchesMood(board.palette, mood.value) &&
-    matches(board.palette, active) &&
-    (!query || (color ? matches(board.palette, query) : words.every(word => board.keywords.includes(word)))))
+    matches(board.palette, active))
+  findSaves(!color && pool.length ? $("search").value.trim() : "")
+  const result = filtered.filter(board => !query || (color ? matches(board.palette, query) : words.every(word => board.keywords.includes(word))))
   const recent = $("sort").value === "recent"
   const ranks = new Map()
   for (const board of result) {
@@ -99,10 +272,12 @@ function render() {
   showWall(result)
   $("starter-pack").disabled = !result.length
   $("starter-pack").onclick = () => openPack(result)
-  $("reset").hidden = !(filters || query)
   $("context").replaceChildren()
-  $("state").textContent = result.length ? "" : pool.length ? "No boards match these filters." : "No public boards yet."
-  if (!following) return
+  showSearch(filtered, !!(filters || query))
+  if (following) showFollowing(saved, people, pool, query)
+  restorePosition()
+}
+function showFollowing(saved, people, pool, query) {
   $("browse-tools").hidden = !pool.length
   if (!pool.length) {
     $("filters").hidden = true
@@ -113,7 +288,7 @@ function render() {
   const line = el("div", "row feed-info")
   line.append(el("p", "muted", text), destination("/discover", "Find creators →", "find-creators"))
   $("context").append(line)
-  if (saved && !people.length && boards.length) {
+  if (saved && !people.length && boards.length && !query) {
     const suggestions = el("section", "private-grid")
     suggestions.setAttribute("aria-label", "Suggested creators")
     const handles = new Set()
@@ -171,7 +346,7 @@ function credit(ref) {
 
 const lightbox = $("lightbox")
 let pictures = [], position = 0
-function inspect(index) {
+async function inspect(index) {
   position = (index + pictures.length) % pictures.length
   const {ref, caption} = pictures[position]
   const info = el("div", "picture-info")
@@ -181,13 +356,27 @@ function inspect(index) {
   const save = social.saveButton(ref.handle, ref.board_slug, ref.item_id, ref)
   save.dataset.key = "save-preview"
   row.append(name, save)
-  info.append(row, credit(ref))
+  const byline = credit(ref)
+  info.append(row, byline)
   if (caption) info.append(el("p", "", caption))
-  $("picture").replaceChildren(social.preview(ref, true), info)
+  $("picture").replaceChildren(social.preview(ref, !feed), info)
   $("position").textContent = (position + 1) + " / " + pictures.length
   $("previous").disabled = $("next").disabled = pictures.length < 2
   if (!lightbox.open) lightbox.showModal()
   lightbox.scrollTop = 0
+  if (!feed) return
+  const status = el("p", "muted", "Opening save…")
+  status.setAttribute("role", "status")
+  info.append(status)
+  try {
+    const verified = await social.resolveReference(ref.handle, ref.board_slug, ref.item_id, ref)
+    if (!info.isConnected || !lightbox.open) return
+    $("picture").firstChild.replaceWith(social.preview(verified, true))
+    byline.replaceWith(credit(verified))
+    status.remove()
+  } catch (error) {
+    status.textContent = error.message
+  }
 }
 $("previous").onclick = () => inspect(position - 1)
 $("next").onclick = () => inspect(position + 1)
@@ -217,7 +406,13 @@ function referenceCard({ref}, index, group, moved) {
     row.append(remove)
   } else {
     const save = social.saveButton(ref.handle, ref.board_slug, ref.item_id, ref)
-    row.append(el("span", "muted", ref.kind === "save" ? "@" + ref.handle : ref.kind), save)
+    if (feed) {
+      const byline = el("div", "search-credit")
+      const source = destination(social.sourceLink(ref), ref.board_title + " ↗", "source-" + key, "muted")
+      source.setAttribute("aria-label", "Open " + ref.title + " on " + ref.board_title + " by @" + ref.handle)
+      byline.append(creatorLink(ref.handle, key), source)
+      row.append(byline, save)
+    } else row.append(el("span", "muted", ref.kind === "save" ? "@" + ref.handle : ref.kind), save)
   }
   article.append(open, row)
   return article
@@ -244,9 +439,10 @@ function arrangeReferences() {
 }
 new ResizeObserver(arrangeReferences).observe($("collection"))
 document.fonts.ready.then(arrangeReferences)
+document.fonts.addEventListener("loadingdone", arrangeReferences)
 function showReferences(entries, group) {
   pictures = entries
-  $("collection").className = "reference-grid"
+  $("collection").className = feed ? "reference-grid search-grid" : "reference-grid"
   $("collection").style.height = ""
   const sites = new Map()
   if (group) for (const {ref} of entries) {
@@ -255,13 +451,18 @@ function showReferences(entries, group) {
   }
   $("collection").replaceChildren(...entries.map((entry, index) => referenceCard(entry, index, group, sites.get(entry.ref.handle)?.size > 1)))
   arrangeReferences()
-  $("state").textContent = entries.length ? "" : "This board is empty."
+  if (!feed) $("state").textContent = entries.length ? "" : "This board is empty."
 }
 
 async function openBoard() {
   const handle = params.get("handle")
   const slug = params.get("board")
-  const goBack = destination(current.href, "← " + current.textContent, "back", "back")
+  const goBack = destination(browsePath(browseParams()), "← " + current.textContent, "back", "back")
+  if (history.length > 1 && goBack.href === document.referrer) goBack.onclick = event => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    history.back()
+  }
   $("context").replaceChildren(goBack)
   $("state").textContent = "Opening board…"
   const board = await social.manifest(handle, slug)
@@ -554,7 +755,7 @@ async function discover() {
     const keywords = ["@" + board.handle, board.bio, board.title, board.description, ...tags].join(" ").toLowerCase()
     boards.push({...board, tags, keywords})
   }
-  const selected = $("tag").value
+  const selected = loaded ? $("tag").value : params.get("tag")
   $("tag").options.length = 1
   for (const tag of [...new Set(boards.flatMap(board => board.tags))].sort()) $("tag").add(new Option(tag, tag, false, tag === selected))
   hues = selection(boards.flatMap(board => board.palette || []))
@@ -577,8 +778,9 @@ window.addEventListener("pour-social-change", () => {
   const added = next.filter(person => !followed.some(prev => prev.handle === person.handle && prev.node_url === person.node_url))
   const changed = added.length || next.length !== followed.length
   followed = next
+  if (view === "following" && changed) render()
+  else arrangeReferences()
   if (added.some(person => !boards.some(board => board.handle === person.handle && board.node_url === person.node_url))) load()
-  else if (view === "following" && changed) render()
 })
 if (!detail && view === "saved") {
   document.querySelector(".skip-link").onclick = event => {

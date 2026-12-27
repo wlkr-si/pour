@@ -26,10 +26,10 @@ const types = {
   ".svg":"image/svg+xml", ".png":"image/png", ".jpg":"image/jpeg", ".webp":"image/webp", ".ttf":"font/ttf",
   ".sh":"text/plain; charset=utf-8", ".txt":"text/plain; charset=utf-8"
 }
-const web = /^\/(?:mark\.svg|styles\/pour\.css|pour\.js|(?:node|claim|discover)\.(?:html|js))$/
+const web = /^\/(?:mark\.svg|styles\/(?:pour|fonts)\.css|pour\.js|(?:node|claim|discover)\.(?:html|js))$/
 const site = /^\/(?:index\.html|docs\/[\w-]+\.html|favicon\.svg|og\.png|pour-mark-(?:dark|light)\.svg|bedroom\.jpg|(?:fonts|styles|scripts|portfolio)\/[\w-]+\.[\w]+)$/
 const registry = /^\/(?:claim\/?|discover|(?:@|u\/)[\w-]+\/?|api\/(?:config|discover|handles\/[\w-]+))$/
-const publicNode = /^\/(?:index\.html|\.well-known\/pour\.json|profile\.json|feed\.xml|oembed\.json|(?:og|taste)\.png|b\/[\w-]+(?:\/(?:index\.html|(?:og|taste|sheet)\.png)?)?|boards\/[\w-]+\/(?:board\.json|design\.md)|(?:blobs|thumbs)\/[a-f0-9]{64})?$/
+const publicNode = /^\/(?:index\.html|\.well-known\/pour\.json|profile\.json|feed\.xml|oembed\.json|(?:og|taste)\.png|b\/[\w-]+(?:\/(?:index\.html|(?:og|taste|sheet)\.png)?)?|boards\/[\w-]+\/(?:board\.json|design\.md)|(?:blobs|thumbs|previews)\/[a-f0-9]{64})?$/
 
 function send(res, status, body = "", type = "text/plain; charset=utf-8") {
   res.writeHead(status, { "Content-Type":type, "Content-Length":Buffer.byteLength(body) })
@@ -130,6 +130,10 @@ async function route(req, res) {
   if (path === "/install") return asset(res, "deploy/install.sh")
   if (path === "/") return asset(res, "site/index.html")
   if (path === "/chair" || path === "/chair/") return asset(res, "site/docs/chair.html")
+  if (path === "/first-run" || path === "/first-run/") return asset(res, "site/docs/first-run.html")
+  if (/^\/portfolio\/(below-the-summit|kanbara|cranes)\.webp$/.test(path)) {
+    return asset(res, "examples/showcase/weather-in-ink/" + path.slice("/portfolio/".length))
+  }
   if (path === "/docs" || path === "/docs/") return asset(res, "site/docs/index.html")
   if (web.test(path)) return asset(res, "web" + path)
   if (site.test(path)) return asset(res, "site" + path)

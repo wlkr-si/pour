@@ -2,6 +2,13 @@ const nodeHome = new URL(document.querySelector("header .logo").href)
 nodeHome.pathname = nodeHome.pathname.replace(/\/$/, "") + "/"
 nodeHome.search = nodeHome.hash = ""
 const nodePath = path => nodeHome.pathname + path
+const previews = new Map()
+for (const image of document.querySelectorAll("#fallback .tile img")) {
+  const hash = image.src.match(/\/previews\/([0-9a-f]{64})(?:\.jpg)?$/)?.[1]
+  if (!hash) continue
+  if (image.complete && !image.naturalWidth) image.src = nodePath("thumbs/" + hash)
+  else previews.set(hash, image.src)
+}
 const hostedHandle = nodeHome.pathname.match(/^\/nodes\/(atelier|mono)\/$/)?.[1]
 const params = new URLSearchParams(location.search)
 const route = location.pathname.startsWith(nodeHome.pathname) ? location.pathname.slice(nodeHome.pathname.length) : ""
@@ -181,7 +188,7 @@ function mediaStatus(key) {
   status.hidden = true
   return status
 }
-function media(item, large = false, status) {
+function media(item, large = false) {
   if (item.kind === "note") {
     const note = el("span", "note")
     if (item.section?.trim()) note.append(el("span", "meta", item.section))
@@ -190,19 +197,29 @@ function media(item, large = false, status) {
     return note
   }
   const hash = encodeURIComponent(item.hash)
-  const src = nodePath("blobs/" + hash)
   if (item.kind === "styleguide" || item.styleguide) return guideCard(item)
+  const thumb = nodePath("thumbs/" + hash)
+  const preview = previews.get(hash)
   if (large && item.mime?.startsWith("video/")) {
     const movie = el("video")
     movie.controls = true
-    movie.src = src
+    movie.preload = "none"
+    movie.poster = preview || thumb
+    movie.src = nodePath("blobs/" + hash)
     return movie
   }
-  const image = pic(nodePath("thumbs/" + hash), item.title, large ? undefined : src)
+  const image = pic(preview || thumb, item.title, preview ? thumb : undefined)
+  if (preview) image.addEventListener("error", () => previews.delete(hash), {once:true})
   if (item.width && item.height) image.style.aspectRatio = item.width + " / " + item.height
   if (!large) return image
   image.loading = "eager"
-  const full = pic(src, item.title)
+  image.fetchPriority = "high"
+  return image
+}
+function fullMedia(item, status) {
+  const image = media(item, true)
+  if (!(image instanceof HTMLImageElement)) return image
+  const full = pic(nodePath("blobs/" + encodeURIComponent(item.hash)), item.title)
   full.loading = "eager"
   full.style.aspectRatio = image.style.aspectRatio
   let visible = image
@@ -281,7 +298,7 @@ function compare(board, current, step) {
     meta.append(el("p", "meta", size), status)
     const palette = paletteBar(colors(paletteFor(item)).slice(0, 5))
     for (const swatch of palette.children) swatch.textContent = swatch.title.slice(-6).toLowerCase()
-    figure.append(media(item, true, status), title, meta, palette)
+    figure.append(fullMedia(item, status), title, meta, palette)
     return figure
   })
   $("detail").classList.add("compare")
@@ -1102,8 +1119,7 @@ function inspect(board, item, step, trigger, fromAddress = false) {
   inspected = {board, item}
   const index = sequence.indexOf(item)
   const guide = item.styleguide || (item.kind === "styleguide" ? {} : null)
-  const status = mediaStatus("save-media-status")
-  let preview = guide ? null : media(item, true, status)
+  let preview = guide ? null : media(item, true)
   const aside = el("aside")
   const note = item.kind === "note"
   const title = note && item.note?.startsWith(item.title) ? "Note" : item.title
@@ -1111,7 +1127,7 @@ function inspect(board, item, step, trigger, fromAddress = false) {
   heading.id = "save-title"
   const back = link(shareURL(board), board.title, "meta node-board-link")
   back.dataset.key = "save-board-link"
-  aside.append(back, heading, status)
+  aside.append(back, heading)
   if (step) aside.append(el("p", "", [step.caption, step.interaction].filter(Boolean).join(" · ")))
   const camera = item.exif && cameraLine(item.exif)
   if (camera) aside.append(el("p", "meta camera", camera))
@@ -1121,6 +1137,13 @@ function inspect(board, item, step, trigger, fromAddress = false) {
   const save = collectionLink("Save", "save-item", "save", board, item)
   if (save) controls.append(save)
   controls.append(shareButton(board, item, !save, step))
+  if (item.kind === "save" && !guide) {
+    const original = link(nodePath("blobs/" + encodeURIComponent(item.hash)), "Full size ↗", "node-action")
+    original.dataset.key = "full-size"
+    original.target = "_blank"
+    original.rel = "noopener"
+    controls.append(original)
+  }
   aside.append(controls)
   const tags = itemTags(item)
   if (tags.length) aside.append(el("p", "muted", tags.join(" · ")))
@@ -1245,7 +1268,7 @@ function present(flow, steps) {
     const {item, step} = steps[i]
     presentationMediaStatus.textContent = ""
     presentationMediaStatus.hidden = true
-    const screen = media(item, true, presentationMediaStatus)
+    const screen = fullMedia(item, presentationMediaStatus)
     $("screen").replaceChildren(screen)
     $("step-progress").textContent = number(i + 1) + " / " + number(steps.length)
     $("step-name").textContent = step.screen_name || item.title || item.id

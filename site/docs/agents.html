@@ -34,6 +34,7 @@
       <p>On your Mac, open a board and choose <strong>Share → Export Markdown with originals</strong>. Use <strong>Save As</strong> to keep the folder where your agent can read it. Check the images, notes, source links and creator credits in the Markdown file before sharing. The folder can include private originals.</p>
       <p>Try asking your agent to read the flow table, open each linked image in order and explain what changed between screens. Ask it to cite the step that supports each observation.</p>
       <p>For an example, see <a href="/chair" data-key="chair">how an agent turned a chair in a painting into an illustrated catalogue</a>. The source and a prompt to try are below the chair.</p>
+      <p><a href="/first-run" data-key="first-run">Try the prototype an agent made from five saved screens</a> and see what happens when you skip the import.</p>
       <h2>The CLI contract</h2>
       <p>For board work, <a href="/docs/">initialize a library</a> first. Run the agent with the same <code>POUR_HOME</code> as the desktop app. Use <code>--json</code> for machine-readable output and <code>--dry-run</code> to preview a change.</p>
       <pre id="inspect-library"><code>pour describe --json
@@ -73,6 +74,12 @@ pour save poster.png --board studio --dry-run --json</code></pre>
       <pre id="ranked-photos"><code>pour search "morning light" --orientation landscape --kind save --camera Leica --limit 8 --json
 pour search Inter --kind styleguide --json</code></pre>
       <p>Read camera details from the optional <code>exif</code> object. A missing field means the value is unknown. Before sharing source files, review the <a href="/docs/protocol.html#exif">limits of EXIF removal</a>.</p>
+      <h3 id="public-search">Find and privately save a public picture</h3>
+      <p>Call <code>discover_public</code> with these arguments. It sends the query to the public registry configured for the MCP server. Use <code>search_saves</code> for your offline local library, including private saves.</p>
+      <pre id="discover-public-args"><code>{"query":"claim a handle"}</code></pre>
+      <p>In <code>structuredContent.boards</code>, find the picture called <strong>Claim a handle</strong> inside a board’s <code>items</code>. Use that board’s <code>handle</code> and <code>slug</code> and the picture’s actual <code>id</code> and <code>hash</code> in <code>repour</code>.</p>
+      <pre id="repour-args"><code>{"ref":"@HANDLE/SLUG/ID","hash":"HASH","require_private":true,"dry_run":true}</code></pre>
+      <p>On a successful preview, review <code>board.items[].source</code> against the chosen result, including its site. Remove <code>dry_run</code> to save one copy with its credit. Omit <code>into</code> for private Inbox or set it to an existing private board. Repour checks the current verified site and hash again, and does not follow the creator. The saved copy is available offline.</p>
       <h3 id="save-smart">Save a ranked search as a smart board</h3>
       <p>Use <code>promote_search_smart_board</code> with a new <code>board</code> slug and at least one of <code>query</code>, <code>color</code>, <code>mood</code>, <code>tag</code>, <code>kind</code>, <code>section</code>, <code>orientation</code>, <code>camera</code> or <code>min_width</code>. Pass <code>title</code> to name the private board and <code>dry_run</code> to preview <code>matches</code> and <code>board.smart</code>.</p>
       <pre id="preview-smart"><code>pour search "concrete poster" --tag print --save-smart prints --title "Print studies" --dry-run --json</code></pre>
@@ -316,7 +323,7 @@ pour recipe studio "$recipes/react-tokens.js" --out tokens.ts</code></pre>
 pour window press tab-flows
 pour window tree --json</code></pre>
       <h2 id="mcp">Connect over MCP</h2>
-      <p>Use <code>tools/list</code> to inspect the names and input schemas in your installed version.</p>
+      <p>Pour exposes 74 tools. Use <code>tools/list</code> to inspect the input schemas in your installed version.</p>
       <details id="mcp-tools">
         <summary>MCP tool names</summary>
         <pre id="mcp-tool-names"><code>audit_board
@@ -389,6 +396,7 @@ follow_node
 sync_peers
 following_status
 verify_node
+discover_public
 repour
 compile_design_md
 status</code></pre>

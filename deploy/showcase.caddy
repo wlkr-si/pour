@@ -16,14 +16,20 @@ pour.sh, atelier.pour.sh, mono.pour.sh {
 		host pour.sh
 		path /chair /chair/
 	}
+	@flow {
+		method GET HEAD
+		host pour.sh
+		path /first-run /first-run/
+	}
 	rewrite @home /index.html
 	rewrite @docs /docs/index.html
 	rewrite @chair /docs/chair.html
+	rewrite @flow /docs/first-run.html
 
 	@picture {
 		method GET HEAD
 		host atelier.pour.sh mono.pour.sh
-		path_regexp picture ^/(blobs|thumbs)/[a-f0-9]{64}$
+		path_regexp picture ^/(blobs|thumbs|previews)/[a-f0-9]{64}$
 		file {
 			try_files {path}.png {path}.jpg {path}.webp
 		}
@@ -42,7 +48,7 @@ pour.sh, atelier.pour.sh, mono.pour.sh {
 
 	@site {
 		method GET HEAD
-		path /index.html /docs/*.html /styles/*.css /scripts/*.js /fonts/*.ttf /fonts/OFL.txt /portfolio/*.webp /portfolio/chair.jpg /favicon.svg /mark.svg /pour-mark-light.svg /pour-mark-dark.svg /og.png /bedroom.jpg /claim.js /discover.js /node.js /pour.js
+		path /index.html /docs/*.html /styles/*.css /scripts/*.js /fonts/*.ttf /fonts/OFL.txt /portfolio/*.webp /portfolio/chair.jpg /portfolio/first-run.jpg /favicon.svg /mark.svg /pour-mark-light.svg /pour-mark-dark.svg /og.png /bedroom.jpg /claim.js /discover.js /node.js /pour.js
 		file
 	}
 	handle @site {

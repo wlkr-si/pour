@@ -32,7 +32,7 @@
       <h2 id="install">Start on your Mac</h2>
       <p><a href="/download/mac" data-key="guide-download">Download Pour for Mac</a> (Apple silicon, macOS 15 or later). Unzip Pour, move it to Applications and open it.</p>
       <p>Drop a picture on the Wall or choose <strong>Create a board</strong>, enter a name and choose <strong>Create</strong>. Boards start private. Drag in more pictures or use <strong>+ Save</strong> for a file or URL.</p>
-      <p>In <strong>Discover</strong>, choose <strong>Follow</strong> to see a creator’s boards in <strong>Following</strong>. Choose <strong>Repour</strong> to keep your own copy on a private board.</p>
+      <p>In <strong>Discover → Community</strong>, enter <strong>claim a handle</strong> in <strong>Search public pictures</strong> and press Return. Open the picture and check its source. Choose a private destination in <strong>Repour to</strong>, then choose <strong>Repour</strong> on the picture. A saved copy works offline. Use <strong>Follow</strong> separately to see more from the creator.</p>
       <h2 id="flow">Turn screenshots into a flow</h2>
       <p>Drop two screenshots on the same board, one before a click and one after. On the Wall, choose <strong>Select</strong>, click the screens in order and choose <strong>New flow</strong>.</p>
       <p>In <strong>Flows</strong>, select a step. Use <strong>Move left</strong> or <strong>Move right</strong> to change the order. Choose <strong>Edit step</strong>, name the screen, add a caption about what happens next and choose <strong>Save</strong>.</p>
@@ -40,7 +40,8 @@
       <p>Choose <strong>Share</strong> → <strong>Export Markdown with originals</strong>. Use <strong>Save As…</strong> to keep a copy and <strong>Show in Finder</strong> to review it. The folder includes the entire board, even if you started from one flow.</p>
       <p>Give your agent access to the folder. Ask it to open the linked screenshots in the order shown in the <strong>Flows</strong> table. The adjacent <strong>Copy text brief for an agent</strong> action copies the full <code>DESIGN.md</code> text without the pictures.</p>
       <h2 id="from-web">Bring in browser saves</h2>
-      <p>Browse <a href="/discover" data-key="guide-discover">Discover</a> without installing Pour. Choose <strong>Follow</strong> for a creator or <strong>Save</strong> to keep a link on a board. Your <a href="/discover?view=following" data-key="guide-following">Following</a> list and saved links stay in this browser.</p>
+      <p>In <a href="/discover?q=claim%20a%20handle" data-key="guide-discover">Discover</a>, try <strong>claim a handle</strong>. Matching pictures and boards appear separately. Open the picture and choose <strong>Save</strong>. Check the preview and creator link before choosing a board. Pour checks that the creator’s site and the selected picture still match when you confirm. If either changes, reload and review the current result.</p>
+      <p>Saved keeps links and credits in this browser. Choose <strong>Follow</strong> separately to add a creator to your <a href="/discover?view=following" data-key="guide-following">Following</a> list.</p>
       <p>Open a board in <a href="/discover?view=saved" data-key="guide-saved">Saved</a> and choose <strong>Share board</strong>. For an agent, review the links and credits, choose <strong>Copy brief</strong> and paste it into your chat. <a href="/chair" data-key="guide-chair">See what an agent made from one painting.</a></p>
       <p>For just this board, choose <strong>Download JSON</strong>. For all boards and follows, use <strong>Export JSON</strong> on the Saved page.</p>
       <p>In Pour for Mac, drop the file on the Wall or press <kbd>⌘K</kbd> and choose <strong>Import from web</strong> → <strong>Choose file…</strong>. Check the preview and choose <strong>Import to private boards</strong>. Pour downloads copies from the creators’ sites. It doesn’t import follows.</p>
@@ -124,11 +125,16 @@ pour section list --board studio
 pour tag rename print poster --board studio --dry-run
 pour section rename Typography Lettering --board studio --dry-run</code></pre>
       <p>Remove <code>--dry-run</code> to apply a rename. Keep <code>--board studio</code> to change just this board. Without it, Pour updates matching saves across all regular boards. <a href="#smart-boards">Smart board</a> rules keep their original names.</p>
-      <h2 id="search">Find a save</h2>
-      <p>Ranked fuzzy search tolerates small typos. Each word can match a different field, including the title, tags, note, author, section, font or camera. Try a subject and a tag together.</p>
+      <h2 id="search">Find a save in your library</h2>
+      <p>Local search works offline and includes private saves. Ranked fuzzy search tolerates small typos. Each word can match a different field, including the title, tags, note, author, section, font or camera.</p>
       <pre id="search-photo"><code>pour search "blue glass" --kind save --orientation portrait
 pour search --camera "Leica Q3" --limit 12</code></pre>
       <p>Choose <code>portrait</code>, <code>landscape</code> or <code>square</code> for orientation. Use <code>--kind</code> to narrow results to a save, note or style guide. The camera filter reads the make, model and lens from <a href="/docs/protocol.html#exif">EXIF metadata</a> when available.</p>
+      <h3 id="public-search">Find a public picture from the CLI</h3>
+      <pre id="discover-picture"><code>pour discover --items "claim a handle" --json</code></pre>
+      <p>Read <code>handle</code>, <code>slug</code> and <code>node_url</code> from the containing board, and the selected picture’s <code>id</code> and <code>hash</code> from its <code>items</code>. Replace the uppercase values with those fields. Check the destination and source in the preview, then remove <code>--dry-run</code> to keep one copy in private Inbox without following.</p>
+      <pre id="repour-picture"><code>pour repour '@HANDLE/SLUG/ID' --hash HASH --require-private --dry-run --json</code></pre>
+      <p>Public search and repour need a connection. Omit <code>--items</code> to search board listings. For automated selection, see the <a href="https://github.com/wlkr-si/pour/blob/main/docs/workflows.md#find-and-keep-one-public-picture">full shell example</a> or use <a href="/docs/agents.html#public-search">MCP</a>.</p>
       <h3>Match a color</h3>
       <p>Pour compares palette swatches in OkLab. Search by hex or pass comma-separated hex values to match each color. The dominant swatch determines mood. Available moods are <code>warm</code>, <code>cool</code>, <code>dark</code>, <code>light</code>, <code>vivid</code> and <code>muted</code>. Sort by <code>recent</code>, <code>lightness</code> or <code>hue</code>.</p>
       <pre id="search-color"><code>pour search --color '#dc1f3a,#f7f5f2' --kind save

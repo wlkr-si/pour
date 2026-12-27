@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The sixth screen · Pour</title>
+  <meta name="description" content="An agent turned five screens saved in Pour into a working prototype. Try the first run, skip the import and see what happens to the sketchbook.">
+  <link rel="canonical" href="https://pour.sh/first-run">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Pour">
+  <meta property="og:title" content="The sixth screen">
+  <meta property="og:description" content="Five saved screens and one question. What happens if I skip the import?">
+  <meta property="og:url" content="https://pour.sh/first-run">
+  <meta property="og:image" content="https://pour.sh/portfolio/first-run.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The sixth screen. An illustrated sketchbook opens to blank pages in a working prototype made from five screens saved in Pour.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="/styles/site.css">
+  <link rel="stylesheet" href="/styles/first-run.css">
+  <script src="/scripts/site.js" defer></script>
+  <script src="/scripts/first-run.js" type="module"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main" data-key="skip-content">Skip to content</a>
+  <header>
+    <a class="logo" href="/" data-key="home"><span class="mark"></span>Pour</a>
+    <nav aria-label="Main">
+      <a href="/discover" data-key="discover">Discover</a>
+      <a href="/discover?view=saved" data-key="saved">Saved</a>
+      <a href="/docs/" data-key="docs">Docs</a>
+    </nav>
+  </header>
+  <main id="main" tabindex="-1">
+    <div class="opening">
+      <h1>The sixth screen</h1>
+      <p>An agent built this prototype from five screens saved in Pour. Skip the import to see the sixth.</p>
+    </div>
+    <section class="demo" aria-label="First run prototype">
+      <div class="caption">
+        <span>Live prototype</span>
+        <button id="jump" data-key="jump-import" hidden>Jump to import →</button>
+        <button id="restart" data-key="restart" hidden>Start over</button>
+      </div>
+      <noscript>Enable JavaScript to try the prototype. The five original screens and prompt are below.</noscript>
+      <div id="prototype" data-theme="paper" hidden>
+        <div class="bar">
+          <button id="back" data-key="back" class="back" hidden><svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m13 4-6 6 6 6"/></svg>Back</button>
+          <div class="brand"><svg width="20" height="20" viewBox="0 0 22 22" stroke="currentColor" stroke-width="1.85" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="9"/><path d="M4.7 17.4 17.4 4.7M11 11V4.5M13.6 8.4V5"/></svg>Fieldnote</div>
+          <div id="progress" class="progress" role="img"></div>
+        </div>
+        <h2 id="step-title" tabindex="-1"></h2>
+        <p id="intro"></p>
+        <div class="center" id="content"></div>
+        <div id="actions"></div>
+      </div>
+    </section>
+    <section class="references" aria-label="Original flow and prompt">
+      <div class="strip">
+        <a href="https://mono.pour.sh/b/mobile-onboarding-flow/?item=638535323ce38fd7" data-key="source-welcome"><img src="/portfolio/welcome.webp" width="360" height="730" alt="Open original screen · Welcome"></a>
+        <a href="https://mono.pour.sh/b/mobile-onboarding-flow/?item=4cb49e28a71590bd" data-key="source-handle-claim"><img src="/portfolio/handle-claim.webp" width="300" height="608" alt="Open original screen · Claim a handle"></a>
+        <a href="https://mono.pour.sh/b/mobile-onboarding-flow/?item=81aded7bdbf6ba2d" data-key="source-theme-pick"><img src="/portfolio/theme-pick.webp" width="300" height="608" alt="Open original screen · Choose a theme"></a>
+        <a href="https://mono.pour.sh/b/mobile-onboarding-flow/?item=00f7736c106d11b5" data-key="source-import-saves"><img src="/portfolio/import-saves.webp" width="360" height="730" alt="Open original screen · Import saves with an option to skip"></a>
+        <a href="https://mono.pour.sh/b/mobile-onboarding-flow/?item=867ed9023f4ba1d9" data-key="source-ready"><img src="/portfolio/ready.webp" width="360" height="730" alt="Open original screen · Ready with three saves"></a>
+      </div>
+      <div class="caption">
+        <span><a href="https://mono.pour.sh/b/mobile-onboarding-flow/" data-key="source-board">Mobile onboarding</a> by <a href="https://pour.sh/@mono" data-key="creator">@mono</a></span>
+        <a href="/discover?action=save&amp;handle=mono&amp;board=mobile-onboarding-flow" data-key="save-board">Save board ↗</a>
+      </div>
+      <h2>The prompt</h2>
+      <blockquote>“Use these five saved screens to make the first run work. What happens if I skip the import?”</blockquote>
+      <a class="brief" href="/docs/agents.html#first-brief" data-key="agent">Give your agent a board →</a>
+    </section>
+    <p class="credits">Sample prints from the Art Institute of Chicago, Clarence Buckingham Collection (CC0). Katsushika Hokusai, <a href="https://www.artic.edu/artworks/87008" data-key="museum-summit">Shower Below the Summit</a> and <a href="https://www.artic.edu/artworks/21720" data-key="museum-cranes">Cranes on snow-covered pine</a>. Utagawa Hiroshige, <a href="https://www.artic.edu/artworks/25613" data-key="museum-snow">Kanbara, Evening Snow</a>.</p>
+  </main>
+  <footer>
+    <a class="logo" href="/" data-key="footer-home">Pour</a>
+    <p>©2026 <a href="https://wlkr.si" data-key="studio">WLKR.SI</a> · <a href="https://github.com/wlkr-si/pour" data-key="github">GitHub</a> · <a href="https://x.com/wlkrsi" data-key="x">X</a></p>
+  </footer>
+<template id="cover">
+  <div class="cover">
+    <svg viewBox="0 0 330 330" aria-hidden="true">
+      <g stroke="#819477" stroke-width=".75" fill="none" opacity=".73">
+        <circle cx="165" cy="159" r="139"/><circle cx="165" cy="159" r="127"/><circle cx="165" cy="159" r="115"/>
+        <circle cx="165" cy="159" r="103"/><circle cx="165" cy="159" r="91"/><circle cx="165" cy="159" r="79"/>
+      </g>
+      <g fill="#f4eac5">
+        <path d="M64 58q0 10 9 10-9 0-9 10 0-10-9-10 9 0 9-10M267 224q0 8 7 8-7 0-7 8 0-8-7-8 7 0 7-8"/>
+        <circle cx="85" cy="39" r="1.7"/><circle cx="279" cy="202" r="1.7"/>
+      </g>
+      <g transform="matrix(.794 .389 -.55 .625 168 52)">
+        <rect x="6.5" y="15.3" width="143" height="224" rx="6" fill="#849f71"/>
+        <path d="M137 3 147.5 18.3V233Q147.5 237 142 237L131.5 221Z" fill="#acb891"/>
+        <path d="m140 16 0 203m3-196v201" stroke="#93a27a" stroke-width=".9"/>
+        <path d="M-3 214H132L143 237H12Q7 237 5 234L-3 222Z" fill="#f7ecc9"/>
+        <path d="M8 227h124M12 231h74M93 233h44" stroke="#ada785" stroke-width=".95"/>
+        <path d="M-4 205h16l10 34H12q-4 0-6-4l-9-13-1-3Z" fill="#8fa478"/>
+        <path d="M55 230h17v41l-8.5-7-8.5 7Z" fill="#d96239"/>
+        <rect x="-4" width="143" height="224" rx="6" fill="#d3e2b7"/>
+        <path d="M6 0h6v224H6Z" fill="#b3c79d"/>
+        <path stroke="#859e79" d="M16 0v224"/>
+        <g transform="translate(78 99)">
+          <circle r="43" fill="#e6edc9" stroke="#2d5141" stroke-width="1.25"/>
+          <clipPath id="round"><circle r="42.9"/></clipPath>
+          <g clip-path="url(#round)">
+            <circle cx="-12" cy="-16" r="13" fill="#d8663d"/>
+            <path d="M-48-13H-22M-45-9H-14M14-23h35M23-19h24M-36-3h19" stroke="#819c76" stroke-width="1.15"/>
+            <path d="M-47 22Q-15 13 6-15L11-16Q23 3 48 12V48H-48Z" fill="#315745"/>
+            <path d="m-11 5 17-20 5-1L24 1 13-7 15 0 9-9 5-2 6-9Z" fill="#e6edc9"/>
+            <path d="M-45 22Q-8 24 42 12M-46 29Q-5 28 43 19M-42 34Q6 32 47 26M-31 39Q7 37 36 32" stroke="#b2c69c" stroke-width="1.6" fill="none"/>
+          </g>
+        </g>
+        <g stroke="#315745" stroke-width="1.6" fill="none"><path d="M53 164h50M64 170h28"/><circle cx="78" cy="199" r="8"/><path d="m72 205 12-12m-6 6v-6"/></g>
+      </g>
+    </svg>
+  </div>
+</template>
+<template id="blank">
+  <div class="empty">
+    <svg class="book" viewBox="0 0 220 156" aria-hidden="true">
+      <g fill="none" stroke="currentColor" opacity=".32" stroke-width=".8"><circle cx="110" cy="76" r="71"/><circle cx="110" cy="76" r="61"/><circle cx="110" cy="76" r="51"/></g>
+      <g transform="matrix(.96 -.16 .16 .96 -7 18)" stroke="#2b4938" stroke-linejoin="round" stroke-width="1.6">
+        <path d="M23 36h174v95h-76q-11 6-22 0H23Z" fill="#9eb187"/>
+        <path d="M28 31h164v94h-72l-10 3-10-3H28Z" fill="#d6ceac"/>
+        <path d="M30 26Q85 13 110 33q25-20 80-7v94q-52-12-80 8-26-20-80-8Z" fill="#fff7db"/>
+        <path d="M110 33v95M35 115q47-11 70 5M115 120q25-16 70-5" stroke="#ccbf98" fill="none"/>
+        <path d="M115 28q8-5 13-5v42l-7-6-6 8Z" fill="#cf643f" stroke="none"/>
+      </g>
+    </svg>
+    <button class="action-link" id="add" data-key="add"><svg width="18" height="18" viewBox="0 0 18 18" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M9 2v14M2 9h14"/></svg>Add your first save</button>
+  </div>
+</template>
+</body>
+</html>

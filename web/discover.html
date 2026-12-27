@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Discover · Pour</title>
   <link rel="icon" href="/mark.svg">
@@ -26,7 +27,8 @@
       <a href="/discover?view=saved" data-key="saved">Saved</a>
     </nav>
     <div id="browse-tools" hidden>
-      <input id="search" data-key="search" type="search" placeholder="Search boards" aria-label="Search handles, bios, boards and tags" aria-controls="wall" autocomplete="off">
+      <div id="wall-controls"></div>
+      <input id="search" data-key="search" type="search" placeholder="Saves and boards" aria-label="Search saves, boards, creators and tags" aria-controls="collection wall" autocomplete="off">
       <button id="filter-toggle" data-key="filters" type="button" aria-expanded="false" aria-controls="filters">Filters</button>
     </div>
     <div id="saved-tools" class="actions" hidden>
@@ -34,7 +36,7 @@
       <button id="new" data-key="new-board" type="button" class="primary" aria-haspopup="dialog">New board</button>
     </div>
   </div>
-  <section id="filters" aria-label="Filter boards" hidden>
+  <section id="filters" aria-label="Filter saves and boards" hidden>
     <div id="moods" role="group" aria-label="Filter by mood"></div>
     <div id="hues"></div>
     <div class="filter-fields">
@@ -45,12 +47,18 @@
     </div>
   </section>
   <div id="context"></div>
+  <div class="row" id="search-summary" hidden>
+    <div id="matches" role="status"></div>
+    <button id="reset" data-key="reset" hidden>Clear filters</button>
+  </div>
+  <div id="collection"></div>
+  <div id="board-heading" class="row" hidden>
+    <h2 id="board-matches" tabindex="-1"></h2>
+  </div>
   <section class="field" aria-label="Community boards" hidden>
     <div id="wall" class="wall" data-key="wall"></div>
   </section>
-  <div id="collection"></div>
   <p id="state" role="status">Loading boards…</p>
-  <button id="reset" data-key="reset" hidden>Clear filters</button>
 </main>
 <dialog id="saved-share" class="social-dialog" aria-labelledby="saved-share-title" aria-describedby="saved-scope" closedby="any">
   <div class="row">

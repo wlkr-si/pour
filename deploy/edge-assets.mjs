@@ -1,4 +1,5 @@
 import { deepStrictEqual, ok } from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -7,9 +8,10 @@ import { fileURLToPath } from "node:url"
 
 const root = realpathSync(fileURLToPath(new URL("../", import.meta.url)))
 const binary = resolve(process.env.POUR_BIN || join(root, "build/pour"))
-const web = ["mark.svg", "styles/pour.css", "pour.js", "claim.js", "discover.js", "node.js"]
+const web = ["mark.svg", "styles/pour.css", "styles/fonts.css", "pour.js", "claim.js", "discover.js", "node.js"]
 const site = [
   "index.html", "docs/index.html", "docs/agents.html", "docs/protocol.html", "docs/chair.html", "portfolio/chair.jpg", "favicon.svg", "og.png",
+  "docs/first-run.html", "portfolio/first-run.jpg", "styles/first-run.css", "scripts/first-run.js",
   "pour-mark-dark.svg", "pour-mark-light.svg", "styles/site.css", "scripts/site.js",
   "fonts/OFL.txt", "fonts/geist-400.ttf", "fonts/geist-500.ttf", "fonts/geist-mono-400.ttf"
 ]
@@ -58,6 +60,7 @@ function originals(assets) {
         const path = file === "bedroom.jpg" ? file : "portfolio/" + file
         const bytes = read(portfolio[slug] ? join(root, "site", path) : join(showcase, slug, file))
         if (portfolio[slug] && extname(file) !== ".svg") assets.set("pour.sh/" + path, bytes)
+        if (slug === "weather-in-ink" && ["below-the-summit.webp", "kanbara.webp", "cranes.webp"].includes(file)) assets.set("pour.sh/portfolio/" + file, bytes)
         images.set(digest(bytes), { bytes, ext:extname(file) })
       }
       ok(images.size === files.length, "Duplicate media on " + slug)
@@ -84,6 +87,10 @@ async function collect(stage) {
   const { seed } = await import("./seed.mjs")
   seed(stage, nodes)
   for (const { home, handle, url } of nodes) {
+    const exported = join(stage, "public-" + handle)
+    execFileSync(binary, ["export", "--static", exported, "--json"], {
+      env:{ ...process.env, POUR_HOME:home, POUR_WEB:join(root, "web") }, timeout:60000
+    })
     for (const slug of boards[handle]) {
       const board = json(join(home, "boards", slug, "board.json"))
       ok(board.slug === slug && board.visibility === "public", "Expected public board " + slug)
@@ -98,6 +105,12 @@ async function collect(stage) {
         ok(thumb.subarray(0, 8).toString("hex") === "89504e470d0a1a0a" && digest(thumb) === thumb_sha256, "Invalid preview on " + slug)
         if (image.ext !== ".svg") assets.set(url.hostname + "/blobs/" + hash + image.ext, blob)
         assets.set(url.hostname + "/thumbs/" + hash + ".png", thumb)
+        const jpg = join(exported, "previews", hash + ".jpg")
+        if (lstatSync(jpg, { throwIfNoEntry:false })) {
+          const compact = read(jpg)
+          ok(compact.length < thumb.length && compact[0] === 255 && compact[1] === 216, "Invalid compact image on " + slug)
+          assets.set(url.hostname + "/previews/" + hash + ".jpg", compact)
+        } else assets.set(url.hostname + "/previews/" + hash + ".png", thumb)
         expected.delete(hash)
       }
       ok(!expected.size, "Missing media on " + slug)
