@@ -60,6 +60,8 @@ pour watch DIR --board SLUG [--tags CSV] [--section NAME] [--once] [--timeout SE
 pour clip-url URL --board SLUG [--flow SLUG] [--styleguide] [--title TEXT] [--tags CSV] [--section NAME] [--headless]
 pour crawl URL --board SLUG --flow SLUG [--routes PATH_CSV] [--pages NUMBER] [--mobile]
 pour import PATH --from folder|eagle|bookmarks|arena|markdown|feed --board SLUG [--dry-run]
+pour import --css FILE.css --board SLUG [--title TEXT] [--tags CSV] [--section NAME] [--dry-run]
+pour import --tokens FILE.json --board SLUG [--title TEXT] [--tags CSV] [--section NAME] [--dry-run]
 pour flow create BOARD SLUG [--app NAME] [--app-name NAME] [--title TEXT] [--tags CSV]
 pour flow add-step BOARD SLUG [ITEM_ID] [--item ID] [--screen-name TEXT] [--name TEXT] [--caption TEXT] [--interaction TEXT]
 pour flow edit-step BOARD SLUG --index N [--item ID] [--screen-name NAME] [--caption TEXT]
@@ -74,6 +76,10 @@ pour flow show BOARD SLUG
 `annotate` records why a reference is on a regular board. Pass one quoted caption of 1–2048 bytes with some non-whitespace text and no leading `--`, or pass `--clear` to remove it. The response includes `changed`, `dry_run` and `item`. Repeating the same caption or clearing an empty caption gives `changed: false`. Captions are searchable, appear in compiled `DESIGN.md` files and are public in published board manifests. For an item shown on a smart board, annotate it on its original board.
 
 `clip-url` uses headless Chromium and returns `item`, `styleguide` and `flow`. `crawl` captures up to 12 same-origin screens and returns the ordered `flow` and merged `styleguide`. `import` returns `board`, `imported` and `duplicates`. `arena`, `markdown` and `feed` consume local exports and any bundled images offline. `feed` accepts Atom or RSS.
+
+`import --css` reads CSS declarations, including `:root` variables and Tailwind v4 `@theme` blocks. `import --tokens` reads a W3C Design Tokens Community Group (DTCG) JSON object up to 16 levels deep. Each takes a regular local UTF-8 file up to 4 MB and saves the supported token values as one style guide. The file must contain a supported color or font family. Pour refuses malformed input with `code: "refused"` and exit 4.
+
+The token importers create a local board if the slug is unused. Use `--title`, `--tags` and `--section` to label the style guide. The response includes `changed`, `dry_run`, `board` (the slug), `imported`, `duplicates` and the style guide `item`. A repeat import of the same style guide on the same board reports one duplicate. With `--dry-run`, the receipt describes the planned import without creating the board or writing to the library. See the [token round trip workflow](workflows.md#13-design-system-token-round-trip) for re-export examples.
 
 Flow commands return `flow` with ordered `steps`. Use `--item` to select an item explicitly and `--index` to select a step for editing or moving. For a PNG of the steps, see [Posters and packs](#posters-and-packs).
 
@@ -347,7 +353,7 @@ Supported command groups are `status`, `history`, `trash list`, `profile`, `snap
 pour mcp
 ```
 
-Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tool array as `pour describe --json` under `mcp.tools`. The table covers all 65 v1.9 tools.
+Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tool array as `pour describe --json` under `mcp.tools`. The table covers all 67 v1.10 tools.
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"library_history","arguments":{"board":"studio","limit":10}}}
@@ -381,6 +387,8 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `gro
 | `clip_url` | `url`, `board` | `title`, `tags`, `section`, `flow`, `styleguide`, `headless`, `dry_run` | Capture a page with Chromium. |
 | `crawl_flow` | `url`, `board`, `flow` | `routes`, `pages`, `mobile`, `dry_run` | Capture a same-origin flow and style guide. |
 | `get_flow` | `board`, `slug` | — | Read an ordered flow. |
+| `import_css_styleguide` | `path`, `board` | `title`, `tags`, `section`, `dry_run` | Import local CSS or Tailwind v4 tokens as one style guide. Creates a local board if needed. |
+| `import_dtcg_tokens` | `path`, `board` | `title`, `tags`, `section`, `dry_run` | Import local DTCG JSON tokens as one style guide. Creates a local board if needed. |
 | `import_moodboard` | `from`, `path`, `board` | `dry_run` | Import `arena`, `markdown` or `feed` from a local file. |
 | `search_saves` | — | `query`, `color`, `board`, `tag`, `kind`, `section`, `mood`, `sort`, `orientation`, `camera`, `min_width`, `limit` | Rank local references using search filters. |
 | `search_visual` | — | `query`, `item_id`, `board`, `tag`, `kind`, `section`, `mood`, `sort` | Search text or find saves similar to `item_id`. |
@@ -428,6 +436,8 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `gro
 The search tools return `total` and `results`, with at most 20 returned hits by default. An explicit `search_saves.limit` applies before `total` is calculated. `dedupe` returns `clusters` of references with `board`, `id` and `title`. `list_boards` without `board` gives summaries with `slug`, `title`, `visibility`, `cover_item_id`, `items`, `flows` and `smart` when applicable. `repour` returns a board summary.
 
 The history, harmony, cluster, related, stats, facets, image sampling, library digest, palette simulation, palette diff, backup, board edit, audit, contrast matrix, deck export, PDF export, single-file HTML export, font inspection, vault export, batch save, copy, trash, portfolio and Starter Pack tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
+
+`import_css_styleguide` and `import_dtcg_tokens` return the token-import receipt in `structuredContent`. Use `dry_run: true` to preview the style guide before saving it.
 
 ## Environment variables
 

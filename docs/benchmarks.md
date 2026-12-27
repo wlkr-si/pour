@@ -1,6 +1,6 @@
 # Pour benchmarks
 
-On an Apple M1 Max with 64 GB RAM and macOS, Pour sampled a 480 × 360 PNG in **6.572 ms median**. It rendered a seven-day digest card for two boards with 550 saves and one flow in **43.726 ms median** for dark and **42.375 ms median** for light.
+On an Apple M1 Max with 64 GB RAM and macOS, Pour imported 20 design tokens into a new board in **30.478 ms median** from CSS and **31.996 ms median** from DTCG JSON.
 
 ## Reproduce the run
 
@@ -15,55 +15,59 @@ Run `./tools/bench` directly if `build/pour` is already available. Use `POUR_BIN
 
 ## Local results from tools/bench
 
-Measured 2026-12-27 with CLI revision `44d42b7`, a development build reporting Pour 0.1.0. These are observations from one run on a shared workstation. Build revisions, system load and filesystem caches affect the results.
+Measured 2026-12-27 with the v1.10 CLI at revision `3dbc631`, a development build reporting Pour 0.1.0. These are observations from one run on a shared workstation. Build revisions, system load and filesystem caches affect the results.
 
 | Operation | Workload | Result |
 | --- | --- | ---: |
-| `build/pour` | CLI executable copied for the run | 12,709,425 bytes |
-| `app/target/release/Pour` | Size of the release Rune executable on disk | 36,031,440 bytes |
-| `pour --version` | 15 fresh processes | 4.206 ms median |
-| `pour status --json` | 15 fresh processes, initialized empty library | 4.305 ms median |
-| `pour sample 'images/000 Letterpress Register.png' --json` | One 480 × 360 PNG, five swatches, no library | 6.572 ms median |
-| `pour import images --from folder --board gallery` | 500 unique 480 × 360 RGB PNGs | 4.617 s · 108.30 images/s |
-| `pour search --color '#dc1f3a'` | 393 results | 7.247 ms median |
-| `pour search --mood warm` | 49 results | 6.387 ms median |
-| `pour similar 90747921ffa282a9` | First imported save, 499 results | 7.396 ms median |
-| `pour board show gallery` | All 500 items | 6.686 ms median |
-| `pour search QUERY --kind save --limit 20` | 30 misspelled queries, 20 results each | 6.507 ms median |
-| `pour cluster gallery --by color --groups 4` | 500 saves in four groups | 6.655 ms median |
-| `pour cluster gallery --by visual --groups 4` | 500 saves in four groups | 6.920 ms median |
-| `pour audit gallery --json` | 500 saves with palette and metadata checks | 34.460 ms median |
-| `pour facets --json` | One board with 500 landscape saves | 6.160 ms median |
-| `pour stats --out taste-dark-0.png --theme dark` | 500 saves, 1600 × 900 Taste Card | 24.260 ms median |
-| `pour stats --out taste-light-0.png --theme light` | 500 saves, 1600 × 900 Taste Card | 24.114 ms median |
-| `pour sheet sample --out sample.png --theme light --cols 5 --palette` | 50 saves, 2400 × 3960 PNG | 383.828 ms |
-| `pour palette sample --out palette.png --theme light` | Five swatches from 50 saves, 1600 × 900 PNG | 15.811 ms |
-| `pour palette sample --cvd --out cvd-dark-0.png --theme dark` | 50 saves, four rows of five swatches, 1600 × 900 PNG | 16.261 ms median |
-| `pour palette sample --cvd --out cvd-light-0.png --theme light` | 50 saves, four rows of five swatches, 1600 × 900 PNG | 16.551 ms median |
-| `pour contrast sample --out contrast-dark-0.png --theme dark` | 50 saves, 56 pairs, 1600 × 900 PNG | 20.591 ms median |
-| `pour contrast sample --out contrast-light-0.png --theme light` | 50 saves, 56 pairs, 1600 × 900 PNG | 20.383 ms median |
-| `pour palette-diff gallery sample` | 500-save and 50-save boards, nearest swatches in both directions | 7.223 ms median |
-| `pour flow sheet sample study --out storyboard.png --theme light --cols 5` | Five annotated steps, 2400 × 1178 PNG | 44.894 ms |
-| `pour digest --days 7 --out digest-dark-0.png --theme dark` | Two boards, 550 saves and one flow, 1600 × 900 PNG | 43.726 ms median |
-| `pour digest --days 7 --out digest-light-0.png --theme light` | Two boards, 550 saves and one flow, 1600 × 900 PNG | 42.375 ms median |
-| `pour deck sample --out deck-dark-0 --format portrait --theme dark` | 50 saves and one flow, ten 1080 × 1350 PNGs | 213.966 ms median |
-| `pour deck sample --out deck-light-0 --format portrait --theme light` | 50 saves and one flow, ten 1080 × 1350 PNGs | 212.616 ms median |
-| `pour export --single-file sample --out handoff-dark-0.html --theme dark` | 50 saves and one flow, 502,362-byte HTML | 15.301 ms median |
-| `pour export --single-file sample --out handoff-light-0.html --theme light` | 50 saves and one flow, 502,363-byte HTML | 15.255 ms median |
-| `pour export --pdf sample --out lookbook-light-0.pdf --theme light` | 50 saves and one flow, seven pages, 1,088,065 bytes | 348.450 ms median |
-| `pour export --pdf sample --out lookbook-dark-0.pdf --theme dark` | 50 saves and one flow, seven pages, 1,089,385 bytes | 353.429 ms median |
-| `pour styleguide sheet specimens --out specimen-dark-0.png --theme dark` | One style guide, 2400 × 2001 PNG | 36.285 ms median |
-| `pour styleguide sheet specimens --out specimen-light-0.png --theme light` | One style guide, 2400 × 2001 PNG | 36.708 ms median |
-| `pour portfolio --out portfolio-dark-0.png --theme dark` | Three boards, 550 saves, 2400 × 1382 PNG | 57.096 ms median |
-| `pour portfolio --out portfolio-light-0.png --theme light` | Three boards, 550 saves, 2400 × 1382 PNG | 57.156 ms median |
-| `pour export --markdown vault-0 --json` | Three boards, 500 unique assets, 10 fresh vaults | 119.482 ms median |
-| `pour bundle create` | 50 saves and one flow, 1,729,843-byte archive | 11.705 ms |
-| `pour bundle import` | Same archive into an empty library | 70.965 ms |
-| `pour export --static` | One public board with those 50 saves and one flow | 89.078 ms |
+| `build/pour` | CLI executable copied for the run | 12,858,193 bytes |
+| `app/target/release/Pour` | Size of the release Rune executable on disk | 36,312,464 bytes |
+| `pour --version` | 15 fresh processes | 3.887 ms median |
+| `pour status --json` | 15 fresh processes, initialized empty library | 3.819 ms median |
+| `pour sample 'images/000 Letterpress Register.png' --json` | One 480 × 360 PNG, five swatches, no library | 6.464 ms median |
+| `pour import images --from folder --board gallery` | 500 unique 480 × 360 RGB PNGs | 4.658 s · 107.35 images/s |
+| `pour import --css theme.css --board imported` | 20 tokens, 527-byte CSS file, 10 fresh libraries | 30.478 ms median |
+| `pour import --tokens theme.tokens.json --board imported` | The same 20 tokens, 1,981-byte DTCG JSON file, 10 fresh libraries | 31.996 ms median |
+| `pour search --color '#dc1f3a'` | 393 results | 7.436 ms median |
+| `pour search --mood warm` | 49 results | 6.522 ms median |
+| `pour similar 90747921ffa282a9` | First imported save, 499 results | 7.775 ms median |
+| `pour board show gallery` | All 500 items | 6.816 ms median |
+| `pour search QUERY --kind save --limit 20` | 30 misspelled queries, 20 results each | 6.900 ms median |
+| `pour cluster gallery --by color --groups 4` | 500 saves in four groups | 7.233 ms median |
+| `pour cluster gallery --by visual --groups 4` | 500 saves in four groups | 7.545 ms median |
+| `pour audit gallery --json` | 500 saves with palette and metadata checks | 37.263 ms median |
+| `pour facets --json` | One board with 500 landscape saves | 6.959 ms median |
+| `pour stats --out taste-dark-0.png --theme dark` | 500 saves, 1600 × 900 Taste Card | 24.520 ms median |
+| `pour stats --out taste-light-0.png --theme light` | 500 saves, 1600 × 900 Taste Card | 24.663 ms median |
+| `pour sheet sample --out sample.png --theme light --cols 5 --palette` | 50 saves, 2400 × 3960 PNG | 395.673 ms |
+| `pour palette sample --out palette.png --theme light` | Five swatches from 50 saves, 1600 × 900 PNG | 15.895 ms |
+| `pour palette sample --cvd --out cvd-dark-0.png --theme dark` | 50 saves, four rows of five swatches, 1600 × 900 PNG | 16.858 ms median |
+| `pour palette sample --cvd --out cvd-light-0.png --theme light` | 50 saves, four rows of five swatches, 1600 × 900 PNG | 16.895 ms median |
+| `pour contrast sample --out contrast-dark-0.png --theme dark` | 50 saves, 56 pairs, 1600 × 900 PNG | 20.312 ms median |
+| `pour contrast sample --out contrast-light-0.png --theme light` | 50 saves, 56 pairs, 1600 × 900 PNG | 20.408 ms median |
+| `pour palette-diff gallery sample` | 500-save and 50-save boards, nearest swatches in both directions | 6.930 ms median |
+| `pour flow sheet sample study --out storyboard.png --theme light --cols 5` | Five annotated steps, 2400 × 1178 PNG | 45.385 ms |
+| `pour digest --days 7 --out digest-dark-0.png --theme dark` | Two boards, 550 saves and one flow, 1600 × 900 PNG | 44.455 ms median |
+| `pour digest --days 7 --out digest-light-0.png --theme light` | Two boards, 550 saves and one flow, 1600 × 900 PNG | 44.400 ms median |
+| `pour deck sample --out deck-dark-0 --format portrait --theme dark` | 50 saves and one flow, ten 1080 × 1350 PNGs | 222.555 ms median |
+| `pour deck sample --out deck-light-0 --format portrait --theme light` | 50 saves and one flow, ten 1080 × 1350 PNGs | 217.074 ms median |
+| `pour export --single-file sample --out handoff-dark-0.html --theme dark` | 50 saves and one flow, 502,362-byte HTML | 15.145 ms median |
+| `pour export --single-file sample --out handoff-light-0.html --theme light` | 50 saves and one flow, 502,363-byte HTML | 15.093 ms median |
+| `pour export --pdf sample --out lookbook-light-0.pdf --theme light` | 50 saves and one flow, seven pages, 1,088,065 bytes | 351.441 ms median |
+| `pour export --pdf sample --out lookbook-dark-0.pdf --theme dark` | 50 saves and one flow, seven pages, 1,089,385 bytes | 349.655 ms median |
+| `pour styleguide sheet specimens --out specimen-dark-0.png --theme dark` | One style guide, 2400 × 2001 PNG | 36.969 ms median |
+| `pour styleguide sheet specimens --out specimen-light-0.png --theme light` | One style guide, 2400 × 2001 PNG | 36.995 ms median |
+| `pour portfolio --out portfolio-dark-0.png --theme dark` | Three boards, 550 saves, 2400 × 1382 PNG | 56.969 ms median |
+| `pour portfolio --out portfolio-light-0.png --theme light` | Three boards, 550 saves, 2400 × 1382 PNG | 59.335 ms median |
+| `pour export --markdown vault-0 --json` | Three boards, 500 unique assets, 10 fresh vaults | 123.473 ms median |
+| `pour bundle create` | 50 saves and one flow, 1,729,843-byte archive | 12.524 ms |
+| `pour bundle import` | Same archive into an empty library | 68.636 ms |
+| `pour export --static` | One public board with those 50 saves and one flow | 87.328 ms |
 
 Each timed command starts a new process with no daemon. Python measures through process exit and stdout collection with `perf_counter`. JSON parsing and verification happen afterward. OS caches stay intact. Each ordinary query reports the median of 10 runs against the 500-item SQLite index. Fuzzy search uses the same index and pools 10 runs each of `lettrepress register`, `cermaic vessel` and `architecutral shadow`, verifying the expected subject in all 20 returned titles. The engine reads records from SQLite, then filters and ranks in memory.
 
 The generator uses seed 21 and fills each image with a different 12 × 9 grid of colored tiles. These compressible images exercise real decoding and resizing. Photographs and larger originals will have different costs. The timed import includes SHA-256, five OkLab swatches, a 64-bit dHash, 400 × 300 and 960 × 720 PNG previews, board persistence and SQLite indexing. Generation and board creation happen beforehand.
+
+The token import benchmarks export the same style guide to both formats before timing. It has six colors, two font families, four type sizes, two corner radii and six spacing values. Each import starts with a freshly initialized library and includes parsing the file, creating the board and saving and indexing the style guide. The script checks all 20 values in the receipt and reads the saved board back after each timed run.
 
 Standalone image sampling runs ten times on the first generated PNG with `POUR_HOME` set to an absent directory. Timing includes decoding, computing dHash and five swatches, and returning JSON. The script checks the dimensions, hash range, swatch count and absence of a library.
 
@@ -91,11 +95,11 @@ The portfolio benchmark uses `--boards gallery,sample,specimens` in both themes 
 
 Markdown export runs ten times against the complete benchmark library. `gallery` contains 500 saves, `sample` repeats the first 50 originals and adds one flow, and `specimens` holds one style guide. The script creates a fresh empty destination before each `pour export --markdown` invocation. Timing includes rendering the Markdown, verifying the original hashes and copying the deduplicated media. Each result is checked for the three linked board files and the exact set of 500 asset filenames.
 
-Import, the contact sheet, palette card, storyboard, both bundle operations and static export run once. The script builds the `sample` board from the first 50 images after query timing. It uses those saves for the contact sheet and palette card, then creates the `study` flow from the first five saves on that board, with a screen name, caption and interaction on each step. The render timings include loading the source, rendering and writing the PNG. The script checks each output's header, dimensions and end marker. It compares restored items and flow with the originals and checks the exported blob and thumbnail sets.
+Folder import, the contact sheet, palette card, storyboard, both bundle operations and static export run once. The script builds the `sample` board from the first 50 images after query timing. It uses those saves for the contact sheet and palette card, then creates the `study` flow from the first five saves on that board, with a screen name, caption and interaction on each step. The render timings include loading the source, rendering and writing the PNG. The script checks each output's header, dimensions and end marker. It compares restored items and flow with the originals and checks the exported blob and thumbnail sets.
 
 ## Offscreen Rune run
 
-An earlier `--rune` run measured **0.886 ms p50 and 1.809 ms p95** for 120 Wall pans at 1280 × 800, scale 1 and 100% zoom. A separate library held one real preview and 4,095 synthetic metadata entries with varying heights. The script checks the inspector’s 4,096-result count, frame acknowledgements and camera movement.
+The v1.7 Rune audit at commit `1b1f43c` measured **1.419 ms p50 and 3.360 ms p95** on a reindexed board of 4,096 saves. The dark Wall ran at 1280 × 800 and scale 1. The board held one real preview and 4,095 synthetic metadata entries with varying heights. The inspector confirmed 4,096 results before and after panning, camera movement and all 120 frame presentations.
 
 ```sh
 (cd app && cargo build --locked --release -j 4)

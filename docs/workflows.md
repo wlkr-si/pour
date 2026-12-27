@@ -337,3 +337,38 @@ pour digest --days 7 --out "$work/weekly-light.png" --theme light --dry-run --js
 pour digest --days 7 --out "$work/weekly-light.png" --theme light --json
 pour digest --days 7 --out "$work/weekly-dark.png" --theme dark --json
 ```
+
+## 13. Design-System Token Round Trip
+
+Import a small CSS style guide into a disposable library, then export CSS variables, a Tailwind v4 theme and DTCG JSON. Each dry run previews one style guide. The real import creates a fresh board for each format, and `cmp` checks that the re-export is byte-identical.
+
+```sh
+export POUR_HOME="$work/token-library"
+pour init
+cat > "$work/brand.css" <<'CSS'
+:root {
+  --color-brand: #2349dc;
+  --color-paper: #f3f2ef;
+  --font-ui: "Inter";
+  --radius-control: 8px;
+  --spacing-grid: 16px;
+}
+CSS
+pour import --css "$work/brand.css" --board brand-tokens --json
+
+for format in css tailwind dtcg; do
+  flag=--css
+  extension=css
+  if [ "$format" = dtcg ]; then
+    flag=--tokens
+    extension=json
+  fi
+  token_file="$work/brand-$format.$extension"
+  roundtrip_file="$work/roundtrip-$format.$extension"
+  pour export --tokens "$format" brand-tokens --out "$token_file" --json
+  pour import "$flag" "$token_file" --board "roundtrip-$format" --dry-run --json
+  pour import "$flag" "$token_file" --board "roundtrip-$format" --json
+  pour export --tokens "$format" "roundtrip-$format" --out "$roundtrip_file" --json
+  cmp "$token_file" "$roundtrip_file"
+done
+```

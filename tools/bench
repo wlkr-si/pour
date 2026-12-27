@@ -400,6 +400,30 @@ tokens = {
 Path("tokens.json").write_text(json.dumps(tokens))
 run("board", "create", "specimens", "--title", "Design System")
 run("styleguide", "tokens.json", "--board", "specimens", "--title", "Study Style Guide")
+
+import_tokens = dict(tokens, colors=[color.lower() for color in tokens["colors"]],
+                     type_scale=["48px", "32px", "17px", "14px"], radii=["8px", "16px"],
+                     spacing=["4px", "8px", "12px", "16px", "24px", "32px"])
+Path("import-source.json").write_text(json.dumps(import_tokens))
+run("init", home="token-source")
+run("board", "create", "source", home="token-source")
+run("styleguide", "import-source.json", "--board", "source", home="token-source")
+token_count = sum(map(len, import_tokens.values()))
+for fmt, flag, path in (("css", "--css", "theme.css"), ("dtcg", "--tokens", "theme.tokens.json")):
+    run("export", "--tokens", fmt, "source", "--out", path, "--json", home="token-source")
+    samples = []
+    for i in range(10):
+        home = f"token-{fmt}-{i}"
+        run("init", home=home)
+        seconds, report = run("import", flag, path, "--board", "imported", "--json", home=home)
+        item = report["item"]
+        board = run("board", "show", "imported", "--json", home=home)[1]["board"]
+        require(report["changed"] and not report["dry_run"] and report["board"] == "imported" and
+                report["imported"] == 1 and report["duplicates"] == 0 and item["kind"] == "styleguide" and
+                item["styleguide"] == import_tokens and board["items"] == [item], f"Incomplete {fmt} import")
+        samples.append(seconds)
+    print(f"Import {flag} median {median(samples) * 1000:.3f} ms ({token_count} tokens, {Path(path).stat().st_size} bytes)")
+
 for theme in ("dark", "light"):
     samples = []
     for i in range(10):

@@ -2167,6 +2167,50 @@ prove_v19() {
   prove_digest
 }
 
+prove_token_roundtrip() {
+  local format flag extension library board=token-roundtrip input output malformed preview receipt status
+  for format in css tailwind dtcg; do
+    flag=--css
+    extension=css
+    if [ "$format" = dtcg ]; then flag=--tokens; extension=json; fi
+    library="token-import-$format"
+    input="$run/source-$format.$extension"
+    output="$run/roundtrip-$format.$extension"
+    malformed="$run/malformed-$format.$extension"
+    preview="$run/token-$format-preview.json"
+    receipt="$run/token-$format-import.json"
+    pour mono export --tokens "$format" mono-design-system --out "$input" > "$run/token-$format-export.json"
+    [ -s "$input" ] || die "$format export wrote an empty file."
+    pour "$library" init >/dev/null
+    cp -R "$run/$library" "$run/$library-before"
+    pour "$library" import "$flag" "$input" --board "$board" --dry-run > "$preview"
+    require_json '.changed and .dry_run and .board == $board and .imported == 1 and .duplicates == 0 and .item.kind == "styleguide"' \
+      "$format dry run did not plan one style guide" "$preview" --arg board "$board"
+    diff -qr "$run/$library-before" "$run/$library" || die "$format dry run wrote to the library."
+
+    if [ "$format" = dtcg ]; then
+      printf '{"color":\n' > "$malformed"
+    else
+      cat "$input" > "$malformed"
+      printf '{\n' >> "$malformed"
+    fi
+    status=0
+    POUR_HOME="$run/$library" "$binary" import "$flag" "$malformed" --board "$board" --json \
+      > "$run/token-$format-refused.json" 2> "$run/logs/token-$format-refused.stderr" || status=$?
+    [ "$status" -eq 4 ] || die "Malformed $format returned $status instead of 4."
+    require_json '.code == "refused" and .changed == false' \
+      "Malformed $format did not return a refusal" "$run/token-$format-refused.json"
+    diff -qr "$run/$library-before" "$run/$library" || die "Malformed $format wrote to the library."
+
+    pour "$library" import "$flag" "$input" --board "$board" > "$receipt"
+    require_json '.changed and (.dry_run | not) and .board == $board and .imported == 1 and .duplicates == 0
+      and .item.kind == "styleguide" and .item.styleguide == $preview[0].item.styleguide' \
+      "$format import did not save the previewed tokens" "$receipt" --arg board "$board" --slurpfile preview "$preview"
+    pour "$library" export --tokens "$format" "$board" --out "$output" > "$run/token-$format-reexport.json"
+    cmp -s "$input" "$output" || die "$format round-trip exports differ. See $input and $output."
+  done
+}
+
 prove_milestone() {
   local issue=$1 proof=$2 requirement name flag
   shift 2
@@ -2262,6 +2306,7 @@ else
   printf '{"status":"passed"}\n' > "$run/issue-81.json"
   prove_milestone 84 prove_v18 'deck:--format' facets
   prove_milestone 89 prove_v19 'sample:--count' 'digest:--days'
+  prove_milestone 94 prove_token_roundtrip 'export:--tokens' 'import:--css' 'import:--tokens'
   jq -n --slurpfile diff "$run/issue-13.json" --slurpfile migration "$run/issue-14.json" \
     --slurpfile portability "$run/issue-15.json" --slurpfile curation "$run/issue-18.json" \
     --slurpfile v05 "$run/issue-24.json" --slurpfile v06 "$run/issue-28.json" --slurpfile recipes "$run/issue-32.json" \
@@ -2269,11 +2314,11 @@ else
     --slurpfile v10 "$run/issue-46.json" --slurpfile v11 "$run/issue-50.json" --slurpfile v12 "$run/issue-55.json" \
     --slurpfile v13 "$run/issue-60.json" --slurpfile v14 "$run/issue-71.json" --slurpfile v15 "$run/issue-74.json" \
     --slurpfile v16 "$run/issue-78.json" --slurpfile v17 "$run/issue-81.json" --slurpfile v18 "$run/issue-84.json" \
-    --slurpfile v19 "$run/issue-89.json" \
+    --slurpfile v19 "$run/issue-89.json" --slurpfile v110 "$run/issue-94.json" \
     '{"13": $diff[0], "14": $migration[0], "15": $portability[0], "18": $curation[0], "24": $v05[0],
       "28": $v06[0], "32": $recipes[0], "33": $v07[0], "38": $v08[0], "42": $v09[0], "46": $v10[0], "50": $v11[0],
       "55": $v12[0], "60": $v13[0], "71": $v14[0], "74": $v15[0], "78": $v16[0], "81": $v17[0], "84": $v18[0],
-      "89": $v19[0]}' > "$run/milestones.json"
+      "89": $v19[0], "94": $v110[0]}' > "$run/milestones.json"
 fi
 pour atelier status > "$run/atelier-status.json"
 pour mono status > "$run/mono-status.json"
