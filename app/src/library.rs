@@ -280,6 +280,7 @@ pub fn unsupported(error: &str) -> bool {
             | "Only token exports are available over the socket"
             | "Only token and single-file exports are available over the socket"
             | "Only token, PDF and single-file exports are available over the socket"
+            | "Only token, PDF, SVG and single-file exports are available over the socket"
     ) || error.starts_with("Unknown option")
         || error.starts_with("Unknown command")
 }
@@ -321,7 +322,7 @@ fn exchange(socket: &Path, args: &[&str]) -> Option<Value> {
     let mut stream = UnixStream::connect(socket).ok()?;
     let timeout = Some(Duration::from_secs(match args.first().copied().unwrap_or_default() {
         "starter-pack" => 300,
-        "audit" | "color" | "import" | "contrast" | "palette-diff" | "export" | "deck" | "digest" | "facets" => 60,
+        "audit" | "color" | "font" | "import" | "contrast" | "palette-diff" | "export" | "deck" | "digest" | "facets" => 60,
         "portfolio" | "trash" | "item" => 20,
         "board" if args.get(1) == Some(&"restore") => 20,
         "save" if args.get(1) == Some(&"--from-list") => 300,

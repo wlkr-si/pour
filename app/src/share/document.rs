@@ -91,6 +91,7 @@ impl Format {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Kind {
     Html,
+    Slideshow,
     Pdf,
     Svg,
     Deck(Format),
@@ -100,6 +101,7 @@ impl Kind {
     pub fn state_mut(self, drawer: &mut Drawer) -> &mut State {
         match self {
             Self::Html => &mut drawer.html,
+            Self::Slideshow => &mut drawer.slideshow,
             Self::Pdf => &mut drawer.pdf,
             Self::Svg => &mut drawer.svg,
             Self::Deck(_) => &mut drawer.deck,
@@ -109,6 +111,7 @@ impl Kind {
     pub fn copy_key(self) -> &'static str {
         match self {
             Self::Html => "btn-copy-html-path",
+            Self::Slideshow => "btn-copy-slideshow-path",
             Self::Pdf => "btn-copy-pdf-path",
             Self::Svg => "btn-copy-svg-path",
             Self::Deck(_) => "btn-copy-deck-path",
@@ -118,23 +121,39 @@ impl Kind {
     pub fn result_key(self) -> &'static str {
         match self {
             Self::Html => "html-result",
+            Self::Slideshow => "slideshow-result",
             Self::Pdf => "pdf-result",
             Self::Svg => "svg-result",
             Self::Deck(_) => "deck-result",
         }
     }
 
-    pub fn export(self, socket: &Path, slug: &str, dark: bool, now: i64) -> Result<Receipt, String> {
+    pub fn export(self, socket: &Path, slug: &str, dark: bool, now: i64, demo: Option<&[library::Board]>) -> Result<Receipt, String> {
         let theme = if dark { "dark" } else { "light" };
         let (ext, flag, count_key, action, unit) = match self {
             Self::Html => ("html", "--single-file", "items", "export offline HTML", "item"),
+            Self::Slideshow => ("html", "--slideshow", "slides", "export slideshow HTML", "slide"),
             Self::Pdf => ("pdf", "--pdf", "pages", "export PDF lookbooks", "page"),
             Self::Svg => ("svg", "--svg", "items", "export vector SVG sheets", "item"),
             Self::Deck(format) => return format.export(socket, slug, theme, now),
         };
-        let path = export_path(socket, &format!("{slug}-{theme}-{now}.{ext}"))?;
+        let suffix = if self == Self::Slideshow { "-slideshow" } else { "" };
+        let path = export_path(socket, &format!("{slug}{suffix}-{theme}-{now}.{ext}"))?;
         let file = path.to_str().ok_or("Couldn’t read the exports folder path.")?;
-        let reply = library::call(socket, &["export", flag, slug, "--out", file, "--theme", theme]).map_err(|e| library::feature_error(e, action))?;
+        let args: &[&str] = if self == Self::Slideshow {
+            &["export", slug, flag, file, "--theme", theme]
+        } else {
+            &["export", flag, slug, "--out", file, "--theme", theme]
+        };
+        let reply =
+            if let Some(boards) = demo { super::with_sample(boards, |root| super::cli_result(root, args)) } else { library::call(socket, args) }
+                .map_err(|e| {
+                    if e == "Use --force to overwrite a slideshow." {
+                        "This slideshow already exists. Export again to save a new copy.".into()
+                    } else {
+                        library::feature_error(e, action)
+                    }
+                })?;
         let error = format!("Couldn’t verify the {} file. Check the exports folder.", ext.to_ascii_uppercase());
         let invalid = error.as_str();
         let bytes = reply["bytes"].as_u64().ok_or(invalid)?;
@@ -144,6 +163,7 @@ impl Kind {
             || reply["board"] != slug
             || reply["theme"] != theme
             || reply["file"] != file
+            || (self == Self::Slideshow && count < 2)
             || bytes == 0
             || !path.symlink_metadata().is_ok_and(|m| m.is_file() && m.len() == bytes)
         {
@@ -168,18 +188,21 @@ impl Kind {
     pub fn view(self, s: &Pour, drawer: &Drawer, k: Theme, now: i64, width: f32, busy: bool) -> El {
         let (state, key, prefix, title, name, default_dark) = match self {
             Self::Html => (&drawer.html, "btn-export-html", "html", "HTML", "offline HTML", k.dark),
+            Self::Slideshow => (&drawer.slideshow, "btn-export-slideshow", "slideshow", "slideshow", "Slideshow HTML", k.dark),
             Self::Pdf => (&drawer.pdf, "btn-export-pdf", "pdf", "PDF", "PDF lookbook", false),
             Self::Svg => (&drawer.svg, "btn-export-svg", "svg", "SVG", "vector SVG", k.dark),
             Self::Deck(_) => (&drawer.deck, "btn-export-deck", "deck", "carousel deck", "carousel deck", k.dark),
         };
         let dark = state.dark.unwrap_or(default_dark);
-        let disabled = busy || s.demo;
+        let unavailable = s.demo && self != Self::Slideshow;
+        let disabled = busy || unavailable;
         let caption = if drawer.working == Some(key) { "Exporting…".into() } else { format!("Export {name}") };
         let export = button(k, key, &caption, false, move |s, tx| s.export_board(key, Export::Document { kind: self, dark }, tx))
             .border(1., if disabled { k.line } else { k.strong })
             .disabled(disabled);
         let theme_title = match self {
             Self::Html => "Offline HTML theme",
+            Self::Slideshow => "Slideshow theme",
             Self::Pdf => "PDF lookbook theme",
             Self::Svg => "Vector SVG theme",
             Self::Deck(_) => "Carousel deck theme",
@@ -196,9 +219,9 @@ impl Kind {
             panel = panel.child(format.picker(k, busy));
         }
         panel = panel.child(row().w_full().center_y().justify_between().child(export).child(themes));
-        let result = if s.demo {
+        let result = if unavailable {
             let message = match self {
-                Self::Html => "Connect to your library to export offline HTML.",
+                Self::Html | Self::Slideshow => "Connect to your library to export offline HTML.",
                 Self::Pdf => "Connect to your library to export a PDF lookbook.",
                 Self::Svg => "Connect to your library to export vector SVG.",
                 Self::Deck(_) => "Connect to your library to export a carousel deck.",

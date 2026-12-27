@@ -43,6 +43,7 @@ pub struct Drawer {
     poster: Option<PathBuf>,
     guide: Option<PathBuf>,
     html: document::State,
+    slideshow: document::State,
     pdf: document::State,
     svg: document::State,
     deck: document::State,
@@ -280,7 +281,7 @@ fn export(socket: &Path, slug: &str, format: Export, now: i64, demo: Option<&[Bo
         }
     };
     match format {
-        Export::Document { kind, dark } => Some(Output::Document(kind, kind.export(socket, slug, dark, now))),
+        Export::Document { kind, dark } => Some(Output::Document(kind, kind.export(socket, slug, dark, now, demo))),
         Export::Vault => {
             let dir = root.join("exports");
             let path = dir.join("vault-now");
@@ -417,7 +418,10 @@ impl Pour {
         if self.busy || self.share.as_ref().is_some_and(|d| d.working.is_some()) {
             return;
         }
-        if matches!(format, Export::Document { .. }) && self.demo {
+        if let Export::Document { kind, .. } = format
+            && self.demo
+            && kind != Kind::Slideshow
+        {
             return;
         }
         if format == Export::Library && self.demo && !self.scene {
@@ -725,7 +729,7 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
     }
     panel = panel.child(links);
     if remote.is_none() && board.is_some() {
-        for kind in [Kind::Deck(drawer.format), Kind::Html, Kind::Pdf, Kind::Svg] {
+        for kind in [Kind::Deck(drawer.format), Kind::Html, Kind::Slideshow, Kind::Pdf, Kind::Svg] {
             panel = panel.child(kind.view(s, drawer, k, now, inside, busy));
         }
     }

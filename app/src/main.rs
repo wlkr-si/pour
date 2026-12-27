@@ -14,6 +14,7 @@ mod diff;
 mod digest;
 mod duplicates;
 mod flows;
+mod font;
 mod gallery;
 mod health;
 mod library;

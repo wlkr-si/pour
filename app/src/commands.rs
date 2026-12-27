@@ -25,6 +25,7 @@ enum Command {
     Taxonomy,
     Palette,
     Color,
+    Font,
     Audit,
     Taste,
     Digest,
@@ -127,6 +128,7 @@ impl Pour {
         add("cmd-audit".into(), "Board audit", "Accessibility and design", Command::Audit);
         add("cmd-palette-studio".into(), "Palette studio", "Board", Command::Palette);
         add("cmd-inspect-color".into(), "Inspect color", "Hex, RGB or HSL", Command::Color);
+        add("cmd-inspect-font".into(), "Inspect font", "TTF or OTF", Command::Font);
         add("cmd-taste".into(), "Library taste", "Stats and facets", Command::Taste);
         add("cmd-digest".into(), "Weekly digest", "Library", Command::Digest);
         add("cmd-cluster".into(), "Cluster board", if self.read_only() { "Read-only smart board" } else { "Sections" }, Command::Cluster);
@@ -243,6 +245,7 @@ impl Pour {
             Command::Audit => self.open_audit(&palette.trigger),
             Command::Palette => self.open_palette(&palette.trigger),
             Command::Color => self.open_color(&palette.trigger, "#98904a"),
+            Command::Font => self.open_font(&palette.trigger),
             Command::Harmonies => self.open_harmonies(&palette.trigger),
             Command::Shortcuts => self.shortcuts = Some(palette.trigger),
             Command::Profile => self.open_profile(&palette.trigger),
