@@ -692,7 +692,7 @@ priv fn peer_reference(root: str, a: Args, listing: bool) -> SavedLink needs { W
         }
     }
     if selecting { return SavedLink { handle,node_url:url,board_slug:slug,kind:"flow",flow_slug:.Set(a.get("flow")),hash:revision } }
-    SavedLink { handle,node_url:url,board_slug:slug,item_id:.Set(id),hash,kind:if hash.is_empty() { "" } else { "save" } }
+    SavedLink { handle,node_url:url,board_slug:slug,item_id:.Set(id),hash,kind:"" }
 }
 
 pub fn repour(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
@@ -798,6 +798,7 @@ priv fn copy_peer(root: str, a: Args, mut b: pour.Board, link: SavedLink, group:
     let url = link.node_url.clone()
     let slug = link.board_slug.clone()
     let id = link.item_id.clone().unwrap_or("")
+    let pinned = !id.is_empty() && !link.hash.is_empty()
     let (owner,alias,remote) = peer_board(link,budget)?
     let flow: Option<FlowReceipt> = .None
     if link.kind == "flow" {
@@ -824,16 +825,25 @@ priv fn copy_peer(root: str, a: Args, mut b: pour.Board, link: SavedLink, group:
     let credited: Set<str> = Set.new()
     for item in remote.items {
         if !id.is_empty() && item.id != id { continue }
-        if !id.is_empty() && !link.hash.is_empty() && (link.hash != item.hash || link.kind != item.kind) { fail refused("Saved item no longer matches the public original") }
+        if pinned {
+            let matches = if link.kind.is_empty() { item.kind == "save" || item.kind == "styleguide" } else { link.kind == item.kind }
+            if link.hash != item.hash || !matches { fail refused("Saved item no longer matches the public original") }
+        }
         matched = true
         let source = pour.Source { handle:owner.clone(), node_url: url.clone(), board_slug: slug.clone(), item_id: item.id.clone() }
-        if group.is_empty() && !id.is_empty() && !link.hash.is_empty() { origin = .Some(source.clone()) }
+        if group.is_empty() && pinned { origin = .Some(source.clone()) }
         let incoming = item.clone()
         incoming.source = .Some(source.clone())
         for prior_item in b.items {
             if !same_transfer_item(prior_item,incoming) { continue }
             if prior_item.source is .Some(src) && (src.handle == owner || (!alias.is_empty() && src.handle == alias)) {
                 let _ = credited.insert(prior_item.id.clone())
+            }
+            if pinned && item.kind == "styleguide" {
+                if prior_item.kind != item.kind || !credited.contains(prior_item.id) || std.json.encode(prior_item.styleguide) != std.json.encode(item.styleguide) {
+                    fail refused("Conflicting local style guide or creator")
+                }
+                if pour.digest(disk_bytes(blob(root,prior_item)?,PART_LIMIT)?) != item.hash { fail refused("Damaged local style guide") }
             }
             if flow.is_some() {
                 check_repour_time(budget)?
@@ -870,6 +880,9 @@ priv fn copy_peer(root: str, a: Args, mut b: pour.Board, link: SavedLink, group:
         opts.opts.insert("--kind",item.kind.clone())
         let index = b.items.len()
         let saved = stage_item_at(root,stage,mut b,opts,data,.Some(source))?
+        if pinned && item.kind == "styleguide" && std.json.encode(saved.item.styleguide) != std.json.encode(item.styleguide) {
+            fail refused("Style guide does not match its published tokens")
+        }
         if flow.is_some() && saved.item.mime != item.mime { fail refused("Flow screen does not match its published type") }
         local_ids.insert(item.id.clone(),saved.item.id.clone())
         b.items[index].original_source = upstream_credit(item,loopback(url))?
