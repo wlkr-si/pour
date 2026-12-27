@@ -12,19 +12,21 @@
 <body>
 <header>
   <a class="logo" href="/">Pour</a>
-  <nav><a id="owner" href="/"></a><button id="theme" aria-label="Toggle color theme"></button></nav>
+  <nav><a id="owner" href="/"></a><button id="theme" type="button" hidden></button></nav>
 </header>
-<main>
+<main class="gallery">
   <div id="fallback"></div>
   <noscript><a href="/.well-known/pour.json">View the public library manifest</a></noscript>
   <section id="intro" class="intro"></section>
   <div id="filters" class="row"></div>
-  <div id="flows"></div>
-  <div id="wall" class="wall"></div>
+  <div id="flows" hidden></div>
+  <section class="field" aria-label="Library" hidden>
+    <div id="wall" class="wall" data-key="wall"></div>
+  </section>
   <p id="state" role="status">Loading library…</p>
 </main>
 <dialog id="inspector" aria-label="Save details">
-  <button id="close" aria-label="Close inspector">×</button>
+  <button id="close" data-key="close-inspector" aria-label="Close inspector">Close</button>
   <div id="detail"></div>
 </dialog>
 <div id="notice" role="status"></div>

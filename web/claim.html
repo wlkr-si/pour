@@ -12,28 +12,28 @@
 <body>
 <header>
   <a class="logo" href="/">Pour</a>
-  <nav><a href="/discover">Discover</a><button id="theme" aria-label="Toggle color theme"></button></nav>
+  <nav><a href="/discover">Discover</a><button id="theme" type="button" hidden></button></nav>
 </header>
 <main class="landing">
   <section id="claim">
-    <h1>Claim your<br><em>@handle</em><br>before it’s gone.</h1>
-    <p class="lead">Collect what catches your eye. Share your boards under one name, hosted on your own site.</p>
     <form id="reserve">
+      <h1>Claim</h1>
       <div class="address">
         <label for="handle">pour.sh/@</label>
-        <input id="handle" aria-label="Your handle" placeholder="yourname" maxlength="24" required autocomplete="off" autocapitalize="none" spellcheck="false">
-        <button class="primary" id="submit" disabled>Claim ↗</button>
+        <input id="handle" aria-label="Your handle" placeholder="you" maxlength="24" required autocomplete="off" autocapitalize="none" spellcheck="false">
       </div>
+      <p class="claim-tail">before it’s gone</p>
       <p id="availability" role="status"></p>
+      <button class="primary" id="submit" disabled>Claim it</button>
     </form>
   </section>
   <section id="connect" hidden>
     <p class="meta">Handle reserved</p>
     <h1 id="reserved"></h1>
-    <h2>01 &nbsp; Publish the token</h2>
+    <h2>Publish the token</h2>
     <p>Add <code>claim_token</code> to your node’s <code>/.well-known/pour.json</code> and publish the change.</p>
     <div class="row"><code id="token"></code><button id="copy-token">Copy token</button></div>
-    <h2>02 &nbsp; Verify your node</h2>
+    <h2>Verify your node</h2>
     <form id="verify">
       <div class="address">
         <input type="url" id="node-url" required aria-label="Node URL" placeholder="https://your.site">

@@ -2,28 +2,40 @@ const patterns = ["onboarding", "pricing", "dark-mode", "typography", "nav", "da
 let boards = [], hues = [], active = "", tag = ""
 function card(board) {
   const handle = board.handle.replace(/^@/, "")
-  const article = el("article", "tile")
+  const article = el("article", "tile community")
   const anchor = link(http(board.node_url).replace(/\/$/, "") + "/b/" + encodeURIComponent(board.slug) + "/", "")
+  anchor.dataset.key = "board-" + handle + "-" + board.slug
   const preview = el("div", "board-cover")
+  const palette = colors(board.palette).slice(0, 5)
   const urls = (board.thumbnails || []).map(http).filter(Boolean).slice(0, 3)
   if (urls.length) {
-    for (const url of urls) preview.append(pic(url, board.title))
-  } else {
-    const palette = colors(board.palette)
-    if (palette.length) {
-      for (const color of palette) {
-        const band = el("div")
-        band.style.backgroundColor = color
-        preview.append(band)
-      }
-    } else preview.append(el("span", "unavailable", "Open board ↗"))
+    preview.classList.add("images-" + urls.length)
+    for (const url of urls) preview.append(pic(url, ""))
+  } else if (palette.length) {
+    for (const color of palette) {
+      const band = el("div")
+      band.style.backgroundColor = color
+      preview.append(band)
+    }
+  } else preview.append(el("span", "unavailable", "Open board ↗"))
+  const strip = el("div", "band")
+  for (const color of palette) {
+    const swatch = el("span")
+    swatch.style.backgroundColor = color
+    swatch.title = color
+    strip.append(swatch)
   }
-  anchor.append(preview, el("h2", "", board.title))
+  anchor.append(preview, strip, el("h2", "", board.title))
   const info = el("div", "credit")
-  info.append(link("/u/" + handle, "Self-hosted by @" + handle, "muted"), action("Follow", () => copy("pour follow @" + handle, "Pour command copied"), "", "follow-" + handle + "-" + board.slug))
+  const profile = link("/u/" + handle, "Self-hosted by @" + handle, "muted")
+  profile.dataset.key = "profile-" + handle
+  const follow = action("Follow", () => copy("pour follow @" + handle, "Pour command copied"), "", "follow-" + handle + "-" + board.slug)
+  follow.setAttribute("aria-label", "Follow @" + handle)
+  info.append(profile, follow)
   article.append(anchor, info)
   return article
 }
+const showWall = spatialWall($("wall"), card, 84)
 function render() {
   const kind = $("kind").value
   const query = $("search").value.trim().toLowerCase()
@@ -37,9 +49,10 @@ function render() {
     (!kind || board.kinds?.includes(kind)) &&
     (!tag || board.tags?.includes(tag)) &&
     matches(board.palette, active) &&
-    (!query || [board.title, board.description, "@" + board.handle, ...board.tags || []].join(" ").toLowerCase().includes(query)))
+    (!query || (/^#[a-f0-9]{6}$/.test(query) ? matches(board.palette, query)
+      : [board.title, board.description, "@" + board.handle, ...board.tags || []].join(" ").toLowerCase().includes(query))))
   result.sort((a,b) => ($("sort").value === "recent" ? 0 : (b.repours || 0) - (a.repours || 0)) || (b.updated_at || 0) - (a.updated_at || 0))
-  $("wall").replaceChildren(...result.map(card))
+  showWall(result)
   $("state").textContent = result.length ? "" : boards.length ? "No boards match these filters." : "No public boards yet."
   $("reset").hidden = result.length || !(kind || tag || active || query)
 }

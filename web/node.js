@@ -4,7 +4,7 @@ const boardLink = board => "/b/" + encodeURIComponent(board.slug) + "/"
 const paletteFor = item => [...(item.palette || []), ...(item.styleguide?.colors || [])]
 const boardColors = board => board.items.flatMap(paletteFor)
 const boardRef = (board, item) => (handle || location.origin + "/b") + "/" + board.slug + (item ? "/" + item.id : "")
-let handle, boards, activeColor = "", displayed = []
+let handle, boards, activeColor = ""
 function command(reference, into = "") {
   const local = !handle && reference.startsWith(location.origin + "/b/") && /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)?$/.test(reference.slice(location.origin.length + 3))
   if (!local && !/^@[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+){0,2}$/.test(reference)) return notice("Invalid Pour reference")
@@ -60,8 +60,10 @@ $("inspector").onclick = event => {
 }
 function tile(board, item, step, index) {
   const button = action("", () => inspect(board, item, step), "tile", step ? "step-" + index + "-" + item.id : "save-" + item.id)
+  button.setAttribute("aria-label", step?.screen_name || item.title || item.id)
   button.append(media(item))
-  const caption = el("span", "caption", step ? (index + 1) + "  " + (step.screen_name || item.title) : item.title)
+  const caption = el("span", "caption")
+  caption.append(el("span", "", step ? (index + 1) + "  " + (step.screen_name || item.title) : item.title))
   if (!step) {
     for (const hex of colors(paletteFor(item)).slice(0, 5)) {
       const dot = el("i")
@@ -77,38 +79,58 @@ function showFlow(board, flow) {
   const row = el("section", "flow")
   const strip = el("div", "strip")
   const steps = flow.steps.map(step => board.items.find(item => item.id === step.item_id))
-  if (!steps.some(item => item && matches(paletteFor(item), activeColor))) return
   row.append(el("h2", "", flow.title), el("p", "meta", [flow.app_name, steps.length + " steps"].filter(Boolean).join(" · ")), strip)
   steps.forEach((item, i) => {
     if (item) strip.append(tile(board, item, flow.steps[i], i))
   })
   $("flows").append(row)
 }
+function boardCard({board, cover}) {
+  const card = link(boardLink(board), "", "tile board")
+  card.dataset.key = "board-" + board.slug
+  const count = board.items.length
+  const flows = board.flows?.length || 0
+  card.append(cover ? media(cover) : el("span", "unavailable", "Empty board"),
+    el("h2", "", board.title),
+    el("span", "muted", count + (count === 1 ? " save" : " saves") + " · " + flows + (flows === 1 ? " flow" : " flows")))
+  return card
+}
+const showWall = spatialWall($("wall"), slug ? item => tile(boards[0], item) : boardCard, slug ? 0 : 56)
+let flows = []
+function renderFlows() {
+  $("flows").replaceChildren()
+  if (!$("flows").hidden) for (const flow of flows) showFlow(boards[0], flow)
+}
+const flowToggle = action("Flows", () => {
+  $("flows").hidden = !$("flows").hidden
+  flowToggle.setAttribute("aria-expanded", !$("flows").hidden)
+  renderFlows()
+}, "", "toggle-flows")
+flowToggle.setAttribute("aria-controls", "flows")
+flowToggle.setAttribute("aria-expanded", "false")
 function render() {
   const allColors = selection(boards.flatMap(boardColors))
   const selected = boards[0]
-  const count = slug ? selected.items.length : boards.length
   const label = slug ? "save" : "board"
-  $("filters").replaceChildren(el("span", "meta", count + " " + label + (count === 1 ? "" : "s")), paletteBar(allColors, activeColor, hex => {
+  const displayed = slug ? selected.items.filter(item => matches(paletteFor(item), activeColor))
+    : boards.filter(board => matches(boardColors(board), activeColor)).map(board => {
+      const cover = board.items.find(item => matches(paletteFor(item), activeColor))
+      return {board, cover, width:cover?.width, height:cover?.height}
+    })
+  if (slug) {
+    const ids = new Set(displayed.map(item => item.id))
+    flows = (selected.flows || []).filter(flow => flow.steps.some(step => ids.has(step.item_id)))
+    renderFlows()
+  }
+  const summary = el("div", "actions")
+  summary.append(el("span", "meta", displayed.length + " " + label + (displayed.length === 1 ? "" : "s")))
+  if (flows.length) summary.append(flowToggle)
+  $("filters").replaceChildren(summary, paletteBar(allColors, activeColor, hex => {
     activeColor = hex
     render()
-    $("filters").querySelector('[aria-pressed="true"],button')?.focus({preventScroll:true})
+    $("filters").querySelector('.swatch[aria-pressed="true"], .swatch')?.focus({preventScroll:true})
   }))
-  $("wall").replaceChildren()
-  $("flows").replaceChildren()
-  if (slug) {
-    for (const flow of selected.flows || []) showFlow(selected, flow)
-    displayed = selected.items.filter(item => matches(paletteFor(item), activeColor))
-    for (const item of displayed) $("wall").append(tile(selected, item))
-  } else {
-    displayed = boards.filter(board => matches(boardColors(board), activeColor))
-    for (const board of displayed) {
-      const card = link(boardLink(board), "", "tile")
-      const cover = board.items.find(item => matches(paletteFor(item), activeColor))
-      card.append(cover ? media(cover) : el("span", "unavailable", "Empty board"), el("h2", "", board.title), el("span", "muted", board.items.length + (board.items.length === 1 ? " save" : " saves") + " · " + (board.flows?.length || 0) + (board.flows?.length === 1 ? " flow" : " flows")))
-      $("wall").append(card)
-    }
-  }
+  showWall(displayed)
   $("state").textContent = displayed.length ? "" : activeColor ? "No matches for this color." : slug ? "This board has no saves yet." : "No public boards yet."
 }
 async function design(board) {
@@ -142,9 +164,14 @@ async function loadNode() {
   if (results.length !== boards.length) text.append(el("p", "muted", "Some boards couldn’t be loaded."))
   const controls = el("div", "actions")
   controls.append(action("Follow in Pour", () => handle ? command(handle) : copy("pour follow " + location.origin, "Pour command copied"), "primary", "follow"))
-  if (slug) controls.append(action("Repour", () => command(boardRef(board), "inbox"), "", "repour-board"), action("Copy for AI / DESIGN.md", () => design(board), "", "copy-design"), action("Copy link", () => copy(location.href), "", "copy-board"))
+  if (slug) {
+    const brief = action("Copy for AI", () => design(board), "", "copy-design")
+    brief.append(el("span", "format", " / DESIGN.md"))
+    brief.title = "Copy DESIGN.md"
+    controls.append(action("Repour", () => command(boardRef(board), "inbox"), "", "repour-board"), brief, action("Copy link", () => copy(location.href), "", "copy-board"))
+  }
   $("intro").append(text, controls)
-  render()
   $("fallback")?.remove()
+  render()
 }
 loadNode().catch(error => $("state").textContent = error.message)

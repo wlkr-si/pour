@@ -12,28 +12,30 @@
 <body>
 <header>
   <a class="logo" href="/">Pour</a>
-  <nav><a href="/">Claim pour.sh/@handle</a><button id="theme" aria-label="Toggle color theme"></button></nav>
+  <nav><a href="/">Claim pour.sh/@handle</a><button id="theme" type="button" hidden></button></nav>
 </header>
-<main>
+<main class="gallery">
   <section class="intro">
-    <div><h1>Discover</h1><p class="muted">Public boards from across Pour.</p></div>
+    <h1>Discover</h1>
     <div class="actions">
-      <input id="search" type="search" placeholder="Search boards" aria-label="Search boards">
-      <select id="sort" aria-label="Sort by"><option value="trending">Trending</option><option value="recent">Recent</option></select>
+      <input id="search" data-key="search" type="search" placeholder="Search boards" aria-label="Search boards">
+      <select id="sort" data-key="sort" aria-label="Sort by"><option value="trending">Trending</option><option value="recent">Recent</option></select>
     </div>
   </section>
   <section id="filters" aria-label="Filter boards">
     <div class="row">
       <div class="actions">
-        <select id="kind" aria-label="Content kind"><option value="">All kinds</option><option value="save">Saves</option><option value="flow">Flows</option><option value="styleguide">Style guides</option></select>
+        <select id="kind" data-key="kind" aria-label="Content kind"><option value="">All kinds</option><option value="save">Saves</option><option value="flow">Flows</option><option value="styleguide">Style guides</option></select>
         <div class="actions" id="tags"></div>
       </div>
       <div id="hues"></div>
     </div>
   </section>
-  <div id="wall" class="wall"></div>
+  <section class="field" aria-label="Community boards" hidden>
+    <div id="wall" class="wall" data-key="wall"></div>
+  </section>
   <p id="state" role="status">Loading boards…</p>
-  <button id="reset" hidden>Clear filters</button>
+  <button id="reset" data-key="reset" hidden>Clear filters</button>
 </main>
 <div id="notice" role="status"></div>
 <footer><a href="/">Pour</a><p>©2026 <a href="https://wlkr.si">WLKR.SI</a> · <a href="https://github.com/wlkr-si/pour">GitHub</a> · <a href="https://x.com/wlkrsi">X</a></p></footer>
