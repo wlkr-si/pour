@@ -1,11 +1,11 @@
 use crate::{
     Pour,
     brand::*,
-    library,
+    library, share,
     studio::Studio,
     view::{action, button, link},
 };
-use rune::{El, col, row};
+use rune::{El, Tx, col, row};
 use serde::Deserialize;
 use std::{fs, path::Path};
 
@@ -32,6 +32,37 @@ pub struct Report {
     thumbs: Option<usize>,
     trash: Option<usize>,
     repair: Option<String>,
+    backup: Backup,
+}
+
+enum Backup {
+    Idle,
+    Creating,
+    Verified { path: String, files: u64, blobs: u64 },
+    Failed(String),
+}
+
+fn backup(socket: &Path, now: i64) -> Result<Backup, String> {
+    let root = library::root(socket);
+    let dir = root.join("exports");
+    let mut path = dir.join("library-now.pourbackup");
+    if path.exists() {
+        path = dir.join(format!("library-{now}.pourbackup"));
+    }
+    let file = path.to_str().ok_or("Invalid backup path")?;
+    let created = share::cli_result(&root, &["backup", "create", "--out", file])
+        .map_err(|message| if message.starts_with("Unknown command") { "Update Pour to create verified backups.".into() } else { message })?;
+    if created["file"] != file || created["dry_run"] != false || !path.is_file() {
+        return Err("Couldn’t confirm the backup file.".into());
+    }
+    let verified = share::cli_result(&root, &["backup", "verify", file])?;
+    let (Some(files), Some(blobs)) = (verified["files"].as_u64(), verified["blobs"].as_u64()) else {
+        return Err("Missing backup verification counts.".into());
+    };
+    if verified["ok"] != true || verified["dry_run"] != false || created["blobs"] != blobs {
+        return Err("Backup verification failed.".into());
+    }
+    Ok(Backup::Verified { path: file.into(), files, blobs })
 }
 
 fn files(dir: &Path, extension: &str) -> Option<usize> {
@@ -99,7 +130,15 @@ fn check(socket: &Path, fix: bool) -> Result<Report, String> {
             .count()
     });
     let root = library::root(socket);
-    Ok(Report { check, boards: boards.map(Vec::len), saves, thumbs: files(&root.join("thumbs"), "png"), trash: trash(&root), repair })
+    Ok(Report {
+        check,
+        boards: boards.map(Vec::len),
+        saves,
+        thumbs: files(&root.join("thumbs"), "png"),
+        trash: trash(&root),
+        repair,
+        backup: Backup::Idle,
+    })
 }
 
 impl Pour {
@@ -125,10 +164,31 @@ impl Pour {
                 thumbs: Some(items.len() * 2 + 2),
                 trash: Some(0),
                 repair: None,
+                backup: Backup::Idle,
             })));
             return;
         }
         self.studio_request(|socket| check(socket, false), |s, r| s.studio = Some(Studio::Health(Some(r))));
+    }
+
+    fn create_backup(&mut self, tx: &mut Tx) {
+        let Some(Studio::Health(Some(report))) = &mut self.studio else { return };
+        if self.demo {
+            report.backup = Backup::Failed("Connect to a local library to create a backup.".into());
+            return;
+        }
+        let now = tx.unix_ms();
+        self.copied = None;
+        report.backup = Backup::Creating;
+        self.studio_request_tx(
+            move |socket| Ok(backup(socket, now).unwrap_or_else(Backup::Failed)),
+            |s, tx, result| {
+                if let Some(Studio::Health(Some(report))) = &mut s.studio {
+                    report.backup = result;
+                    tx.scroll_into_view(if matches!(report.backup, Backup::Verified { .. }) { "doctor-copy-restore" } else { "doctor-backup-error" });
+                }
+            },
+        );
     }
 
     fn repair(&mut self) {
@@ -182,7 +242,7 @@ pub fn view(s: &Pour, report: Option<&Report>, k: Theme, now: i64) -> El {
             .child(label(if d.ok { "Integrity verified" } else { "Needs attention" }, "title", if d.ok { k.ink } else { k.danger }))
             .child(label(format!("{source}  ·  {index}"), "body", k.soft)),
     );
-    let mut metrics = col().w_full().gap(12.).py(8.);
+    let mut metrics = col().w_full().gap(8.).py(8.);
     let blobs = d.checked_blobs.saturating_sub(d.missing_blobs.len()) + d.orphan_blobs;
     for (title, n) in [
         ("Boards", report.boards),
@@ -201,13 +261,48 @@ pub fn view(s: &Pour, report: Option<&Report>, k: Theme, now: i64) -> El {
             k.ink,
         )));
     }
-    body = body
-        .child(metrics)
-        .child(button(k, "doctor-fix", if s.busy { "Repairing…" } else { "Repair thumbnails & index" }, true, |s, _| s.repair()).disabled(s.busy));
+    let creating = matches!(report.backup, Backup::Creating);
+    let repair_title = if s.busy && !creating { "Repairing…" } else { "Repair thumbnails & index" };
+    let backup_title = if creating { "Creating and verifying…" } else { "Create verified backup" };
+    body = body.child(metrics).child(
+        col()
+            .w_full()
+            .gap(8.)
+            .child(button(k, "doctor-fix", repair_title, true, |s, _| s.repair()).disabled(s.busy))
+            .child(button(k, "doctor-backup", backup_title, false, Pour::create_backup).border(1., k.strong).disabled(s.busy)),
+    );
     if !s.message.is_empty() {
         body = body.child(label(&s.message, "body", k.danger).max_w(344.).wrap().role("alert"));
     } else if let Some(note) = &report.repair {
         body = body.child(label(note, "body", k.soft).role("status"));
+    }
+    match &report.backup {
+        Backup::Verified { path, files, blobs } => {
+            let relative = std::env::home_dir().and_then(|home| Path::new(path).strip_prefix(home).ok()).and_then(Path::to_str);
+            let shown = relative.map_or_else(|| path.clone(), |p| format!("~/{p}"));
+            let file = relative.unwrap_or(path);
+            let prefix = if relative.is_some() { "~/" } else { "" };
+            let arg = if file.bytes().all(|b| b.is_ascii_alphanumeric() || b"/-._".contains(&b)) {
+                file.to_owned()
+            } else {
+                format!("'{}'", file.replace('\'', "'\\''"))
+            };
+            let restore = format!("pour backup restore {prefix}{arg} --into <empty-dir>");
+            let line = label(shown, "code", k.ink).wrap().min_w(0.).grow(1.);
+            body = body.child(
+                col()
+                    .w_full()
+                    .gap(8.)
+                    .child(label(format!("Verified  ·  {files} files  ·  {blobs} blobs"), "label", k.ink).role("status"))
+                    .child(share::copy_row(s, k, now, "doctor-copy-backup", "Copy backup path", path.clone(), line))
+                    .child(label("Restore in Terminal", "caption", k.soft))
+                    .child(share::copy_button(s, k, now, "doctor-copy-restore", "restore command", restore, true)),
+            );
+        }
+        Backup::Failed(error) => {
+            body = body.child(label(error, "body", k.danger).key("doctor-backup-error").max_w(344.).wrap().role("alert"));
+        }
+        _ => {}
     }
     if d.orphan_scan_complete && orphans > 0 {
         let copied = s.copied.as_ref().is_some_and(|(key, until)| key == "doctor-copy-gc" && *until > now);

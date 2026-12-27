@@ -23,6 +23,8 @@ enum Command {
     Share,
     Taxonomy,
     Palette,
+    Harmonies,
+    Shortcuts,
     Profile,
     Snapshots,
     Duplicates,
@@ -109,6 +111,8 @@ impl Pour {
         add("cmd-smart-board".into(), "+ Smart board", "Create", Command::New(Dialog::Smart));
         add("cmd-taxonomy".into(), "Manage tags & sections", "Library", Command::Taxonomy);
         add("cmd-palette-studio".into(), "Palette studio", "Board", Command::Palette);
+        add("cmd-harmonies".into(), "Color harmonies", "Palette studio", Command::Harmonies);
+        add("cmd-shortcuts".into(), "Keyboard shortcuts", "?", Command::Shortcuts);
         add("cmd-dedupe".into(), "Find duplicates", "Library", Command::Duplicates);
         add("cmd-diff".into(), "Diff two boards", "Library", Command::Diff);
         add("cmd-doctor".into(), "Library health", "Maintenance", Command::Health);
@@ -212,6 +216,8 @@ impl Pour {
             Command::Snapshots => self.open_snapshots(&palette.trigger),
             Command::Taxonomy => self.open_taxonomy(&palette.trigger),
             Command::Palette => self.open_palette(&palette.trigger),
+            Command::Harmonies => self.open_harmonies(&palette.trigger),
+            Command::Shortcuts => self.shortcuts = Some(palette.trigger),
             Command::Profile => self.open_profile("btn-command"),
             Command::Duplicates => self.open_duplicates(),
             Command::Diff => self.open_diff(),
@@ -223,6 +229,72 @@ impl Pour {
 }
 
 const ROW: f32 = 40.;
+
+pub fn shortcuts(trigger: &str, k: Theme, w: f32, h: f32) -> El {
+    let width = (w - 64.).min(824.);
+    let pad = if w < 900. || h < 640. { 32. } else { 48. };
+    let gap = if w < 900. { 40. } else { 72. };
+    let column = (width - 2. * pad - gap) / 2.;
+    let group = |title: &str, lines: &[(&str, &str)]| {
+        let mut list = col().w(column).child(label(title, "heading", k.ink).mb(12.));
+        for &(name, chord) in lines {
+            list =
+                list.child(row().w_full().h(32.).center_y().justify_between().child(label(name, "body", k.soft)).child(label(chord, "label", k.ink)));
+        }
+        list
+    };
+    let left = col()
+        .gap(32.)
+        .child(group(
+            "Navigation",
+            &[
+                ("Wall, Pinboard, Flows, Discover", "⌘1 – ⌘4"),
+                ("Command palette", "⌘K"),
+                ("Search", "/   or   ⌘F"),
+                ("Board snapshots", "⌘⇧S"),
+                ("Keyboard shortcuts", "?"),
+            ],
+        ))
+        .child(group("Curation", &[("Choose multiple saves", "Select"), ("Restore trashed saves", "Undo")]));
+    let right =
+        col().gap(32.).child(group("Spatial canvas", &[("Pan", "Arrows"), ("Zoom in or out", "+   /   −"), ("Recenter at 100%", "0")])).child(group(
+            "Lightbox & compare",
+            &[
+                ("Preview selected save", "Space"),
+                ("Previous or next save", "←   /   →"),
+                ("View two saves", "Compare"),
+                ("Close the top layer", "Esc"),
+            ],
+        ));
+    let panel = col()
+        .key("keyboard-shortcuts")
+        .role("dialog")
+        .label("Keyboard shortcuts")
+        .modal_tx(true, |s: &mut Pour, tx| {
+            s.shortcuts = None;
+            tx.instant();
+        })
+        .focus_return(trigger)
+        .w(width)
+        .max_h(h - 48.)
+        .scroll(ScrollSpec::default())
+        .px(pad)
+        .py(pad)
+        .gap(32.)
+        .radius(shared("radius", "panel"))
+        .fill(k.raised)
+        .border(1., k.strong)
+        .child(
+            row()
+                .w_full()
+                .center_y()
+                .justify_between()
+                .child(label("Keyboard shortcuts", "title", k.ink))
+                .child(link(k, "shortcuts-close", "Close", false, |s, _| s.shortcuts = None).autofocus()),
+        )
+        .child(row().gap(gap).child(left).child(right));
+    col().absolute(0., 0.).w_full().h_full().center().fill(k.scrim).child(panel)
+}
 
 pub fn view(palette: &Palette, k: Theme, w: f32, h: f32) -> El {
     let width = (w - 64.).clamp(240., 536.);

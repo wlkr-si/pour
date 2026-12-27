@@ -4,17 +4,21 @@ use crate::{
     library::{self, Board},
     share,
     studio::Studio as Panel,
-    view::{action, button},
+    view::{action, button, link},
 };
 use rune::{El, ScrollSpec, Tx, col, el, row};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
+mod harmony;
+
 pub struct Studio {
     pub trigger: String,
-    board: usize,
+    board: Option<usize>,
     colors: Vec<Specimen>,
     file: Option<PathBuf>,
+    harmonies: bool,
+    harmony: harmony::State,
 }
 
 #[derive(Deserialize)]
@@ -48,6 +52,15 @@ struct Sample {
 }
 
 impl Sample {
+    fn from_hex(hex: &str) -> Option<Self> {
+        let digits = hex.strip_prefix('#')?;
+        if digits.len() != 6 || !digits.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return None;
+        }
+        let [_, r, g, b] = u32::from_str_radix(digits, 16).ok()?.to_be_bytes();
+        Some(Self::new([r, g, b], 1))
+    }
+
     fn new(rgb: [u8; 3], mass: u64) -> Self {
         let [r, g, b] = linear(rgb);
         let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
@@ -107,14 +120,13 @@ fn local(board: &Board) -> Vec<Specimen> {
     for item in board.items.iter().filter(|it| !photos || it.kind != "note") {
         let sum: f64 = item.palette.iter().map(|sw| sw.weight.max(0.)).sum();
         for sw in &item.palette {
-            let Some(hex) = sw.hex.strip_prefix('#').filter(|v| v.len() == 6) else { continue };
-            let Ok(rgb) = u32::from_str_radix(hex, 16) else { continue };
+            let Some(mut sample) = Sample::from_hex(&sw.hex) else { continue };
             if sw.weight <= 0. && sum > 0. {
                 continue;
             }
             let weight = if sum > 0. { sw.weight / sum } else { 1. / item.palette.len() as f64 };
-            let [_, r, g, b] = rgb.to_be_bytes();
-            samples.push(Sample::new([r, g, b], ((weight * 1_000_000.).round() as u64).max(1)));
+            sample.mass = ((weight * 1_000_000.).round() as u64).max(1);
+            samples.push(sample);
         }
     }
     let Some(&first) = samples.first() else { return vec![] };
@@ -177,27 +189,60 @@ fn export(socket: &Path, slug: &str, now: i64) -> Result<PathBuf, String> {
 
 impl Pour {
     pub fn open_palette(&mut self, trigger: &str) {
+        self.start_palette(trigger, false);
+    }
+
+    pub fn open_harmonies(&mut self, trigger: &str) {
+        self.start_palette(trigger, true);
+    }
+
+    fn start_palette(&mut self, trigger: &str, harmonies: bool) {
         if self.busy {
             return;
         }
-        let Some(board) = self.active_board() else {
-            self.message = "Choose a board to inspect its palette.".into();
-            return;
-        };
-        let slug = self.boards[board].slug.clone();
-        let colors = if self.demo { local(&self.boards[board]) } else { vec![] };
-        self.start_studio(Panel::Palette(Studio { trigger: trigger.into(), board, colors, file: None }));
-        if !self.demo {
+        let board = self.active_board();
+        self.start_studio(Panel::Palette(Box::new(Studio {
+            trigger: trigger.into(),
+            board,
+            colors: vec![],
+            file: None,
+            harmonies,
+            harmony: Default::default(),
+        })));
+        let Some(board) = board else { return };
+        if self.demo {
+            self.palette_ready(local(&self.boards[board]));
+        } else {
+            let slug = self.boards[board].slug.clone();
             self.studio_request(
                 move |socket| {
                     Ok(palette(socket, &["palette", &slug]).ok().and_then(|mut v| serde_json::from_value::<Vec<Specimen>>(v["swatches"].take()).ok()))
                 },
                 move |s, result| {
-                    if let Some(Panel::Palette(p)) = &mut s.studio {
-                        p.colors = result.filter(|rows| (5..=8).contains(&rows.len())).unwrap_or_else(|| local(&s.boards[board]));
-                    }
+                    s.palette_ready(result.filter(|rows| (5..=8).contains(&rows.len())).unwrap_or_else(|| local(&s.boards[board])));
                 },
             );
+        }
+    }
+
+    fn palette_ready(&mut self, colors: Vec<Specimen>) {
+        let Some(Panel::Palette(p)) = &mut self.studio else { return };
+        p.harmony = harmony::State::new(&colors);
+        p.colors = colors;
+        if p.harmonies {
+            self.match_harmony();
+        }
+    }
+
+    fn palette_mode(&mut self, harmonies: bool) {
+        let Some(Panel::Palette(p)) = &mut self.studio else { return };
+        if p.harmonies == harmonies || self.busy {
+            return;
+        }
+        p.harmonies = harmonies;
+        self.message.clear();
+        if harmonies {
+            self.match_harmony();
         }
     }
 
@@ -208,7 +253,8 @@ impl Pour {
             return;
         }
         let now = tx.unix_ms();
-        let slug = self.boards[p.board].slug.clone();
+        let Some(board) = p.board else { return };
+        let slug = self.boards[board].slug.clone();
         p.file = None;
         self.studio_request_tx(
             move |socket| export(socket, &slug, now),
@@ -257,9 +303,21 @@ fn swatch(s: &Pour, sample: &Specimen, k: Theme, n: usize, width: f32, height: f
     column
 }
 
+pub fn modes(p: &Studio, k: Theme, busy: bool) -> El {
+    row()
+        .gap(24.)
+        .child(link(k, "palette-mode-specimen", "Specimen", !p.harmonies, |s, _| s.palette_mode(false)).disabled(busy))
+        .child(link(k, "palette-mode-harmonies", "Harmonies", p.harmonies, |s, _| s.palette_mode(true)).disabled(busy))
+}
+
 pub fn view(s: &Pour, p: &Studio, k: Theme, width: f32, height: f32, now: i64) -> El {
-    let board = &s.boards[p.board];
+    if p.harmonies {
+        return harmony::view(s, p, k, width, height, now);
+    }
     let mut body = col().key("palette-specimen").w(width).h(height).pb(32.).scroll(ScrollSpec::default());
+    let Some(board) = p.board.map(|i| &s.boards[i]) else {
+        return body.child(label("No boards yet.", "body", k.soft));
+    };
     let mut head = row()
         .w_full()
         .h(64.)

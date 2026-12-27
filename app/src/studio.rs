@@ -15,7 +15,7 @@ pub enum Studio {
     Profile(Box<profile::Editor>),
     Snapshots(Box<snapshots::Timeline>),
     Taxonomy(Box<taxonomy::Manager>),
-    Palette(palette::Studio),
+    Palette(Box<palette::Studio>),
 }
 
 impl Pour {
@@ -135,6 +135,9 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
     let pad = Grid::new(w).margin;
     let width = (w - pad * 2.).min(1104.);
     let mut heading = row().w(width).h(64.).center_y().justify_between().child(label(title, "title", k.ink));
+    if let Studio::Palette(p) = studio {
+        heading = heading.child(palette::modes(p, k, s.busy));
+    }
     if let Studio::Diff(d) = studio
         && let Some(export) = diff::export_button(s, d, k)
     {

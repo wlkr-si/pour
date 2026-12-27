@@ -921,7 +921,9 @@ pub fn view(s: &Pour, cx: &mut Cx<Pour>) -> El {
     if let Some(picks) = &s.bulk {
         root = root.child(curate::bar(s, k, height, picks));
     }
-    if let Some(studio) = &s.studio {
+    if let Some(trigger) = &s.shortcuts {
+        root = root.child(commands::shortcuts(trigger, k, w, height));
+    } else if let Some(studio) = &s.studio {
         root = root.child(crate::studio::view(s, studio, k, cx));
     } else if let Some(palette) = &s.commands {
         root = root.child(commands::view(palette, k, w, height));

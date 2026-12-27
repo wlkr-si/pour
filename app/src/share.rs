@@ -23,13 +23,23 @@ pub struct Drawer {
 }
 
 pub fn cli(root: &Path, args: &[&str]) -> Option<serde_json::Value> {
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
+    cli_result(root, args).ok()
+}
+
+pub fn cli_result(root: &Path, args: &[&str]) -> Result<serde_json::Value, String> {
+    let unavailable = "Couldn’t find the Pour CLI.";
+    let exe = std::env::current_exe().map_err(|_| unavailable)?;
+    let dir = exe.parent().ok_or(unavailable)?;
     let path = [dir.join("../Helpers/pour"), dir.join("pour"), dir.join("../../../build/pour")]
         .into_iter()
-        .find(|p| p.is_file() && p.canonicalize().ok().as_ref() != Some(&exe))?;
-    let result = Command::new(path).args(args).arg("--json").env("POUR_HOME", root).output().ok()?;
-    result.status.success().then(|| serde_json::from_slice(&result.stdout).ok()).flatten()
+        .find(|p| p.is_file() && p.canonicalize().ok().as_ref() != Some(&exe))
+        .ok_or(unavailable)?;
+    let result = Command::new(path).args(args).arg("--json").env("POUR_HOME", root).output().map_err(|_| "Couldn’t run the Pour CLI.")?;
+    let reply: serde_json::Value = serde_json::from_slice(&result.stdout).map_err(|_| "Couldn’t read the Pour CLI response.")?;
+    if !result.status.success() {
+        return Err(reply["message"].as_str().unwrap_or("The Pour CLI couldn’t complete this action.").into());
+    }
+    Ok(reply)
 }
 
 fn site(root: &Path, now: i64) -> Option<PathBuf> {
@@ -327,13 +337,17 @@ impl Pour {
 }
 
 pub fn copy_button(s: &Pour, k: Theme, now: i64, key: &'static str, title: &str, value: String, mono: bool) -> El {
-    let copied = s.copied.as_ref().is_some_and(|(id, until)| id == key && *until > now);
     let line = if let Some(handle) = value.strip_prefix("https://pour.sh/@").filter(|_| !mono) {
         row().grow(1.).min_w(0.).child(label("pour.sh/@", "label", k.soft)).child(label(handle, "label", k.ink).min_w(0.).truncate())
     } else {
         label(&value, if mono { "code" } else { "body" }, k.ink).wrap().min_w(0.).grow(1.)
     };
     let name = if key == "btn-copy-link" { format!("Copy {value}") } else { format!("Copy {title}") };
+    copy_row(s, k, now, key, &name, value, line)
+}
+
+pub fn copy_row(s: &Pour, k: Theme, now: i64, key: &'static str, name: &str, value: String, line: El) -> El {
+    let copied = s.copied.as_ref().is_some_and(|(id, until)| id == key && *until > now);
     action(key, name, move |s, tx| s.copy(key, value.clone(), tx))
         .w_full()
         .min_h(36.)

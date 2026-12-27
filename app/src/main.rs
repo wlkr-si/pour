@@ -85,6 +85,7 @@ struct Pour {
     field_focus: Option<&'static str>,
     dark: Option<bool>,
     commands: Option<commands::Palette>,
+    shortcuts: Option<String>,
     comparison: Option<compare::Pair>,
     share: Option<share::Drawer>,
     studio: Option<studio::Studio>,
@@ -158,6 +159,7 @@ impl Pour {
             field_focus: None,
             dark: None,
             commands: None,
+            shortcuts: None,
             comparison: None,
             share: None,
             studio: None,
@@ -204,6 +206,7 @@ impl Pour {
         self.editor = None;
         self.step = 0;
         self.commands = None;
+        self.shortcuts = None;
         self.studio = None;
         self.share = None;
         self.dialog = None;
@@ -758,6 +761,12 @@ fn shortcuts(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     match &e.key {
+        Key::Text(ch) if (ch == "?" || (ch == "/" && e.mods.shift)) && !s.lightbox && !tx.key_repeat() => {
+            if s.shortcuts.take().is_none() {
+                s.shortcuts = Some(tx.focused().unwrap_or("btn-command").to_owned());
+            }
+        }
+        _ if s.shortcuts.is_some() => return false,
         Key::Left | Key::Right if s.lightbox => return gallery::key(s, &e.key, tx),
         Key::Text(ch) if ch == " " && e.mods == rune::Mods::NONE && s.selection.is_some() => {
             if !tx.key_repeat() {
@@ -780,6 +789,8 @@ fn shortcuts(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
 fn keys(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
     match e.key {
         Key::Command('w') => tx.close_window(),
+        Key::Escape if s.shortcuts.is_some() => s.shortcuts = None,
+        _ if s.shortcuts.is_some() => return false,
         Key::Escape if s.studio.is_some() => s.close_studio(),
         _ if s.studio.is_some() => return false,
         Key::Escape if s.commands.is_some() => s.commands = None,
