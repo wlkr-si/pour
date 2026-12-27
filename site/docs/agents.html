@@ -68,6 +68,9 @@ pour save poster.png --board studio --dry-run --json</code></pre>
       <pre id="ranked-photos"><code>pour search "morning light" --orientation landscape --kind save --camera Leica --limit 8 --json
 pour search Inter --kind styleguide --json</code></pre>
       <p>Read camera details from the optional <code>exif</code> object. A missing field means the value is unknown. Before sharing source files, review the <a href="/docs/protocol.html#exif">limits of EXIF removal</a>.</p>
+      <h3 id="save-smart">Save a ranked search as a smart board</h3>
+      <p>Use <code>promote_search_smart_board</code> with a new <code>board</code> slug and at least one of <code>query</code>, <code>color</code>, <code>mood</code>, <code>tag</code>, <code>kind</code>, <code>section</code>, <code>orientation</code>, <code>camera</code> or <code>min_width</code>. Pass <code>title</code> to name the private board and <code>dry_run</code> to preview <code>matches</code> and <code>board.smart</code>.</p>
+      <pre id="preview-smart"><code>pour search "concrete poster" --tag print --save-smart prints --title "Print studies" --dry-run --json</code></pre>
       <h3 id="annotate">Record a design decision</h3>
       <p>In v1.1, use the item ID from search with <code>annotate_save</code>. Pass <code>board</code>, <code>item_id</code> and <code>text</code> (1–2048 bytes). The caption is searchable and becomes public with its board.</p>
       <pre id="annotate-save"><code>pour annotate studio "$ITEM_ID" "Align the labels with the image edge." --dry-run --json</code></pre>
@@ -186,6 +189,10 @@ pour contrast studio --out contrast.png --theme dark --json</code></pre>
       <h3 id="deck">Preview a carousel deck</h3>
       <p>In v1.8, <code>export_board_deck</code> takes a local or smart <code>board</code> slug and an <code>out</code> directory. Set <code>format</code> to <code>portrait</code> (default), <code>square</code> or <code>landscape</code> and <code>theme</code> to <code>dark</code> (default) or <code>light</code>. Set <code>dry_run</code> to preview the directory and filenames for up to ten numbered PNGs. <code>replace</code> only replaces Pour slides.</p>
       <pre id="preview-deck"><code>pour deck studio --out studio-deck --format portrait --dry-run --json</code></pre>
+      <h3 id="svg">Preview a vector SVG board sheet</h3>
+      <p>Give <code>export_board_svg</code> a local or smart <code>board</code> slug and an <code>out</code> path ending in <code>.svg</code>. Set <code>theme</code> to <code>light</code> (default) or <code>dark</code>. Use <code>dry_run</code> to read <code>width</code>, <code>height</code>, <code>items</code> and <code>bytes</code> without writing.</p>
+      <pre id="preview-svg"><code>pour export --svg studio --out board.svg --theme light --dry-run --json</code></pre>
+      <p>The sheet contains editable text, swatches and embedded PNG previews for the first 18 items, up to 16 MB. Review any private material before sharing. Use <code>replace</code> to overwrite an existing file.</p>
       <h3 id="facets">Count library facets</h3>
       <p>In v1.8, <code>library_facets</code> counts kinds, sections, tags, domains, cameras, orientations and moods. Pass a local or smart <code>board</code> slug to scope the results. Board visibility counts cover the whole library. Facets sort by count, then by value.</p>
       <pre id="read-facets"><code>pour facets studio --json</code></pre>
@@ -282,7 +289,80 @@ pour recipe studio "$recipes/react-tokens.js" --out tokens.ts</code></pre>
 pour window press tab-flows
 pour window tree --json</code></pre>
       <h2 id="mcp">Connect over MCP</h2>
-      <p>Pour v1.11 exposes 68 MCP tools. <a href="#color"><code>inspect_color</code></a> reads a single color and <a href="#palette-diff"><code>diff_palettes</code></a> can now write a PNG. Use <code>tools/list</code> to inspect the names and input schemas in your installed version.</p>
+      <p>Pour v1.12 exposes 70 MCP tools. Use <code>tools/list</code> to inspect the names and input schemas in your installed version.</p>
+      <details id="mcp-tools">
+        <summary>All 70 tool names</summary>
+        <pre id="mcp-tool-names"><code>audit_board
+contrast_matrix
+export_board_deck
+export_board_pdf
+export_board_svg
+export_single_file_board
+inspect_font
+inspect_color
+sample_image
+list_trash
+library_history
+list_boards
+edit_board
+export_markdown_vault
+save_from_list
+create_smart_board
+dedupe
+create_backup
+verify_backup
+restore_backup
+doctor
+list_tags
+list_sections
+rename_tag
+rename_section
+cluster_board
+related_boards
+library_facets
+library_digest
+library_stats
+color_harmony
+simulate_palette_cvd
+diff_palettes
+extract_palette
+tag_items
+annotate_save
+copy_save
+move_item
+promote_search_smart_board
+search_saves
+export_portfolio_sheet
+export_sheet
+export_styleguide_sheet
+export_flow_sheet
+create_snapshot
+list_snapshots
+diff_snapshot
+restore_snapshot
+profile
+import_css_styleguide
+import_dtcg_tokens
+import_moodboard
+search_visual
+search_by_color
+get_flow
+save_item
+crawl_flow
+diff_boards
+clip_url
+save_note
+board_cover
+create_starter_pack
+follow_starter_pack
+follow_node
+sync_peers
+following_status
+verify_node
+repour
+compile_design_md
+status</code></pre>
+      </details>
       <p>The client starts <code>pour mcp</code> over standard input and output. It needs access to the Pour executable and your library. Use a separate <code>POUR_HOME</code> if you want to share only a subset of references.</p>
       <h3>Codex</h3>
       <pre id="codex"><code>codex mcp add pour -- pour mcp</code></pre>

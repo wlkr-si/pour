@@ -135,9 +135,9 @@ pour palette studio --cvd --out cvd.png</code></pre>
       <pre id="color-harmony"><code>pour harmony '#dc1f3a' --scheme triadic --board studio</code></pre>
       <p>The default scheme is <code>complementary</code>. Try <code>analogous</code>, <code>triadic</code> or <code>split</code> for three colors, or <code>ramp</code> for nine light-to-dark tones. Agents can use <a href="/docs/agents.html#harmonies"><code>color_harmony</code></a> over MCP.</p>
       <h2 id="smart-boards">Keep a search as a smart board</h2>
-      <p>This board shows pictures tagged <code>print</code> across your library. Open it again after tagging a new print and the picture appears automatically.</p>
-      <pre id="smart-prints"><code>pour board create prints --smart --tag print --kind save
-pour board show prints --json</code></pre>
+      <p>In v1.12, use <code>pour search [QUERY] [filters] --save-smart &lt;slug&gt; [--title TEXT]</code> to save ranked library search rules as a new private board. Supply a query or at least one filter and choose an unused slug. Omit <code>--board</code>, <code>--sort</code> and <code>--limit</code>.</p>
+      <pre id="smart-prints"><code>pour search "concrete poster" --tag print --kind save --save-smart prints --title "Print studies" --dry-run --json</code></pre>
+      <p>Check <code>matches</code> and <code>board.smart</code>, then remove <code>--dry-run</code> to create the board. Its results refresh as matching saves change.</p>
       <p>Combine <code>--query</code>, <code>--color</code>, <code>--mood</code>, <code>--tag</code> and <code>--kind</code> to narrow the results. Smart boards are private and read-only. <a href="/docs/agents.html#curate">Tag or move items</a> on their source boards.</p>
       <p>In v0.8, filter by orientation (<code>portrait</code>, <code>landscape</code> or <code>square</code>), camera details and minimum width in pixels. This board collects wide Leica photographs for print.</p>
       <pre id="smart-photos"><code>pour board create wide --smart --orientation landscape --camera Leica --min-width 1600</code></pre>
@@ -256,6 +256,10 @@ pour serve --port 4190</code></pre>
       <h2 id="deck">Make a carousel deck</h2>
       <p>In v1.8, <code>pour deck &lt;board&gt; --out &lt;dir&gt; [--format portrait|square|landscape]</code> writes up to ten numbered PNG slides from a local or smart board. Choose <strong>Export</strong> → <strong>Copy carousel deck command</strong> in the viewer to copy a portrait export that uses the current theme.</p>
       <pre id="export-deck"><code>pour deck studio --out studio-deck --format portrait --theme dark</code></pre>
+      <h2 id="svg">Export an editable SVG board sheet</h2>
+      <p>In v1.12, choose <strong>Export</strong> → <strong>Copy vector SVG command</strong> to use the board slug and the viewer’s theme. Run the command in a library containing the board, or use <code>pour export --svg &lt;board&gt; --out board.svg [--theme dark|light]</code> to choose the filename and theme. The default theme is light.</p>
+      <pre id="export-svg"><code>pour export --svg studio --out board.svg --theme dark</code></pre>
+      <p>The 1600-pixel-wide sheet includes editable text, vector swatches and embedded PNG previews for up to 18 items from a local or smart board. Add <code>--dry-run --json</code> to check dimensions and size before writing. The file limit is 16 MB.</p>
       <h2 id="facets">Find what’s in your library</h2>
       <p>In v1.8, run <code>pour facets [board]</code> for counts by kind, section, tag, source domain, camera, orientation and mood. Supply a local or smart board slug to scope the results, or omit it for the whole library.</p>
       <pre id="inspect-facets"><code>pour facets studio --json</code></pre>
@@ -274,7 +278,7 @@ pour serve --port 4190</code></pre>
       <p>The <a href="https://github.com/wlkr-si/pour/blob/main/docs/self-hosting.md">self-hosting guide</a> covers release installation, a Linux service, GitHub Pages and Cloudflare Pages.</p>
       <p>Once the files are live, <a href="/docs/protocol.html#verify-node">check the public node</a>. To keep a copy of another creator’s originals, <a href="/docs/protocol.html#mirror">mirror their node</a>.</p>
       <h2 id="agents">Work with a coding agent</h2>
-      <p>Pour v1.11 includes <a href="/docs/agents.html#mcp">68 MCP tools</a>. Use <a href="/docs/agents.html#color"><code>inspect_color</code></a> for a single swatch or <a href="/docs/agents.html#palette-diff"><code>diff_palettes</code></a> for a comparison poster. Ask an agent to <a href="/docs/agents.html#design-tokens">import CSS or DTCG design tokens</a>, preview a <a href="/docs/agents.html#deck">carousel deck</a>, count <a href="/docs/agents.html#facets">library facets</a>, <a href="/docs/agents.html#sample">sample an image</a> or prepare a <a href="/docs/agents.html#digest">weekly digest</a>.</p>
+      <p>Pour v1.12 includes <a href="/docs/agents.html#mcp-tools">70 MCP tools</a>. <a href="/docs/agents.html#svg">Export an editable SVG board sheet</a> or <a href="/docs/agents.html#save-smart">save a ranked search as a smart board</a>. Use <a href="/docs/agents.html#color"><code>inspect_color</code></a> for a single swatch or <a href="/docs/agents.html#palette-diff"><code>diff_palettes</code></a> for a comparison poster. Ask an agent to <a href="/docs/agents.html#design-tokens">import CSS or DTCG design tokens</a>, preview a <a href="/docs/agents.html#deck">carousel deck</a>, count <a href="/docs/agents.html#facets">library facets</a>, <a href="/docs/agents.html#sample">sample an image</a> or prepare a <a href="/docs/agents.html#digest">weekly digest</a>.</p>
       <p>Use <code>audit_board</code> to check a board, <code>export_single_file_board</code> to preview an offline copy or <code>inspect_font</code> to read a typeface’s details.</p>
       <p>Choose from <a href="/docs/agents.html#recipes">17 bundled Psychoscript recipes</a>. Try <code>accessibility-report.js</code> for a Markdown review, <code>svg-contrast-grid.js</code> for a vector matrix or <code>react-tokens.js</code> for TypeScript themes.</p>
       <p><a href="/docs/protocol.html">Connect your domain and handle →</a></p>
