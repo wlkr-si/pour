@@ -33,7 +33,7 @@ Use the interpreter's JavaScript subset. `node --check SCRIPT.js` checks syntax,
 
 ## Shipped recipes
 
-Pour ships 20 confined recipes. The examples use the Atelier and Mono demo boards.
+Pour ships 23 confined recipes. The examples use the Atelier and Mono demo boards. Run `tools/demo-network --seed-only` and set `POUR_HOME` to the printed Atelier library for `editorial-objects` or the Mono library for `mono-design-system` and `mobile-onboarding-flow`. For the moodboard example, set `library="$POUR_HOME"` first.
 
 | Recipe | Output | Example |
 | --- | --- | --- |
@@ -57,6 +57,17 @@ Pour ships 20 confined recipes. The examples use the Atelier and Mono demo board
 | `accessibility-report.js` | Markdown report with WCAG text contrast, near-duplicate swatch pairs, and color vision deficiency collisions | `pour recipe editorial-objects recipes/accessibility-report.js --out accessibility.md` |
 | `svg-contrast-grid.js` | Standalone vector matrix of WCAG text contrast for the palette, Paper, and Obsidian | `pour recipe editorial-objects recipes/svg-contrast-grid.js --out contrast-grid.svg` |
 | `react-tokens.js` | Dependency-free TypeScript palette, light and dark themes, and typography tokens | `pour recipe mono-design-system recipes/react-tokens.js --out board-tokens.ts` |
+| `shadcn-theme.js` | Tailwind v4 inline theme with light and dark shadcn/ui colors, AA text pairs, and radius utilities | `pour recipe mono-design-system recipes/shadcn-theme.js --out shadcn.css` |
+| `figma-variables.js` | Figma-style Light and Dark variable collection with RGBA colors and numeric spacing and radii | `pour recipe mono-design-system recipes/figma-variables.js --out variables.json` |
+| `brand-kit-md.js` | Brand handoff with board direction, graded color roles, style samples, caption highlights, and Mobbin flows | `pour recipe mobile-onboarding-flow recipes/brand-kit-md.js --out BRAND.md` |
+
+The three exports share a palette. The two most chromatic swatches supply primary and accent. With one swatch the accent is a contrasting blend. The lightest and darkest swatches supply the surfaces, tinted toward white or black when needed. Empty boards start with olive, paper, and obsidian.
+
+Place the contents of `shadcn.css` after your Tailwind v4 import in place of the existing theme definitions. Put `.dark` on the root element for dark mode. Each foreground meets 4.5:1 against its matching fill, using black or white when the preferred ink falls short.
+
+Use `variables.json` with tooling that reads a named collection and `valuesByMode` keyed by mode name. Color descriptions include hex values and contrast against suggested text. Single numeric spacing and radius samples become pixels in both modes, with 16 pixels per rem. Compound lengths stay in the handoff. For the Tokens Studio legacy importer, use `figma-tokens.js`.
+
+`BRAND.md` pairs each fill with black or white text and grades the unrounded contrast ratio. It includes the first three captioned saves in board order and summarizes each flow as an ordered screen sequence.
 
 Use the legacy `value`/`type` format in Tokens Studio. The typography group contains independent family and size tokens, plus line-height and weight tokens when the captured scale supplies them. Flutter uses the first swatch as the seed and the first captured font family when available. On boards without swatches it uses the first six-digit guide color or Material blue. [Tokens Studio token formats](https://docs.tokens.studio/manage-settings/token-format)
 
