@@ -61,27 +61,8 @@ pub fn identity(req: http.Request) -> str needs { World } fails { Problem, std.s
 }
 
 pub fn node_request(url: str, path: str, local: bool) -> str needs { World } fails { Problem, std.sys.IoError } {
-    let origin = base_url(url)?
-    let target = http.parse_url(origin) ?? { fail refused("Invalid node origin") }
-    let args: Vec<str> = ["-q","--noproxy","*","--globoff","--silent","--fail","--proto","=http,https","--max-time","8","--max-filesize","8000000"]
-    if !local || !loopback(origin) {
-        if !origin.starts_with("https://") || target.port != 443 || !target.host.contains(".") { fail refused("Use a public HTTPS node") }
-        for i in 0..target.host.len() {
-            let c = target.host.byte(i)
-            if !std.text.is_ascii_alnum(c) && c != '.' && c != '-' { fail refused("Expected a DNS hostname") }
-        }
-        let addresses = std.sys.Dns.resolve(target.host) ?? { fail refused("Cannot resolve node") }
-        let ip: str = ""
-        for address in addresses {
-            if http.parse_ip(address).is_some() && !http.is_private(address) && !address.contains(":") { ip = address.clone() }
-        }
-        if ip.is_empty() { fail refused("No public IPv4 address for this node") }
-        args.append_move(["--resolve","${target.host}:443:$ip"])
-    }
-    args.append_move(["--","$origin$path"])
-    let out = std.sys.run_bytes(std.sys.Command { program: "curl",args,cwd:"",stdout:.Capture,stderr:.Null,timeout_ns:10_000_000_000 },8_000_000)?
-    if out.truncated || !(out.status is .Code { code } && code == 0) { fail refused("Cannot read node document") }
-    std.text.from_utf8(out.stdout) ?? { fail refused("Expected JSON text from node") }
+    let data = node_bytes(url,path,local,8_000_000)?
+    std.text.from_utf8(data) ?? { fail refused("Expected JSON text from node") }
 }
 
 priv fn session(root: str, registry: str) -> str needs { World } fails { Problem, std.sys.IoError } {

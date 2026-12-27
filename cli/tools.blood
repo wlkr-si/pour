@@ -13,6 +13,11 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"create_smart_board",description:"Save a private live search across regular boards.",required:["board"],optional:["query","color","mood","tag","kind","section","title","description","dry_run"] },
         Tool { name:"dedupe",description:"Group visual duplicates by dHash (0–64, default 6) and palette.",optional:["board","threshold"] },
         Tool { name:"doctor",description:"Check media, trash and index. Set fix to restore previews and index.",optional:["fix","dry_run"] },
+        Tool { name:"list_tags",description:"Count item tags across regular boards or one board.",optional:["board"] },
+        Tool { name:"list_sections",description:"Count named sections across regular boards or one board.",optional:["board"] },
+        Tool { name:"rename_tag",description:"Rename or merge an item tag across regular boards. Preview with dry_run.",required:["old","new"],optional:["board","dry_run"] },
+        Tool { name:"rename_section",description:"Rename an item section across regular boards. Preview with dry_run.",required:["old","new"],optional:["board","dry_run"] },
+        Tool { name:"extract_palette",description:"Get 5–8 OkLab swatches, mood, contrast and ink for a board slug or image path. Optionally render a light or dark 1600×900 PNG.",required:["source"],optional:["count","theme","out","replace","dry_run"] },
         Tool { name:"tag_items",description:"Apply action add or remove to comma-separated ids and tags.",required:["action","board","ids","tags"],optional:["dry_run"] },
         Tool { name:"move_item",description:"Move an item, clearing source cover and flow links. Preview first.",required:["item_id","from","to"],optional:["section","dry_run"] },
         Tool { name:"search_saves",description:"Rank references by all query terms, including typos. Filter by camera, portrait, landscape or square orientation, and limit the result count.",optional:["query","color","board","tag","kind","section","mood","sort","orientation","camera","limit"] },
@@ -33,7 +38,10 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"clip_url",description:"Capture a public page with isolated headless Chromium. Optionally extract computed styles or append a flow step.",required:["url","board"],optional:["title","tags","section","flow","styleguide","headless","dry_run"] },
         Tool { name:"save_note",description:"Save a quote or typography note on a board.",required:["text","board"],optional:["author","source_url","tags","section","dry_run"] },
         Tool { name:"board_cover",description:"Select a picture or note as a board cover.",required:["board","item_id"],optional:["dry_run"] },
-        Tool { name:"follow_node",description:"Cache public board manifests and thumbnails from a node URL or @handle.",required:["node"],optional:["dry_run"] },
+        Tool { name:"follow_node",description:"Cache public boards from a URL or @handle. Enable mirror to retain verified originals offline.",required:["node"],optional:["mirror","dry_run"] },
+        Tool { name:"sync_peers",description:"Refresh followed boards. Enable mirror to download and verify all originals.",optional:["mirror","dry_run"] },
+        Tool { name:"following_status",description:"Read peer sync times, errors and offline media counts." },
+        Tool { name:"verify_node",description:"Audit a live node or @handle including public boards, feed, PNG and sampled media.",required:["node"] },
         Tool { name:"repour",description:"Copy a public @handle/board[/item] or board URL into a local board with attribution.",required:["ref","into"],optional:["dry_run"] },
         Tool { name:"compile_design_md",description:"Compile a local board into DESIGN.md, tokens and a reference manifest. Use dry_run for a preview.",required:["board"],optional:["dry_run"] },
         Tool { name:"status",description:"Inspect this library, item counts, daemon and window state." },
@@ -41,11 +49,11 @@ priv fn tools() -> Vec<Tool> {
 }
 
 priv fn boolean_arg(key: str) -> bool {
-    ["dry_run","styleguide","headless","mobile","fix","palette","replace"].any({ k => k == key })
+    ["dry_run","styleguide","headless","mobile","fix","palette","replace","mirror"].any({ k => k == key })
 }
 
 priv fn integer_arg(key: str) -> bool {
-    ["pages","threshold","limit","cols"].any({ k => k == key })
+    ["pages","threshold","limit","cols","count"].any({ k => k == key })
 }
 
 priv fn tool_list() -> str {
@@ -98,7 +106,15 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
             ["board","create",a.get("board")]
         },
         "dedupe" | "doctor" => [tool.name.clone()],
-        "tag_items" => ["tag",a.get("action"),a.get("board"),a.get("ids")],
+        "list_tags" => ["tag","list"],
+        "list_sections" => ["section","list"],
+        "rename_tag" => ["tag","rename",a.get("old"),a.get("new")],
+        "rename_section" => ["section","rename",a.get("old"),a.get("new")],
+        "extract_palette" => ["palette",a.get("source")],
+        "tag_items" => {
+            if a.get("action") != "add" && a.get("action") != "remove" { fail pour.engine.usage("Use add or remove") }
+            ["tag",a.get("action"),a.get("board"),a.get("ids")]
+        },
         "move_item" => ["move",a.get("item-id")],
         "search_saves" => ["search",a.get("query")],
         "export_sheet" => ["sheet",a.get("board")],
@@ -129,6 +145,9 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
         "clip_url" => ["clip-url",a.get("url")],
         "save_note" => ["note",a.get("text")],
         "board_cover" => ["board","cover",a.get("board"),a.get("item-id")],
+        "sync_peers" => ["sync"],
+        "following_status" => { a.opts.insert("--status","true"); ["following"] },
+        "verify_node" => ["verify-node",a.get("node")],
         "follow_node" => ["follow",a.get("node")],
         "repour" => ["repour",a.get("ref")],
         "compile_design_md" => ["pack",a.get("board")],

@@ -227,11 +227,7 @@ priv fn contact_sheet(root: str, b: pour.Board) -> Vec<u8> needs { std.sys.Fs } 
 priv fn sheet(root: str, a: Args, b: pour.Board, flow: Option<pour.Flow>) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     let path = a.get("out")
     if a.words.len() != (if flow.is_some() { 4u64 } else { 2u64 }) || !std.text.ascii_lower_str(path).ends_with(".png") { fail usage("Supply --out FILE.png") }
-    let theme = match a.opt("theme","light") {
-        "light" => Paper {},
-        "dark" => Paper { page:"#0B0B0C",surface:"#161617",ink:"#F3F2EE",muted:"#A4A29A" },
-        _ => fail usage("Choose light or dark"),
-    }
+    let theme = paper_theme(a)?
     let cols = std.num.parse_u64(a.opt("cols",if flow.is_some() { "5" } else { "4" })) ?? 0
     if cols < 3 || cols > 5 { fail usage("Use 3, 4 or 5 columns") }
     let exists = present(path,false)?
@@ -240,16 +236,116 @@ priv fn sheet(root: str, a: Args, b: pour.Board, flow: Option<pour.Flow>) -> str
     if s.items.is_empty() { fail refused("Choose a board with pictures or notes") }
     if !a.dry {
         let png = render_sheet(root,s)?
-        let dir = std.path.parent(path) ?? "."
-        std.sys.Fs.make_dir_all(if dir.is_empty() { "." } else { dir })?
-        if exists {
-            if !present(path,false)? { fail refused("Sheet destination changed") }
-            put_bytes(path,png)?
-        } else {
-            let fd = std.sys.Fs.open(path,.CreateNew)?
-            defer std.sys.Fs.close_quiet(move fd)
-            std.sys.Fs.write_all(fd,png)?
-        }
+        write_png(path,png,exists)?
     }
     "{\"changed\":true,\"dry_run\":${a.dry},\"file\":${std.json.encode(path)},\"width\":2400,\"height\":${s.height},\"items\":${s.items.len()},\"palette\":${std.json.encode([c.hex.clone() for c in s.colors])}}"
+}
+
+priv fn paper_theme(a: Args) -> Paper fails { Problem } {
+    match a.opt("theme","light") {
+        "light" => Paper {},
+        "dark" => Paper { page:"#0B0B0C",surface:"#161617",ink:"#F3F2EE",muted:"#A4A29A" },
+        _ => fail usage("Choose light or dark"),
+    }
+}
+
+priv fn write_png(path: str, png: [u8], exists: bool) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let dir = std.path.parent(path) ?? "."
+    std.sys.Fs.make_dir_all(if dir.is_empty() { "." } else { dir })?
+    if exists {
+        if !present(path,false)? { fail refused("PNG destination changed") }
+        put_bytes(path,png)?
+    } else {
+        let fd = std.sys.Fs.open(path,.CreateNew)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd,png)?
+    }
+}
+
+priv fn hundredths(value: f64) -> str {
+    let n = (value*100.0+0.5).to_u64()
+    "${n/100}.${(n/10)%10}${n%10}"
+}
+
+priv fn contrast_badge(font: Map<u32,Glyph>, x: u64, ratio: f64, light: bool, edge: str) -> str {
+    let fill = if light { "#F7F6F3" } else { "#0B0B0C" }
+    let ink = if light { "#141413" } else { "#F3F2EE" }
+    let text = hundredths(ratio)
+    let w = measure(font,text,21)
+    let badge = "<rect x=\"$x\" y=\"706\" width=\"78\" height=\"40\" rx=\"5\" fill=\"$fill\" stroke=\"$edge\"/>"
+    badge.push(label(font,text,x+(78-w)/2,733,21,76,ink))
+    badge
+}
+
+priv fn specimen_card(title: str, colors: Vec<pour.Specimen>, theme: Paper) -> Vec<u8> fails { Problem } {
+    let font = lettering()?
+    let edge = if theme.page == "#0B0B0C" { "#3D3D40" } else { "#C9C5BB" }
+    let art = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1600\" height=\"900\"><rect width=\"1600\" height=\"900\" fill=\"${theme.page}\"/>"
+    art.push(label(font,title,64,121,78,1180,theme.ink))
+    art.push("<g transform=\"translate(1376 72) scale(0.9)\"><path fill=\"${theme.ink}\" d=\"M16 0h24v32H15V1h1z\"/><path fill=\"#98904A\" d=\"M16 0v56H0V16A16 16 0 0 1 16 0z\"/></g>")
+    art.push(label(font,"Pour",1426,121,52,110,theme.ink))
+    for i in 0..colors.len() {
+        let x = 64+1472*i/colors.len()
+        let w = 64+1472*(i+1)/colors.len()-x
+        let c = colors[i]
+        art.push("<rect x=\"$x\" y=\"184\" width=\"$w\" height=\"382\" fill=\"${c.hex}\"/>")
+        art.push(label(font,"0${i+1}",x+20,228,24,w-40,c.ink))
+        art.push(label(font,c.mood,x+20,541,24,w-40,c.ink))
+        art.push(label(font,c.hex,x,629,39,w-12,theme.ink))
+        let coords = "${hundredths(c.l)}   ${hundredths(c.c)}   ${(c.h+0.5).to_u64()%360}°"
+        art.push(label(font,coords,x,670,22,w-8,theme.muted))
+        art.push(contrast_badge(font,x,c.contrast_paper,true,edge))
+        art.push(contrast_badge(font,x+86,c.contrast_obsidian,false,edge))
+    }
+    art.push("<rect x=\"64\" y=\"797\" width=\"1472\" height=\"1\" fill=\"$edge\"/>")
+    art.push(label(font,"Palette specimen",64,851,25,440,theme.ink))
+    let key = "OkLCh   ·   WCAG 2.1 contrast on Paper and Obsidian"
+    art.push(label(font,key,1536-measure(font,key,23),851,23,920,theme.muted))
+    art.push("</svg>")
+    let canvas = rendered(art)?
+    image.png_encode(canvas) ?? { fail failed("Cannot encode palette PNG") }
+}
+
+priv fn file_palette(path: str, count: u64) -> Vec<pour.Swatch> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let bytes = disk_bytes(path,PART_LIMIT)?
+    let caps = image.Caps { max_pixels:40_000_000 }
+    let src = image.decode(bytes,caps) ?? {
+        let prefix = std.text.from_utf8_slice(bytes[0..std.num.min(bytes.len(),1024u64)]) ?? ""
+        if !svg_prefix(prefix) { fail refused("Choose an image file or a board") }
+        rendered(bytes)?
+    }
+    let small = image.resample(src,64,64,.Box) ?? { fail refused("Cannot sample image colors") }
+    pour.image_palette(small.pixels,count)
+}
+
+priv fn palette_command(root: str, a: Args, from_file: bool) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let source = a.word(1)
+    let path = a.get("out")
+    let output = a.opts.contains("--out")
+    let count = std.num.parse_u64(a.opt("count","5")) ?? 0
+    if a.words.len() != 2 || source.is_empty() || count < 5 || count > 8 { fail usage("Use palette BOARD_OR_IMAGE [--count 5..8] [--out FILE.png]") }
+    if output && !std.text.ascii_lower_str(path).ends_with(".png") { fail usage("Choose a PNG destination") }
+    let theme = paper_theme(a)?
+    let exists = output && present(path,false)?
+    if exists && !a.opts.contains("--replace") { fail refused("Use --replace to overwrite the PNG") }
+    let title = std.path.file_name(source) ?? source.clone()
+    let samples: Vec<pour.Swatch> = []
+    if from_file {
+        if exists && std.sys.Fs.resolve(path)? == std.sys.Fs.resolve(source)? { fail refused("Choose a destination different from the source image") }
+        samples = file_palette(source,count)?
+    } else {
+        let b = view_board(root,source)?
+        title = if b.title.is_empty() { b.slug.clone() } else { b.title.clone() }
+        samples = pour.unified_palette(b.items,count)
+        if samples.any({ c => c.weight == 0.0 }) && b.items.len() == 1 && b.items[0].kind == "save" {
+            let item = b.items[0]
+            check_hash(item.hash)?
+            samples = file_palette("$root/thumbs/${item.hash}_400.png",count) ?? samples
+        }
+    }
+    let colors = pour.specimens(samples)
+    if colors.is_empty() { fail refused("No visible colors in this source") }
+    if output && !a.dry { write_png(path,specimen_card(title,colors,theme)?,exists)? }
+    let target = if output { ",\"file\":${std.json.encode(path)},\"width\":1600,\"height\":900" } else { "" }
+    "{\"changed\":$output,\"dry_run\":${a.dry},\"title\":${std.json.encode(title)},\"swatches\":${std.json.encode(colors)}$target}"
 }

@@ -20,6 +20,8 @@ pub struct Item {
     pub title: str
     pub hash: str
     pub mime: str
+    @std.Json(omit_empty: true)
+    pub thumb_sha256: str = ""
     pub width: u64 = 0
     pub height: u64 = 0
     @std.Json(omit_empty: true)

@@ -43,11 +43,15 @@ pub fn closest(colors: Vec<Swatch>, target: Swatch) -> f64 {
     best
 }
 
-priv struct Sample { r: u8, g: u8, b: u8, lab: Swatch }
+priv struct Sample { r: u8, g: u8, b: u8, lab: Swatch, mass: u64 = 1 }
 @derive(Copy)
 priv struct Sum { r: u64 = 0, g: u64 = 0, b: u64 = 0, n: u64 = 0 }
 
 pub fn palette(pixels: [u8]) -> Vec<Swatch> {
+    image_palette(pixels,5)
+}
+
+pub fn image_palette(pixels: [u8], count: u64) -> Vec<Swatch> {
     let samples: Vec<Sample> = []
     for i in 0..(pixels.len / 4) {
         let j = i * 4
@@ -57,9 +61,33 @@ pub fn palette(pixels: [u8]) -> Vec<Swatch> {
         let b = pixels[j+2]
         samples.push(Sample { r, g, b, lab: swatch(r, g, b) })
     }
-    if samples.is_empty() { return [] }
+    clusters(samples,count)
+}
+
+pub fn unified_palette(items: Vec<Item>, count: u64) -> Vec<Swatch> {
+    let photos = items.any({ it => it.kind == "save" && !it.palette.is_empty() })
+    let samples: Vec<Sample> = []
+    for it in items {
+        if photos && it.kind == "note" { continue }
+        let sum = 0.0
+        for c in it.palette { if c.weight > 0.0 { sum += c.weight } }
+        for c in it.palette {
+            if c.weight <= 0.0 || c.hex.len() != 7 || !c.hex.starts_with("#") { continue }
+            let rgb = std.enc.hex_decode_vec(c.hex[1..7]) ?? { continue }
+            if rgb.len() != 3 { continue }
+            let mass = std.num.max(1u64,(c.weight/sum*1_000_000.0+0.5).to_u64())
+            samples.push(Sample { r:rgb[0],g:rgb[1],b:rgb[2],lab:swatch(rgb[0],rgb[1],rgb[2]),mass })
+        }
+    }
+    clusters(samples,count)
+}
+
+priv fn clusters(samples: Vec<Sample>, count: u64) -> Vec<Swatch> {
+    if samples.is_empty() || count < 5 || count > 8 { return [] }
+    let total: u64 = 0
+    for p in samples { total += p.mass }
     let centers: Vec<Swatch> = [samples[0].lab.clone()]
-    while centers.len() < 5 {
+    while centers.len() < count {
         let far = -1.0
         let pick: u64 = 0
         for i in 0..samples.len() {
@@ -72,28 +100,28 @@ pub fn palette(pixels: [u8]) -> Vec<Swatch> {
         centers.push(samples[pick].lab.clone())
     }
     for _pass in 0..8u64 {
-        let sums: Vec<Sum> = [Sum {} for _i in 0..5u64]
+        let sums: Vec<Sum> = [Sum {} for _i in 0..count]
         for p in samples {
             let pick: u64 = 0
             let best = 2.0
-            for i in 0..5u64 {
+            for i in 0..count {
                 let d = distance(p.lab, centers[i])
                 if d < best {
                     best = d
                     pick = i
                 }
             }
-            sums[pick].r += p.r.to_u64()
-            sums[pick].g += p.g.to_u64()
-            sums[pick].b += p.b.to_u64()
-            sums[pick].n += 1
+            sums[pick].r += p.r.to_u64()*p.mass
+            sums[pick].g += p.g.to_u64()*p.mass
+            sums[pick].b += p.b.to_u64()*p.mass
+            sums[pick].n += p.mass
         }
-        for i in 0..5u64 {
+        for i in 0..count {
             let c = sums[i]
             if c.n > 0 {
                 centers[i] = swatch(((c.r+c.n/2)/c.n).to_u8(), ((c.g+c.n/2)/c.n).to_u8(), ((c.b+c.n/2)/c.n).to_u8())
             }
-            centers[i].weight = c.n.to_f64() / samples.len().to_f64()
+            centers[i].weight = c.n.to_f64() / total.to_f64()
         }
     }
     centers.sort_by { x, y => if x.weight > y.weight { .Less } else if x.weight < y.weight { .Greater } else { .Equal } }
@@ -157,4 +185,50 @@ priv fn directed_distance(left: Vec<Swatch>, right: Vec<Swatch>) -> f64 {
 
 pub fn palette_distance(left: Vec<Swatch>, right: Vec<Swatch>) -> f64 {
     (directed_distance(left,right) + directed_distance(right,left)) / 2.0
+}
+
+@derive(std.Json)
+pub struct Specimen {
+    pub hex: str
+    pub weight: f64
+    pub l: f64
+    pub c: f64
+    pub h: f64
+    pub mood: str
+    pub contrast_paper: f64
+    pub contrast_obsidian: f64
+    pub ink: str
+    pub contrast_ink: f64
+}
+
+priv fn luminance(r: u8, g: u8, b: u8) -> f64 {
+    linear(r)*0.2126 + linear(g)*0.7152 + linear(b)*0.0722
+}
+
+priv fn contrast(y: f64, ref: f64) -> f64 {
+    (std.num.max(y,ref)+0.05)/(std.num.min(y,ref)+0.05)
+}
+
+pub fn specimens(colors: Vec<Swatch>) -> Vec<Specimen> {
+    let out: Vec<Specimen> = []
+    for color in colors {
+        if color.hex.len() != 7 || !color.hex.starts_with("#") { continue }
+        let rgb = std.enc.hex_decode_vec(color.hex[1..7]) ?? { continue }
+        if rgb.len() != 3 { continue }
+        let y = luminance(rgb[0],rgb[1],rgb[2])
+        let dark = contrast(y,luminance(20,20,19))
+        let light = contrast(y,luminance(243,242,238))
+        let c = (color.a*color.a + color.b*color.b).sqrt()
+        let h = if c < 0.000001 { 0.0 } else { hue(color)*57.29577951308232 }
+        let mood = if c >= 0.12 { "vivid" } else if color.l < 0.45 { "dark" }
+            else if color.l >= 0.75 { "light" } else if c < 0.08 { "muted" }
+            else if h < 110.0 || h >= 330.0 { "warm" } else { "cool" }
+        out.push(Specimen {
+            hex:color.hex.clone(),weight:color.weight,l:color.l,c,h,mood,
+            contrast_paper:contrast(y,luminance(247,246,243)),contrast_obsidian:contrast(y,luminance(11,11,12)),
+            ink:if dark >= light { "#141413" } else { "#F3F2EE" },contrast_ink:std.num.max(dark,light),
+        })
+    }
+    out.sort_by { x,y => if x.l < y.l { .Less } else if x.l > y.l { .Greater } else { x.hex.cmp(y.hex) } }
+    out
 }

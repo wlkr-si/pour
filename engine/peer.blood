@@ -6,6 +6,41 @@ pub fn base_url(value: str) -> str fails { Problem } {
     url
 }
 
+priv const MIRROR_FILE_LIMIT: u64 = 32_000_000
+
+priv fn node_bytes(url: str, path: str, local: bool, limit: u64) -> Vec<u8> needs { World } fails { Problem, std.sys.IoError } {
+    if limit == 0 { fail refused("Peer cache limit reached") }
+    let origin = base_url(url)?
+    let target = http.parse_url(origin) ?? { fail refused("Invalid node origin") }
+    let timeout: u64 = if limit <= 8_000_000 { 8 } else { 25 }
+    let args: Vec<str> = ["-q","--noproxy","*","--globoff","--silent","--fail","--proto","=http,https","--max-time","$timeout","--max-filesize","$limit","--write-out","%{http_code}"]
+    let authority = origin.split("/")[2].clone()
+    if authority != target.host && authority != "${target.host}:${target.port}" { fail refused("Invalid node authority") }
+    if local && loopback(origin) {
+        args.append_move(["--resolve","${target.host}:${target.port}:127.0.0.1"])
+    } else {
+        if !origin.starts_with("https://") || target.port != 443 || !target.host.contains(".") { fail refused("Use a public HTTPS node") }
+        for i in 0..target.host.len() {
+            let c = target.host.byte(i)
+            if !std.text.is_ascii_alnum(c) && c != '.' && c != '-' { fail refused("Expected a DNS hostname") }
+        }
+        let addresses = std.sys.Dns.resolve(target.host) ?? { fail refused("Cannot resolve node") }
+        let ip: str = ""
+        for address in addresses {
+            if http.parse_ip(address).is_some() && !http.is_private(address) && !address.contains(":") { ip = address.clone() }
+        }
+        if ip.is_empty() { fail refused("No public IPv4 address for this node") }
+        args.append_move(["--resolve","${target.host}:443:$ip"])
+    }
+    args.append_move(["--","$origin$path"])
+    let out = std.sys.run_bytes(std.sys.Command { program: "curl",args,cwd:"",stdout:.Capture,stderr:.Null,timeout_ns:(timeout+2)*1_000_000_000 },limit+3)?
+    if out.stdout.len() < 3 || out.truncated || !(out.status is .Code { code } && code == 0) { fail refused("Cannot read node document") }
+    let n = out.stdout.len()-3
+    if out.stdout[n] != '2' || out.stdout[n+1] != '0' || out.stdout[n+2] != '0' { fail refused("Expected HTTP 200 from node") }
+    for _i in 0..3u64 { let _ = out.stdout.pop() ?? 0 }
+    out.stdout
+}
+
 pub fn registry_url() -> str needs { std.sys.Env } fails { Problem } {
     base_url(std.sys.Env.var("POUR_REGISTRY") ?? "http://127.0.0.1:4191")?
 }
@@ -21,114 +56,292 @@ priv struct Resolution { node_url: str, verified: bool = false }
 priv fn resolve(name: str) -> str needs { World } fails { Problem, std.sys.IoError } {
     if domain(name) { return "https://$name" }
     let slug = valid(name)?
-    let raw = remote_text("${registry_url()?}/api/handles/$slug")?
+    let registry = registry_url()?
+    let raw = node_request(registry,"/api/handles/$slug",true)?
     let entry = std.json.decode<Resolution>(raw) ?? { fail refused("Bad registry response") }
     if !entry.verified { fail refused("Node is not verified") }
-    base_url(entry.node_url)?
+    let url = base_url(entry.node_url)?
+    if !loopback(registry) && loopback(url) { fail refused("A public registry cannot select a local node") }
+    url
 }
 
 pub fn remote_manifest(url: str) -> pour.NodeManifest needs { World } fails { Problem, std.sys.IoError } {
-    let raw = remote_text("$url/.well-known/pour.json")?
+    let raw = node_request(url,"/.well-known/pour.json",true)?
+    let _ = std.json.Cursor.new(raw).field("protocol") ?? { fail refused("Missing protocol version") }
+    let _ = std.json.Cursor.new(raw).field("boards") ?? { fail refused("Missing board list") }
     let m = std.json.decode<pour.NodeManifest>(raw) ?? { fail refused("Invalid node manifest") }
     if m.protocol != 1 || m.boards.len() > 512 || m.boards.any({ s => !pour.slug(s) }) { fail refused("Invalid node protocol or board list") }
     if !m.handle.is_empty() && !pour.slug(m.handle) && m.handle != domain_alias(url) { fail refused("Invalid node handle") }
+    let names: Set<str> = Set.new()
+    for slug in m.boards { if !names.insert(slug.clone()) { fail refused("Duplicate public board") } }
     m.node_url = url.clone()
     m
 }
 
 pub fn remote_board(url: str, slug: str) -> pour.Board needs { World } fails { Problem, std.sys.IoError } {
-    let raw = remote_text("$url/boards/${valid(slug)?}/board.json")?
+    let raw = node_request(url,"/boards/${valid(slug)?}/board.json",true)?
+    let _ = std.json.Cursor.new(raw).field("items") ?? { fail refused("Missing items array") }
     let b = std.json.decode<pour.Board>(raw) ?? { fail refused("Invalid board manifest") }
     if b.slug != slug || b.visibility != "public" || b.items.len() > 10000 || b.flows.any({ f => !pour.slug(f.slug) }) { fail refused("Invalid public board") }
-    for it in b.items {
-        check_hash(it.hash)?
-        if it.id != pour.short(it.hash) { fail refused("Invalid item ID") }
-    }
+    validate_local(b)?
+    for it in b.items { if !it.thumb_sha256.is_empty() { check_hash(it.thumb_sha256)? } }
     b
 }
 
-priv fn cached(dir: str) -> pour.NodeManifest needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
-    std.json.decode<pour.NodeManifest>(read("$dir/manifest.json")?) ?? { fail failed("Damaged follow cache") }
+@derive(std.Json)
+priv struct PeerState {
+    mirror: bool = false
+    synced_at: u64 = 0
+    last_error: str = ""
 }
 
-priv fn sync_node(root: str, url: str, expected: str, dry: bool) -> str needs { World } fails { Problem, std.sys.IoError } {
-    let m = remote_manifest(url)?
-    let alias = domain(expected)
-    if alias && domain_alias(url) != expected { fail refused("Expected the named HTTPS origin") }
-    if !alias && !expected.is_empty() && m.handle != expected { fail refused("Handle does not match its node") }
-    let handle = if alias { expected.clone() } else if m.handle.is_empty() { "node-${pour.short(pour.digest(url))}" } else { m.handle.clone() }
+@derive(std.Json)
+priv struct PeerStatus {
+    handle: str
+    node_url: str
+    synced_at: u64
+    boards: u64
+    items: u64 = 0
+    mirror: bool
+    mirrored_blobs: u64 = 0
+    mirrored_bytes: u64 = 0
+    last_error: str
+}
+
+priv fn cached(dir: str) -> pour.NodeManifest needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    require_dir(dir)?
+    let raw = source_text("$dir/manifest.json",PART_LIMIT)?
+    std.json.decode<pour.NodeManifest>(raw) ?? { fail failed("Damaged follow cache") }
+}
+
+priv fn peer_state(dir: str) -> PeerState needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if !present("$dir/peer.json",false)? { return PeerState {} }
+    std.json.decode<PeerState>(source_text("$dir/peer.json",16384)?) ?? { fail failed("Damaged sync record") }
+}
+
+priv fn peer_handle(m: pour.NodeManifest, expected: str) -> str fails { Problem } {
+    if domain(expected) {
+        if domain_alias(m.node_url) != expected { fail refused("Expected the named HTTPS origin") }
+        return expected.clone()
+    }
+    let handle = if m.handle.is_empty() { "node-${pour.short(pour.digest(m.node_url))}" } else { m.handle.clone() }
+    if !expected.is_empty() && handle != expected { fail refused("Handle does not match its node") }
+    if !pour.slug(handle) && !domain(handle) { fail refused("Invalid peer name") }
+    handle
+}
+
+priv fn valid_png(data: [u8]) -> bool {
+    let caps = image.Caps { max_pixels:8_000_000 }
+    let .Some(info) = image.probe(data,caps) else { return false }
+    info.format is .Png && (try image.decode(data,caps)).is_ok()
+}
+
+priv fn valid_thumb(data: [u8], it: pour.Item) -> bool {
+    (it.thumb_sha256.is_empty() || pour.digest(data) == it.thumb_sha256) && valid_png(data)
+}
+
+priv struct Download {
+    dir: str
+    stage: str
+    url: str
+    mirror: bool
+    refresh: bool
+    dry: bool
+    changed: bool
+    previews: u64 = 0
+    originals: u64 = 0
+    seen: Map<str,str> = Map.new()
+}
+
+priv fn cache_media(mut job: Download, it: pour.Item) needs { World } fails { Problem, std.sys.IoError } {
+    check_hash(it.hash)?
+    let suffix = extension(it.mime)?
+    if job.seen.lookup(it.hash) is .Some(previous) {
+        if !previous.starts_with("$suffix/") || (!it.thumb_sha256.is_empty() && previous != "$suffix/${it.thumb_sha256}") {
+            fail refused("Conflicting media metadata")
+        }
+        return
+    }
+    if job.seen.len() >= 50_000 { fail refused("Peer has too many files") }
+    if job.mirror {
+        let name = "${it.hash}.$suffix"
+        let path = "${job.dir}/blobs/$name"
+        let remaining = std.num.min(MIRROR_FILE_LIMIT,PACK_LIMIT-job.originals)
+        let data: Vec<u8> = if present(path,false)? { disk_bytes(path,remaining) ?? [] } else { [] }
+        let saved = !data.is_empty() && pour.digest(data) == it.hash
+        if job.refresh || !saved {
+            data = node_bytes(job.url,"/blobs/${it.hash}",true,remaining)?
+            if pour.digest(data) != it.hash { fail refused("Blob SHA-256 mismatch for ${it.hash}") }
+            if !saved { job.changed = true }
+        }
+        if data.len() > remaining { fail refused("Mirror exceeds 32 MB per file or 256 MB per peer") }
+        job.originals += data.len()
+        if !job.dry { put_bytes("${job.stage}/blobs/$name",data)? }
+    }
+    if it.kind == "styleguide" {
+        job.seen.insert(it.hash.clone(),"$suffix/")
+        return
+    }
+    let path = "${job.dir}/thumbs/${it.hash}.png"
+    let limit = std.num.min(8_000_000u64,PACK_LIMIT-job.previews)
+    let data: Vec<u8> = if present(path,false)? { disk_bytes(path,limit) ?? [] } else { [] }
+    if !valid_thumb(data,it) {
+        data = node_bytes(job.url,"/thumbs/${it.hash}",true,limit)?
+        if !valid_thumb(data,it) { fail refused("Invalid thumbnail for ${it.hash}") }
+        job.changed = true
+    }
+    job.seen.insert(it.hash.clone(),"$suffix/${pour.digest(data)}")
+    job.previews += data.len()
+    if !job.dry { put_bytes("${job.stage}/thumbs/${it.hash}.png",data)? }
+}
+
+priv fn sync_node(root: str, m: pour.NodeManifest, handle: str, a: Args) -> bool needs { World } fails { Problem, std.sys.IoError } {
     let dir = "$root/following/$handle"
-    let exists = std.sys.Fs.exists(dir)?
-    if exists && cached(dir)?.node_url != url { fail refused("This handle is already linked to another node") }
-    let stage = "$root/following/.incoming-${std.sys.Process.pid()}-${now()}"
-    if !dry {
-        std.sys.Fs.create_dir_mode(stage,448)?
+    let exists = present(dir,true)?
+    let raw = std.json.encode(m)
+    let changed = !exists
+    if exists {
+        let previous = cached(dir)?
+        if previous.node_url != m.node_url { fail refused("This handle is already linked to another node") }
+        changed = raw != std.json.encode(previous)
+        for folder in ["boards","thumbs","blobs"] { let _ = present("$dir/$folder",true)? }
+    }
+    let state = peer_state(dir)?
+    let refresh = a.opts.contains("--mirror")
+    if refresh && !state.mirror { changed = true; state.mirror = true }
+    let stage = "$root/following/.incoming-${random_id()?}"
+    if !a.dry { std.sys.Fs.create_dir_mode(stage,448)? }
+    defer { if !a.dry { std.sys.Fs.remove_tree(stage) ?? () } }
+    if !a.dry {
         std.sys.Fs.create_dir("$stage/boards")?
         std.sys.Fs.create_dir("$stage/thumbs")?
+        if state.mirror { std.sys.Fs.create_dir("$stage/blobs")? }
     }
-    defer { if !dry { std.sys.Fs.remove_tree(stage) ?? () } }
-    let raw = std.json.encode(m)
-    let changed = !exists || raw != read("$dir/manifest.json")?
-    let count: u64 = 0
+    let job = Download { dir:dir.clone(),stage:stage.clone(),url:m.node_url.clone(),mirror:state.mirror,refresh,dry:a.dry,changed }
+    let metadata = raw.len()
     for slug in m.boards {
-        let b = remote_board(url,slug)?
+        let b = remote_board(m.node_url,slug)?
         let json = std.json.encode(b)
-        if !changed && (std.sys.Fs.read_text("$dir/boards/$slug.json") ?? "") != json { changed = true }
-        if dry { continue }
-        put("$stage/boards/$slug.json",json)?
-        for it in b.items {
-            if it.kind == "styleguide" { continue }
-            let dest = "$stage/thumbs/${it.hash}.png"
-            if std.sys.Fs.exists(dest)? { continue }
-            let old = "$dir/thumbs/${it.hash}.png"
-            if std.sys.Fs.exists(old)? {
-                let _ = std.sys.Fs.copy_file(old,dest)?
-            } else {
-                let thumb = fetch("$url/thumbs/${it.hash}",8_000_000)?
-                count += thumb.len()
-                if count > 512_000_000 || image.probe(thumb,image.Caps { max_pixels: 8_000_000 }).is_none() { fail refused("Thumbnail is invalid or cache limit reached") }
-                put_bytes(dest,thumb)?
-                changed = true
-            }
-        }
+        metadata += json.len()
+        if metadata > PART_LIMIT { fail refused("Peer metadata exceeds 128 MB") }
+        let old = "$dir/boards/$slug.json"
+        if !present(old,false)? || (!job.changed && (source_text(old,PART_LIMIT) ?? "") != json) { job.changed = true }
+        if !a.dry { put("$stage/boards/$slug.json",json)? }
+        for it in b.items { cache_media(mut job,it)? }
     }
-    if changed && !dry {
+    if !a.dry {
+        state.synced_at = now()
+        state.last_error = ""
         put("$stage/manifest.json",raw)?
-        if exists { std.sys.Fs.exchange(stage,dir)? } else { std.sys.Fs.rename(stage,dir)? }
+        put("$stage/peer.json",std.json.encode(state))?
+        std.sys.Fs.with_lock("$root/.lock",.ExclusiveNonBlocking,|| -> () {
+            require_dir("$root/following")?
+            require_dir(stage)?
+            if present(dir,true)? != exists { fail refused("Peer changed during sync") }
+            if exists { std.sys.Fs.exchange(stage,dir)? } else { std.sys.Fs.rename(stage,dir)? }
+        })?
     }
-    reply(changed,dry,"handle",std.json.encode(handle))
+    job.changed
 }
 
-pub fn subscriptions(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
-    let op = a.word(0)
-    if op == "follow" {
-        let value = a.word(1)
-        if value.starts_with("@") {
-            let name = follow_name(value[1..value.len()].clone())?
-            return sync_node(root,resolve(name)?,name,a.dry)?
-        }
-        return sync_node(root,base_url(value)?,"",a.dry)?
-    }
-    let list: Vec<pour.Board> = []
-    let changes: Vec<str> = []
+priv fn remember_error(dir: str, message: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    require_dir(dir)?
+    let state = peer_state(dir)?
+    state.last_error = message.clone()
+    put("$dir/peer.json",std.json.encode(state))?
+}
+
+priv fn peers(root: str) -> Vec<str> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    require_dir("$root/following")?
+    let names: Vec<str> = []
     for entry in std.sys.Fs.list("$root/following")? {
-        if !(entry.kind is .Dir) || (!pour.slug(entry.name) && !domain(entry.name)) { continue }
-        let dir = "$root/following/${entry.name}"
+        if !pour.slug(entry.name) && !domain(entry.name) { continue }
+        require_dir("$root/following/${entry.name}")?
+        names.push(entry.name.clone())
+    }
+    names.sort()
+    names
+}
+
+priv fn peer_target(value: str) -> (str,str) needs { World } fails { Problem, std.sys.IoError } {
+    if !value.starts_with("@") { return (base_url(value)?,"") }
+    let name = follow_name(value[1..value.len()].clone())?
+    (resolve(name)?,name)
+}
+
+priv fn sync_peers(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    if a.word(0) == "follow" {
+        if a.words.len() != 2 { fail usage("Use follow URL or follow @handle") }
+        let (url,expected) = peer_target(a.word(1))?
+        let m = remote_manifest(url)?
+        let handle = peer_handle(m,expected)?
+        let dir = "$root/following/$handle"
+        let changed = try { sync_node(root,m,handle,a)? } catch {
+            Problem { code,message,.. } => {
+                if !a.dry && present(dir,true)? && cached(dir)?.node_url == url { remember_error(dir,message)? }
+                fail Problem { code,message }
+            },
+            std.sys.IoError { kind,path } => fail std.sys.IoError { kind,path },
+        }
+        return reply(changed,a.dry,"handle",std.json.encode(handle))
+    }
+    if a.words.len() != 1 { fail usage("Use sync [--mirror]") }
+    let changes: Vec<str> = []
+    let errors: Vec<Problem> = []
+    for name in peers(root)? {
+        let dir = "$root/following/$name"
+        let before = errors.len()
+        let changed = try {
+            let m = remote_manifest(base_url(cached(dir)?.node_url)?)?
+            let _ = peer_handle(m,name)?
+            sync_node(root,m,name,a)?
+        } catch {
+            Problem { code,message,.. } => { errors.push(Problem { code,message }); false },
+            std.sys.IoError { .. } => { errors.push(failed("Could not sync $name")); false },
+        }
+        if changed { changes.push(name.clone()) }
+        if !a.dry && errors.len() > before { remember_error(dir,errors[before].message) ?? () }
+    }
+    if !errors.is_empty() { fail Problem { code:errors[0].code.clone(),message:errors[0].message.clone(),changed:!changes.is_empty() } }
+    reply(!changes.is_empty(),a.dry,"updated",std.json.encode(changes))
+}
+
+priv fn following(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let list: Vec<pour.Board> = []
+    let statuses: Vec<PeerStatus> = []
+    for name in peers(root)? {
+        let dir = "$root/following/$name"
         let m = cached(dir)?
-        if op == "sync" {
-            let result = sync_node(root,base_url(m.node_url)?,if domain(entry.name) { entry.name.clone() } else { m.handle.clone() },a.dry)?
-            if result.contains("\"changed\":true") { changes.push(entry.name.clone()) }
-        } else {
-            for slug in m.boards {
-                let raw = read("$dir/boards/${valid(slug)?}.json")?
-                let b = std.json.decode<pour.Board>(raw) ?? { fail failed("Invalid cache") }
-                b.owner = entry.name.clone()
+        let state = peer_state(dir)?
+        let info = PeerStatus { handle:name.clone(),node_url:m.node_url.clone(),synced_at:state.synced_at,boards:m.boards.len(),mirror:state.mirror,last_error:state.last_error.clone() }
+        require_dir("$dir/boards")?
+        let seen: Set<str> = Set.new()
+        let mirrored = present("$dir/blobs",true)?
+        for slug in m.boards {
+            let raw = source_text("$dir/boards/${valid(slug)?}.json",PART_LIMIT)?
+            let b = std.json.decode<pour.Board>(raw) ?? { fail failed("Invalid cache") }
+            if !a.opts.contains("--status") {
+                b.owner = name.clone()
                 b.node_url = m.node_url.clone()
                 list.push(b)
+                continue
+            }
+            info.items += b.items.len()
+            for it in b.items {
+                if !seen.insert(it.hash.clone()) || !state.mirror { continue }
+                check_hash(it.hash)?
+                let path = "$dir/blobs/${it.hash}.${extension(it.mime)?}"
+                if !mirrored || !present(path,false)? {
+                    if info.last_error.is_empty() { info.last_error = "Missing mirrored file. Run pour sync." }
+                    continue
+                }
+                info.mirrored_blobs += 1
+                info.mirrored_bytes += std.sys.Fs.lstat(path)?.len
             }
         }
+        statuses.push(info)
     }
-    if op == "sync" { return reply(!changes.is_empty(),a.dry,"updated",std.json.encode(changes)) }
+    if a.opts.contains("--status") { return reply(false,false,"peers",std.json.encode(statuses)) }
     reply(false,false,"boards",std.json.encode(list))
 }
 
@@ -161,7 +374,7 @@ pub fn repour(root: str, a: Args) -> str needs { World } fails { Problem, std.sy
         if !id.is_empty() && item.id != id { continue }
         matched = true
         if b.items.any({ it => it.hash == item.hash }) { continue }
-        let data = fetch("$url/blobs/${item.hash}",128_000_000)?
+        let data = node_bytes(url,"/blobs/${item.hash}",true,PART_LIMIT)?
         if pour.digest(data) != item.hash { fail refused("Blob did not match its published hash") }
         let source = pour.Source { handle: if domain(handle) { handle.clone() } else { m.handle.clone() }, node_url: url.clone(), board_slug: slug.clone(), item_id: item.id.clone() }
         let opts = Args { dry: a.dry }
@@ -209,4 +422,114 @@ priv fn diff_boards(root: str, a: Args) -> str needs { std.sys.Fs } fails { Prob
     let left = comparison_board(root,a.word(1))?
     let right = comparison_board(root,a.word(2))?
     reply(false,false,"diff",std.json.encode(pour.diff(left,right)))
+}
+
+priv fn xml_references(data: [u8]) -> bool {
+    let i: u64 = 0
+    while i < data.len {
+        if data[i] != '&' { i += 1; continue }
+        let start = i
+        while i < data.len && data[i] != ';' { i += 1 }
+        if i == data.len || xml.decode(data[start..i+1]).len() >= i+1-start { return false }
+        i += 1
+    }
+    true
+}
+
+priv fn valid_feed(data: [u8]) -> bool {
+    let scan = xml.Scanner.new()
+    scan.push(data)
+    scan.finish()
+    let stack: Vec<str> = []
+    let root = false
+    loop {
+        let step = scan.next() ?? { return false }
+        if step is .Eof { return root && stack.is_empty() }
+        let .Token { token:t } = step else { return false }
+        let name = std.text.from_utf8_slice(t.qualified(data)) ?? { return false }
+        match t.kind {
+            .StartTag | .EmptyTag => {
+                if stack.is_empty() {
+                    if root || !t.named(data,"feed") { return false }
+                    root = true
+                }
+                let attrs = t.attrs(data)
+                while attrs.next(data) is .Some(attr) {
+                    if !xml_references(attr.raw_value(data)) { return false }
+                }
+                if t.kind is .StartTag {
+                    if stack.len() >= 128 { return false }
+                    stack.push(name)
+                }
+            },
+            .EndTag => { if (stack.pop() ?? "") != name { return false } },
+            .Text => {
+                let body = t.content(data)
+                if stack.is_empty() && !(std.text.from_utf8_slice(body) ?? "?").trim().is_empty() { return false }
+                if !xml_references(body) { return false }
+            },
+            .Cdata => { if stack.is_empty() { return false } },
+            .Declaration => return false,
+            .Pi => { if std.text.eq_ignore_ascii_case(name,"xml") && t.start != 0 { return false } },
+            .Comment => (),
+        }
+    }
+}
+
+@derive(std.Json)
+priv struct NodeAudit {
+    ok: bool = false
+    boards: u64 = 0
+    checked_blobs: u64 = 0
+    checked_thumbs: u64 = 0
+    checked_thumb_hashes: u64 = 0
+    issues: Vec<str> = []
+}
+
+priv fn audit_public(mut audit: NodeAudit, m: pour.NodeManifest) needs { World } {
+    let url = m.node_url.clone()
+    audit.boards = m.boards.len()
+    let seen: Set<str> = Set.new()
+    for slug in m.boards {
+        let b = remote_board(url,slug) ?? {
+            audit.issues.push("/boards/$slug/board.json is missing or invalid")
+            continue
+        }
+        for it in b.items {
+            if audit.checked_blobs >= 8 { break }
+            if !seen.insert(it.hash.clone()) { continue }
+            let path = "/blobs/${it.hash}"
+            let blob: Option<Vec<u8>> = try node_bytes(url,path,true,MIRROR_FILE_LIMIT)
+            audit.checked_blobs += 1
+            if blob is .Some(bytes) {
+                if pour.digest(bytes) != it.hash { audit.issues.push("$path SHA-256 mismatch") }
+            } else { audit.issues.push("$path is unavailable or too large") }
+            if it.kind == "styleguide" { continue }
+            let thumb = "/thumbs/${it.hash}"
+            let data = node_bytes(url,thumb,true,8_000_000) ?? []
+            audit.checked_thumbs += 1
+            if !it.thumb_sha256.is_empty() { audit.checked_thumb_hashes += 1 }
+            if !valid_thumb(data,it) { audit.issues.push("$thumb invalid PNG or SHA-256 mismatch") }
+        }
+    }
+    if !valid_feed(node_bytes(url,"/feed.xml",true,8_000_000) ?? []) { audit.issues.push("/feed.xml is missing or invalid Atom XML") }
+    if !valid_png(node_bytes(url,"/og.png",true,8_000_000) ?? []) { audit.issues.push("/og.png is missing or invalid PNG") }
+    audit.ok = audit.issues.is_empty()
+}
+
+priv fn verify_node(a: Args) -> str needs { World } fails { Problem } {
+    if a.words.len() != 2 { fail usage("Use verify-node URL or verify-node @handle") }
+    let audit = NodeAudit {}
+    let (url,expected) = try { peer_target(a.word(1))? } catch {
+        Problem { code:"usage",message,.. } => fail usage(message),
+        Problem { message,.. } => { audit.issues.push(message); return std.json.encode(audit) },
+        std.sys.IoError { .. } => { audit.issues.push("Unable to resolve node"); return std.json.encode(audit) },
+    }
+    let m = remote_manifest(url) ?? {
+        audit.issues.push("/.well-known/pour.json is missing, inaccessible or invalid")
+        return std.json.encode(audit)
+    }
+    let _ = peer_handle(m,expected) ?? { audit.issues.push("Node identity does not match the requested handle"); "" }
+    audit_public(mut audit,m)
+    std.json.encode(audit)
 }

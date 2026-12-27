@@ -109,7 +109,7 @@ priv fn examine(root: str, it: pour.Item, fix: bool, mut report: Diagnosis) need
         let src = visual(root,data,mut copy,false) ?? { return }
         if copy.mime != it.mime { return }
         for size in needs_repair {
-            write_preview(root,it.hash,src,size)?
+            let _ = write_preview(root,it.hash,src,size)?
             report.repaired_thumbs.push("${it.hash}_$size.png")
             report.changed = true
         }
