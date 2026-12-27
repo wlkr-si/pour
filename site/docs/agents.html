@@ -10,7 +10,7 @@
   <script src="/scripts/site.js"></script>
 </head>
 <body>
-  <a class="skip" href="#main">Skip to content</a>
+  <a class="skip-link" href="#main">Skip to content</a>
   <header>
     <a class="logo" href="/"><span class="mark"></span>Pour</a>
     <nav aria-label="Main">
@@ -19,7 +19,7 @@
       <a href="https://github.com/wlkr-si/pour">GitHub</a>
     </nav>
   </header>
-  <main id="main" class="guide">
+  <main id="main" tabindex="-1" class="guide">
     <nav aria-label="Documentation" class="contents">
       <strong>Documentation</strong>
       <a href="/docs/">Quickstart</a>
@@ -45,6 +45,17 @@ pour save poster.png --board studio --dry-run --json</code></pre>
         <dt>4 · Refused or busy</dt><dd>Resolve the refusal or wait for the current operation.</dd>
         <dt>5 · Service stopped</dt><dd>Start the required service before retrying.</dd>
       </dl>
+      <h2 id="batch">Preview a batch of saves</h2>
+      <p>In v1.2, give <code>save_from_list</code> a <code>path</code> to a UTF-8 file and a destination <code>board</code>. Each line names one local file, up to 500 per batch. Relative paths resolve from the agent’s working directory.</p>
+      <pre id="preview-list"><code>pour save --from-list paths.txt --board studio --tags print --section References --dry-run --json</code></pre>
+      <p>Check <code>saved</code>, <code>unchanged</code> and <code>failed</code> even on exit 0. Each entry in <code>errors</code> identifies the path and error code. Correct the list before running without <code>--dry-run</code>.</p>
+      <h3 id="edit-board">Edit board details</h3>
+      <p>Pass <code>edit_board</code> the current <code>board</code> and only the fields to change. The <code>tags</code> string replaces the board’s tags. Check the returned <code>board.slug</code> before updating links after a rename.</p>
+      <pre id="preview-board-edit"><code>pour board edit studio --title "Print studies" --description "Paper and ink" --tags print,ink --rename prints --dry-run --json</code></pre>
+      <h3 id="markdown-vault">Prepare a Markdown vault</h3>
+      <p>Give <code>export_markdown_vault</code> an <code>out</code> directory and a <code>board</code>. Check the returned <code>boards</code> list and <code>assets</code> count before writing. An unscoped export includes private originals.</p>
+      <pre id="preview-vault"><code>pour export --markdown ./vault --board studio --dry-run --json</code></pre>
+      <p>Use a new or empty directory. All three MCP tools accept <code>dry_run</code> for previews.</p>
       <h2 id="history">Read recent activity</h2>
       <p>In v0.8, <code>pour history</code> and the MCP tool <code>library_history</code> return local changes newest first. Filter by <code>board</code> or <code>action</code>. The default <code>limit</code> is 50 events, with a maximum of 500.</p>
       <pre id="recent-saves"><code>pour history --board studio --action save --limit 10 --json</code></pre>

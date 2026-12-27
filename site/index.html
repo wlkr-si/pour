@@ -10,7 +10,7 @@
   <script src="/scripts/site.js"></script>
 </head>
 <body>
-  <a class="skip" href="#main">Skip to content</a>
+  <a class="skip-link" href="#main">Skip to content</a>
   <header>
     <a class="logo" href="/"><span class="mark"></span>Pour</a>
     <nav aria-label="Main">
@@ -19,7 +19,7 @@
       <a href="https://github.com/wlkr-si/pour">GitHub</a>
     </nav>
   </header>
-  <main id="main">
+  <main id="main" tabindex="-1">
 
     <section class="hero">
       <figure>
@@ -113,6 +113,22 @@
         </section>
       </div>
       <noscript>Enable JavaScript to explore the interactive library.</noscript>
+    </section>
+    <section id="migration" aria-labelledby="migration-title">
+      <div>
+        <h2 id="migration-title">Bring your library</h2>
+        <p>Use an existing board for Eagle, bookmarks and folders. The Obsidian export includes private boards and their original files.</p>
+        <a href="/docs/#import">Import and export guide →</a>
+      </div>
+      <dl>
+        <div><dt>Eagle</dt><dd id="import-eagle"><code>pour import --from eagle My.library --board archive</code></dd></div>
+        <div><dt>Are.na</dt><dd id="import-arena"><code>pour import --from arena channel.json --board study</code></dd></div>
+        <div><dt>Obsidian / Markdown</dt><dd id="import-markdown"><code>pour import --from markdown board.md --board notes</code></dd></div>
+        <div><dt>Atom / RSS</dt><dd id="import-feed"><code>pour import --from feed feed.xml --board reading</code></dd></div>
+        <div><dt>Bookmarks</dt><dd id="import-bookmarks"><code>pour import --from bookmarks bookmarks.html --board links</code></dd></div>
+        <div><dt>Local folder</dt><dd id="import-folder"><code>pour import --from folder ./references --board studio</code></dd></div>
+        <div><dt>Export to Markdown</dt><dd id="export-markdown"><code>pour export --markdown ./vault</code></dd></div>
+      </dl>
     </section>
     <section class="benchmarks" aria-label="Performance measurements">
       <dl>

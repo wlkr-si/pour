@@ -4,7 +4,6 @@ const embedded = params.get("embed") === "1"
 if (embedded) root.dataset.embed = "true"
 const pathFor = board => "/boards/" + encodeURIComponent(board.slug)
 const boardLink = board => "/b/" + encodeURIComponent(board.slug) + "/"
-const validSlug = name => typeof name === "string" && /^(?!-)[a-z0-9_-]{1,80}$/.test(name) && !name.endsWith("-")
 const validSwatch = value => typeof (value?.hex ?? value) === "string" && /^#[0-9a-f]{6}$/i.test(value.hex ?? value)
 const paletteFor = item => [...(Array.isArray(item.palette) ? item.palette : []), ...Object.values(item.styleguide?.colors || {})]
   .filter(validSwatch)
@@ -465,13 +464,6 @@ function colorBand(samples) {
   }
   return band
 }
-function sheetLink(path, label, key) {
-  const anchor = link(path, label, "sheet-link")
-  anchor.dataset.key = key
-  anchor.target = "_blank"
-  anchor.rel = "noopener noreferrer"
-  return anchor
-}
 function hasPublicSheets(board) {
   return manifest.sheets === true && nodeBoards.includes(board.slug) && (!board.visibility || board.visibility === "public")
 }
@@ -631,6 +623,7 @@ function inspectorColors(item) {
     selected = hex
     filter.style.setProperty("--color", hex)
     filter.title = "Filter by " + hex
+    filter.setAttribute("aria-label", "Filter by color " + hex)
     for (const button of palette.children) button.setAttribute("aria-pressed", button.value === hex)
   }
   for (const hex of hexes) {
@@ -1027,11 +1020,12 @@ function render() {
     button.setAttribute("aria-pressed", filters[button.dataset.filter] === button.value)
   }
   $("hues").replaceChildren(paletteBar(allColors, activeColor, hex => {
+    const selected = hex || activeColor
     activeColor = hex
     render()
     const bar = $("hues")
-    const target = bar.querySelector('[aria-pressed="true"]') || bar.querySelector(".swatch")
-    target?.focus({preventScroll:true})
+    const target = bar.querySelector(`[value="${selected}"]`) || bar.querySelector(".swatch")
+    target?.focus()
   }))
   $("filters").hidden = false
   showWall(displayed)
@@ -1317,8 +1311,7 @@ async function loadNode() {
   })
   const name = typeof manifest.handle === "string" ? manifest.handle.replace(/^@/, "") : ""
   handle = name ? "@" + name : ""
-  nodeBoards = [...new Set((manifest.boards || []).filter(board => !board?.visibility || board.visibility === "public")
-    .map(board => board?.slug || board).filter(validSlug))]
+  nodeBoards = publicSlugs(manifest.boards)
   const slugs = slug ? [slug] : nodeBoards
   const results = await Promise.allSettled(slugs.map(async key => {
     if (!validSlug(key)) throw new Error("Invalid board address")
@@ -1403,4 +1396,4 @@ if (!embedded) quickJump(add => {
         () => inspect(board, item), itemKeywords(item))
     }
   }
-})
+}, slug ? search : null)

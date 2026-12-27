@@ -10,7 +10,7 @@
   <script src="/scripts/site.js"></script>
 </head>
 <body>
-  <a class="skip" href="#main">Skip to content</a>
+  <a class="skip-link" href="#main">Skip to content</a>
   <header>
     <a class="logo" href="/"><span class="mark"></span>Pour</a>
     <nav aria-label="Main">
@@ -19,7 +19,7 @@
       <a href="https://github.com/wlkr-si/pour">GitHub</a>
     </nav>
   </header>
-  <main id="main" class="guide">
+  <main id="main" tabindex="-1" class="guide">
     <nav aria-label="Documentation" class="contents">
       <strong>Documentation</strong>
       <a href="/docs/">Quickstart</a>
@@ -54,10 +54,18 @@
       </dl>
       <h3 id="feed">Import a saved feed</h3>
       <p>Save <code>/feed.xml</code> and run <code>pour import --from feed feed.xml --board studio --dry-run</code> against a local or private board. The <a href="/docs/#feed">offline importer</a> reads Atom and RSS files up to 4 MB and 512 entries. It records source links without contacting the node.</p>
+      <h2 id="board-address">Update a published board</h2>
+      <p>In v1.2, <code>pour save --from-list</code> adds local files to an existing board. On a live public board, visitors can download those originals as soon as you save them. <a href="/docs/agents.html#batch">Preview the list</a> before applying it.</p>
+      <pre id="preview-list"><code>pour save --from-list paths.txt --board studio --dry-run</code></pre>
+      <p>Changing a board’s title, description or tags preserves its address. Adding <code>--rename prints</code> moves the page from <code>/b/studio/</code> to <code>/b/prints/</code> and the manifest to <code>/boards/prints/board.json</code>.</p>
+      <pre id="preview-board-edit"><code>pour board edit studio --title "Print studies" --description "Paper and ink" --tags print,ink --rename prints --dry-run</code></pre>
+      <p>After a rename, update links and embeds. For a static node, export and upload the site again. Then <a href="#refresh">refresh the registry</a> so Discover uses the new address.</p>
+      <p>Keep a <a href="/docs/#markdown-vault">Markdown vault</a> outside the public site. <code>pour export --markdown ./vault</code> copies every regular board, including private originals and their embedded metadata. Use <code>--board studio</code> to limit the copy to one board.</p>
       <h2 id="profile">Choose what visitors see first</h2>
       <p>Use <code>pour profile</code> to set a bio, an HTTP or HTTPS website and a pin order. Pinned boards appear first with a <strong>Featured</strong> caption. A pin never publishes a private board.</p>
       <pre id="public-profile"><code>pour profile --bio "Studies in paper and ink." --website https://art.example --pin-boards studio,sketches</code></pre>
-      <p>After a <a href="#refresh">registry refresh</a>, <code>/api/handles/&lt;handle&gt;</code> carries the public profile. Discover searches creator handles and bios alongside board titles and tags. Choose a mood to filter by the first OkLab swatch. Press <kbd>Escape</kbd> to clear the filters and center the canvas.</p>
+      <p>After a <a href="#refresh">registry refresh</a>, <code>/api/handles/&lt;handle&gt;</code> carries the public profile. The <strong>Taste Card PNG</strong> link appears when the verified profile advertises <code>sheets: true</code> and lists a public board. If the registry omits <code>sheets</code>, the browser checks the node manifest when the host allows cross-origin reads.</p>
+      <p>On Discover, press <kbd>/</kbd> to search creator handles, bios, board titles and tags. Choose a mood to filter by the first OkLab swatch. Press <kbd>Escape</kbd> to clear the filters and center the canvas.</p>
       <p><a href="/docs/#snapshots">Board snapshots</a>, <a href="/docs/agents.html#history">activity history</a> and <a href="/docs/agents.html#pack">multi-board packs</a> stay in the local library. Restoring a public board changes what a live node serves. Export and upload a static site again to update it.</p>
       <h2 id="related">Taste and related boards</h2>
       <p>On a public board, <strong>Palette</strong> → <strong>Taste</strong> reads the full <code>board.json</code> in the browser. Each save with a valid first swatch contributes to one mood. Dimensions give the orientation. The viewer counts tags, source hostnames and any published camera models.</p>

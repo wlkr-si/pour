@@ -53,13 +53,16 @@ function start() {
   for (const button of document.querySelectorAll("[data-copy]")) {
     button.onclick = () => copy(button.querySelector("code"))
   }
-  for (const pre of document.querySelectorAll("pre")) {
+  for (const block of document.querySelectorAll("pre, #migration dd")) {
     const button = document.createElement("button")
     button.className = "copy"
-    button.setAttribute("aria-label", "Copy " + pre.id.replaceAll("-", " "))
-    button.id = "copy-" + pre.id
-    button.onclick = () => copy(pre.querySelector("code"))
-    pre.append(button)
+    button.textContent = "Copy"
+    const label = block.previousElementSibling
+    const name = label?.matches("dt") ? label.textContent + " command" : block.id.replaceAll("-", " ")
+    button.setAttribute("aria-label", "Copy " + name)
+    button.id = "copy-" + block.id
+    button.onclick = () => copy(block.querySelector("code"))
+    block.append(button)
   }
 
   const query = new URLSearchParams(location.search)

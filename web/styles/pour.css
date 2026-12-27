@@ -40,6 +40,8 @@
 [hidden] { display: none !important }
 body, p, h1, h2, figure { margin: 0 }
 body { padding: var(--header-height) var(--margin) 0 }
+.skip-link { position: fixed; z-index: 10; top: -100px; left: var(--margin); padding: 12px; background: var(--surface-raised) }
+.skip-link:focus-visible { top: 8px }
 
 header, nav, .row, .intro, .actions, .palette, .caption, .band {
   display: flex;
@@ -627,7 +629,7 @@ footer > a { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacin
 .address { display: flex; align-items: baseline }
 .address label { color: var(--text-secondary); white-space: nowrap }
 .address input { flex: 1; letter-spacing: inherit }
-.address:has(#handle:focus) { border-bottom: 2px solid var(--focus); padding-bottom: 1px }
+.landing .address:has(#handle:focus) { border-bottom: 2px solid var(--focus); padding-bottom: 1px }
 .address #handle { border: 0; padding: 0 }
 #verify .address { gap: 8px }
 #availability, #result { min-height: 20px; margin-block: 8px; color: var(--text-secondary) }
@@ -900,7 +902,7 @@ footer > a { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacin
 
 @media (prefers-reduced-motion: reduce) {
   :root { --fast: 80ms }
-  header { animation-timing-function: step-end }
+  header { animation: none }
 }
 
 @media (prefers-color-scheme: dark) {

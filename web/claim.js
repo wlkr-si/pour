@@ -123,6 +123,18 @@ function connect(data) {
   view("connect")
 }
 $("handle").oninput = check
+document.addEventListener("keydown", event => {
+  const input = $("handle")
+  if ($("claim").hidden || input.disabled || event.defaultPrevented || event.isComposing) return
+  if (isSearchShortcut(event)) {
+    event.preventDefault()
+    input.focus()
+  } else if (event.key === "Escape" && event.target === input) {
+    event.preventDefault()
+    input.value = ""
+    check()
+  }
+})
 $("reserve").onsubmit = async event => {
   event.preventDefault()
   if (!available || available !== $("handle").value) return
@@ -176,6 +188,14 @@ function profileBoard(board, node, single) {
   article.append(anchor, info)
   return article
 }
+async function showTasteCard(profile, origin) {
+  const manifest = profile.sheets == null
+    ? await request(origin + "/.well-known/pour.json", {credentials:"omit", referrerPolicy:"no-referrer"}).catch(() => null)
+    : profile
+  if (manifest?.sheets === true && publicSlugs(manifest.boards).length) {
+    $("profile-actions").append(sheetLink(origin + "/taste.png", "Taste Card PNG", "profile-taste-png"))
+  }
+}
 async function showProfile() {
   handle = profileName
   view("profile")
@@ -185,14 +205,14 @@ async function showProfile() {
   const actions = $("profile-actions")
   try {
     const data = await request("/api/handles/" + encodeURIComponent(handle))
-    const node = http(data.node_url)
+    const address = http(data.node_url)
+    const node = data.verified && address ? new URL(address) : null
     $("verified").textContent = data.verified ? "Verified node" : "Handle reserved"
     $("bio").textContent = data.bio || ""
     const website = profileWebsite(data.website)
     if (website) $("bio").after(website)
-    if (data.verified && node) {
-      const host = data.domain_alias || new URL(node).host
-      const home = link(node, "Self-hosted at " + host)
+    if (node) {
+      const home = link(node.href, "Self-hosted at " + (data.domain_alias || node.host))
       home.dataset.key = "profile-node"
       $("verified").replaceChildren("Verified · ", home)
       if (data.display_name) $("name").after(el("h2", "", data.display_name))
@@ -201,14 +221,16 @@ async function showProfile() {
       follow.title = "Copy " + command
       follow.setAttribute("aria-description", follow.title)
       actions.append(follow)
-      const boards = profileBoards((data.boards || []).filter(board => /^[a-z0-9_-]+$/.test(board.slug)), data.pinned_boards)
+      const listings = Array.isArray(data.boards) ? data.boards.filter(publicListing) : []
+      const boards = profileBoards(listings, data.pinned_boards)
       if (boards.length) {
         $("profile").parentElement.className = "portfolio"
-        $("profile-boards").replaceChildren(...boards.map(board => profileBoard(board, node, boards.length === 1)))
+        $("profile-boards").replaceChildren(...boards.map(board => profileBoard(board, node.origin, boards.length === 1)))
         $("profile-boards").hidden = false
       }
     }
     actions.append(action("Copy profile link", share, "", "share-profile"))
+    if (node) showTasteCard(data, node.origin)
   } catch (error) {
     $("bio").textContent = error.message
     actions.append(link("/", "Claim a handle", "primary"))

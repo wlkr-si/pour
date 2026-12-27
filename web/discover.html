@@ -10,11 +10,12 @@
   <script defer src="/discover.js"></script>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
   <a class="logo" href="/">Pour</a>
-  <nav><a href="/">Claim pour.sh/@handle</a><button id="jump" type="button" data-key="quick-jump" aria-haspopup="dialog" aria-keyshortcuts="Meta+k Control+k /" title="Quick jump (⌘K, Ctrl+K or /)">Jump</button><button id="theme" type="button" hidden></button></nav>
+  <nav aria-label="Main"><a href="/">Claim pour.sh/@handle</a><button id="jump" type="button" data-key="quick-jump" aria-haspopup="dialog" aria-keyshortcuts="Meta+k Control+k /" title="Quick jump (⌘K, Ctrl+K or /)">Jump</button><button id="theme" type="button" aria-label="Toggle dark mode" hidden></button></nav>
 </header>
-<main class="gallery discover">
+<main id="main" tabindex="-1" class="gallery discover">
   <section class="intro" aria-label="Discover boards">
     <h1>Discover</h1>
     <div id="moods" role="group" aria-label="Filter by mood"></div>

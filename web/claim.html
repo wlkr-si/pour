@@ -10,17 +10,18 @@
   <script defer src="/claim.js"></script>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
   <a class="logo" href="/">Pour</a>
-  <nav><a href="/discover">Discover</a><button id="theme" type="button" hidden></button></nav>
+  <nav aria-label="Main"><a href="/discover">Discover</a><button id="theme" type="button" aria-label="Toggle dark mode" hidden></button></nav>
 </header>
-<main class="landing">
+<main id="main" tabindex="-1" class="landing">
   <section id="claim">
     <form id="reserve">
       <h1>Claim</h1>
       <div class="address">
         <label for="handle">pour.sh/@</label>
-        <input id="handle" aria-label="Your handle" placeholder="you" maxlength="24" required autocomplete="off" autocapitalize="none" spellcheck="false">
+        <input id="handle" aria-label="Your handle" aria-describedby="availability" aria-keyshortcuts="/" placeholder="you" maxlength="24" required autocomplete="off" autocapitalize="none" spellcheck="false">
       </div>
       <p class="claim-tail">before it’s gone</p>
       <p id="availability" role="status"></p>

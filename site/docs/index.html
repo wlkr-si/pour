@@ -10,7 +10,7 @@
   <script src="/scripts/site.js"></script>
 </head>
 <body>
-  <a class="skip" href="#main">Skip to content</a>
+  <a class="skip-link" href="#main">Skip to content</a>
   <header>
     <a class="logo" href="/"><span class="mark"></span>Pour</a>
     <nav aria-label="Main">
@@ -19,7 +19,7 @@
       <a href="https://github.com/wlkr-si/pour">GitHub</a>
     </nav>
   </header>
-  <main id="main" class="guide">
+  <main id="main" tabindex="-1" class="guide">
     <nav aria-label="Documentation" class="contents">
       <strong>Documentation</strong>
       <a href="/docs/" aria-current="page">Quickstart</a>
@@ -40,8 +40,16 @@ pour board create studio --title "Studio references"
 pour save poster.png --board studio --tags print
 pour board show studio</code></pre>
       <p>Boards start private. Pour stores the original file once, even if you save it to several boards. Look in <code>~/.pour</code> for the library, or set <code>POUR_HOME</code> before you run <code>pour init</code> to choose another folder.</p>
+      <h3 id="edit-board">Change a board’s name or address</h3>
+      <p>In v1.2, use <code>--title</code> to change the name people see. Only <code>--rename</code> changes the slug in the <a href="/docs/protocol.html#board-address">board address</a>. Leave out any fields you want to keep.</p>
+      <pre id="board-edit"><code>pour board edit studio --title "Print studies" --description "Paper and ink" --tags print,ink --rename prints --dry-run</code></pre>
+      <p>This previews the change. Remove <code>--dry-run</code> to apply it. If you rename the board, use <code>prints</code> in place of <code>studio</code> below.</p>
       <h2 id="import">Bring in a collection</h2>
-      <p>Choose one source and an existing board. Preview the import first, then remove <code>--dry-run</code> to save it. Repeating an import keeps your existing edits.</p>
+      <p>Choose one source and an existing board. Preview the import first, then remove <code>--dry-run</code> to save it. Repeating an import keeps your existing edits. You can also <a href="#markdown-vault">take your boards back to Obsidian</a>.</p>
+      <h3 id="from-list">Save a selection of files</h3>
+      <p>Put up to 500 local paths in a UTF-8 text file, one per line. Relative paths start in the folder where you run Pour. Check <code>failed</code> and <code>errors</code> for files Pour couldn’t read.</p>
+      <pre id="save-from-list"><code>pour save --from-list paths.txt --board studio --dry-run</code></pre>
+      <h3>Folders, Eagle and bookmarks</h3>
       <pre id="import-folder"><code>pour import ./archive --from folder --board studio --dry-run</code></pre>
       <p>Pour walks the folder tree, turns relative paths into sections and uses folder names as tags. It skips hidden folders and links.</p>
       <pre id="import-eagle"><code>pour import ./References.library --from eagle --board studio --dry-run</code></pre>
@@ -54,6 +62,10 @@ pour board show studio</code></pre>
       <p>Pour reads Image, Text and Link blocks from the channel’s <code>contents</code> array. Local images become saves. Text and links can become notes, with authors, descriptions and source URLs when present. Remote images stay links.</p>
       <pre id="import-markdown"><code>pour import moodboard.md --from markdown --board studio --dry-run</code></pre>
       <p>Use <code>## Lighting</code> for a section and <code>![Window](images/window.jpg)</code> for a picture. A blockquote such as <code>&gt; Follow the light. — Studio notes</code> becomes a note with an author.</p>
+      <h3 id="markdown-vault">Open a board in Obsidian</h3>
+      <p>Choose a new or empty folder. Export one board, then open the folder as a vault in Obsidian or read the Markdown in any editor.</p>
+      <pre id="export-markdown"><code>pour export --markdown ./vault --board studio</code></pre>
+      <p>Each board has a Markdown file in <code>boards/</code>. Keep <code>assets/</code> beside it so the pictures load. <strong>Omitting <code>--board</code> includes every regular board, even private ones.</strong> Smart boards stay in Pour.</p>
       <h3 id="feed">Import an Atom or RSS feed offline</h3>
       <p>In v0.9, save the feed as XML and choose a local or private board. Pour turns entries into notes, keeps their source links and imports bundled image enclosures with relative paths. It never fetches remote files.</p>
       <pre id="import-feed"><code>pour import --from feed feed.xml --board studio --dry-run</code></pre>
@@ -174,7 +186,7 @@ pour backup verify library.pourbackup</code></pre>
       <pre id="serve-board"><code>pour board publish studio
 pour serve --port 4190</code></pre>
       <p>Open <code>http://127.0.0.1:4190/b/studio/</code> in a browser. The board’s social preview is at <code>/b/studio/og.png</code>. The node’s preview is at <code>/og.png</code>. Stop the server with Control-C.</p>
-      <p>Use <strong>Search board</strong> to find words in a title, caption, note, section or tag. Narrow the results to <strong>Images</strong>, <strong>Notes</strong> or <strong>Guides</strong>. The canvas and Grid share the same filters. Choose <strong>Clear</strong> or press <kbd>Escape</kbd> to see the whole board again.</p>
+      <p>Press <kbd>/</kbd> to search titles, captions, notes, sections and tags. Narrow the results to <strong>Images</strong>, <strong>Notes</strong> or <strong>Guides</strong>. The canvas and Grid share the same filters. Choose <strong>Clear</strong> or press <kbd>Escape</kbd> to see the whole board again.</p>
       <p>Open <strong>Palette</strong> to compare up to eight colors across the whole board. Click a hex code to copy it or choose <strong>Copy CSS variables</strong> for the full set. <strong>Filter board</strong> finds saves with that color. The <a href="#palette">palette command</a> runs in a local library containing the board.</p>
       <p>Switch from <strong>Specimen</strong> to <strong>Harmonies</strong>, pick a seed swatch and choose a scheme. Click a matching picture to open it or choose <strong>Copy pour harmony</strong> to run the same colors against your own library.</p>
       <p>Choose <strong>Taste</strong> for the whole board’s mood and orientation breakdown. Choose <strong>Open Taste Card PNG</strong> when available, or copy the <a href="#taste">Taste Card command</a> into a library containing that board. Scroll past the canvas to find <a href="/docs/protocol.html#related">other public boards by the same creator</a>.</p>

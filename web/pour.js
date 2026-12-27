@@ -17,6 +17,19 @@ function link(href, text, cls = "") {
   anchor.href = href
   return anchor
 }
+function sheetLink(path, label, key) {
+  const anchor = link(path, label, "sheet-link")
+  anchor.dataset.key = key
+  anchor.target = "_blank"
+  anchor.rel = "noopener noreferrer"
+  return anchor
+}
+const validSlug = name => typeof name === "string" && /^(?!-)[a-z0-9_-]{1,80}$/.test(name) && !name.endsWith("-")
+const publicListing = board => validSlug(board?.slug) && (board.visibility == null || board.visibility === "public")
+function publicSlugs(boards) {
+  if (!Array.isArray(boards)) return []
+  return [...new Set(boards.map(board => publicListing(board) ? board.slug : board).filter(validSlug))]
+}
 function http(value) {
   try {
     const url = new URL(value)
@@ -151,11 +164,16 @@ function paletteBar(palette, selected, change) {
     const dot = action("", () => change ? change(selected === hex ? "" : hex) : copy(hex), "swatch", title)
     dot.setAttribute("aria-label", title)
     dot.title = title
+    dot.value = hex
     dot.style.setProperty("--color", hex)
     if (change) dot.setAttribute("aria-pressed", selected === hex)
     bar.append(dot)
   }
-  if (selected) bar.append(action(selected + " ⧉", () => copy(selected), "hex", "copy-color"))
+  if (selected) {
+    const button = action(selected + " ⧉", () => copy(selected), "hex", "copy-color")
+    button.setAttribute("aria-label", "Copy " + selected)
+    bar.append(button)
+  }
   return bar
 }
 function selection(list, limit = 12) {
@@ -628,7 +646,12 @@ function spatialWall(stage, makeCard, labelHeight = 0, {canvasOnly = false, star
   }
 }
 
-function quickJump(entries) {
+function isSearchShortcut(event) {
+  return event.key === "/" && !event.defaultPrevented && !event.isComposing &&
+    !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+    !event.target.closest("input,textarea,select,[contenteditable]") && !document.querySelector("dialog[open]")
+}
+function quickJump(entries, searchField) {
   const dialog = el("dialog")
   dialog.id = "quick-jump"
   dialog.setAttribute("aria-label", "Quick jump")
@@ -725,6 +748,11 @@ function quickJump(entries) {
     search()
   }
   $("jump").onclick = open
+  if (searchField) {
+    searchField.setAttribute("aria-keyshortcuts", "/")
+    $("jump").setAttribute("aria-keyshortcuts", "Meta+k Control+k")
+    $("jump").title = "Quick jump (⌘K or Ctrl+K)"
+  }
   field.oninput = search
   field.onkeydown = event => {
     if (event.isComposing) return
@@ -740,10 +768,11 @@ function quickJump(entries) {
   document.addEventListener("keydown", event => {
     if (event.defaultPrevented || event.isComposing || event.altKey) return
     const chord = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k"
-    const slash = event.key === "/" && !event.ctrlKey && !event.metaKey && !event.target.closest("input,textarea,select,[contenteditable]")
+    const slash = isSearchShortcut(event)
     if (!chord && !slash) return
     event.preventDefault()
-    if (!dialog.open) open()
+    if (slash && searchField?.isConnected) searchField.focus()
+    else if (!dialog.open) open()
     else field.focus()
   })
 }

@@ -11,11 +11,12 @@
   <script defer src="/node.js"></script>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
   <a class="logo" href="/">Pour</a>
-  <nav><a id="owner" href="/"></a><button id="jump" type="button" data-key="quick-jump" aria-haspopup="dialog" aria-keyshortcuts="Meta+k Control+k /" title="Quick jump (⌘K, Ctrl+K or /)">Jump</button><button id="theme" type="button" hidden></button></nav>
+  <nav aria-label="Main"><a id="owner" href="/"></a><button id="jump" type="button" data-key="quick-jump" aria-haspopup="dialog" aria-keyshortcuts="Meta+k Control+k /" title="Quick jump (⌘K, Ctrl+K or /)">Jump</button><button id="theme" type="button" aria-label="Toggle dark mode" hidden></button></nav>
 </header>
-<main class="gallery">
+<main id="main" tabindex="-1" class="gallery">
   <div id="fallback"></div>
   <noscript><a href="/.well-known/pour.json">View the public library manifest</a></noscript>
   <section id="intro" class="intro"></section>

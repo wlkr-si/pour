@@ -103,8 +103,8 @@ button:hover, nav a:hover { transition: background-color var(--fast) var(--ease)
 button { padding-inline: 14px; border-radius: 6px; cursor: pointer }
 button:hover { background: var(--control-hover) }
 button:active { background: var(--control-pressed) }
-.skip { position: fixed; z-index: 10; padding: 12px; top: -100px; background: var(--surface-raised) }
-.skip:focus { top: 8px }
+.skip-link { position: fixed; z-index: 10; padding: 12px; top: -100px; left: var(--margin); background: var(--surface-raised) }
+.skip-link:focus-visible { top: 8px }
 header, nav, .tools, .caption, #colors, #modes, #views, #steps, #palette { display: flex; align-items: center }
 header, .tools, .caption { justify-content: space-between }
 header { position: sticky; top: 0; height: var(--height); margin-inline: calc(-1 * var(--margin)); padding-inline: var(--margin); background: var(--surface-page); z-index: 5 }
@@ -113,7 +113,7 @@ header.scrolled { border-bottom: 1px solid var(--line-hairline) }
 .logo { display: inline-flex; align-items: baseline; gap: 6px; letter-spacing: -.04em }
 .mark { width: 10px; height: 14px; background: var(--mark) center/contain no-repeat }
 nav { gap: 24px }
-nav a, #views button, #steps button, .install, footer, figcaption, .features p, .intro p { color: var(--text-secondary) }
+nav a, #views button, #steps button, .install, footer, figcaption, .intro p { color: var(--text-secondary) }
 nav a:hover, nav [aria-current], #views button:is(:hover,[aria-pressed=true]), #steps button[aria-pressed=true], .install:hover { text-decoration: none; color: var(--text-primary) }
 #theme { width: var(--button); padding: 0; margin-inline: -8px }
 #theme::before { content: ""; width: 16px; height: 16px; border-radius: 50%; border: 1px solid; border-left-width: 8px; box-sizing: border-box }
@@ -228,11 +228,10 @@ code, pre { font: 400 12px/16px "Geist Mono", monospace }
   .step { width: calc((100% - 4 * var(--gap)) / 5) }
 }
 .step:is(:hover,:active) { background: transparent }
-.step:focus-visible { outline: none }
 .step-label { display: block; margin-top: 12px; font: 400 12px/16px Geist, sans-serif }
 .step:is(:hover,:focus-visible,[aria-pressed=true]) .step-label { color: var(--text-primary) }
 .screen { display: flex; flex-direction: column; gap: 5cqw; height: 172cqw; padding: 7cqw; background: #ece8d9; color: #161513; font: 400 5.6cqw/1.35 Geist,sans-serif; outline: 1px solid var(--over-picture-edge); outline-offset: -1px }
-.step:is([aria-pressed=true],:focus-visible) .screen { outline: 2px solid var(--focus); outline-offset: 3px }
+.step[aria-pressed=true]:not(:focus-visible) .screen { outline: 2px solid var(--focus); outline-offset: 3px }
 .museum { font-weight: 500; font-size: 7cqw; letter-spacing: -.06em }
 .screen .headline { font: 400 12cqw/.95 Georgia,serif; letter-spacing: -.06em }
 .screen img { min-height: 0; object-fit: cover; outline: none }
@@ -351,6 +350,14 @@ code, pre { font: 400 12px/16px "Geist Mono", monospace }
   #modes { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px }
   #modes button { justify-self: start; font-size: 14px; text-underline-offset: 6px }
 }
+#migration { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: var(--gutter); margin-top: 96px }
+#migration dl { grid-column: span 2; display: grid; gap: 12px }
+#migration dl > div { display: grid; align-items: center; grid-template-columns: 160px minmax(0,1fr); gap: 24px }
+#migration dt { margin: 0; font-weight: 500 }
+#migration dd { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0; max-width: none }
+#migration code { overflow-wrap: anywhere; text-wrap: balance; color: var(--text-primary) }
+#migration .copy { color: var(--text-secondary) }
+#migration .copy:hover { color: var(--text-primary) }
 .benchmarks { margin-top: 64px; padding-block: 32px; border-block: 1px solid var(--line-hairline) }
 .benchmarks dl { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 24px var(--gutter) }
 .benchmarks dl > div { display: flex; flex-direction: column }
@@ -361,8 +368,8 @@ code, pre { font: 400 12px/16px "Geist Mono", monospace }
 .benchmarks p { margin-top: 24px; text-wrap: pretty }
 .benchmarks a { color: var(--text-primary); white-space: nowrap }
 .features { display: grid; grid-template-columns: repeat(3,1fr); gap: var(--gutter); margin-top: 96px }
-.features p { margin-block: 16px; max-width: 44ch }
-.features a, article a { font-weight: 500 }
+.features p, #migration p { margin-block: 16px; max-width: 44ch; color: var(--text-secondary) }
+.features a, #migration a, article a { font-weight: 500 }
 dialog { background: var(--surface-raised); color: inherit; padding: 24px; border: 1px solid var(--line-strong); border-radius: 10px; width: min(90vw,660px); max-height: 94svh }
 dialog::backdrop { background: var(--over-picture-scrim) }
 #art img { object-fit: contain; max-height: 65svh; width: auto; max-width: 100%; margin: auto }
@@ -386,14 +393,15 @@ article a:hover { text-decoration-thickness: 2px }
 article code { color: var(--text-primary) }
 pre { position: relative; background: var(--surface-sunken); border-radius: 6px; padding: 16px 60px 16px 16px; margin: 16px 0; white-space: pre-wrap; overflow-wrap: anywhere }
 pre code { line-height: 20px }
-.copy { position: absolute; top: 4px; right: 4px; padding-inline: 8px; font: 500 12px/16px Geist,sans-serif }
-.copy::after { content: "Copy" }
+.copy { padding-inline: 8px; font: 500 12px/16px Geist,sans-serif }
+pre .copy { position: absolute; top: 4px; right: 4px }
 dt { margin-top: 24px }
 dd { margin-top: 4px }
 article:only-child { grid-column: 1/-1; justify-self: center; width: min(100%,680px) }
 @media (max-width: 899px) {
   nav { gap: 16px }
-  .hero, .features, .guide { grid-template-columns: minmax(0,1fr); gap: 40px }
+  .hero, .features, .guide, #migration { grid-template-columns: minmax(0,1fr); gap: 40px }
+  #migration dl { grid-column: auto }
   .hero { max-width: 600px; margin: auto; padding-block: 24px 96px; min-height: auto }
   .hero figcaption { display: none }
   .primary, .address { width: 100% }
@@ -402,10 +410,15 @@ article:only-child { grid-column: 1/-1; justify-self: center; width: min(100%,68
   .contents strong { display: none }
   .pinboard .tile { width: 24% }
   .benchmarks dl { grid-template-columns: repeat(2,minmax(0,1fr)) }
-  .features { margin-top: 64px }
+  .features, #migration { margin-top: 64px }
+}
+@media (max-width: 719px), (min-width: 900px) and (max-width: 1099px) {
+  #migration dl { gap: 24px }
+  #migration dl > div { grid-template-columns: minmax(0,1fr); gap: 0 }
+  #migration dd { gap: 8px }
 }
 @media (max-width: 799px) {
-  #colors { order: 1; width: 100%; overflow-x: auto; padding: 4px; scrollbar-width: thin }
+  #colors { order: 1; width: 100%; overflow-x: auto; padding: 5px; scroll-padding-inline: 5px; scrollbar-width: thin }
   #colors .swatch { flex: 0 0 var(--button); margin: 0 }
 }
 @media (max-width: 599px) {

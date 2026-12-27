@@ -38,9 +38,10 @@ function render() {
   for (const button of $("moods").children) button.setAttribute("aria-pressed", mood.value === button.value)
   for (const button of $("tags").children) button.setAttribute("aria-pressed", tag === button.value)
   $("hues").replaceChildren(paletteBar(hues, active, color => {
+    const selected = color || active
     active = color
     render()
-    $("hues").querySelector('[aria-pressed="true"], button')?.focus({preventScroll:true})
+    $("hues").querySelector(`[value="${selected}"]`)?.focus()
   }))
   const result = boards.filter(board =>
     (!kind || board.kinds?.includes(kind)) &&
@@ -60,12 +61,14 @@ function clearFilters() {
 }
 $("reset").onclick = () => {
   clearFilters()
-  $("search").focus({preventScroll:true})
+  $("search").focus()
 }
 document.addEventListener("keydown", event => {
   if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || document.querySelector("dialog[open]")) return
   event.preventDefault()
+  const focus = document.activeElement
   clearFilters()
+  if (focus === $("reset") || !focus.isConnected) $("search").focus()
 })
 request("/api/discover").then(data => {
   boards = (data.boards || []).filter(board => http(board.node_url) && typeof board.handle === "string" &&
@@ -92,4 +95,4 @@ quickJump(add => {
   }
   for (const button of $("tags").children) add("Tag", button.textContent, button.dataset.key, () => button.click())
   add("Action", "Clear filters", "reset", () => $("reset").click())
-})
+}, $("search"))
