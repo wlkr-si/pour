@@ -31,6 +31,7 @@
     </section>
     <section id="page-preview" aria-label="Page palette and typography" hidden>
       <div id="page-swatches" role="group" aria-label="Page colors"></div>
+      <p id="palette-contrast" role="status"></p>
       <div class="row">
         <p id="page-font" aria-label="Primary font"></p>
         <p id="palette-feedback" role="status"></p>
@@ -95,6 +96,16 @@
   <section id="offline-queue" hidden aria-labelledby="queue-heading">
     <div class="row"><h2 id="queue-heading">Offline queue</h2><span id="queue-count"></span></div>
     <div class="row"><button id="retry-queue">Retry queued</button><button id="clear-queue">Clear queue</button></div>
+  </section>
+  <section id="recent" aria-labelledby="toggle-recent">
+    <div class="row">
+      <button id="toggle-recent" aria-controls="recent-clips" aria-expanded="false">Recent</button>
+      <button id="clear-recent" aria-label="Clear history" hidden>Clear</button>
+    </div>
+    <div id="recent-clips" hidden>
+      <ol id="recent-list"></ol>
+      <p id="recent-empty">No recent clips.</p>
+    </div>
   </section>
 </body>
 </html>

@@ -49,7 +49,7 @@ section { padding-top: 16px }
 #quote-author { flex: 1; margin: 0; min-height: 28px; color: var(--text-primary); font: 400 14px/20px var(--sans) }
 #quote-limit, #quote-error { font-size: 12px; line-height: 16px; color: var(--text-secondary) }
 #quote-error { color: var(--danger) }
-#dismiss-quote, #toggle-guide, #clear-filter {
+#dismiss-quote, #toggle-guide, #clear-filter, #clear-recent, #toggle-recent {
   flex: none;
   width: auto;
   min-height: 28px;
@@ -61,7 +61,7 @@ section { padding-top: 16px }
 #page-preview { padding: 0; gap: 4px }
 #selected-quote:not([hidden]) + #page-preview { margin-top: 4px }
 #page-swatches { display: flex }
-#page-swatches:empty, #quote-error:empty { display: none }
+#page-swatches:empty, #quote-error:empty, #palette-contrast:empty { display: none }
 #page-swatches button {
   flex: 1;
   min-height: 36px;
@@ -70,12 +70,13 @@ section { padding-top: 16px }
   background: var(--swatch);
 }
 #page-swatches button:focus-visible { z-index: 1; outline-offset: 1px }
-#page-font, #palette-feedback { color: var(--text-secondary); font-size: 12px; line-height: 16px }
+#page-font, #palette-feedback, #palette-contrast { color: var(--text-secondary); font-size: 12px; line-height: 16px }
+#palette-contrast { margin-top: 4px; font-variant-numeric: tabular-nums; white-space: nowrap }
 #page-font { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 #palette-feedback { flex: none }
-#palette-feedback code { font: 400 12px/16px "Geist Mono", ui-monospace, monospace }
+#palette-feedback code, #palette-contrast code { font: 400 12px/16px "Geist Mono", ui-monospace, monospace; color: var(--text-primary) }
 #toggle-guide { color: var(--text-primary); margin-left: auto }
-#toggle-guide::after {
+#toggle-guide::after, #toggle-recent::after {
   content: "";
   width: 6px;
   height: 6px;
@@ -83,22 +84,25 @@ section { padding-top: 16px }
   border-bottom: 1.5px solid;
   transform: translateY(-2px) rotate(45deg);
 }
-#toggle-guide[aria-expanded="true"]::after { transform: translateY(2px) rotate(225deg) }
+:is(#toggle-guide, #toggle-recent)[aria-expanded="true"]::after { transform: translateY(2px) rotate(225deg) }
 #guide-preview { display: grid; gap: 8px; padding-block: 8px 12px; border-bottom: 1px solid var(--line-hairline) }
 #guide-status, #guide-tokens { font-size: 12px; line-height: 16px; color: var(--text-secondary) }
 #guide-colors { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-height: 132px; overflow: auto }
-#guide-colors label {
+#guide-colors > div {
   display: flex;
   align-items: center;
-  gap: 8px;
   min-height: 32px;
   padding-inline: 4px;
+}
+#guide-colors button {
+  width: auto;
+  min-height: 28px;
+  padding: 4px 8px;
   color: var(--text-primary);
   font: 400 12px/16px "Geist Mono", ui-monospace, monospace;
-  cursor: pointer;
+  outline-offset: -1px;
 }
-#guide-colors label:hover { background: var(--control-hover) }
-#guide-colors label:has(input:not(:checked)) { color: var(--text-secondary); text-decoration: line-through }
+#guide-colors input:not(:checked) + button { color: var(--text-secondary); text-decoration: line-through }
 #guide-colors input {
   appearance: none;
   display: grid;
@@ -167,7 +171,17 @@ button.primary:disabled { background: var(--control-hover) }
 .field-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 8px 12px }
 #clip-metadata input, .flow-step input { margin-top: 0 }
 #metadata-error, #rationale-error { color: var(--danger); font-size: 12px }
-#offline-queue { margin-top: 12px; border-top: 1px solid var(--line-hairline) }
+#offline-queue, #recent { margin-top: 12px; border-top: 1px solid var(--line-hairline) }
+#recent { padding-top: 8px; font-size: 12px; line-height: 16px }
+#toggle-recent { margin-left: -8px; color: var(--text-primary); font-size: 14px; line-height: 20px }
+#recent-list { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px 8px; list-style: none; padding: 0; margin: 0 }
+#recent-list li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; row-gap: 2px }
+.recent-kind { justify-self: start; border: 1px solid var(--line-strong); border-radius: 4px; padding: 1px 5px }
+.recent-title, .recent-board { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.recent-title { font: 500 14px/20px var(--sans) }
+.recent-status, .recent-board, #recent-empty { color: var(--text-secondary) }
+.recent-board { grid-column: 2 / -1; justify-self: start; max-width: 100%; text-underline-offset: 2px }
+.recent-board:hover { color: var(--text-primary) }
 #harvest-results { display: grid; gap: 8px }
 #harvest-modes { gap: 0; border-bottom: 1px solid var(--line-hairline) }
 #harvest-modes button { border-radius: 0; color: var(--text-secondary); border-bottom: 2px solid transparent }
@@ -219,7 +233,7 @@ kbd { font: 400 12px/16px "Geist Mono", ui-monospace, monospace }
 
 @media (pointer: coarse) {
   input, select, button, .flow-step .row button, #page-swatches button { min-height: 44px }
-  #guide-colors label, #board-filter, #clear-filter, #toggle-guide, #dismiss-quote, #quote-author { min-height: 44px }
+  #guide-colors button, #board-filter, #clear-filter, #toggle-guide, #dismiss-quote, #quote-author, #toggle-recent, #clear-recent { min-height: 44px }
 }
 
 @media (prefers-reduced-motion: reduce) {

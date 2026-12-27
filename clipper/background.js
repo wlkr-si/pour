@@ -2,6 +2,7 @@ importScripts("styleguide.js")
 
 const store = chrome.storage.local
 const session = chrome.storage.session
+const recentLimit = 8
 const queueLimit = 8
 const queueBytes = 8 * 1024 * 1024
 const pixelLimit = 39_999_999
@@ -71,21 +72,36 @@ async function api(route, body, destination = null) {
   return data
 }
 
+async function recordClip({id = crypto.randomUUID(), route, payload, port}, status, changes = {}) {
+  const {recentClips = []} = await store.get("recentClips")
+  const {board} = payload
+  const svg = route === "clip" && (/^data:image\/svg\+xml/i.test(payload.data_url) || /\.svg(?:[?#]|$)/i.test(payload.url))
+  const kind = route === "note" ? "quote" : svg ? "svg" : route
+  const text = (route === "note" ? payload.text : payload.title) || ""
+  const title = /bearer\s+|authorization\s*:|data:image\/|<svg\b|[a-f0-9]{64}/i.test(text)
+    ? "Untitled" : text.trim().replace(/\s+/g, " ").slice(0, 120)
+  const clip = {id, kind, title, board, port, status, at:Date.now()}
+  const next = [clip, ...recentClips.filter(item => item.id !== id)].slice(0, recentLimit)
+  await store.set({...changes, recentClips:next})
+}
+
 async function save(route, payload, destination, step) {
+  const entry = {id:crypto.randomUUID(), route, payload, port:destination.port, step}
+  let data
   try {
-    const data = await api(route, payload, destination)
-    return {data}
+    data = await api(route, payload, destination)
   } catch (error) {
-    if (error.code !== "offline") throw error
+    if (error.code !== "offline" || !["clip", "note"].includes(route)) throw error
     const {queue = []} = await store.get("queue")
-    const entry = {route, payload, port:destination.port, step}
     const next = [...queue, entry]
     if (next.length > queueLimit || new TextEncoder().encode(JSON.stringify(next)).length > queueBytes) {
       throw Object.assign(new Error("The clip doesn’t fit in the offline queue. Retry or clear queued clips, or capture a smaller region."), {code:"queue-full"})
     }
-    await store.set({queue:next})
+    await recordClip(entry, "queued", {queue:next})
     return {queued:true}
   }
+  await recordClip(entry, "saved")
+  return {data}
 }
 
 function recordStep(flow, step, item) {
@@ -128,7 +144,7 @@ async function retryQueue() {
       flow = recordStep(flow, entry.step, data.item)
       changes.flow = flow
     }
-    await store.set(changes)
+    await recordClip(entry, "saved", changes)
   }
   return "Retried " + count + (count === 1 ? " clip." : " clips.")
 }
@@ -377,7 +393,8 @@ async function run(message, picker) {
   const {board, flow, queue = []} = await store.get(["board", "flow", "queue"])
   const {type} = message
   if (type === "clear-queue") {
-    await store.remove("queue")
+    const {recentClips = []} = await store.get("recentClips")
+    await store.set({queue:[], recentClips:recentClips.filter(clip => clip.status !== "queued")})
     return "Offline queue cleared."
   }
   if (type === "retry-queue") return retryQueue()
@@ -421,7 +438,7 @@ async function run(message, picker) {
     const steps = flow.steps.map(({item_id, screen_name, caption, interaction}) => ({
       item_id, screen_name:screen_name?.trim() || "", caption:caption?.trim() || "", interaction:interaction?.trim() || ""
     }))
-    await api("flow", {...flow, steps}, destination)
+    await save("flow", {...flow, steps}, destination)
     await store.remove("flow")
     return "Saved “" + flow.title + "” to " + flow.board + "."
   }
@@ -437,7 +454,7 @@ async function run(message, picker) {
   if (type === "guide") {
     const styleguide = message.styleguide || (await inspectGuide(tab)).styleguide
     if (!styleguide.colors.length) throw new Error("Select at least one color to save the style guide.")
-    await api("styleguide", {...meta(tab, board, metadata), styleguide}, destination)
+    await save("styleguide", {...meta(tab, board, metadata), styleguide}, destination)
     return "Style guide saved to " + board + "."
   }
   if (!["screen", "step", "full-page", "picker-result"].includes(type)) throw new Error("Unknown capture action.")
@@ -520,6 +537,7 @@ async function popupAction(message) {
       case "page-preview": return {result:await pagePreview()}
       case "inspect-guide": return {result:await inspectGuide(await currentTab())}
       case "harvest-scan": return {result:await harvestPage(message.kind)}
+      case "clear-recent": return {result:await serializeCapture(() => store.set({recentClips:[]}))}
       case "site-metadata": return {result:await siteMetadata(message.url, message.metadata, message.metadata !== undefined)}
       case "edit-step":
       case "remove-step": return {result:await serializeCapture(() => editStep(message))}

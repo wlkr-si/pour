@@ -30,6 +30,49 @@ function firstFamily(stack) {
   const family = stack?.match(/^"([^"]*)"|^'([^']*)'|^([^,]+)/)
   return (family?.[1] ?? family?.[2] ?? family?.[3] ?? "").trim()
 }
+function luminance(hex) {
+  const [r, g, b] = hex.slice(1).match(/../g).map(pair => {
+    const value = parseInt(pair, 16) / 255
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+  })
+  return r * 0.2126 + g * 0.7152 + b * 0.0722
+}
+const paper = luminance("#f5f4f1")
+const obsidian = luminance("#181817")
+function showContrast(hex) {
+  if ($("palette-contrast").firstElementChild?.textContent === hex) return
+  const light = luminance(hex)
+  function score(background) {
+    const ratio = (Math.max(light, background) + 0.05) / (Math.min(light, background) + 0.05)
+    return ratio.toFixed(1) + ":1 " + (ratio >= 7 ? "AAA" : ratio >= 4.5 ? "AA" : "Low")
+  }
+  const code = document.createElement("code")
+  code.textContent = hex
+  $("palette-contrast").replaceChildren(code, " · Paper " + score(paper) + " · Obsidian " + score(obsidian))
+}
+let copiedTimer
+function copyButton(hex, prefix) {
+  const button = document.createElement("button")
+  button.type = "button"
+  button.id = prefix + hex.slice(1)
+  button.setAttribute("aria-label", "Copy " + hex)
+  button.onmouseenter = button.onfocus = () => showContrast(hex)
+  button.onclick = async () => {
+    showContrast(hex)
+    const feedback = $("palette-feedback")
+    clearTimeout(copiedTimer)
+    try {
+      await navigator.clipboard.writeText(hex)
+      const code = document.createElement("code")
+      code.textContent = hex
+      feedback.replaceChildren("Copied ", code)
+    } catch {
+      feedback.textContent = "Couldn’t copy " + hex
+    }
+    copiedTimer = setTimeout(() => feedback.replaceChildren(), 1800)
+  }
+  return button
+}
 async function loadPreview() {
   const preview = await send("page-preview")
   if (!preview) return
@@ -37,30 +80,14 @@ async function loadPreview() {
   const font = firstFamily(fonts[0])
   $("page-font").textContent = font
   $("page-font").title = font
-  const feedback = $("palette-feedback")
-  let copiedTimer
-  const swatches = colors.filter(hex => /^#[0-9a-f]{6}$/.test(hex)).map(hex => {
-    const swatch = document.createElement("button")
-    swatch.type = "button"
-    swatch.id = "swatch-" + hex.slice(1)
-    swatch.title = hex
-    swatch.setAttribute("aria-label", "Copy " + hex)
+  const palette = colors.filter(hex => /^#[0-9a-f]{6}$/.test(hex))
+  const swatches = palette.map(hex => {
+    const swatch = copyButton(hex, "swatch-")
     swatch.style.setProperty("--swatch", hex)
-    swatch.onclick = async () => {
-      clearTimeout(copiedTimer)
-      try {
-        await navigator.clipboard.writeText(hex)
-        const code = document.createElement("code")
-        code.textContent = hex
-        feedback.replaceChildren("Copied ", code)
-      } catch {
-        feedback.textContent = "Couldn’t copy " + hex
-      }
-      copiedTimer = setTimeout(() => feedback.replaceChildren(), 1800)
-    }
     return swatch
   })
   $("page-swatches").replaceChildren(...swatches)
+  if (palette.length) showContrast(palette[0])
   $("page-preview").hidden = !font && !swatches.length
 }
 function selectedColors() {
@@ -73,18 +100,21 @@ function updateGuide() {
 }
 function renderGuide({styleguide, roles}) {
   for (const hex of styleguide.colors) {
-    const label = document.createElement("label")
+    const choice = document.createElement("div")
     const input = document.createElement("input")
     input.id = "include-" + hex.slice(1)
     input.type = "checkbox"
     input.checked = true
     input.value = hex
     input.setAttribute("aria-label", "Include " + hex)
+    choice.onmouseenter = input.onfocus = input.onclick = () => showContrast(hex)
     input.style.setProperty("--swatch", hex)
     const [r, g, b] = hex.slice(1).match(/../g).map(value => parseInt(value, 16))
     input.style.setProperty("--check", (r * 299 + g * 587 + b * 114) > 150000 ? "#0b0b0c" : "#f7f6f3")
-    label.append(input, hex.slice(1))
-    $("guide-colors").append(label)
+    const copy = copyButton(hex, "guide-copy-")
+    copy.textContent = hex.slice(1)
+    choice.append(input, copy)
+    $("guide-colors").append(choice)
   }
   function token(name, value) {
     const term = document.createElement("dt")
@@ -319,6 +349,52 @@ async function queueState() {
   $("retry-queue").disabled = $("clear-queue").disabled = working
 }
 
+function recentRow({kind, title, board, port, status}) {
+  const row = document.createElement("li")
+  const badge = document.createElement("span")
+  badge.className = "recent-kind"
+  badge.textContent = {clip:"Clip", svg:"SVG", quote:"Quote", styleguide:"Style guide", flow:"Flow"}[kind]
+  const name = document.createElement("span")
+  name.className = "recent-title"
+  name.title = name.textContent = title || "Untitled"
+  const state = document.createElement("span")
+  state.className = "recent-status"
+  state.textContent = status === "saved" ? "Saved" : "Queued"
+  const valid = Number.isInteger(port) && port >= 1 && port <= 65535 &&
+    typeof board === "string" && /^[a-z0-9_](?:[a-z0-9_-]{0,78}[a-z0-9_])?$/.test(board)
+  const target = document.createElement(valid ? "a" : "span")
+  target.className = "recent-board"
+  target.textContent = board
+  if (valid) {
+    target.href = "http://127.0.0.1:" + port + "/b/" + board
+    target.target = "_blank"
+    target.rel = "noopener"
+    target.title = "Open " + board + " on port " + port
+  }
+  row.append(badge, name, state, target)
+  return row
+}
+function renderRecent(clips) {
+  $("recent-list").replaceChildren(...clips.map(recentRow))
+  $("recent-empty").hidden = Boolean(clips.length)
+  $("clear-recent").hidden = $("recent-clips").hidden || !clips.length
+}
+$("toggle-recent").onclick = () => {
+  const open = $("recent-clips").hidden
+  $("recent-clips").hidden = !open
+  $("toggle-recent").setAttribute("aria-expanded", open)
+  $("clear-recent").hidden = !open || !$("recent-list").childElementCount
+  if (open) $("recent").scrollIntoView({block:"nearest"})
+}
+$("clear-recent").onclick = async () => {
+  try {
+    await send("clear-recent")
+    $("toggle-recent").focus()
+  } catch (error) {
+    status(error.message)
+  }
+}
+
 function filterBoards() {
   const query = $("board-filter").value.trim().toLowerCase()
   const matches = boards.filter(b => b.slug.toLowerCase().includes(query) || b.title?.toLowerCase().includes(query))
@@ -359,13 +435,25 @@ $("board-filter").onkeydown = event => {
   $("board").focus()
 }
 document.addEventListener("keydown", event => {
-  if (event.key !== "Escape" || event.isComposing || working || !$("settings").hidden) return
+  if (event.isComposing || working || savingImages || !$("settings").hidden) return
+  if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+    const action = $("selected-quote").contains(event.target) ? $("save-quote")
+      : $("clip-metadata").contains(event.target) ? $("tools").querySelector("button.primary") : null
+    if (!action) return
+    event.preventDefault()
+    if (!event.repeat && action.matches(":enabled")) action.click()
+    return
+  }
+  if (event.key !== "Escape") return
   if ($("board-filter").value) $("clear-filter").click()
   else if (!$("guide-preview").hidden) {
     toggleGuide()
     $("toggle-guide").focus()
   } else if (!$("selected-quote").hidden) dismissQuote()
-  else return
+  else if (!$("recent-clips").hidden) {
+    $("toggle-recent").click()
+    $("toggle-recent").focus()
+  } else return
   event.preventDefault()
 })
 async function load() {
@@ -544,6 +632,7 @@ $("save-selected").onclick = async () => {
 }
 async function capture(type, fields = {}) {
   if (working) return
+  const field = $("clip-metadata").querySelector("input:focus")
   const clips = ["screen", "step", "pick", "full-page"].includes(type)
   if (clips || type === "guide" || type === "quote") {
     if (!validMetadata()) return
@@ -578,6 +667,7 @@ async function capture(type, fields = {}) {
     await queueState()
     $("tools").disabled = !usable
     $("connection").disabled = false
+    if (document.activeElement === document.body) field?.focus()
   }
 }
 $("new-flow").onsubmit = event => {
@@ -594,6 +684,7 @@ $("clear-queue").onclick = () => {
 }
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return
+  if (changes.recentClips) renderRecent(changes.recentClips.newValue || [])
   if (changes.queue) queueState()
   if (changes.flow && !working && usable) recording()
 })
@@ -601,4 +692,5 @@ chrome.commands.getAll().then(commands => {
   $("hotkey").textContent = commands.find(c => c.name === "record-flow-step")?.shortcut || ""
 })
 loadMetadata().catch(error => status(error.message)).then(load)
+store.get("recentClips").then(({recentClips = []}) => renderRecent(recentClips))
 loadPreview().catch(() => {})

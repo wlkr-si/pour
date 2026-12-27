@@ -20,7 +20,9 @@ With six or more boards, type part of a title or slug in **Filter boards**. The 
 
 On macOS, use Option for Alt. If your browser leaves a shortcut unassigned, set it at `chrome://extensions/shortcuts`.
 
-The popup shows up to six colors from the visible page and its primary font. Select a swatch to copy its hex code. The preview is available on web pages the browser lets Pour inspect.
+The popup shows up to six colors from the visible page and its primary font on pages Pour can inspect. Hover over or focus a swatch in the palette or style guide to see its WCAG 2.1 contrast against Paper (`#F5F4F1`) and Obsidian (`#181817`). Grades use the unrounded ratio for normal text. AAA starts at 7:1, AA at 4.5:1 and Low falls below 4.5:1. Click a palette swatch or a style guide hex code to copy it.
+
+Press **Cmd+Enter** on macOS or **Ctrl+Enter** in the selected quote card to save the quote. In **Tags**, **Section** or **Rationale**, the same shortcut runs the highlighted action, normally **Clip visible screenshot**. Enter still adds a line in a quote.
 
 - **Pick element / region.** Hover to see the size of an element. Click to save its visible bounds, or drag to draw a region. Press Escape to cancel.
 - **Capture full page.** Save the page from the top as one PNG. Pour covers up to eight viewports and fewer on very large displays to stay under 40 million pixels. It hides fixed and sticky headers from later slices, then returns you to your starting scroll position.
@@ -31,6 +33,10 @@ The popup shows up to six colors from the visible page and its primary font. Sel
 Use **Tags** (comma-separated) and **Section** to organize clips and quotes. Pour remembers both fields separately for the last 50 hostnames with saved values. Right-click saves use the values from the popup for that hostname. Clear the fields to remove the remembered values. Tag and section names cannot start with `--`.
 
 Use **Rationale (optional)** to add a caption to a screenshot, region or selected harvested assets. The field clears when the clip is saved or queued and starts empty each time you open the popup. A rationale can use up to 2,048 UTF-8 bytes and cannot start with `--`.
+
+## Recent clips
+
+Expand **Recent** at the bottom of the popup to see the last eight saves on this device. Each row shows the kind, title, board and **Saved** or **Queued** status. Choose the board slug to open it in a new tab on the original local port. A successful retry updates the queued entry. **Clear** empties this history and leaves your boards and offline queue intact.
 
 ## Record a flow
 
