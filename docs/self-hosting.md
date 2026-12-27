@@ -1,54 +1,62 @@
 # Publish a Pour library
 
-A public node serves the boards you publish, their original media and source URLs. Review those boards first. Private and unlisted boards stay out of the node and static export. Use a site origin dedicated to Pour.
+Choose a dedicated HTTPS origin for your creator node. The node serves published boards, their originals, captions and source URLs. Private and unlisted boards stay out of the public routes and static export. Review the source material before publishing.
 
-Install the command on macOS (Apple silicon) or Linux (x86-64 or ARM64).
+Install the CLI on Apple silicon macOS or on x86-64 or ARM64 Linux.
 
 ```sh
 curl -fsSL https://pour.sh/install | sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-The installer checks the archive against the release's SHA-256 manifest and switches the active release after extraction. Set `POUR_VERSION` in the installer process to select a specific GitHub release tag.
+The installer verifies the archive against the release's SHA-256 manifest before switching the active release. Set `POUR_VERSION` in the installer process to select a GitHub release tag.
 
 ## 1. Run a creator node
 
-Set the HTTPS origin on the library, publish a board and preview it locally.
+Use a separate publishing library, replace the example hostname with your own and add the boards you want to share. This example uses a local image at `./reference.png`.
 
 ```sh
+export POUR_HOME="$HOME/.pour-publisher"
 pour init --handle gallery --node-url https://node.example.com
-pour board publish studio
+pour board create studio --title "Studio references"
+pour save ./reference.png --board studio
+pour board publish studio --visibility public
 pour profile --bio "A collection of material and type studies." --website https://example.com --pin-boards studio
 pour serve --port 4190
 ```
 
-The live node serves your bio, website and public pinned boards in `/.well-known/pour.json` and `/profile.json`. Verified boards carry the creator bio in the registry's `/api/discover` listings. Refresh the registry listing after editing your profile.
+Preview at `http://127.0.0.1:4190/`. The manifest at `/.well-known/pour.json` and the profile at `/profile.json` carry your bio, website and public pinned boards.
 
-On a Linux host with systemd and Caddy, run the following commands from a Pour source checkout matching the installed release. Copy your library to the host first if it lives elsewhere. For the first install, seed systemd's state directory from that library.
+### systemd and Caddy
+
+On the Linux server, use a Pour source checkout matching the installed release. Stop the foreground preview before starting the service on the same port. For the first install, seed the service's state directory from the publishing library.
 
 ```sh
 sudo install -d -m 0755 /usr/local/share/pour
 sudo cp -R "$HOME/.local/pour/current/." /usr/local/share/pour/
 sudo install -d -m 0700 /var/lib/private /var/lib/private/pour-node
-sudo cp -R "${POUR_HOME:-$HOME/.pour}/." /var/lib/private/pour-node/
+sudo cp -R "${POUR_HOME:-$HOME/.pour-publisher}/." /var/lib/private/pour-node/
 sudo install -m 0644 deploy/systemd/pour-node.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now pour-node
 ```
 
-Keep `web/`, `engine/` and `recipes/` at the same level as `bin/`. Pour resolves web assets and adapters from the executable's location. Restart the service after copying a newer release.
+The [node unit](../deploy/systemd/pour-node.service) runs as a dynamic user with `POUR_HOME=/var/lib/pour-node`. Keep `web/`, `engine/` and `recipes/` beside `bin/` in the release directory. Restart the service after installing a newer release.
 
-Add the creator block from [the Caddyfile](../deploy/Caddyfile) to your Caddy configuration and replace `node.example.com` with your hostname. Point its DNS at the server and allow inbound TCP 80 and 443 for Caddy. Reload Caddy. Pour listens on loopback, and Caddy handles HTTPS and immutable media caching.
+Copy the creator block from [the Caddyfile](../deploy/Caddyfile) and set its hostname. Point DNS at the server and allow inbound TCP 80 and 443 for Caddy. The service binds to `127.0.0.1:4190`. Caddy terminates HTTPS, returns 404 for `/api/*` before proxying and sets immutable caching on successful media responses.
+
+Successful live GETs for public manifests, board data, media, Atom, contact sheets, Taste Cards and oEmbed return `Access-Control-Allow-Origin: *` without `Access-Control-Allow-Credentials`. Keep the [Clipper](clipper.md) on a separate local library listener. Its loopback API checks Host and origin and requires the local bearer token for reads and writes. Its routes are outside the public CORS policy.
 
 ```sh
 sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 sudo systemctl reload caddy
-curl -fsS https://node.example.com/.well-known/pour.json
+curl -fsS -D - -o /dev/null -H 'Origin: https://reader.example.com' https://node.example.com/.well-known/pour.json
+curl -sS -o /dev/null -w '%{http_code}\n' https://node.example.com/api/boards
 curl -fsS https://node.example.com/profile.json
 journalctl -u pour-node -n 30
 ```
 
-Public board pages advertise `/oembed.json` with a `rel="alternate"` link of type `application/json+oembed`. Pass the full public board URL to the endpoint. Public board poster PNGs are served under `/b/<board>/sheet.png`.
+Check for the wildcard header on the manifest and 404 on the API request. Public board pages advertise live oEmbed, which takes a full public board URL. A live node also serves board contact sheets.
 
 ```sh
 curl -fsSG --data-urlencode 'url=https://node.example.com/b/studio/' https://node.example.com/oembed.json
@@ -57,32 +65,31 @@ curl -fsS https://node.example.com/b/studio/sheet.png -o studio.png
 
 ## 2. Deploy a static node
 
-Before exporting, publish the boards and set the profile on the library you will deploy. Run the export into a new or empty directory.
+Publish the boards and set the profile in the publishing library first. Export into a new or empty directory.
 
 ```sh
 pour export --static public --strip-exif --with-sheets
 ```
 
-`--strip-exif` removes camera fields from exported records and strips JPEG APP1 and APP13 metadata from the exported copies. `--with-sheets` writes a poster at `b/<board>/sheet.png` for each public board and sets `sheets: true` in the manifest. The live node handles oEmbed requests. A static host can serve the exported sheets and profile directly.
+`--strip-exif` clears camera fields in board records, removes JPEG APP1 and APP13 metadata from exported copies and recalculates affected hashes. `--with-sheets` writes board contact sheets at `/b/<board>/sheet.png`, includes Taste Cards and advertises `"sheets": true` in `/.well-known/pour.json`. Static nodes serve those files directly. oEmbed requires a live node.
 
-Deploy the export at the root of a site and keep `.well-known/pour.json`. The site's HTTPS origin must match the library's `--node-url`.
+Deploy at the site root and preserve `.well-known/pour.json`. The site's HTTPS origin must match the library's `--node-url`. The export's `_headers` file supplies wildcard CORS for manifests, profiles, board files, blobs and thumbnails, sets PNG content type on thumbnails and applies security headers to blobs. Check the deployed responses and configure equivalent headers where the host ignores `_headers`.
 
-**GitHub Pages.** Start with a public repository for the free plan. Put a separate, public-only Pour library in `library/` so the repository itself contains only material you intend to share. Copy [the workflow](../deploy/github-pages/pour-publish.yml) to `.github/workflows/pour-publish.yml`. It uses both export flags shown above. In **Settings → Pages**, set the source to **GitHub Actions**. Use a user or organization root site or configure a custom domain. A project site served under a repository subpath cannot serve Pour's root-relative URLs. Run **Publish Pour node** from **Actions**. Set the optional repository variable `POUR_VERSION` to pin the CLI release.
+- **GitHub Pages.** Put a separate, public-only Pour library in `library/` of the publishing repository. Copy [the workflow](../deploy/github-pages/pour-publish.yml) to `.github/workflows/pour-publish.yml` and set **Settings → Pages → Source** to **GitHub Actions**. Use a root user or organization site or a custom domain so the protocol's root-relative paths resolve. Run **Publish Pour node** from **Actions**. Set the optional repository variable `POUR_VERSION` to pin the CLI release.
+- **Cloudflare Pages.** Create a Pages Direct Upload project, keep `_headers` in the export and deploy with `npx wrangler pages deploy public --project-name pour-library`.
 
-**Cloudflare Pages.** Create a Pages Direct Upload project and deploy the export with `npx wrangler pages deploy public --project-name pour-library`. Keep the generated `_headers` file so Pages applies the media headers.
-
-After either deployment, fetch the public manifest and open a board. Re-export and redeploy to publish updates.
+Fetch the deployed manifest and contact sheet. From a separate reader library, follow by direct URL. Re-export and redeploy to publish updates.
 
 ```sh
 curl -fsS https://node.example.com/.well-known/pour.json
-pour follow https://node.example.com
+curl -fsS https://node.example.com/b/studio/sheet.png -o studio.png
+POUR_HOME="$HOME/.pour-reader" pour init
+POUR_HOME="$HOME/.pour-reader" pour follow https://node.example.com --mirror --json
 ```
 
 ## 3. Run the handle registry
 
-The registry resolves handles and indexes verified creator nodes. Keep its state separate from creator libraries. Use a production Clerk instance for the registry origin and enable your preferred sign-in providers.
-
-Copy the installed release to `/usr/local/share/pour/` as above. With Node.js 22 or newer on the service PATH, install the locked dependencies for the bundled Clerk adapter.
+The registry resolves handles and indexes verified public boards. Use a separate service and state directory, and configure a production Clerk instance for the registry origin. Copy the installed release to `/usr/local/share/pour/` as above. With Node.js 22 or newer on the service PATH, install the locked Clerk adapter dependencies.
 
 ```sh
 sudo npm --prefix /usr/local/share/pour/engine/clerk ci --omit=dev --ignore-scripts
@@ -90,7 +97,7 @@ sudo install -d -m 0700 /etc/pour
 sudoedit /etc/pour/registry.env
 ```
 
-Fill in the values from your Clerk instance. Use its Frontend API HTTPS origin for the JWKS URL.
+Fill in the values from the Clerk instance. Use its Frontend API HTTPS origin for the JWKS URL.
 
 ```ini
 POUR_REGISTRY=https://pour.sh
@@ -107,42 +114,63 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now pour-registry
 ```
 
-Add the registry block from [the Caddyfile](../deploy/Caddyfile). If you use your own hostname, change both the Caddy site address and `POUR_REGISTRY`, and configure Clerk for that origin. Validate and reload Caddy as above. Check `/api/config` for the Clerk publishable key and `/install` for the CLI installer. The service requires the Clerk settings before startup. Back up its state directory separately from the environment file.
+The [registry unit](../deploy/systemd/pour-registry.service) requires the Clerk settings before startup and binds to `127.0.0.1:4191` with `POUR_TRUST_PROXY=1`. Add the registry block from [the Caddyfile](../deploy/Caddyfile). Its proxy preserves the registry's own `/api/*` routes and replaces incoming `X-Forwarded-For` with the direct client address for rate limiting. Keep the backend port private. For a custom hostname, update the Caddy site, `POUR_REGISTRY` and Clerk origin together.
 
-The service starts `pour registry serve --port 4191` on `127.0.0.1:4191` with `POUR_TRUST_PROXY=1`. Keep Caddy as the public entry point. Caddy replaces any incoming `X-Forwarded-For` value with the direct client's address using `header_up X-Forwarded-For {remote_host}`. Pour groups rate limits by that address. Keep the backend port private and leave `--public` off.
+Validate and reload Caddy as for the creator node. Check `/api/config` for the Clerk publishable key and `/install` for the installer. The service loads `engine/clerk/verify.mjs` from the release. To move it, set `POUR_CLERK_ADAPTER` in `/etc/pour/registry.env` and install its locked dependencies beside it. See the [production checklist](security.md#production-registry-checklist).
 
-Pour uses `engine/clerk/verify.mjs` from the installed release. If you keep the adapter elsewhere, set `POUR_CLERK_ADAPTER` in `/etc/pour/registry.env` to the script's absolute path and install its locked dependencies beside it.
+### Claim and refresh a handle
 
-To register a creator node, claim its handle on the registry, then set the issued token in the creator library and publish the updated manifest.
+Claim a handle on the registry, then put the issued challenge into the creator library.
 
 ```sh
 pour init --handle gallery --node-url https://node.example.com --claim-token REPLACE_ME
 ```
 
-For a static node, export and deploy again. For a systemd node, update the service's state library. Submit the node URL for verification in the registry.
+Redeploy the manifest for a static node or update the state library for a running node. Submit the node URL for verification. The verified handle profile and its entries in `/api/discover` copy the node manifest's optional `sheets` flag. When true, the listing advertises a contact sheet on the creator's origin at `/b/<board>/sheet.png`.
 
-After publishing changes on a verified node, run `pour registry refresh` with `POUR_REGISTRY` set to the registry's HTTPS origin and `POUR_SESSION` supplied in the environment. Registry operators can run `POUR_HOME=/var/lib/pour-registry /usr/local/share/pour/bin/pour registry refresh --all` with access to the registry state and its Clerk environment. Offline nodes keep their last verified listing.
+After publishing changes, set `POUR_REGISTRY` to the registry's HTTPS origin and provide an active Clerk session through `POUR_SESSION`. Refresh the listing and inspect the updated profile.
 
-## Capture webpages
+```sh
+pour registry refresh --json
+curl -fsS "$POUR_REGISTRY/api/handles/gallery"
+curl -fsSG --data-urlencode 'q=gallery' "$POUR_REGISTRY/api/discover"
+```
 
-`pour clip-url` uses Node.js 22 or newer and a local Chrome or Chromium executable. The default adapter is `engine/capture.mjs` from the installed release. Set `POUR_CAPTURE_ADAPTER` to an absolute script path to use a different adapter, or `POUR_CHROMIUM` to point the bundled adapter at a specific browser executable.
+Registry operators can use `pour registry refresh --all` with the registry state directory as `POUR_HOME` and the service's Clerk environment. A failed refresh keeps the last verified listing.
 
-## Use the bundled recipes
+## Back up and recover a library
 
-The self-hosting installer places the ten built-in scripts under `$HOME/.local/pour/current/recipes/`. Pass a script path to `pour recipe` for any board in your library.
+Create the archive from the library you want to protect. Keep it outside the published site and restrict access. It contains private boards, their referenced originals, history and snapshots. The backup clears the ownership challenge and excludes the Clipper token, trash and followed peer cache. Back up registry state and its protected environment file separately.
+
+```sh
+umask 077
+mkdir -p "$HOME/pour-backups"
+archive="$HOME/pour-backups/studio.pourbackup"
+restore_dir="$HOME/.pour-recovered"
+pour backup create --out "$archive" --json
+pour backup verify "$archive" --json
+pour backup restore "$archive" --into "$restore_dir" --dry-run --json
+pour backup restore "$archive" --into "$restore_dir" --json
+POUR_HOME="$restore_dir" pour doctor --json
+POUR_HOME="$restore_dir" pour board list --json
+```
+
+Verification checks archive member sizes, hashes and references to originals. Restore requires a new or empty directory and rebuilds thumbnails and the SQLite index. Inspect the restored boards before putting the recovered library into service. For a live node, stop the service before switching its state library and keep the previous copy until the public manifest, board JSON and media are confirmed on the new one. Restore the registry ownership challenge before verification or refresh. If you use the recovered library with Clipper, start a loopback server and pair with its new token.
+
+## Capture webpages and run recipes
+
+`pour clip-url` uses Node.js 22 or newer and Chrome or Chromium. The default adapter is `engine/capture.mjs` in the installed release. Set `POUR_CHROMIUM` to choose the executable or `POUR_CAPTURE_ADAPTER` to choose a different adapter script.
+
+The CLI archive includes 17 recipes under `$HOME/.local/pour/current/recipes/`. The macOS app bundle puts them in `Pour.app/Contents/Resources/recipes/`. See the [recipe guide](recipes.md) for inputs and formats.
 
 ```sh
 pour recipe studio "$HOME/.local/pour/current/recipes/contrast-audit.js" --out contrast.json
 ```
 
-On macOS, the desktop bundle also ships them under `Pour.app/Contents/Resources/recipes/`. See the [recipe guide](recipes.md) for available scripts and their output formats.
-
 ## Release assets
 
-On each supported host, run `tools/release-archive --core --version v0.6.0` from a checkout of the release source. Python 3 is required. The command defaults to `build/release/` and builds the CLI in a temporary directory. Use `--out DIR` to choose another output directory or set `POUR_BIN` to package an existing executable, such as a signed macOS helper. Use the same release tag on all hosts.
+On each supported host, run `tools/release-archive --core --version RELEASE_TAG` from the matching checkout with Python 3 installed. The script defaults to `build/release/` and builds the CLI in a temporary directory. Set `POUR_BIN` to package an existing executable or use `--out DIR` for another destination. Use the same release tag on each host.
 
-The builder writes `pour-<version>-<host>.tar.gz` for `macos-arm64`, `linux-x86_64` or `linux-arm64`, and writes `SHA256SUMS.txt` for the archives of that version already in the output directory. For a combined manifest, put the other two host archives in the final host's output directory before building its archive. Upload all three archives and that manifest to one [GitHub release](https://github.com/wlkr-si/pour/releases).
+Each archive contains `bin/pour`, `web/`, `recipes/`, the capture and Clerk adapters, and the license. Omit `--core` to include the desktop app when a prebuilt window executable is available at `app/target/release/Pour` or the path in `POUR_WINDOW_BIN`.
 
-Each archive contains `bin/pour`, `web/`, `recipes/`, `engine/capture.mjs`, `engine/clerk/` and the license. Omit `--core` to include the desktop app when a prebuilt window executable is available at `app/target/release/Pour` or the path set by `POUR_WINDOW_BIN`. Use a separate `--out` directory to keep both variants.
-
-Archive order, timestamps, ownership and permissions are normalized so identical input files yield identical bytes. The installer chooses the archive for the current host from the manifest, verifies its SHA-256 and checks the layout before switching the active release. Set `POUR_RELEASE_URL` to a directory on an HTTPS mirror or to a loopback HTTP origin for a local installer check.
+The script writes `pour-<version>-<host>.tar.gz` and generates `SHA256SUMS.txt` from archives for that version already in the output directory. Collect the other platform archives in the final host's output directory before packaging there. Upload the archives for `macos-arm64`, `linux-x86_64` and `linux-arm64` and the combined manifest to one [GitHub release](https://github.com/wlkr-si/pour/releases). Set `POUR_RELEASE_URL` to an HTTPS mirror or a loopback HTTP origin to exercise the installer with another release directory.

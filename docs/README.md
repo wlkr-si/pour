@@ -2,22 +2,22 @@
 
 ## Use Pour
 
-- [Workflows](workflows.md) walks through importing, capturing, curating, publishing and sharing a library with coding agents.
-- [CLI and MCP reference](cli.md) lists commands, flags, output formats and agent tools.
-- [Clipper](clipper.md) explains how to save page content and record flows in Chromium.
-- [Recipes](recipes.md) explains how to run and write scripts that turn boards into tokens, audits and other exports.
+- [Workflows](workflows.md) walks through migration, UI flow capture, curation, publishing, agent setup, recovery and offline handoff.
+- [CLI and MCP reference](cli.md) lists commands, JSON responses, stable errors, the daemon socket protocol and all 61 MCP tools.
+- [Clipper](clipper.md) covers Chromium setup, screenshots, quotes, flow recording, recent clips, contrast badges and the offline queue.
+- [Recipes](recipes.md) lists the 17 shipped Psychoscript recipes and explains how to write one for tokens, audits, SVGs or other exports.
 
 ## Publish a library
 
-- [Self-hosting](self-hosting.md) covers live nodes, static deployment and handle registry setup.
-- [Open Pour Protocol](protocol.md) defines the HTTP routes and data formats for nodes, the registry and board bundles.
-- [Security and deployment](security.md) covers library privacy, imports, recovery and public exposure.
+- [Self-hosting](self-hosting.md) covers Caddy and systemd, static export with contact sheets, handle verification and backup recovery.
+- [Open Pour Protocol](protocol.md) defines public node routes, registry schemas, cross-origin reads, peer mirrors, Starter Packs and portable board bundles.
+- [Security and deployment](security.md) covers local permissions, Clipper credentials, archive verification, publication boundaries and production registry setup.
 
 ## Work on Pour
 
-- [Contributing](../CONTRIBUTING.md) covers setup, repository conventions and how to verify a change.
-- [Architecture](architecture.md) maps the source, storage and boundaries shared by the desktop app, CLI, HTTP and MCP.
-- [Benchmarks](benchmarks.md) records measured performance and how to reproduce the runs.
-- [Design system](../DESIGN.md) specifies the interface tokens and how to apply them.
-- [Brand and interface](brand.md) describes the Monolith P, color, typography and layouts.
-- [Product spec](spec.md) describes the product scope, architecture and roadmap.
+- [Architecture](architecture.md) maps the v1.7 source, library files, rendering stack and concurrency boundaries across the desktop app, CLI, HTTP and MCP.
+- [Benchmarks](benchmarks.md) records measured CLI and Rune results, including contrast matrices, PDF lookbooks and offline HTML, with reproduction steps.
+- [Contributing](../CONTRIBUTING.md) covers toolchains, repository conventions and how to verify a change.
+- [Design system](../DESIGN.md) defines interface tokens, themes, typography and components.
+- [Brand and interface](brand.md) describes the Monolith P, typography and layouts across the gallery, flow strip, inspector and profile.
+- [Product spec](spec.md) records the original product scope and roadmap.
