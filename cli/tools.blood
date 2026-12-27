@@ -9,6 +9,7 @@ priv struct Tool {
 
 priv fn tools() -> Vec<Tool> {
     [
+        Tool { name:"list_trash",description:"Inspect deleted boards and items, restore eligibility and conflicts. Optionally filter both lists by board slug.",optional:["board"] },
         Tool { name:"library_history",description:"Read recent local changes, newest first. Filter by board slug or action. Limit 1–500, default 50.",optional:["board","action","limit"] },
         Tool { name:"list_boards",description:"List counts and smart filters, or supply board for the resolved contents.",optional:["board"] },
         Tool { name:"edit_board",description:"Edit a regular or smart board. Rename its slug with snapshots, item trash and profile pins. Empty description or comma-separated tags clear those fields.",required:["board"],optional:["title","description","tags","rename","dry_run"] },
@@ -34,6 +35,7 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"copy_save",description:"Copy a save, note or style guide between regular boards. Keep the source cover and flows, and reuse the original file.",required:["item_id","from","to"],optional:["section","dry_run"] },
         Tool { name:"move_item",description:"Move an item, clearing source cover and flow links. Preview first.",required:["item_id","from","to"],optional:["section","dry_run"] },
         Tool { name:"search_saves",description:"Rank references by all query terms, including typos. Filter by camera, portrait, landscape or square orientation, and limit the result count.",optional:["query","color","board","tag","kind","section","mood","sort","orientation","camera","min_width","limit"] },
+        Tool { name:"export_portfolio_sheet",description:"Export a 2400px creator PNG with up to six boards. Supply comma-separated slugs in display order or start with pins. Includes private library totals and palette. Preview with dry_run.",required:["out"],optional:["boards","theme","replace","dry_run"] },
         Tool { name:"export_sheet",description:"Render a 2400px board PNG. Choose light or dark, 3–5 columns and optional palette. Preview with dry_run.",required:["board","out"],optional:["theme","cols","palette","replace","dry_run"] },
         Tool { name:"export_styleguide_sheet",description:"Export a board’s style guides as a 2400px PNG specimen of colors, typography, corner radii and spacing. Choose light or dark.",required:["board","out"],optional:["theme","replace","dry_run"] },
         Tool { name:"export_flow_sheet",description:"Render a 2400px storyboard PNG with numbered screens and palette. Use a flow slug and 3–5 columns.",required:["board","flow","out"],optional:["theme","cols","replace","dry_run"] },
@@ -121,6 +123,7 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
             [if tool.name == "cluster_board" { "cluster" } else { "related" },slug]
         },
         "library_stats" => ["stats"],
+        "list_trash" => ["trash","list"],
         "library_history" => ["history"],
         "list_boards" => if a.get("board").is_empty() { ["board","list"] } else { ["board","show",a.get("board")] },
         "edit_board" => ["board","edit",a.opts.remove("--board") ?? ""],
@@ -165,6 +168,7 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
         "copy_save" => ["copy",a.opts.remove("--item-id") ?? ""],
         "move_item" => ["move",a.get("item-id")],
         "search_saves" => ["search",a.get("query")],
+        "export_portfolio_sheet" => ["portfolio"],
         "export_sheet" => ["sheet",a.get("board")],
         "export_styleguide_sheet" => ["styleguide","sheet",a.opts.remove("--board") ?? ""],
         "export_flow_sheet" => ["flow","sheet",a.get("board"),a.get("flow")],

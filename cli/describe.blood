@@ -19,6 +19,7 @@ priv fn describe() -> str {
     let list: Vec<Command> = [
         command("init","","[--handle NAME] [--display-name TEXT] [--bio TEXT] [--node-url URL] [--claim-token VALUE]",true),
         command("status","","",false),
+        command("trash list","","[--board SLUG]",false),
         command("history","","[--board SLUG] [--action KIND] [--limit N]",false),
         command("profile","","[--display-name TEXT] [--bio TEXT] [--website URL] [--pin-boards SLUG,...]",true),
         command("snapshot create","BOARD NAME","[--note TEXT] [--replace]",true),
@@ -74,6 +75,7 @@ priv fn describe() -> str {
         command("import","PATH","--from folder|eagle|bookmarks|arena|markdown|feed --board SLUG",true),
         command("export","","--markdown DIRECTORY [--board SLUG]",true),
         command("export","","--static DIRECTORY [--strip-exif] [--with-sheets]",true),
+        command("portfolio","","--out FILE.png [--boards SLUG,...] [--theme dark|light] [--replace]",true),
         command("sheet","BOARD","--out FILE.png [--theme dark|light] [--cols 3|4|5] [--palette] [--replace]",true),
         command("export","","--tokens css|tailwind|dtcg|swiftui|rune BOARD [--out FILE] [--replace]",true),
         command("cluster","BOARD","[--groups 3..6] [--by color|visual] [--apply-sections] [--replace]",true),

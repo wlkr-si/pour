@@ -628,14 +628,18 @@ priv fn comparison_png(root: str, left: pour.Board, right: pour.Board, rows: [St
     image.png_encode(canvas) ?? { fail failed("Cannot encode comparison poster") }
 }
 
-priv fn diff_poster(root: str, a: Args, left: pour.Board, right: pour.Board, diff: pour.BoardDiff) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
-    let path = a.get("out")
-    if !std.text.ascii_lower_str(path).ends_with(".png") { fail usage("Supply --out FILE.png") }
-    let theme = match a.opt("theme","light") {
+priv fn poster_theme(a: Args) -> Paper fails { Problem } {
+    match a.opt("theme","light") {
         "light" => Paper { ink:"#161513",muted:"#625F58" },
         "dark" => Paper { page:"#0B0B0C",ink:"#EDECE8",muted:"#9C9A95" },
         _ => fail usage("Choose light or dark"),
     }
+}
+
+priv fn diff_poster(root: str, a: Args, left: pour.Board, right: pour.Board, diff: pour.BoardDiff) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let path = a.get("out")
+    if !std.text.ascii_lower_str(path).ends_with(".png") { fail usage("Supply --out FILE.png") }
+    let theme = poster_theme(a)?
     let exists = present(path,false)?
     if exists && !a.opts.contains("--replace") { fail refused("Use --replace to overwrite the poster") }
     let saves = diff.saves
@@ -763,4 +767,201 @@ priv fn taste_card(data: LibraryStats, title: str, handle: str, theme: Paper) ->
     if data.top_domains.is_empty() { art.push(label(font,"No linked sources",starts[3],633,24,340,theme.muted)) }
     art.push("</svg>")
     image.png_encode(rendered(art)?) ?? { fail failed("Cannot encode taste card PNG") }
+}
+
+priv struct Showcase {
+    slug: str
+    title: str
+    saves: u64
+    colors: Vec<pour.Swatch>
+    pictures: Vec<pour.Item> = []
+    area: Frame
+}
+
+priv struct Portfolio {
+    cards: Vec<Showcase> = []
+    colors: Vec<pour.Swatch> = []
+    boards: u64
+    saves: u64 = 0
+    height: u64 = 0
+}
+
+priv fn showcase_order(list: Vec<pour.Board>, pins: Vec<str>, a: Args) -> Vec<u64> fails { Problem } {
+    let available: Map<str,u64> = Map.new()
+    for i in 0..list.len() {
+        if !list[i].items.is_empty() { available.insert(list[i].slug.clone(),i) }
+    }
+    let selected: Vec<u64> = []
+    if a.opts.contains("--boards") {
+        for raw in a.get("boards").split(",") {
+            let slug = valid(raw.trim())?
+            let i = available.lookup(slug) ?? { fail missing("Choose a non-empty regular board: $slug") }
+            if selected.contains(i) { fail usage("List each board only once") }
+            if selected.len() == 6 { fail usage("Choose up to six boards") }
+            selected.push(i)
+        }
+    } else {
+        for slug in pins {
+            if available.remove(slug) is .Some(i) { selected.push(i) }
+            if selected.len() == 6 { return selected }
+        }
+        for b in list {
+            if available.lookup(b.slug) is .Some(i) { selected.push(i) }
+            if selected.len() == 6 { break }
+        }
+    }
+    if selected.is_empty() { fail refused("Save a reference before exporting a portfolio") }
+    selected
+}
+
+priv fn showcase_colors(items: Vec<pour.Item>, count: u64) -> Vec<pour.Swatch> {
+    let colors = pour.unified_palette(items,count)
+    colors.sort_by { a,b => if a.l < b.l { .Less } else if a.l > b.l { .Greater } else { .Equal } }
+    colors
+}
+
+priv fn showcase(b: pour.Board, area: Frame) -> Showcase {
+    let title = if b.title.trim().is_empty() { b.slug.clone() } else { b.title.trim() }
+    let card = Showcase { slug:b.slug.clone(),title,saves:b.items.count({ it => it.kind == "save" }),colors:showcase_colors(b.items,5),area }
+    if !b.cover_item_id.is_empty() {
+        for it in b.items {
+            if it.id == b.cover_item_id && it.kind != "styleguide" { card.pictures.push(it.clone()); break }
+        }
+    }
+    for it in b.items {
+        if it.kind == "styleguide" || it.id == b.cover_item_id { continue }
+        card.pictures.push(it.clone())
+        if card.pictures.len() == 3 { break }
+    }
+    card
+}
+
+priv fn portfolio_layout(root: str, node: pour.NodeManifest, a: Args) -> Portfolio needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let list = taxonomy_boards(root,a)?
+    let order = showcase_order(list,node.pinned_boards,a)?
+    let poster = Portfolio { boards:list.len() }
+    let top: u64 = if node.bio.trim().is_empty() && node.website.is_empty() { 350 } else { 418 }
+    while poster.cards.len() < order.len() {
+        let left = order.len()-poster.cards.len()
+        let cols = if left == 4 || left == 5 { 2u64 } else { std.num.min(left,3u64) }
+        let width = (2208-48*(cols-1))/cols
+        let height: u64 = if cols == 3 { 520 } else if cols == 2 { 664 } else { 896 }
+        for col in 0..cols {
+            let area = Frame { x:96+col*(width+48),y:top,w:width,h:height }
+            let index = order[poster.cards.len()]
+            poster.cards.push(showcase(list[index],area))
+        }
+        top += height+208
+    }
+    let items: Vec<pour.Item> = []
+    for b in mut list { items.append_move(std.mem.take(mut b.items)) }
+    poster.saves = items.count({ it => it.kind == "save" })
+    poster.colors = showcase_colors(items,6)
+    poster.height = top+304
+    poster
+}
+
+priv fn saves_label(n: u64) -> str { if n == 1 { "1 save" } else { "$n saves" } }
+
+priv fn portfolio_header(font: Map<u32,Glyph>, node: pour.NodeManifest, poster: Portfolio, theme: Paper) -> str {
+    let name = if node.display_name.trim().is_empty() { "Portfolio" } else { node.display_name.trim() }
+    let size = if measure(font,name,136) <= 1840 { 136u64 } else { title_size(font,name,1840) }
+    let square = if theme.page == "#0B0B0C" { "#F7F6F3" } else { "#0B0B0C" }
+    let art = label(font,name,96,192,size,1840,theme.ink)
+    let logo = 2304-measure(font,"Pour",80)
+    art.push("<g transform=\"translate(${logo-76} 108) scale(1.5)\"><path fill=\"$square\" d=\"M16 0h24v32H15V1h1z\"/><path fill=\"#98904A\" d=\"M16 0v56H0V16A16 16 0 0 1 16 0z\"/></g>")
+    art.push(label(font,"Pour",logo,192,80,240,theme.ink))
+    let boards = if poster.boards == 1 { "1 board" } else { "${poster.boards} boards" }
+    let totals = "${saves_label(poster.saves)}   ·   $boards"
+    let width = measure(font,totals,40)
+    if !node.handle.is_empty() {
+        let prefix = "pour.sh/"
+        let x = 96+measure(font,prefix,48)
+        art.push(label(font,prefix,96,274,48,256,theme.muted))
+        art.push(label(font,"@${node.handle}",x,274,48,2240-x-width,theme.ink))
+    }
+    art.push(label(font,totals,if node.handle.is_empty() { 96 } else { 2304-width },274,40,width,theme.muted))
+    let bio = std.text.join(std.text.split_whitespace(node.bio)," ")
+    let website = node.website.clone()
+    let link_width = std.num.min(if bio.is_empty() { 2208u64 } else { 860u64 },measure(font,website,36))
+    let bio_width = if bio.is_empty() || website.is_empty() { 2208u64 } else { 2112-link_width }
+    if !bio.is_empty() { art.push(label(font,bio,96,338,36,bio_width,theme.muted)) }
+    if !website.is_empty() {
+        let x = if bio.is_empty() { 96u64 } else { 144+std.num.min(bio_width,measure(font,bio,36)) }
+        art.push(label(font,website,x,338,36,link_width,theme.muted))
+    }
+    art
+}
+
+priv fn portfolio_bar(font: Map<u32,Glyph>, colors: Vec<pour.Swatch>, area: Frame, labels: bool, theme: Paper) -> str {
+    let art: str = ""
+    for i in 0..colors.len() {
+        let x = area.x+area.w*i/colors.len()
+        let w = area.x+area.w*(i+1)/colors.len()-x
+        let hex = colors[i].hex.clone()
+        art.push("<rect x=\"$x\" y=\"${area.y}\" width=\"$w\" height=\"${area.h}\" fill=\"$hex\"/>")
+        if labels { art.push(label(font,hex[1..7],x,area.y+area.h+54,34,w,theme.muted)) }
+    }
+    art
+}
+
+priv fn triptych(area: Frame, pictures: Vec<pour.Item>) -> Vec<Frame> {
+    let count = pictures.len()
+    if count == 0 { return [] }
+    if count == 1 { return [area] }
+    if count == 3 && (area.w > 2*area.h || !pictures.any({ it => it.height.to_f64() < 1.5*it.width.to_f64() })) {
+        let span = area.w-16
+        return [Frame { x:area.x+i*8+i*span/3,y:area.y,w:(i+1)*span/3-i*span/3,h:area.h } for i in 0..3u64]
+    }
+    let ratio = pictures[0].width.to_f64()/std.num.max(1u64,pictures[0].height).to_f64()
+    let lead = std.num.clamp(area.h.to_f64()*ratio,area.w.to_f64()*0.48,area.w.to_f64()*0.62)
+    let w = if count == 2 { (area.w-8)/2 } else { lead.to_u64() }
+    let h = if count == 2 { area.h } else { (area.h-8)/2 }
+    let x = area.x+w+8
+    let boxes = [Frame { x:area.x,y:area.y,w,h:area.h },Frame { x,y:area.y,w:area.w-w-8,h }]
+    if count == 3 { boxes.push(Frame { x,y:area.y+h+8,w:area.w-w-8,h }) }
+    boxes
+}
+
+priv fn portfolio_png(root: str, node: pour.NodeManifest, poster: Portfolio, theme: Paper) -> Vec<u8> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let height = poster.height
+    let font = lettering()?
+    let art = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"2400\" height=\"$height\"><rect width=\"2400\" height=\"$height\" fill=\"${theme.page}\"/>"
+    art.push(portfolio_header(font,node,poster,theme))
+    for card in poster.cards {
+        let f = card.area
+        let y = f.y+f.h
+        if card.pictures.is_empty() { art.push(portfolio_bar(font,card.colors,f,false,theme)) }
+        let count = saves_label(card.saves)
+        let width = measure(font,count,32)
+        art.push(label(font,card.title,f.x,y+65,46,f.w-width-36,theme.ink))
+        art.push(label(font,count,f.x+f.w-width,y+65,32,width,theme.muted))
+        art.push(portfolio_bar(font,card.colors,Frame { x:f.x,y:y+98,w:f.w,h:24 },false,theme))
+    }
+    art.push(label(font,"Library palette",96,height-268,42,1200,theme.ink))
+    art.push(label(font,"OkLab",2304-measure(font,"OkLab",32),height-268,32,160,theme.muted))
+    art.push(portfolio_bar(font,poster.colors,Frame { x:96,y:height-232,w:2208,h:100 },true,theme))
+    art.push("</svg>")
+    let canvas = rendered(art)?
+    for card in poster.cards {
+        let frames = triptych(card.area,card.pictures)
+        for i in 0..frames.len() { place(mut canvas,strip_thumb(root,"",card.pictures[i])?,frames[i])? }
+    }
+    image.png_encode(canvas) ?? { fail failed("Cannot encode portfolio PNG") }
+}
+
+priv fn portfolio(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let path = a.get("out")
+    if a.words.len() != 1 || a.yes || !a.steps.is_empty() || !std.text.ascii_lower_str(path).ends_with(".png") || a.opts.keys_view().any({ k => k != "--boards" && k != "--out" && k != "--theme" && k != "--replace" }) {
+        fail usage("Use portfolio --out FILE.png [--boards SLUG,...] [--theme dark|light] [--replace]")
+    }
+    let theme = poster_theme(a)?
+    let exists = present(path,false)?
+    if exists && !a.opts.contains("--replace") { fail refused("Use --replace to overwrite the portfolio") }
+    let node = config(root)?
+    let poster = portfolio_layout(root,node,a)?
+    if !a.dry { write_png(path,portfolio_png(root,node,poster,theme)?,exists)? }
+    let slugs = [c.slug.clone() for c in poster.cards]
+    let palette = [c.hex.clone() for c in poster.colors]
+    "{\"changed\":true,\"dry_run\":${a.dry},\"file\":${std.json.encode(path)},\"width\":2400,\"height\":${poster.height},\"boards\":${std.json.encode(slugs)},\"total_boards\":${poster.boards},\"saves\":${poster.saves},\"palette\":${std.json.encode(palette)}}"
 }

@@ -59,7 +59,7 @@ priv fn answer(root: str, body: str) -> str needs { World } fails { Problem, std
     if alias == "copy_save" { a.words[0] = "copy" }
     if a.word(0) == "bundle" && a.word(1) != "create" { fail usage("Only bundle create is available over the socket") }
     if a.word(0) == "export" && !a.opts.contains("--tokens") { fail usage("Only token exports are available over the socket") }
-    if !["status","annotate","cluster","related","stats","history","profile","snapshot","sheet","diff","board","dedupe","doctor","tag","section","palette","harmony","verify-node","move","copy","bundle","export","save","note","styleguide","flow","item","delete","restore","purge","search","similar","follow","following","sync","repour","discover","pin"].any({ cmd => cmd == a.word(0) }) { fail usage("Unsupported socket command") }
+    if !["status","annotate","cluster","related","stats","history","trash","portfolio","profile","snapshot","sheet","diff","board","dedupe","doctor","tag","section","palette","harmony","verify-node","move","copy","bundle","export","save","note","styleguide","flow","item","delete","restore","purge","search","similar","follow","following","starter-pack","sync","repour","discover","pin"].any({ cmd => cmd == a.word(0) }) { fail usage("Unsupported socket command") }
     run(root,a)?
 }
 

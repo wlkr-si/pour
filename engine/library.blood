@@ -153,7 +153,17 @@ pub fn flow_command(root: str, a: Args) -> str needs { World } fails { Problem, 
 }
 
 @derive(std.Json)
-priv struct Removed { was_cover: bool = false, item: pour.Item, position: u64, flows: Vec<pour.Flow>, after: Vec<pour.Flow> }
+priv struct Removed { deleted_at: u64 = 0, was_cover: bool = false, item: pour.Item, position: u64, flows: Vec<pour.Flow>, after: Vec<pour.Flow> }
+
+priv fn check_recovery(removed: Removed, flows: Vec<pour.Flow>) fails { Problem } {
+    if removed.flows.len() != removed.after.len() { fail refused("Damaged trash record") }
+    for i in 0..removed.flows.len() {
+        if std.json.encode(removed.flows[i]) == std.json.encode(removed.after[i]) { continue }
+        if i >= flows.len() || std.json.encode(flows[i]) != std.json.encode(removed.after[i]) {
+            fail refused("Flow changed. Restore other steps in reverse order first.")
+        }
+    }
+}
 
 pub fn item_command(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
     let nested = a.word(0) == "item"
@@ -174,7 +184,7 @@ pub fn item_command(root: str, a: Args) -> str needs { World } fails { Problem, 
         let item = b.items[pos].clone()
         let was_cover = b.cover_item_id == id
         let _ = detach_item(mut b,id)
-        let removed = Removed { was_cover, item, position:pos, flows:old, after:b.flows.clone() }
+        let removed = Removed { deleted_at:now(), was_cover, item, position:pos, flows:old, after:b.flows.clone() }
         if !a.dry {
             std.sys.Fs.make_dir_all("$root/trash/items/$slug")?
             put(path, std.json.encode(removed))?
@@ -187,13 +197,10 @@ pub fn item_command(root: str, a: Args) -> str needs { World } fails { Problem, 
         changed = true
     } else if op == "restore" && gone {
         if present { fail refused("An item with this ID already exists") }
-        let removed = std.json.decode<Removed>(read(path)?) ?? { fail failed("Damaged trash record") }
-        if removed.item.id != id { fail refused("Mismatched trash record") }
+        let removed = read_removed(path,slug,"$id.json")?
+        check_recovery(removed,b.flows)?
         for i in 0..removed.flows.len() {
-            if i >= removed.after.len() { fail refused("Damaged trash record") }
-            if std.json.encode(removed.flows[i]) == std.json.encode(removed.after[i]) { continue }
-            if i >= b.flows.len() || std.json.encode(b.flows[i]) != std.json.encode(removed.after[i]) { fail refused("Flow changed. Restore other steps in reverse order first.") }
-            b.flows[i] = removed.flows[i].clone()
+            if std.json.encode(removed.flows[i]) != std.json.encode(removed.after[i]) { b.flows[i] = removed.flows[i].clone() }
         }
         let pos = std.num.min(b.items.len(), removed.position)
         let items = b.items.slice(0,pos)
@@ -240,6 +247,7 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
     if !std.sys.Fs.exists("$root/pour.json")? { fail missing("Run pour init first") }
     if cmd == "backup" { return backup_create(root,a)? }
     if cmd == "history" { return history(root,a)? }
+    if cmd == "trash" { return trash_list(root,a)? }
     if cmd == "gc" { return gc(root,a)? }
     if cmd == "doctor" { return doctor(root,a)? }
     if cmd == "snapshot" { return snapshot_command(root,a)? }
@@ -261,6 +269,7 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
         "import" => import_board(root,a)?,
         "pack" => pack(root,a)?,
         "stats" => stats_command(root,a)?,
+        "portfolio" => portfolio(root,a)?,
         "cluster" => cluster_command(root,a)?,
         "related" => related_command(root,a)?,
         "harmony" => harmony_command(root,a)?,
@@ -291,6 +300,8 @@ priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std
 
 priv fn read_only(a: Args) -> bool {
     let cmd = a.word(0)
+    if cmd == "trash" { return a.word(1) == "list" }
+    if cmd == "portfolio" { return true }
     if cmd == "styleguide" { return a.word(1) == "sheet" }
     if cmd == "cluster" { return !a.opts.contains("--apply-sections") }
     if cmd == "starter-pack" || cmd == "export" || cmd == "backup" || cmd == "harmony" || cmd == "related" || cmd == "stats" { return true }
@@ -324,7 +335,7 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
         return export_site(root,a)?
     }
     if cmd == "version" { return "{\"version\":\"${pour.VERSION}\"}" }
-    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status history profile snapshot create|list|diff|restore board create|edit|list|show|cover|publish|delete|restore|purge save [--from-list FILE] annotate import backup create|verify|restore bundle create|import merge watch clip-url crawl diff note styleguide FILE|sheet flow create|add-step|edit-step|move-step|show|sheet tag add|remove|list|rename section list|rename move copy dedupe doctor gc item delete|restore|purge search similar reindex serve export --static|--tokens|--markdown sheet palette harmony cluster related stats follow following starter-pack create|follow sync verify-node repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
+    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status history trash list profile snapshot create|list|diff|restore board create|edit|list|show|cover|publish|delete|restore|purge save [--from-list FILE] annotate import backup create|verify|restore bundle create|import merge watch clip-url crawl diff note styleguide FILE|sheet flow create|add-step|edit-step|move-step|show|sheet tag add|remove|list|rename section list|rename move copy dedupe doctor gc item delete|restore|purge search similar reindex serve export --static|--tokens|--markdown sheet portfolio palette harmony cluster related stats follow following starter-pack create|follow sync verify-node repour registry serve|refresh claim verify discover daemon start stop pin shot window describe skill mcp pack recipe\",\"flags\":\"--json --dry-run --yes\"}" }
     if cmd == "status" || (a.dry && cmd == "init") { return dispatch(root, a)? }
     if cmd == "init" && !std.sys.Fs.exists(root)? {
         std.sys.Fs.make_dir_all(std.path.parent(root) ?? ".")?
@@ -339,6 +350,14 @@ pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.I
         return std.sys.Fs.with_lock("$root/run/follow.lock",.ExclusiveNonBlocking,|| -> str { sync_peers(root,a)? })?
     }
     let mode: std.os.FlockMode = if a.dry || read_only(a) { .SharedNonBlocking } else { .ExclusiveNonBlocking }
+    if cmd == "trash" && read_only(a) {
+        if !present("$root/.lock",false)? { return dispatch(root,a)? }
+        let fd = std.sys.Fs.open("$root/.lock",.ReadNonBlockNoFollow)?
+        defer std.sys.Fs.close_quiet(move fd)
+        if !(std.sys.Fs.stat_fd(fd)?.kind is .File) { fail refused("Expected a regular library lock") }
+        std.sys.Fs.lock(fd,mode)?
+        return dispatch(root,a)?
+    }
     std.sys.Fs.with_lock("$root/.lock", mode, || -> str { dispatch(root, a)? })?
 }
 

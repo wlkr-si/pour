@@ -39,12 +39,113 @@ priv fn scan_board(mut inv: Inventory, path: str, slug: str, live: bool) needs {
     }
 }
 
-priv fn read_removed(path: str, slug: str, name: str) -> pour.Item needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+priv fn read_removed(path: str, slug: str, name: str) -> Removed needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     let raw = source_text(path,PART_LIMIT)?
     let removed = std.json.decode<Removed>(raw) ?? { fail refused("Damaged trash record") }
     if name != "${removed.item.id}.json" { fail refused("Mismatched trash record") }
     validate_local(pour.Board { slug:slug.clone(),title:"",items:[removed.item.clone()] })?
-    removed.item
+    removed
+}
+
+@derive(std.Json)
+priv struct TrashedBoard {
+    slug: str
+    title: str = ""
+    items: u64 = 0
+    flows: u64 = 0
+    deleted_at: u64
+    restorable: bool = false
+    conflict: bool
+}
+
+@derive(std.Json)
+priv struct TrashedItem {
+    board: str
+    id: str
+    kind: str = ""
+    title: str = ""
+    deleted_at: u64
+    restorable: bool = false
+    conflict: bool
+}
+
+@derive(std.Json)
+priv struct Trash {
+    boards: Vec<TrashedBoard> = []
+    items: Vec<TrashedItem> = []
+    changed: bool = false
+}
+
+priv fn trash_time(path: str) -> u64 needs { std.sys.Fs } {
+    let st = std.sys.Fs.lstat(path) ?? { return 0 }
+    let ns = if st.changed.ns > 0 { st.changed.ns } else { st.modified.ns }
+    if ns > 0 { ns.to_u64()/1_000_000 } else { 0 }
+}
+
+priv fn list_removed(mut trash: Trash, root: str, slug: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let dir = "$root/trash/items/$slug"
+    require_dir(dir)?
+    let target: Option<pour.Board> = try editable(root,slug)
+    let ids: Set<str> = Set.new()
+    if target is .Some(b) {
+        for it in b.items { let _ = ids.insert(it.id.clone()) }
+    }
+    for entry in std.sys.Fs.list(dir)? {
+        let name = entry.name.clone()
+        if !name.ends_with(".json") { continue }
+        let path = "$dir/$name"
+        let id = name[0..name.len()-5].clone()
+        let conflict = target.is_none() || ids.contains(id)
+        let row = TrashedItem { board:slug.clone(),id,conflict,deleted_at:trash_time(path) }
+        let result: Option<Removed> = try read_removed(path,slug,name)
+        if result is .Some(record) {
+            row.kind = record.item.kind.clone()
+            row.title = record.item.title.clone()
+            if record.deleted_at > 0 { row.deleted_at = record.deleted_at }
+            if !conflict && target is .Some(b) { row.restorable = (try check_recovery(record,b.flows)).is_ok() }
+        }
+        trash.items.push(row)
+    }
+}
+
+priv fn trash_list(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if a.words.len() != 2 || a.word(1) != "list" || a.yes || !a.steps.is_empty() || a.opts.keys_view().any({ k => k != "--board" }) {
+        fail usage("Use trash list [--board SLUG]")
+    }
+    let scope = if a.opts.contains("--board") { valid(a.get("board"))? } else { "" }
+    let trash = Trash {}
+    let dir = "$root/trash"
+    if !present(dir,true)? { return std.json.encode(trash) }
+    let live = present("$root/boards",true)?
+    for entry in std.sys.Fs.list(dir)? {
+        if !entry.name.starts_with("board-") { continue }
+        let slug = entry.name[6..entry.name.len()].clone()
+        if !scope.is_empty() && slug != scope { continue }
+        let path = "$dir/${entry.name}"
+        let conflict = live && pour.slug(slug) && (present("$root/boards/$slug",true) ?? true)
+        let row = TrashedBoard { slug:slug.clone(),conflict,deleted_at:trash_time(path) }
+        let result: Option<pour.Board> = try read_manifest(path,slug)
+        if result is .Some(b) {
+            row.title = b.title.clone()
+            row.items = b.items.len()
+            row.flows = b.flows.len()
+            row.restorable = live && !conflict
+        }
+        trash.boards.push(row)
+    }
+    if present("$dir/items",true)? {
+        for folder in std.sys.Fs.list("$dir/items")? {
+            if !(folder.kind is .Dir) || (!scope.is_empty() && folder.name != scope) { continue }
+            list_removed(mut trash,root,folder.name)?
+        }
+    }
+    trash.boards.sort_by { x,y =>
+        if x.deleted_at != y.deleted_at { y.deleted_at.cmp(x.deleted_at) } else { x.slug.cmp(y.slug) }
+    }
+    trash.items.sort_by { x,y =>
+        if x.deleted_at != y.deleted_at { y.deleted_at.cmp(x.deleted_at) } else if x.board != y.board { x.board.cmp(y.board) } else { x.id.cmp(y.id) }
+    }
+    std.json.encode(trash)
 }
 
 priv fn inventory(root: str) -> Inventory needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
@@ -70,8 +171,8 @@ priv fn inventory(root: str) -> Inventory needs { std.sys.Fs } fails { Problem, 
             for record in std.sys.Fs.list(dir)? {
                 if !record.name.ends_with(".json") { continue }
                 let path = "$dir/${record.name}"
-                let result: Option<pour.Item> = try read_removed(path,folder.name,record.name)
-                if result is .Some(it) { remember(mut inv,it,path) }
+                let result: Option<Removed> = try read_removed(path,folder.name,record.name)
+                if result is .Some(record) { remember(mut inv,record.item,path) }
                 else { inv.invalid.push(path) }
             }
         }
