@@ -107,7 +107,7 @@ pour flow sheet studio first-visit --out flow.png</code></pre>
       <h3 id="audit">Check published swatches</h3>
       <p>On live nodes and static sites, <strong>Palette</strong> → <strong>Accessibility check</strong> reads the board manifest in the browser. It checks AA contrast on Paper (<code>#F5F4F1</code>) and Obsidian (<code>#181817</code>) and flags swatches less than 0.04 apart in OkLab. <strong>Copy audit command</strong> gives you a command for the full <a href="/docs/agents.html#audit">local report</a>.</p>
       <pre id="local-audit"><code>pour audit studio</code></pre>
-      <p>The MCP tools <code>audit_board</code>, <code>export_single_file_board</code>, <code>inspect_font</code> and <code>library_palette</code> run locally, as do all <a href="/docs/agents.html#recipes">20 bundled Psychoscript recipes</a>. Use <a href="/docs/#font"><code>pour font Studio-Regular.ttf --out font.png</code></a> to export a metadata card. The font and PNG stay local.</p>
+      <p>The MCP tools <code>audit_board</code>, <code>export_single_file_board</code>, <code>inspect_font</code> and <code>library_palette</code> run locally, as do all <a href="/docs/agents.html#recipes">23 bundled Psychoscript recipes</a>. Use <a href="/docs/#font"><code>pour font Studio-Regular.ttf --out font.png</code></a> to export a metadata card. The font and PNG stay local.</p>
       <h3 id="color">Inspect a published color locally</h3>
       <p>On a live or static board, open <strong>Palette</strong> → <strong>Specimen</strong> and focus a swatch. <strong>Copy color command</strong> uses its hex code from the viewer. Run <a href="/docs/#color"><code>pour color &lt;color&gt;</code></a> or call <a href="/docs/agents.html#color"><code>inspect_color</code></a> without a library or a request to the node.</p>
       <pre id="local-color"><code>pour color "#e93716"</code></pre>
@@ -129,7 +129,7 @@ pour palette-diff studio @mono/print --out diff.png</code></pre>
       <p>Use a local library to <a href="/docs/#design-tokens">import a style guide</a> from CSS, Tailwind v4 or W3C DTCG JSON. Preview with <code>--dry-run</code>, then remove it to save. If the board is already public, the new style guide can go live as soon as you save it.</p>
       <pre id="local-css-import"><code>pour import --css tokens.css --board system --dry-run</code></pre>
       <pre id="local-dtcg-import"><code>pour import --tokens tokens.json --board system --dry-run</code></pre>
-      <p>Pour v1.13 includes <a href="/docs/agents.html#mcp-tools">71 MCP tools</a> over local stdio. Use <a href="/docs/agents.html#design-tokens"><code>import_css_styleguide</code> or <code>import_dtcg_tokens</code></a> to import design tokens.</p>
+      <p>Pour v1.14 includes <a href="/docs/agents.html#mcp-tools">72 MCP tools</a> over local stdio. Use <a href="/docs/agents.html#design-tokens"><code>import_css_styleguide</code> or <code>import_dtcg_tokens</code></a> to import design tokens.</p>
       <p>Use <a href="/docs/agents.html#save-smart"><code>promote_search_smart_board</code></a> or <code>pour search [QUERY] [filters] --save-smart &lt;slug&gt; [--title TEXT]</code> to create a private smart board. The saved search stays in the local library.</p>
       <h2 id="embed">Embed a board or flow</h2>
       <p>Open the board on its public host. Choose <strong>Export</strong> → <strong>Embed HTML</strong>. If the board has flows, choose the whole board or a single flow under <strong>View</strong>. Copy the iframe into your page.</p>
@@ -149,7 +149,9 @@ pour palette-diff studio @mono/print --out diff.png</code></pre>
       <p>Choose <strong>Export</strong> → <strong>Copy PDF lookbook command</strong> to use the viewer’s theme. Run <code>pour export --pdf &lt;board&gt; --out lookbook.pdf</code> locally to choose your own filename.</p>
       <pre id="local-pdf"><code>pour export --pdf studio --out lookbook.pdf</code></pre>
       <p>The PDF can include private previews, quotes and flow storyboards. Review the file before sending it. Creating the lookbook leaves the board’s visibility unchanged and adds no PDF to the node.</p>
-      <h3 id="deck">For sharing as slides</h3>
+      <h3 id="slideshow">For an offline presentation</h3>
+      <p>Run <code>pour export BOARD --slideshow FILE.html</code> or use <a href="/docs/agents.html#slideshow"><code>export_slideshow</code></a> to create an interactive HTML slideshow locally. Review the saves and flow steps before sharing the file. Exporting leaves the board’s visibility unchanged.</p>
+      <h3 id="deck">For sharing as PNG slides</h3>
       <p>Choose <strong>Export</strong> → <strong>Copy carousel deck command</strong> on a live or static board. Run it in a library containing the board to write a local portrait deck in the viewer’s theme. Use <code>pour deck &lt;board&gt; --out &lt;dir&gt; [--format portrait|square|landscape]</code> or <a href="/docs/agents.html#deck"><code>export_board_deck</code></a> to choose a different format or directory.</p>
       <pre id="local-deck"><code>pour deck studio --out studio-deck --format portrait</code></pre>
       <h3 id="svg">For editing as a vector sheet</h3>

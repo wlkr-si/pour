@@ -193,6 +193,10 @@ pour contrast studio --out contrast.png --theme dark --json</code></pre>
       <p>Give <code>export_board_pdf</code> a <code>board</code> slug and an <code>out</code> path ending in <code>.pdf</code>. The CLI equivalent is <code>pour export --pdf &lt;board&gt; --out lookbook.pdf</code>. Set <code>dry_run</code> to <code>true</code> to check <code>pages</code> and <code>bytes</code> before writing. The limits are 12 US Letter pages and 32 MB.</p>
       <pre id="preview-pdf"><code>pour export --pdf studio --out lookbook.pdf --theme light --dry-run --json</code></pre>
       <p>Choose <code>light</code> or <code>dark</code> for <code>theme</code>. Omit <code>--dry-run</code> to write the PDF. Review previews, quotes and flow storyboards for private material before sharing. Use <code>replace</code> only to overwrite an existing file.</p>
+      <h3 id="slideshow">Preview an offline HTML slideshow</h3>
+      <p>Pass a <code>board</code> slug and an <code>out</code> path ending in <code>.html</code> to <code>export_slideshow</code>. Set <code>dry_run</code> to preview the interactive presentation before writing it. Choose <code>light</code> (default) or <code>dark</code> for <code>theme</code>.</p>
+      <pre id="preview-slideshow"><code>pour export studio --slideshow studio-slideshow.html --theme dark --dry-run --json</code></pre>
+      <p>Omit <code>--dry-run</code> to write the file. Use <code>force</code> only to overwrite an existing slideshow. The file size limit is 32 MB.</p>
       <h3 id="deck">Preview a carousel deck</h3>
       <p>In v1.8, <code>export_board_deck</code> takes a local or smart <code>board</code> slug and an <code>out</code> directory. Set <code>format</code> to <code>portrait</code> (default), <code>square</code> or <code>landscape</code> and <code>theme</code> to <code>dark</code> (default) or <code>light</code>. Set <code>dry_run</code> to preview the directory and filenames for up to ten numbered PNGs. <code>replace</code> only replaces Pour slides.</p>
       <pre id="preview-deck"><code>pour deck studio --out studio-deck --format portrait --dry-run --json</code></pre>
@@ -247,7 +251,7 @@ pour pack --all --out library-kit</code></pre>
       <p>Over MCP, give <code>compile_design_md</code> one slug or a comma-separated list in <code>board</code>, or set <code>all</code> to <code>true</code>. Use <code>dry_run</code> to preview. Combined packs stay local. Review source URLs and notes before sharing.</p>
       <p>For a single board, <code>--publish</code> also copies the brief to the board as <code>design.md</code>. Only public boards serve it.</p>
       <h2 id="recipes">Run a confined Psychoscript recipe</h2>
-      <p>Pour v1.13 includes <a href="https://github.com/wlkr-si/pour/tree/main/recipes">20 bundled Psychoscript recipes</a>. Pass the board slug and a script path. These examples use the command-line installer. From a source checkout, set <code>recipes=./recipes</code> instead.</p>
+      <p>Pour v1.14 includes <a href="https://github.com/wlkr-si/pour/tree/main/recipes">23 bundled Psychoscript recipes</a>. Pass the board slug and a script path. These examples use the command-line installer. From a source checkout, set <code>recipes=./recipes</code> instead.</p>
       <pre id="run-recipe"><code>recipes=~/.local/pour/current/recipes
 pour recipe studio "$recipes/contrast-audit.js" --json
 pour recipe studio "$recipes/svg-palette.js" --out palette.svg
@@ -276,6 +280,9 @@ pour recipe studio "$recipes/react-tokens.js" --out tokens.ts</code></pre>
         <dt><code>ios-uikit.js</code></dt><dd>A SwiftUI palette with adaptive UIKit and AppKit colors and numbered swatches.</dd>
         <dt><code>android-compose.js</code></dt><dd>Kotlin Material 3 color schemes with AA text pairings and numbered swatches.</dd>
         <dt><code>changelog-md.js</code></dt><dd>A Markdown design changelog with palette contrast, typography, grouped references, attributed quotes and ordered flows.</dd>
+        <dt><code>shadcn-theme.js</code></dt><dd>CSS theme variables for light and dark shadcn components.</dd>
+        <dt><code>figma-variables.js</code></dt><dd>JSON with light and dark color modes, spacing and corner radii.</dd>
+        <dt><code>brand-kit-md.js</code></dt><dd>A Markdown brand kit with palette, typography and visual references.</dd>
       </dl>
       <p>To <a href="https://github.com/wlkr-si/pour/blob/main/docs/recipes.md">write a recipe</a>, define <code>function recipe(board, tokens)</code> and return text or a JSON value. Psychoscript has no host functions, filesystem access, network, clock or randomness. Pour reads the script and writes the output. Without <code>--out</code>, read <code>result</code> in the JSON response. Use <code>--dry-run</code> to preview a file and <code>--replace</code> to overwrite different contents.</p>
       <h2 id="ingest">Capture references from a script</h2>
@@ -299,14 +306,15 @@ pour recipe studio "$recipes/react-tokens.js" --out tokens.ts</code></pre>
 pour window press tab-flows
 pour window tree --json</code></pre>
       <h2 id="mcp">Connect over MCP</h2>
-      <p>Pour v1.13 exposes 71 MCP tools. Use <code>tools/list</code> to inspect the names and input schemas in your installed version.</p>
+      <p>Pour v1.14 exposes 72 MCP tools. Use <code>tools/list</code> to inspect the names and input schemas in your installed version.</p>
       <details id="mcp-tools">
-        <summary>All 71 tool names</summary>
+        <summary>All 72 tool names</summary>
         <pre id="mcp-tool-names"><code>audit_board
 contrast_matrix
 export_board_deck
 export_board_pdf
 export_board_svg
+export_slideshow
 export_single_file_board
 inspect_font
 inspect_color

@@ -1482,13 +1482,15 @@ function exportCommand(label, key, command) {
 }
 const singleFile = exportCommand("Copy single-file HTML command", "copy-single-file-command",
   slug => `pour export --single-file ${slug} --out ${slug}.html`)
+const slideshow = exportCommand("Copy slideshow HTML command", "copy-slideshow-command",
+  slug => `pour export ${slug} --slideshow ${slug}-slideshow.html`)
 const pdfLookbook = exportCommand("Copy PDF lookbook command", "copy-pdf-command",
   slug => `pour export --pdf ${slug} --out ${slug}.pdf`)
 const carouselDeck = exportCommand("Copy carousel deck command", "copy-deck-command",
   slug => `pour deck ${slug} --out ${slug}-deck --format portrait`)
 const vectorSvg = exportCommand("Copy vector SVG command", "copy-svg-command",
   slug => `pour export --svg ${slug} --out ${slug}.svg`)
-exportStatus.before(singleFile, pdfLookbook, carouselDeck, vectorSvg, portfolioAction())
+exportStatus.before(singleFile, slideshow, pdfLookbook, carouselDeck, vectorSvg, portfolioAction())
 
 async function copyExport(field) {
   const current = exportsForBoard
@@ -1593,7 +1595,7 @@ async function openExporter(board) {
     dtcg:dtcgTokens(tokens)
   } : {}
   exportsForBoard = outputs
-  singleFile.hidden = pdfLookbook.hidden = carouselDeck.hidden = vectorSvg.hidden = !validSlug(board?.slug)
+  singleFile.hidden = slideshow.hidden = pdfLookbook.hidden = carouselDeck.hidden = vectorSvg.hidden = !validSlug(board?.slug)
   exportCard.hidden = true
   if (document.querySelector('meta[property="og:image"]')) exportCard.src = (board ? boardLink(board) : "/") + "og.png"
   $("export-scope").hidden = !!slug || !boards.length
@@ -1746,7 +1748,7 @@ if (!embedded) quickJump(add => {
   if (follow) add("Action", "Follow " + (handle || location.host), "follow", () => follow.click())
   if (!slug) add("Action", "Export profile", "export-profile", () => openExporter(), "Share feed embed HTML")
   for (const board of boards) {
-    add("Action", "Export" + (slug ? "" : " · " + board.title), "export-" + board.slug, () => openExporter(board), "Copy DESIGN.md tokens feed embed HTML share sheet poster single-file offline PDF lookbook carousel deck vector SVG")
+    add("Action", "Export" + (slug ? "" : " · " + board.title), "export-" + board.slug, () => openExporter(board), "Copy DESIGN.md tokens feed embed HTML share sheet poster single-file offline slideshow HTML PDF lookbook carousel deck vector SVG")
   }
   for (const name of nodeBoards) {
     const board = boards.find(board => board.slug === name)
