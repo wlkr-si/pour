@@ -160,16 +160,16 @@
     </section>
     <section class="benchmarks" aria-label="Performance measurements">
       <dl>
-        <div><dt>Color search</dt><dd>6.730 <span>ms</span></dd></div>
-        <div><dt>Mood search</dt><dd>5.552 <span>ms</span></dd></div>
-        <div><dt>Fuzzy search</dt><dd>6.299 <span>ms</span></dd></div>
-        <div><dt>Board audit</dt><dd>32.776 <span>ms</span></dd></div>
-        <div><dt>Color vision PNG</dt><dd>15.893 <span>ms</span></dd></div>
-        <div><dt>WCAG matrix PNG</dt><dd>18.816 <span>ms</span></dd></div>
-        <div><dt>Single-file HTML</dt><dd>14.892 <span>ms</span></dd></div>
-        <div><dt>7-page PDF lookbook</dt><dd>347.578 <span>ms</span></dd></div>
+        <div><dt>Rune pan · 4,096 saves</dt><dd>0.687 <span>ms</span></dd></div>
+        <div><dt>Standalone color</dt><dd>3.436 <span>ms</span></dd></div>
+        <div><dt>Vector SVG sheet</dt><dd>9.801 <span>ms</span></dd></div>
+        <div><dt>Single-file HTML</dt><dd>15.326 <span>ms</span></dd></div>
+        <div><dt>Font Spec Card</dt><dd>16.860 <span>ms</span></dd></div>
+        <div><dt>Library palette · 550 items</dt><dd>18.754 <span>ms</span></dd></div>
+        <div><dt>WCAG matrix</dt><dd>18.909 <span>ms</span></dd></div>
+        <div><dt>7-page PDF lookbook</dt><dd>342.926 <span>ms</span></dd></div>
       </dl>
-      <p>Median v1.7 CLI times on an Apple M1 Max. Searches and audit used 500 saves. Light-theme exports used 50 saves, with one flow in the HTML and PDF. <a href="https://github.com/wlkr-si/pour/blob/1ebb22f88486459789bc467beb69b98b94bab924/docs/benchmarks.md">How we measured →</a></p>
+      <p>Apple M1 Max. Pour v1.13 CLI medians use the light theme for exports. In a separate v1.12 offscreen run, Rune panned across 4,096 saves in 0.687 ms at p50 and 1.203 ms at p95. <a href="https://github.com/wlkr-si/pour/blob/main/docs/benchmarks.md">How we measured →</a></p>
     </section>
     <section class="features">
       <div><h2>Check a palette.</h2><p>Find readable text colors in a WCAG contrast matrix. Combine colors across your library and use Machado simulations to see which swatches look alike.</p><a href="/docs/#contrast">Explore palettes →</a></div>
