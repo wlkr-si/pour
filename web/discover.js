@@ -36,6 +36,8 @@ function card(board) {
   return article
 }
 const showWall = spatialWall($("wall"), card, 84)
+const mood = moodSelector(render)
+$("kind").after(mood)
 function render() {
   const kind = $("kind").value
   const query = $("search").value.trim().toLowerCase()
@@ -48,13 +50,14 @@ function render() {
   const result = boards.filter(board =>
     (!kind || board.kinds?.includes(kind)) &&
     (!tag || board.tags?.includes(tag)) &&
+    matchesMood(board.palette, mood.value) &&
     matches(board.palette, active) &&
     (!query || (/^#[a-f0-9]{6}$/.test(query) ? matches(board.palette, query)
       : [board.title, board.description, "@" + board.handle, ...board.tags || []].join(" ").toLowerCase().includes(query))))
   result.sort((a,b) => ($("sort").value === "recent" ? 0 : (b.repours || 0) - (a.repours || 0)) || (b.updated_at || 0) - (a.updated_at || 0))
   showWall(result)
   $("state").textContent = result.length ? "" : boards.length ? "No boards match these filters." : "No public boards yet."
-  $("reset").hidden = result.length || !(kind || tag || active || query)
+  $("reset").hidden = result.length || !(kind || mood.value || tag || active || query)
 }
 for (const pattern of patterns) {
   $("tags").append(action(pattern, () => {
@@ -64,7 +67,7 @@ for (const pattern of patterns) {
 }
 $("search").oninput = $("kind").onchange = $("sort").onchange = render
 $("reset").onclick = () => {
-  active = tag = $("search").value = $("kind").value = ""
+  active = tag = $("search").value = $("kind").value = mood.value = ""
   render()
 }
 request("/api/discover").then(data => {

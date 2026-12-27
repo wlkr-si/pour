@@ -4,13 +4,20 @@ const boardLink = board => "/b/" + encodeURIComponent(board.slug) + "/"
 const paletteFor = item => [...(item.palette || []), ...(item.styleguide?.colors || [])]
 const boardColors = board => board.items.flatMap(paletteFor)
 const boardRef = (board, item) => (handle || location.origin + "/b") + "/" + board.slug + (item ? "/" + item.id : "")
-let handle, boards, activeColor = ""
+let handle, boards, activeColor = "", activeSection = ""
 function command(reference, into = "") {
   const local = !handle && reference.startsWith(location.origin + "/b/") && /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)?$/.test(reference.slice(location.origin.length + 3))
   if (!local && !/^@[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+){0,2}$/.test(reference)) return notice("Invalid Pour reference")
   copy(into ? "pour repour " + reference + " --into " + into : "pour follow " + reference, "Pour command copied")
 }
 function media(item, large = false) {
+  if (item.kind === "note") {
+    const note = el("span", "note")
+    if (item.section?.trim()) note.append(el("span", "meta", item.section))
+    note.append(el("span", "note-text", item.note || item.title))
+    if (item.author) note.append(el("span", "author", item.author))
+    return note
+  }
   const hash = encodeURIComponent(item.hash)
   const src = "/blobs/" + hash
   if (item.styleguide) {
@@ -37,7 +44,9 @@ function media(item, large = false) {
 }
 function inspect(board, item, step) {
   const aside = el("aside")
-  aside.append(el("p", "meta", board.title), el("h2", "", step?.screen_name || item.title || item.id))
+  const note = item.kind === "note"
+  const title = note && item.note?.startsWith(item.title) ? "Note" : item.title
+  aside.append(el("p", "meta", board.title), el("h2", "", step?.screen_name || title || item.id))
   if (step) aside.append(el("p", "", [step.caption, step.interaction].filter(Boolean).join(" · ")))
   if (item.tags?.length) aside.append(el("p", "muted", item.tags.join(" · ")))
   aside.append(paletteBar(paletteFor(item)))
@@ -51,6 +60,7 @@ function inspect(board, item, step) {
   const origin = item.source
   if (origin?.handle && origin.board_slug && http(origin.node_url)) aside.append(link(new URL(boardLink({slug:origin.board_slug}), origin.node_url), "From @" + origin.handle))
   aside.append(action("Repour", () => command(boardRef(board, item), "inbox"), "primary", "repour-item"))
+  if (note) aside.append(action("Copy quote", () => copy(item.note || item.title, "Quote copied"), "", "copy-quote"))
   $("detail").replaceChildren(media(item, true), aside)
   $("inspector").showModal()
 }
@@ -60,8 +70,10 @@ $("inspector").onclick = event => {
 }
 function tile(board, item, step, index) {
   const button = action("", () => inspect(board, item, step), "tile", step ? "step-" + index + "-" + item.id : "save-" + item.id)
-  button.setAttribute("aria-label", step?.screen_name || item.title || item.id)
+  const label = item.kind === "note" ? [item.note || item.title, item.author].filter(Boolean).join(" · ") : item.title
+  button.setAttribute("aria-label", step?.screen_name || label || item.id)
   button.append(media(item))
+  if (!step && item.kind === "note") return button
   const caption = el("span", "caption")
   caption.append(el("span", "", step ? (index + 1) + "  " + (step.screen_name || item.title) : item.title))
   if (!step) {
@@ -108,30 +120,52 @@ const flowToggle = action("Flows", () => {
 }, "", "toggle-flows")
 flowToggle.setAttribute("aria-controls", "flows")
 flowToggle.setAttribute("aria-expanded", "false")
+const mood = moodSelector(render)
+$("count").after(flowToggle, mood)
+function setupSections(board) {
+  const sections = new Set(board.items.map(item => item.section).filter(name => name?.trim()))
+  if (!sections.size) return
+  for (const name of ["", ...sections]) {
+    const button = action(name || "All", () => {
+      activeSection = activeSection === name ? "" : name
+      render()
+    }, "", name ? "section-" + name : "all-sections")
+    button.value = name
+    $("sections").append(button)
+  }
+  $("sections").hidden = false
+}
+function included(item) {
+  return (!activeSection || item.section === activeSection) &&
+    matchesMood(item.palette, mood.value) && matches(paletteFor(item), activeColor)
+}
+function overview(board) {
+  if ((activeColor || mood.value) && !board.items.some(included)) return []
+  const cover = board.items.find(item => item.id === board.cover_item_id) ||
+    board.items.find(item => item.kind === "save" && included(item)) || board.items.find(included)
+  return [{board, cover, width:cover?.width, height:cover?.height}]
+}
 function render() {
   const allColors = selection(boards.flatMap(boardColors))
   const selected = boards[0]
   const label = slug ? "save" : "board"
-  const displayed = slug ? selected.items.filter(item => matches(paletteFor(item), activeColor))
-    : boards.filter(board => matches(boardColors(board), activeColor)).map(board => {
-      const cover = board.items.find(item => matches(paletteFor(item), activeColor))
-      return {board, cover, width:cover?.width, height:cover?.height}
-    })
+  const displayed = slug ? selected.items.filter(included) : boards.flatMap(overview)
   if (slug) {
     const ids = new Set(displayed.map(item => item.id))
     flows = (selected.flows || []).filter(flow => flow.steps.some(step => ids.has(step.item_id)))
     renderFlows()
   }
-  const summary = el("div", "actions")
-  summary.append(el("span", "meta", displayed.length + " " + label + (displayed.length === 1 ? "" : "s")))
-  if (flows.length) summary.append(flowToggle)
-  $("filters").replaceChildren(summary, paletteBar(allColors, activeColor, hex => {
+  $("count").textContent = displayed.length + " " + label + (displayed.length === 1 ? "" : "s")
+  flowToggle.hidden = !flows.length
+  for (const button of $("sections").children) button.setAttribute("aria-pressed", activeSection === button.value)
+  $("hues").replaceChildren(paletteBar(allColors, activeColor, hex => {
     activeColor = hex
     render()
     $("filters").querySelector('.swatch[aria-pressed="true"], .swatch')?.focus({preventScroll:true})
   }))
+  $("filters").hidden = false
   showWall(displayed)
-  $("state").textContent = displayed.length ? "" : activeColor ? "No matches for this color." : slug ? "This board has no saves yet." : "No public boards yet."
+  $("state").textContent = displayed.length ? "" : activeColor || mood.value || activeSection ? "No matches for these filters." : slug ? "This board has no saves yet." : "No public boards yet."
 }
 async function design(board) {
   const response = await fetch(pathFor(board) + "/design.md").catch(() => null)
@@ -165,6 +199,7 @@ async function loadNode() {
   const controls = el("div", "actions")
   controls.append(action("Follow in Pour", () => handle ? command(handle) : copy("pour follow " + location.origin, "Pour command copied"), "primary", "follow"))
   if (slug) {
+    setupSections(board)
     const brief = action("Copy for AI", () => design(board), "", "copy-design")
     brief.append(el("span", "format", " / DESIGN.md"))
     brief.title = "Copy DESIGN.md"

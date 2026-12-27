@@ -85,6 +85,41 @@ function matches(palette, target) {
     return Math.hypot(l-x, a-y, b-z) <= .09
   })
 }
+function matchesMood(palette, mood) {
+  if (!mood) return true
+  const first = palette?.[0]
+  if (!first) return false
+  let {l, a, b} = first
+  if (![l, a, b].every(Number.isFinite)) {
+    const hex = first.hex || first
+    if (!/^#[\da-f]{6}$/i.test(hex)) return false
+    ;[l, a, b] = lab(hex)
+  }
+  const chroma = Math.sqrt(a*a + b*b)
+  const angle = Math.atan2(b, a)
+  const hue = angle < 0 ? angle + 2*Math.PI : angle
+  const warm = hue < 1.92 || hue >= 5.76
+  switch (mood) {
+    case "warm": return chroma >= .025 && warm
+    case "cool": return chroma >= .025 && !warm
+    case "dark": return l < .45
+    case "light": return l >= .75
+    case "vivid": return chroma >= .12
+    case "muted": return chroma < .08
+    default: return false
+  }
+}
+function moodSelector(change) {
+  const select = el("select")
+  select.id = select.dataset.key = "mood"
+  select.setAttribute("aria-label", "Mood")
+  select.add(new Option("All moods", ""))
+  for (const mood of ["warm", "cool", "dark", "light", "vivid", "muted"]) {
+    select.add(new Option(mood[0].toUpperCase() + mood.slice(1), mood))
+  }
+  select.onchange = change
+  return select
+}
 function paletteBar(palette, selected, change) {
   const bar = el("div", "palette")
   for (const hex of colors(palette)) {
@@ -470,8 +505,10 @@ function spatialWall(stage, makeCard, labelHeight = 0) {
   })
 
   return next => {
+    const refresh = items.length && next.length
     items = next
     Object.assign(camera, origin)
     setGrid(grid)
+    if (refresh && !motion.matches) stage.animate({opacity:[.4, 1]}, {duration:160, easing:"ease-out"})
   }
 }

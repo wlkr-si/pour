@@ -204,6 +204,41 @@ button:disabled, select:disabled { color: var(--text-tertiary); background-color
 }
 
 .specimen { gap: 16px }
+.note {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 16px;
+  padding: clamp(16px, 8%, 48px);
+  border: 1px solid var(--line-hairline);
+  background: var(--surface-raised);
+  container-type: inline-size;
+}
+.note-text {
+  font: 500 clamp(18px, 10cqi, 44px)/1.15 var(--sans);
+  letter-spacing: -.03em;
+  text-wrap: pretty;
+  white-space: pre-wrap;
+}
+.author { font: 400 12px/16px var(--mono); color: var(--text-secondary) }
+.tile .note { min-height: 200px; overflow: hidden }
+.tile .note-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 8;
+  overflow: hidden;
+}
+.tile .note :is(.author, .meta) { flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.strip .note { width: min(80vw, 400px); min-height: clamp(240px, 38vh, 480px) }
+#detail .note {
+  border: none;
+  padding: clamp(24px, 6vw, 80px);
+  gap: 24px;
+  max-height: 86svh;
+  overflow: auto;
+  justify-content: start;
+}
+#detail .note > span { flex: none }
 .unavailable { color: var(--text-secondary) }
 .sample { font: 500 clamp(44px, 6vw, 64px)/1 var(--sans) }
 .band { gap: 0; overflow: hidden; min-height: 32px }
@@ -343,6 +378,10 @@ footer > a { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacin
 #tags { gap: 0 }
 #tags button { color: var(--text-secondary); padding-inline: 10px }
 #tags button[aria-pressed=true], #tags button:hover { color: var(--text-primary) }
+#mood { padding-inline: 8px }
+#sections { flex-wrap: nowrap; gap: 4px }
+#sections button { border-radius: 99px; padding-inline: 12px; color: var(--text-secondary) }
+#sections button:is(:hover, [aria-pressed=true]) { color: var(--text-primary) }
 #hues { flex: none }
 #reset { margin-top: 16px; align-self: start }
 .field { position: relative; flex: 1 0 360px; min-width: 0; isolation: isolate }
@@ -387,8 +426,20 @@ footer > a { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacin
 .spatial .tile :is(img, a) { -webkit-user-drag: none }
 .spatial.dragging, .spatial.dragging * { cursor: grabbing }
 .spatial.dragging .tile { pointer-events: none }
-.spatial .tile > :is(img, .specimen, .unavailable) { height: 100%; min-height: 0 }
-.spatial .board > :is(img, .specimen, .unavailable) { height: calc(100% - var(--label-height)) }
+.spatial .tile > :is(img, .specimen, .unavailable, .note) { height: calc(100% - var(--label-height)); min-height: 0 }
+.spatial .note { container-type: size; gap: 12px; padding: min(7%, 6vh) }
+.spatial .note-text { font-size: clamp(16px, min(10cqi, 14cqh), 44px); -webkit-line-clamp: 5 }
+@container (height < 295px) {
+  .spatial .note-text { -webkit-line-clamp: 4 }
+}
+@container (height < 160px) {
+  .spatial .note-text { -webkit-line-clamp: 3 }
+  .note .meta { display: none }
+}
+@container (height < 88px) {
+  .spatial .note-text { -webkit-line-clamp: 2 }
+  .note .author { display: none }
+}
 .spatial .caption { position: absolute; top: 100%; left: 0; right: 0; pointer-events: none }
 .wall .caption span, .spatial .tile h2, .spatial .credit a, .spatial .board .muted {
   white-space: nowrap;
@@ -427,8 +478,12 @@ footer > a { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacin
   .gallery .intro button { padding-inline: 4px }
   .gallery .intro .primary { padding-inline: 10px }
   .gallery #filters { padding-bottom: 12px }
-  .gallery #filters.row > .actions:has(button) .meta { display: none }
-  .gallery #filters.row > .actions button { padding-inline: 0 8px }
+  .gallery #filters.row { flex-wrap: wrap; gap: 0 }
+  .gallery #filters.row > .actions { width: 100%; overflow-x: auto; scrollbar-width: none }
+  .gallery #filters.row > .actions:has(button:not([hidden])) .meta { display: none }
+  .gallery #filters.row > .actions > button { padding-inline: 0 8px }
+  #sections { gap: 0 }
+  #sections button, #mood { padding-inline: 8px }
   .gallery #filters.row .palette { gap: 0; flex: 1; justify-content: space-between }
   .gallery #filters.row .swatch { min-width: 24px; padding-inline: 0 }
   .gallery #filters.row .swatch::before { margin: auto }
@@ -446,6 +501,7 @@ footer > a { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacin
 
 @media (max-width: 899px) {
   #detail { grid-template-columns: 1fr }
+  #detail .note { padding-top: 64px; gap: 16px; max-height: 54svh }
   #detail > :is(img, video) { max-height: 54svh }
   aside { max-height: none; padding: 24px }
   .wall button.tile .caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); pointer-events: none }

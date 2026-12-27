@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Pour</title>
   <link rel="icon" href="/mark.svg">
+  <link rel="alternate" type="application/atom+xml" href="/feed.xml" title="Pour feed">
   <link rel="stylesheet" href="/styles/pour.css">
   <script defer src="/pour.js"></script>
   <script defer src="/node.js"></script>
@@ -18,7 +19,13 @@
   <div id="fallback"></div>
   <noscript><a href="/.well-known/pour.json">View the public library manifest</a></noscript>
   <section id="intro" class="intro"></section>
-  <div id="filters" class="row"></div>
+  <div id="filters" class="row" hidden>
+    <div class="actions" id="summary">
+      <span class="meta" id="count"></span>
+      <div class="actions" id="sections" role="group" aria-label="Sections" hidden></div>
+    </div>
+    <div id="hues"></div>
+  </div>
   <div id="flows" hidden></div>
   <section class="field" aria-label="Library" hidden>
     <div id="wall" class="wall" data-key="wall"></div>
