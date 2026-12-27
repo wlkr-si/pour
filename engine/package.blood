@@ -2,5 +2,8 @@ Package {
     name: "pour.engine"
     deps: [
         Dep { name: "pour", caps: [] }
+        Dep { name: "image", source: .Blood, caps: [] }
+        Dep { name: "svg", source: .Blood, caps: [] }
+        Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
     ]
 }

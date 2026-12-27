@@ -1,0 +1,118 @@
+namespace pour
+
+priv fn linear(v: u8) -> f64 {
+    let x = v.to_f64() / 255.0
+    if x <= 0.04045 { x / 12.92 } else { ((x + 0.055) / 1.055).pow(2.4) }
+}
+
+pub fn swatch(red: u8, green: u8, blue: u8) -> Swatch {
+    let r = linear(red)
+    let g = linear(green)
+    let b = linear(blue)
+    let l = (0.4122214708*r + 0.5363325363*g + 0.0514459929*b).cbrt()
+    let m = (0.2119034982*r + 0.6806995451*g + 0.1073969566*b).cbrt()
+    let s = (0.0883024619*r + 0.2817188376*g + 0.6299787005*b).cbrt()
+    Swatch {
+        hex: "#${std.enc.hex_str([red, green, blue])}",
+        l: 0.2104542553*l + 0.793617785*m - 0.0040720468*s,
+        a: 1.9779984951*l - 2.428592205*m + 0.4505937099*s,
+        b: 0.0259040371*l + 0.7827717662*m - 0.808675766*s,
+        weight: 1.0,
+    }
+}
+
+pub fn color(hex: str) -> Option<Swatch> {
+    if hex.len() != 7 || !hex.starts_with("#") { return .None }
+    let rgb = std.enc.hex_decode_vec(hex[1..7]) ?? { return .None }
+    if rgb.len() != 3 { return .None }
+    .Some(swatch(rgb[0], rgb[1], rgb[2]))
+}
+
+pub fn distance(x: Swatch, y: Swatch) -> f64 {
+    let l = x.l - y.l
+    let a = x.a - y.a
+    let b = x.b - y.b
+    (l*l + a*a + b*b).sqrt()
+}
+
+pub fn closest(colors: Vec<Swatch>, target: Swatch) -> f64 {
+    let best = 2.0
+    for c in colors {
+        if c.weight > 0.0 { best = std.num.min(best, distance(c, target)) }
+    }
+    best
+}
+
+priv struct Sample { r: u8, g: u8, b: u8, lab: Swatch }
+@derive(Copy)
+priv struct Sum { r: u64 = 0, g: u64 = 0, b: u64 = 0, n: u64 = 0 }
+
+pub fn palette(pixels: [u8]) -> Vec<Swatch> {
+    let samples: Vec<Sample> = []
+    for i in 0..(pixels.len / 4) {
+        let j = i * 4
+        if pixels[j + 3] < 32 { continue }
+        let r = pixels[j]
+        let g = pixels[j+1]
+        let b = pixels[j+2]
+        samples.push(Sample { r, g, b, lab: swatch(r, g, b) })
+    }
+    if samples.is_empty() { return [] }
+    let centers: Vec<Swatch> = [samples[0].lab.clone()]
+    while centers.len() < 5 {
+        let far = -1.0
+        let pick: u64 = 0
+        for i in 0..samples.len() {
+            let d = closest(centers, samples[i].lab)
+            if d > far {
+                far = d
+                pick = i
+            }
+        }
+        centers.push(samples[pick].lab.clone())
+    }
+    for _pass in 0..8u64 {
+        let sums: Vec<Sum> = [Sum {} for _i in 0..5u64]
+        for p in samples {
+            let pick: u64 = 0
+            let best = 2.0
+            for i in 0..5u64 {
+                let d = distance(p.lab, centers[i])
+                if d < best {
+                    best = d
+                    pick = i
+                }
+            }
+            sums[pick].r += p.r.to_u64()
+            sums[pick].g += p.g.to_u64()
+            sums[pick].b += p.b.to_u64()
+            sums[pick].n += 1
+        }
+        for i in 0..5u64 {
+            let c = sums[i]
+            if c.n > 0 {
+                centers[i] = swatch(((c.r+c.n/2)/c.n).to_u8(), ((c.g+c.n/2)/c.n).to_u8(), ((c.b+c.n/2)/c.n).to_u8())
+            }
+            centers[i].weight = c.n.to_f64() / samples.len().to_f64()
+        }
+    }
+    centers.sort_by { x, y => if x.weight > y.weight { .Less } else if x.weight < y.weight { .Greater } else { .Equal } }
+    centers
+}
+
+priv fn light(px: [u8], i: u64) -> u64 {
+    px[i].to_u64()*299 + px[i+1].to_u64()*587 + px[i+2].to_u64()*114
+}
+
+pub fn dhash(rgba: [u8]) -> u64 {
+    let bits: u64 = 0
+    if rgba.len != 288 { return 0 }
+    for y in 0..8u64 {
+        for x in 0..8u64 {
+            let i = (y*9+x)*4
+            bits = bits << 1
+            if light(rgba, i) > light(rgba, i+4) { bits += 1 }
+        }
+    }
+    bits
+}

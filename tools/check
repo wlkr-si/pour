@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
+export BLOOD_JOBS="${POUR_JOBS:-4}"
 blood check
 blood lint core engine cli
 mkdir -p build

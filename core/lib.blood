@@ -24,6 +24,8 @@ pub struct Item {
     pub tags: Vec<str> = []
     pub palette: Vec<Swatch> = []
     pub phash: u64 = 0
+    pub styleguide: Option<StyleGuide> = .None
+    pub source: Option<Source> = .None
     pub created_at: u64 = 0
 }
 
@@ -31,6 +33,7 @@ pub struct Item {
 pub struct FlowStep {
     pub item_id: str
     pub caption: str = ""
+    pub interaction: str = ""
     pub screen_name: str = ""
 }
 
@@ -40,6 +43,7 @@ pub struct Flow {
     pub slug: str
     pub title: str
     pub app_name: str = ""
+    pub tags: Vec<str> = []
     pub steps: Vec<FlowStep> = []
 }
 
@@ -61,5 +65,33 @@ pub struct NodeManifest {
     pub display_name: str
     pub bio: str = ""
     pub node_url: str
+    pub avatar_hash: str = ""
+    pub claim_token: str = ""
+    pub updated_at: u64 = 0
     pub boards: Vec<str> = []
 }
+
+@derive(std.Json)
+pub struct StyleGuide {
+    pub colors: Vec<str> = []
+    pub fonts: Vec<str> = []
+    pub type_scale: Vec<str> = []
+    pub radii: Vec<str> = []
+    pub spacing: Vec<str> = []
+}
+
+@derive(std.Json)
+pub struct Source { pub handle: str, pub node_url: str, pub board_slug: str, pub item_id: str }
+
+pub fn digest(bytes: [u8]) -> str { std.enc.hex_32(std.crypto.sha256(bytes)) }
+
+pub fn slug(s: str) -> bool {
+    if s.is_empty() || s.len() > 80 || s.starts_with("-") || s.ends_with("-") { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if !((b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-' || b == '_') { return false }
+    }
+    true
+}
+
+pub fn short(s: str) -> str { s[0..s.floor_char_boundary(std.num.min(16, s.len()))].clone() }

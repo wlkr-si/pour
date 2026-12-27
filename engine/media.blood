@@ -1,0 +1,143 @@
+namespace pour.engine
+
+pub fn http_url(url: str) -> bool {
+    (url.starts_with("http://") || url.starts_with("https://")) && !url.contains("\r") && !url.contains("\n") && !url.contains(" ")
+}
+
+pub fn fetch(url: str, limit: u64) -> Vec<u8> needs { World } fails { Problem, std.sys.IoError } {
+    if !http_url(url) { fail usage("Use an HTTP or HTTPS URL") }
+    let out = std.sys.run_bytes(std.sys.Command {
+        program: "curl", args: ["-q","--globoff","--proto","=http,https","--max-filesize","$limit","--max-time","25","--fail","--location","--max-redirs","4","--silent","--",url.clone()],
+        cwd: "", stdout: .Capture, stderr: .Null, timeout_ns: 30_000_000_000,
+    }, limit)?
+    if out.truncated || !(out.status is .Code { code } && code == 0) { fail failed("Could not fetch resource within size and time limits") }
+    out.stdout
+}
+
+pub fn extension(mime: str) -> str fails { Problem } {
+    match mime {
+        "image/jpeg" => "jpg", "image/gif" => "gif", "image/png" => "png", "image/webp" => "webp", "image/svg+xml" => "svg",
+        "application/json" => "json", "text/html" => "html", "video/mp4" => "mp4", "video/webm" => "webm",
+        "font/ttf" => "ttf", "font/otf" => "otf",
+        _ => fail refused("Unsupported content type"),
+    }
+}
+
+pub fn check_hash(hash: str) fails { Problem } {
+    if hash.len() != 64 || !std.enc.is_lower_hex(hash) { fail refused("Invalid SHA-256") }
+}
+
+pub fn blob(root: str, it: pour.Item) -> str fails { Problem } {
+    check_hash(it.hash)?
+    "$root/blobs/${it.hash[0..2]}/${it.hash}.${extension(it.mime)?}"
+}
+
+priv fn rendered(bytes: [u8]) -> image.Image fails { Problem } {
+    let surf = svg.render(bytes, 0, 0) ?? { fail refused("Cannot render SVG") }
+    image.Image { w: surf.width.to_u32(), h: surf.height.to_u32(), pixels: move surf.pixels }
+}
+
+priv fn poster(root: str, bytes: [u8], mime: str) -> image.Image needs { World } fails { Problem, std.sys.IoError } {
+    let suffix = extension(mime)?
+    let path = "$root/run/${std.sys.Process.pid()}-${pour.short(pour.digest(bytes))}.$suffix"
+    put_bytes(path, bytes)?
+    defer { std.sys.Fs.remove(path) ?? () }
+    let font = mime.starts_with("font/")
+    let cmd = if font { "magick" } else { "ffmpeg" }
+    let args: Vec<str> = if font { ["-size","960x520","-background","#f7f6f3","-fill","#101010","-gravity","center","-font",path.clone(),"-pointsize","110","label:Aa Bb Cc\n012345","png:-"] }
+        else { ["-nostdin","-v","error","-protocol_whitelist","file","-f",if suffix == "mp4" { "mov" } else { "matroska" },"-i",path.clone(),"-frames:v","1","-f","image2pipe","-vcodec","png","-"] }
+    let output = std.sys.run_bytes(std.sys.Command { program: cmd.clone(), args, cwd: "", stdout: .Capture, stderr: .Null, timeout_ns: 12_000_000_000 }, 32_000_000)?
+    image.decode(output.stdout, image.Caps.default()) ?? { fail refused("Cannot generate a preview with $cmd") }
+}
+
+pub fn put_bytes(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write_atomic(path, bytes)? }
+
+priv fn visual(root: str, bytes: [u8], mut item: pour.Item, dry: bool) -> image.Image needs { World } fails { Problem, std.sys.IoError } {
+    let caps = image.Caps { max_pixels: 40_000_000 }
+    if image.probe(bytes, caps) is .Some(h) {
+        item.mime = match h.format {
+            .Png => "image/png", .Gif => "image/gif", .Jpeg => "image/jpeg", .Webp => "image/webp",
+            _ => fail refused("Use PNG, JPEG, GIF or WebP"),
+        }
+        return image.decode(bytes, caps) ?? { fail refused("Damaged image") }
+    }
+    let prefix = std.text.from_utf8_slice(bytes[0..std.num.min(bytes.len, 1024)]) ?? ""
+    if prefix.trim().starts_with("<svg") || (prefix.trim().starts_with("<?xml") && prefix.contains("<svg")) {
+        item.mime = "image/svg+xml"
+        return rendered(bytes)?
+    }
+    if std.text.ascii_lower_str(prefix).contains("<html") || std.text.ascii_lower_str(prefix).contains("<!doctype html") {
+        item.mime = "text/html"
+        return rendered("<svg width=\"960\" height=\"600\" xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"960\" height=\"600\" fill=\"#ebe8df\"/><rect x=\"120\" y=\"90\" width=\"720\" height=\"420\" fill=\"#ffffff\"/><path stroke=\"#202020\" stroke-width=\"22\" d=\"M180 185H440 M180 270H780 M180 330H620\"/></svg>")?
+    }
+    if bytes.len < 12 { fail refused("Unknown file format") }
+    item.mime = if (std.text.from_utf8_slice(bytes[4..8]) ?? "") == "ftyp" { "video/mp4" }
+        else if bytes[0] == 26 && bytes[1] == 69 && bytes[2] == 223 && bytes[3] == 163 { "video/webm" }
+        else if (std.text.from_utf8_slice(bytes[0..4]) ?? "") == "OTTO" { "font/otf" }
+        else if bytes[0] == 0 && bytes[1] == 1 && bytes[2] == 0 && bytes[3] == 0 { "font/ttf" }
+        else { fail refused("Unknown file format") }
+    if dry { return rendered("<svg width=\"1\" height=\"1\"></svg>")? }
+    poster(root, bytes, item.mime)?
+}
+
+priv fn analyze(root: str, bytes: [u8], mut it: pour.Item, dry: bool) needs { World } fails { Problem, std.sys.IoError } {
+    let src = visual(root, bytes, mut it, dry)?
+    it.width = src.w.to_u64()
+    it.height = src.h.to_u64()
+    if src.w == 0 || src.h == 0 { fail refused("Empty image") }
+    let small = image.resample(src, 64, 64, .Box) ?? { fail failed("Cannot sample colors") }
+    it.palette = pour.palette(small.pixels)
+    let gray = image.resample(src, 9, 8, .Bilinear) ?? { fail failed("Cannot sample luminance") }
+    it.phash = pour.dhash(gray.pixels)
+    if dry { return }
+    for size in [400u64,960u64] {
+        let h = std.num.max(1u64, it.height*size/it.width)
+        if h > 16384 { fail refused("Image is too tall") }
+        let thumb = image.resample(src, size.to_u32(), h.to_u32(), .Lanczos) ?? { fail failed("Cannot resize image") }
+        let png = image.png_encode(thumb) ?? { fail failed("Cannot encode thumbnail") }
+        put_bytes("$root/thumbs/${it.hash}_$size.png", png)?
+    }
+}
+
+pub fn ingest(root: str, mut b: pour.Board, a: Args, bytes: [u8], source: Option<pour.Source>) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let hash = pour.digest(bytes)
+    for it in b.items {
+        if it.hash == hash { return reply(false, a.dry, "item", std.json.encode(it)) }
+    }
+    if std.sys.Fs.exists("$root/trash/items/${b.slug}/${pour.short(hash)}.json")? { fail refused("Restore or purge this item first") }
+    let url = a.opt("source-url", if http_url(a.word(1)) { a.word(1) } else { "" })
+    if !url.is_empty() && !http_url(url) { fail usage("Invalid source URL") }
+    let title = a.opt("title", std.path.file_name(a.word(1)) ?? "Untitled")
+    let it = pour.Item { id: pour.short(hash), kind: "save", title, hash: hash.clone(), mime: "", source_url: url, tags: a.tags(), created_at: now(), source: source.clone() }
+    if a.word(0) == "styleguide" || a.get("kind") == "styleguide" {
+        let raw = std.text.from_utf8_slice(bytes) ?? { fail usage("Expected style guide JSON") }
+        let style = std.json.decode<pour.StyleGuide>(raw) ?? { fail usage("Use arrays of strings for style tokens") }
+        for hex in style.colors {
+            let .Some(c) = pour.color(hex) else { fail usage("Style colors must use #rrggbb") }
+            it.palette.push(c)
+        }
+        it.styleguide = .Some(style)
+        it.kind = "styleguide"
+        it.mime = "application/json"
+    } else { analyze(root, bytes, mut it, a.dry)? }
+    if !a.dry {
+        std.sys.Fs.make_dir_all("$root/blobs/${hash[0..2]}")?
+        put_bytes(blob(root, it)?, bytes)?
+        b.items.push(it.clone())
+        persist(root, b)?
+    }
+    reply(true, a.dry, "item", std.json.encode(it))
+}
+
+pub fn save(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let b = board(root, a.get("board"))?
+    let input = a.word(1)
+    if input.is_empty() { fail usage("Supply a file or URL") }
+    let limit: u64 = 128_000_000
+    let bytes = if http_url(input) { fetch(input, limit)? } else {
+        if !std.sys.Fs.exists(input)? { fail missing("File does not exist") }
+        let buf = std.sys.Fs.read_regular_bounded(input, limit)?
+        std.bytes.Bytes.into_vec(move buf)
+    }
+    ingest(root, mut b, a, bytes, .None)?
+}

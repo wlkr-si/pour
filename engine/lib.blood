@@ -1,20 +1,121 @@
 namespace pour.engine
 
+pub bundle World = { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Net, std.sys.Unix, std.sys.Stdio, std.sys.Random, std.sys.Poll }
+
 @derive(std.Json)
-pub struct Status {
-    pub version: str
-    pub library: str
-    pub boards: u64
-    pub items: u64
-    pub running: bool
+pub struct Problem { pub code: str, pub message: str, pub changed: bool = false }
+
+pub fn usage(message: str) -> Problem { Problem { code: "usage", message: message.clone() } }
+pub fn missing(message: str) -> Problem { Problem { code: "not-found", message: message.clone() } }
+pub fn refused(message: str) -> Problem { Problem { code: "refused", message: message.clone() } }
+pub fn failed(message: str) -> Problem { Problem { code: "failed", message: message.clone() } }
+
+pub fn home() -> str needs { std.sys.Env } {
+    std.sys.Env.var("POUR_HOME") ?? std.path.join(std.sys.Env.var("HOME") ?? ".", ".pour")
 }
 
-pub fn default_status(library: str) -> Status {
-    Status {
-        version: pour.VERSION,
-        library: library.clone(),
-        boards: 0,
-        items: 0,
-        running: false,
+pub fn now() -> u64 needs { std.sys.Clock } { std.sys.Clock.wall().ns.to_u64() / 1_000_000 }
+
+pub fn valid(s: str) -> str fails { Problem } {
+    if !pour.slug(s) { fail usage("Use a slug of 1–80 lowercase letters, digits, underscores or inside hyphens.") }
+    s.clone()
+}
+
+pub fn read(path: str) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if !(std.sys.Fs.exists(path)?) { fail missing("No file at $path") }
+    std.sys.Fs.read_text(path) ?? { fail failed("Cannot read text at $path") }
+}
+
+pub fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write_atomic(path, text)?
+}
+
+pub fn config(root: str) -> pour.NodeManifest needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let raw = read("$root/pour.json")?
+    std.json.decode<pour.NodeManifest>(raw) ?? { fail failed("Invalid pour.json") }
+}
+
+pub fn board(root: str, slug: str) -> pour.Board needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let raw = read("$root/boards/${valid(slug)?}/board.json")?
+    let b = std.json.decode<pour.Board>(raw) ?? { fail failed("Cannot decode board $slug") }
+    if b.slug != slug || b.flows.any({ f => !pour.slug(f.slug) }) { fail refused("Invalid board or flow slug") }
+    b
+}
+
+pub fn boards(root: str) -> Vec<pour.Board> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let names: Vec<str> = []
+    for d in std.sys.Fs.list("$root/boards")? {
+        if d.kind is .Dir && pour.slug(d.name) && std.sys.Fs.exists("$root/boards/${d.name}/board.json")? { names.push(d.name.clone()) }
     }
+    names.sort()
+    let out: Vec<pour.Board> = []
+    for s in names { out.push(board(root, s)?) }
+    out
+}
+
+pub struct Args {
+    pub words: Vec<str> = []
+    pub opts: Map<str, str> = Map.new()
+    pub dry: bool = false
+    pub yes: bool = false
+    pub json: bool = false
+}
+
+pub fn parse(argv: Vec<str>) -> Args fails { Problem } {
+    let a = Args {}
+    let i: u64 = 0
+    while i < argv.len() {
+        let v = argv[i].clone()
+        i += 1
+        match v {
+            "--json" => a.json = true,
+            "--dry-run" => a.dry = true,
+            "--yes" => a.yes = true,
+            "--help" | "-h" => a.words = ["help"],
+            "--version" | "-V" => a.words = ["version"],
+            _ => {
+                if !v.starts_with("--") { a.words.push(v.clone()) }
+                else {
+                    if !["--handle","--display-name","--bio","--node-url","--claim-token","--title","--description","--visibility","--tags","--board","--source-url","--app","--app-name","--caption","--screen-name","--interaction","--color","--tag","--kind","--item","--name"].any({ k => k == v }) { fail usage("Unknown option $v") }
+                    if i == argv.len() || argv[i].starts_with("--") { fail usage("Missing value for $v") }
+                    a.opts.insert(v.clone(), argv[i].clone())
+                    i += 1
+                }
+            }
+        }
+    }
+    a
+}
+
+pub fn Args.word(a: Args, n: u64) -> str { a.words.get_cloned(n) ?? "" }
+pub fn Args.opt(a: Args, key: str, fallback: str) -> str { a.opts.lookup("--$key") ?? fallback.clone() }
+pub fn Args.get(a: Args, key: str) -> str { a.opt(key, "") }
+pub fn Args.tags(a: Args) -> Vec<str> { [v.trim() for v in a.get("tags").split(",") if !v.trim().is_empty()] }
+
+priv fn reply(changed: bool, dry: bool, field: str, data: str) -> str {
+    "{\"changed\":$changed,\"dry_run\":$dry,\"$field\":$data}"
+}
+
+pub fn initialize(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let path = "$root/pour.json"
+    let exists = std.sys.Fs.exists(path)?
+    let m = if exists { config(root)? } else { pour.NodeManifest { handle: "", display_name: "", node_url: "" } }
+    let before = std.json.encode(m)
+    m.handle = a.opt("handle", m.handle).replace("@", "")
+    m.display_name = a.opt("display-name", m.display_name)
+    m.node_url = a.opt("node-url", m.node_url)
+    m.bio = a.opt("bio", m.bio)
+    m.claim_token = a.opt("claim-token", m.claim_token)
+    let change = !exists || before != std.json.encode(m) || !std.sys.Fs.exists("$root/index.sqlite")?
+    if !a.dry && change {
+        for name in ["boards","blobs","thumbs","trash","following","run"] {
+            let dir = "$root/$name"
+            if !std.sys.Fs.exists(dir)? { std.sys.Fs.create_dir_mode(dir, 448)? }
+        }
+        m.updated_at = now()
+        put(path, std.json.encode(m))?
+        rebuild(root)?
+    }
+    m.claim_token = ""
+    reply(change, a.dry, "node", std.json.encode(m))
 }

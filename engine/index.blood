@@ -1,0 +1,129 @@
+namespace pour.engine
+
+@derive(std.Json)
+pub struct Hit {
+    pub board: str
+    pub item: pour.Item
+    pub distance: f64 = 0.0
+    pub hamming: u64 = 0
+}
+
+priv fn insert_hit(mut db: bsqlite.Database, slug: str, item: pour.Item) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let params = [bsqlite.OwnedVal.text(slug), bsqlite.OwnedVal.text(item.id), bsqlite.OwnedVal.text(item.kind), bsqlite.OwnedVal.text(item.hash), bsqlite.OwnedVal.text(std.json.encode(Hit { board: slug.clone(), item: item.clone() }))]
+    let _ = db.exec_params("INSERT INTO items(board,id,kind,hash,record) VALUES(?,?,?,?,?)", params)?
+}
+
+pub fn flatten(b: pour.Board) -> Vec<pour.Item> {
+    let items = b.items.clone()
+    for f in b.flows {
+        let it = pour.Item { id: f.id.clone(), title: f.title.clone(), kind: "flow", tags: f.tags.clone(), hash: "", mime: "application/json" }
+        for step in f.steps {
+            for ref in b.items {
+                if ref.id == step.item_id { it.palette.append_move(ref.palette.clone()) }
+            }
+        }
+        items.push(it)
+    }
+    items
+}
+
+priv fn index_data(path: str, list: Vec<pour.Board>, replace: str) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let db = bsqlite.Database.open_rw(path)?
+    defer bsqlite.Database.close(move db)
+    let _ = db.exec("BEGIN; CREATE TABLE IF NOT EXISTS items(board TEXT,id TEXT,kind TEXT,hash TEXT,record TEXT,PRIMARY KEY(board,id)); CREATE INDEX IF NOT EXISTS kind_idx ON items(kind); CREATE INDEX IF NOT EXISTS hash_idx ON items(hash);")?
+    if replace.is_empty() { let _ = db.exec("DELETE FROM items")? }
+    else { let _ = db.exec_params("DELETE FROM items WHERE board=?", [bsqlite.OwnedVal.text(replace)])? }
+    for b in list {
+        for item in flatten(b) { insert_hit(mut db, b.slug, item)? }
+    }
+    let _ = db.exec("COMMIT")?
+}
+
+pub fn rebuild(root: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    put("$root/.dirty", "rebuild")?
+    let list = boards(root)?
+    index_data("$root/index.sqlite", list, "") ?? { fail failed("Cannot rebuild index.sqlite") }
+    if std.sys.Fs.exists("$root/.dirty")? { std.sys.Fs.remove("$root/.dirty")? }
+}
+
+pub fn refresh(root: str, slug: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let list: Vec<pour.Board> = []
+    if std.sys.Fs.exists("$root/boards/$slug/board.json")? { list.push(board(root, slug)?) }
+    index_data("$root/index.sqlite", list, slug) ?? { fail failed("Board changed. Run pour reindex to refresh SQLite.") }
+    std.sys.Fs.remove("$root/.dirty")?
+}
+
+pub fn persist(root: str, b: pour.Board) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let dir = "$root/boards/${valid(b.slug)?}"
+    std.sys.Fs.make_dir_all("$dir/flows")?
+    put("$root/.dirty", b.slug)?
+    for flow in b.flows { put("$dir/flows/${valid(flow.slug)?}.json", std.json.encode(flow))? }
+    let styles = [it.clone() for it in b.items if it.kind == "styleguide"]
+    put("$dir/styleguide.json", std.json.encode(styles))?
+    put("$dir/board.json", std.json.encode(b))?
+    refresh(root, b.slug)?
+}
+
+
+priv fn rows(root: str, kind: str) -> Vec<Hit> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let out: Vec<Hit> = []
+    if !std.sys.Fs.exists("$root/index.sqlite")? || std.sys.Fs.exists("$root/.dirty")? {
+        for b in boards(root)? {
+            for it in flatten(b) { out.push(Hit { board: b.slug.clone(), item: it.clone() }) }
+        }
+        return out
+    }
+    let db = bsqlite.Database.open("$root/index.sqlite") ?? { fail failed("Cannot read index.sqlite. Run pour reindex.") }
+    defer bsqlite.Database.close(move db)
+    let sql = if kind.is_empty() { "SELECT record FROM items" } else { "SELECT record FROM items WHERE kind=?" }
+    let params: Vec<bsqlite.OwnedVal> = []
+    if !kind.is_empty() { params.push(bsqlite.OwnedVal.text(kind)) }
+    let result = db.query_params(sql, params) ?? { fail failed("Cannot query index.sqlite") }
+    for n in 0..result.len() {
+        if result.cell(n, 0) is .Some(v) && v is .Text(bytes) {
+            let raw = std.text.from_utf8(bytes) ?? ""
+            out.push(std.json.decode<Hit>(raw) ?? { fail failed("Damaged index. Run pour reindex.") })
+        }
+    }
+    out
+}
+
+pub fn search(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let similar = a.word(0) == "similar"
+    let kind = if similar { "save" } else { a.get("kind") }
+    if !["","save","flow","styleguide"].any({ k => k == kind }) { fail usage("Use save, flow or styleguide") }
+    let list = rows(root, kind)?
+    let q = std.text.ascii_lower_str(a.word(1))
+    let tag = a.get("tag")
+    let hex = a.get("color")
+    let color = pour.color(hex)
+    if !hex.is_empty() && color.is_none() { fail usage("Use #rrggbb") }
+    let target = pour.Item { id: "", kind: "", title: "", hash: "", mime: "" }
+    if similar {
+        for h in list { if h.item.id == q { target = h.item.clone() } }
+        if target.id.is_empty() { fail missing("Unknown visual save") }
+    }
+    let out: Vec<Hit> = []
+    for h in list {
+        let it = h.item.clone()
+        if !kind.is_empty() && it.kind != kind { continue }
+        if !tag.is_empty() && !it.tags.contains(tag) { continue }
+        if !a.get("board").is_empty() && a.get("board") != h.board { continue }
+        let hit = h.clone()
+        if similar {
+            if it.id == target.id { continue }
+            hit.hamming = (it.phash ^ target.phash).popcount()
+            hit.distance = hit.hamming.to_f64()
+            if !target.palette.is_empty() { hit.distance += 12.0 * pour.closest(it.palette, target.palette[0]) }
+        } else {
+            if !std.text.ascii_lower_str("${it.title} ${it.source_url} ${std.text.join(it.tags, " ")} ${h.board} ${it.id}").contains(q) { continue }
+            if color is .Some(c) {
+                hit.distance = pour.closest(it.palette, c)
+                if hit.distance > 0.14 { continue }
+            }
+        }
+        out.push(hit)
+    }
+    out.sort_by { x, y => if x.distance < y.distance { .Less } else if x.distance > y.distance { .Greater } else { .Equal } }
+    reply(false, false, "results", std.json.encode(out))
+}

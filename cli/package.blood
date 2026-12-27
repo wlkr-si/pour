@@ -3,6 +3,6 @@ Package {
     entry: "pour.cli.main"
     deps: [
         Dep { name: "pour", caps: [] }
-        Dep { name: "pour.engine" }
+        Dep { name: "pour.engine", caps: [.Clock, .Fs, .Stdio, .Env, .Process, .Net, .Scheduler, .Random] }
     ]
 }

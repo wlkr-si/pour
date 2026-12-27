@@ -1,0 +1,180 @@
+namespace pour.engine
+
+priv fn visibility(v: str) -> str fails { Problem } {
+    if v != "private" && v != "unlisted" && v != "public" { fail usage("Visibility is private, unlisted or public") }
+    v.clone()
+}
+
+pub fn board_command(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let op = a.word(1)
+    if op == "list" { return reply(false, false, "boards", std.json.encode(boards(root)?)) }
+    let slug = valid(a.word(2))?
+    let dir = "$root/boards/$slug"
+    let trash = "$root/trash/board-$slug"
+    let exists = std.sys.Fs.exists("$dir/board.json")?
+    if op == "create" && !exists {
+        if std.sys.Fs.exists(trash)? { fail refused("Restore or purge the old board first") }
+        let b = pour.Board { slug: slug.clone(), title: a.opt("title", slug), tags: a.tags(), description: a.get("description"), visibility: visibility(a.opt("visibility","private"))? }
+        if !a.dry { persist(root, b)? }
+        return reply(true, a.dry, "board", std.json.encode(b))
+    }
+    if op == "delete" || op == "restore" || op == "purge" {
+        let gone = std.sys.Fs.exists(trash)?
+        if gone && op == "restore" && !std.sys.Fs.exists("$trash/board.json")? { fail refused("Incomplete board in trash") }
+        if !exists && !gone { fail missing("Board does not exist") }
+        if gone && exists && op != "purge" { fail refused("A board with this slug already exists in both places") }
+        if op == "purge" && !a.yes && !a.dry { fail refused("Permanent purge needs --yes") }
+        let changed = if op == "delete" { exists } else { gone }
+        if changed && !a.dry {
+            put("$root/.dirty", slug)?
+            match op {
+                "delete" => std.sys.Fs.rename(dir, trash)?,
+                "restore" => std.sys.Fs.rename(trash, dir)?,
+                _ => std.sys.Fs.remove_tree(trash)?,
+            }
+            refresh(root, slug)?
+        }
+        return reply(changed, a.dry, "slug", std.json.encode(slug))
+    }
+    if op != "show" && op != "create" && op != "publish" { fail usage("Unknown board command") }
+    let b = board(root, slug)?
+    let before = b.visibility.clone()
+    if op == "publish" { b.visibility = visibility(a.opt("visibility","public"))? }
+    let changed = before != b.visibility
+    if changed && !a.dry { persist(root, b)? }
+    reply(changed, a.dry, "board", std.json.encode(b))
+}
+
+pub fn flow_command(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let b = board(root, a.word(2))?
+    let slug = valid(a.word(3))?
+    let op = a.word(1)
+    let index = b.flows.len()
+    for i in 0..b.flows.len() { if b.flows[i].slug == slug { index = i } }
+    let changed = false
+    if index == b.flows.len() {
+        if op != "create" { fail missing("Flow does not exist") }
+        b.flows.push(pour.Flow { slug: slug.clone(), id: "${b.slug}-$slug", title: a.opt("title",slug), app_name: a.opt("app-name",a.get("app")), tags: a.tags() })
+        changed = true
+    }
+    if op == "add-step" {
+        let id = a.opt("item", a.word(4))
+        if !b.items.any({ it => it.id == id && it.kind == "save" }) { fail missing("Choose a visual save from this board") }
+        let step = pour.FlowStep { item_id: id, caption: a.get("caption"), screen_name: a.opt("screen-name",a.get("name")), interaction: a.get("interaction") }
+        let n = b.flows[index].steps.len()
+        if n == 0 || std.json.encode(b.flows[index].steps[n-1]) != std.json.encode(step) {
+            b.flows[index].steps.push(step)
+            changed = true
+        }
+    } else if op != "show" && op != "create" { fail usage("Use flow create, add-step or show") }
+    if changed && !a.dry { persist(root, b)? }
+    reply(changed, a.dry, "flow", std.json.encode(b.flows[index]))
+}
+
+@derive(std.Json)
+priv struct Removed { item: pour.Item, position: u64, flows: Vec<pour.Flow>, after: Vec<pour.Flow> }
+
+pub fn item_command(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let nested = a.word(0) == "item"
+    let op = if nested { a.word(1) } else { a.word(0) }
+    let id = valid(a.word(if nested { 2 } else { 1 }))?
+    let slug = valid(a.get("board"))?
+    let path = "$root/trash/items/$slug/$id.json"
+    let b = board(root, slug)?
+    let present = b.items.any({ it => it.id == id })
+    let gone = std.sys.Fs.exists(path)?
+    if !gone && !present { fail missing("Item does not exist") }
+    let changed = false
+    if op == "delete" && present {
+        if gone { fail refused("A previous copy is still in the trash") }
+        let pos: u64 = 0
+        for i in 0..b.items.len() { if b.items[i].id == id { pos = i } }
+        let old = b.flows.clone()
+        for i in 0..old.len() { b.flows[i].steps = [s.clone() for s in old[i].steps if s.item_id != id] }
+        let removed = Removed { item: b.items[pos].clone(), position: pos, flows: old, after: b.flows.clone() }
+        b.items = [it.clone() for it in b.items if it.id != id]
+        if !a.dry {
+            std.sys.Fs.make_dir_all("$root/trash/items/$slug")?
+            put(path, std.json.encode(removed))?
+            errdefer {
+                let existing: Option<pour.Board> = try board(root, slug)
+                if existing is .Some(current) && current.items.any({ it => it.id == id }) { std.sys.Fs.remove(path) ?? () }
+            }
+            persist(root, b)?
+        }
+        changed = true
+    } else if op == "restore" && gone {
+        if present { fail refused("An item with this ID already exists") }
+        let removed = std.json.decode<Removed>(read(path)?) ?? { fail failed("Damaged trash record") }
+        if removed.item.id != id { fail refused("Mismatched trash record") }
+        for i in 0..removed.flows.len() {
+            if i >= removed.after.len() { fail refused("Damaged trash record") }
+            if std.json.encode(removed.flows[i]) == std.json.encode(removed.after[i]) { continue }
+            if i >= b.flows.len() || std.json.encode(b.flows[i]) != std.json.encode(removed.after[i]) { fail refused("Flow changed. Restore other steps in reverse order first.") }
+            b.flows[i] = removed.flows[i].clone()
+        }
+        let pos = std.num.min(b.items.len(), removed.position)
+        let items = b.items.slice(0,pos)
+        items.push(removed.item.clone())
+        items.append_move(b.items.slice(pos,b.items.len()))
+        b.items = items
+        if !a.dry {
+            persist(root, b)?
+            std.sys.Fs.remove(path)?
+        }
+        changed = true
+    } else if op == "purge" && gone {
+        if !a.yes && !a.dry { fail refused("Permanent purge needs --yes") }
+        let removed = std.json.decode<Removed>(read(path)?) ?? { fail failed("Damaged trash record") }
+        if removed.item.id != id { fail refused("Mismatched trash record") }
+        if !a.dry { std.sys.Fs.remove(path)? }
+        changed = true
+    } else if op != "delete" && op != "restore" && op != "purge" { fail usage("Use item delete, restore or purge") }
+    reply(changed, a.dry, "id", std.json.encode(id))
+}
+
+pub fn status(root: str) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let init = std.sys.Fs.exists("$root/pour.json")?
+    let list: Vec<pour.Board> = if init { boards(root)? } else { [] }
+    let items: u64 = 0
+    let flows: u64 = 0
+    for b in list {
+        items += b.items.len()
+        flows += b.flows.len()
+    }
+    "{\"version\":\"${pour.VERSION}\",\"library\":${std.json.encode(root)},\"initialized\":$init,\"boards\":${list.len()},\"items\":$items,\"flows\":$flows,\"changed\":false}"
+}
+
+priv fn dispatch(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let cmd = a.word(0)
+    if cmd == "init" { return initialize(root, a)? }
+    if cmd == "status" { return status(root)? }
+    if !std.sys.Fs.exists("$root/pour.json")? { fail missing("Run pour init first") }
+    if !a.dry && std.sys.Fs.exists("$root/.dirty")? && cmd != "search" && cmd != "similar" { rebuild(root)? }
+    match cmd {
+        "board" => board_command(root, a)?,
+        "save" | "styleguide" => save(root, a)?,
+        "flow" => flow_command(root, a)?,
+        "item" | "delete" | "restore" | "purge" => item_command(root, a)?,
+        "search" | "similar" => search(root, a)?,
+        "reindex" => {
+            if !a.dry { rebuild(root)? }
+            reply(true, a.dry, "index", "\"index.sqlite\"")
+        }
+        _ => fail usage("Unknown command. Run pour --help"),
+    }
+}
+
+pub fn run(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    if root.is_empty() || root == "/" { fail refused("Choose a private library directory") }
+    let cmd = a.word(0)
+    if cmd == "version" { return "{\"version\":\"${pour.VERSION}\"}" }
+    if cmd == "help" || cmd.is_empty() { return "{\"commands\":\"init status board create|list|show|publish|delete|restore|purge save styleguide flow create|add-step|show item delete|restore|purge search similar reindex\",\"flags\":\"--json --dry-run --yes\"}" }
+    if a.dry || cmd == "status" || cmd == "search" || cmd == "similar" || (cmd == "board" && (a.word(1) == "list" || a.word(1) == "show")) || (cmd == "flow" && a.word(1) == "show") { return dispatch(root, a)? }
+    if cmd == "init" && !std.sys.Fs.exists(root)? {
+        std.sys.Fs.make_dir_all(std.path.parent(root) ?? ".")?
+        std.sys.Fs.create_dir_mode(root, 448)?
+    }
+    if !std.sys.Fs.exists(root)? { fail missing("Run pour init first") }
+    std.sys.Fs.with_lock("$root/.lock", .ExclusiveNonBlocking, || -> str { dispatch(root, a)? })?
+}

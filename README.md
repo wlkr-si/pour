@@ -1,27 +1,60 @@
 # Pour
 
-Local-first visual boards, UI flows, and a decentralized taste network. Written in [Blood](https://github.com/anomalyco/blood) and [Rune](https://github.com/anomalyco/rune).
+A local visual library for screenshots, artwork, multi-screen flows and style guides. Pour keeps files in plain folders, extracts five OkLab swatches, and finds related images by color and a 64-bit difference hash. No account is required.
 
-Save screenshots, UI flows, style guides, videos, fonts, and inspiration into plain folders on your own machine. Browse them in a native Rune desktop app or in your browser. When you want to share a board publicly, host your own library with `pour serve` or `pour export --static` and claim your `@handle` so others can follow, repour, and feed your visual boards into their coding agents.
+Early alpha. The [product spec](docs/spec.md) describes the roadmap. The commands below are available now.
 
-> **Early alpha:** Pour is under active development. Protocol fields and CLI flags will change before `1.0`.
+## Start a library
 
-## Quick start
-
-Requires [Blood](https://github.com/anomalyco/blood) (`0.0.21`) and Rust (`cargo`) for the native Rune window.
+Install [Blood 0.0.21](https://github.com/anomalyco/blood) and Clang 16 or newer. The first build fetches pinned Blood packages. The CLI has been exercised on Apple silicon.
 
 ```sh
-./tools/check
-./build/pour --version
-./build/pour status --json
+POUR_JOBS=4 ./tools/check --core
+export PATH="$PWD/build:$PATH"
+export POUR_HOME="$HOME/.pour"
+pour init
+pour board create studio --title "Studio references" --tags typography,print
+pour save poster.png --board studio --tags print --title "Summer exhibition"
+pour search --color '#dc1f3a' --kind save --json
+pour status --json
 ```
 
-## Documentation
+Use the ID from a save or a search result for the next commands.
 
-- [Architecture and product spec](docs/spec.md)
-- [Agent and contributor rules](AGENTS.md)
-- [Issues](https://github.com/wlkr-si/pour/issues)
+```sh
+pour similar "$ID"
+pour flow create studio signup --title "First visit" --app "Studio"
+pour flow add-step studio signup "$ID" --screen-name Welcome --caption "Opening screen" --interaction "Tap Start"
+pour flow show studio signup
+pour styleguide tokens.json --board studio
+pour search --kind flow
+pour search poster --tag print
+pour board list
+pour board show studio
+```
 
-## License
+A style guide is a JSON object with string arrays. Colors use six-digit hex.
 
-[MIT](LICENSE)
+```json
+{"colors":["#dc1f3a"],"fonts":["Inter"],"type_scale":["16px"],"radii":["8px"],"spacing":["12px"]}
+```
+
+PNG, JPEG, GIF, WebP and SVG use Blood decoders. SVG support is limited to the shapes and styles understood by Blood. Animated files use the first frame. HTTP and HTTPS saves require curl. HTML saves keep the original page and use a generic card for the preview. MP4 and WebM previews require FFmpeg. TTF and OTF specimens require ImageMagick. Use trusted files and URLs.
+
+## Manage the collection
+
+```sh
+pour delete "$ID" --board studio --dry-run
+pour delete "$ID" --board studio
+pour restore "$ID" --board studio
+pour board publish studio --visibility private
+pour board delete studio
+pour board restore studio
+pour reindex
+```
+
+Boards start private. Visibility may be private, unlisted or public. The board manifest is the source of truth. Rebuild the SQLite index after manual edits. Exact duplicates share SHA-256 blobs and 400 and 960 pixel PNG previews. Repeating a save in the same board keeps its original metadata. Deleting a screen removes matching steps. Restore brings them back if the affected flows have not changed. Restore multiple deletions in reverse order. Use `pour purge "$ID" --board studio --yes` or `pour board purge studio --yes` to remove trash records permanently. Shared blobs and previews remain on disk.
+
+Add `--dry-run` to preview a mutation. Use `--json` for compact output. Exit codes are 0 for success, 1 for failure, 2 for usage, 3 for missing resources, 4 for refusal or contention and 5 for a stopped service.
+
+[Contributor guide](AGENTS.md) · [Issues](https://github.com/wlkr-si/pour/issues) · [MIT license](LICENSE)
