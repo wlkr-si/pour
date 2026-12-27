@@ -1,0 +1,134 @@
+namespace pour
+
+@derive(std.Json)
+pub struct ThemeTokens {
+    pub background: str
+    pub surface: str
+    pub foreground: str
+    pub muted: str
+    pub muted_foreground: str
+    pub primary: str
+    pub primary_foreground: str
+    pub accent: str
+    pub accent_foreground: str
+    pub border: str
+    pub ring: str
+}
+
+@derive(std.Json)
+pub struct ThemeCheck {
+    pub foreground: str
+    pub background: str
+    @std.Json(flatten: true)
+    pub pair: ContrastPair
+}
+
+@derive(std.Json)
+pub struct ThemeChecks {
+    pub light: Vec<ThemeCheck>
+    pub dark: Vec<ThemeCheck>
+}
+
+@derive(std.Json)
+pub struct BoardTheme {
+    pub light: ThemeTokens
+    pub dark: ThemeTokens
+    pub checks: ThemeChecks
+}
+
+priv fn theme_level(hex: str) -> f64 {
+    let rgb = std.enc.hex_decode_vec(hex[1..7]) ?? { return 0.0 }
+    luminance(rgb[0],rgb[1],rgb[2])
+}
+
+priv struct ThemeRole { name: str, hex: str }
+
+priv fn theme_check(text: ThemeRole, fill: ThemeRole) -> ThemeCheck {
+    let ratio = contrast(theme_level(text.hex),theme_level(fill.hex))
+    let pair = ContrastPair { fg:text.hex.clone(),bg:fill.hex.clone(),ratio,grade:contrast_grade(ratio) }
+    ThemeCheck { foreground:text.name.clone(),background:fill.name.clone(),pair }
+}
+
+priv fn theme_checks(t: ThemeTokens) -> Vec<ThemeCheck> {
+    let foreground = ThemeRole { name:"foreground",hex:t.foreground.clone() }
+    let muted = ThemeRole { name:"muted_foreground",hex:t.muted_foreground.clone() }
+    let background = ThemeRole { name:"background",hex:t.background.clone() }
+    let surface = ThemeRole { name:"surface",hex:t.surface.clone() }
+    [
+        theme_check(foreground,background),
+        theme_check(foreground,surface),
+        theme_check(muted,background),
+        theme_check(muted,surface),
+        theme_check(ThemeRole { name:"primary_foreground",hex:t.primary_foreground.clone() },ThemeRole { name:"primary",hex:t.primary.clone() }),
+        theme_check(ThemeRole { name:"accent_foreground",hex:t.accent_foreground.clone() },ThemeRole { name:"accent",hex:t.accent.clone() }),
+    ]
+}
+
+priv fn theme_ink(fill: str) -> str {
+    let y = theme_level(fill)
+    let black = contrast(y,0.0) >= contrast(y,1.0)
+    let ink = if black { "#181817" } else { "#F5F4F1" }
+    if contrast(y,theme_level(ink)) >= 4.5 { return ink }
+    if black { "#000000" } else { "#FFFFFF" }
+}
+
+priv fn theme_chroma(c: Swatch) -> f64 { (c.a*c.a+c.b*c.b).sqrt() }
+
+priv fn theme_tone(l: f64, c: f64, h: f64) -> str {
+    std.text.ascii_upper_str(gamut_swatch(l,c,h).hex)
+}
+
+priv fn theme_mode(base: Swatch, second: Swatch, dark: bool, fallback: bool) -> ThemeTokens {
+    let h = hue(base)
+    let c = theme_chroma(base)
+    let tint = std.num.min(0.012,c*0.1)
+    let background = if fallback { if dark { "#181817" } else { "#F5F4F1" } }
+        else { theme_tone(if dark { 0.18 } else { 0.966 },tint,h) }
+    let surface = theme_tone(if dark { 0.235 } else { 0.995 },tint*0.6,h)
+    let muted = theme_tone(if dark { 0.305 } else { 0.915 },tint*1.5,h)
+    let border = theme_tone(if dark { 0.408 } else { 0.826 },tint*1.8,h)
+    let foreground = if fallback { if dark { "#F5F4F1" } else { "#181817" } }
+        else { theme_tone(if dark { 0.96 } else { 0.205 },tint,h) }
+    let muted_foreground = theme_tone(if dark { 0.745 } else { 0.495 },tint*2.0,h)
+    for fill in [background.clone(),surface.clone(),muted.clone()] {
+        let y = theme_level(fill)
+        if contrast(theme_level(foreground),y) < 4.5 { foreground = if dark { "#FFFFFF" } else { "#000000" } }
+        if contrast(theme_level(muted_foreground),y) < 4.5 { muted_foreground = foreground.clone() }
+    }
+    let action_l = if dark { std.num.clamp(base.l,0.70,0.82) } else { std.num.clamp(base.l,0.48,0.64) }
+    let primary = if fallback { "#98904A" } else { theme_tone(action_l,c,h) }
+    let accent = theme_tone(if dark { 0.405 } else { 0.885 },theme_chroma(second),hue(second))
+    let ring = theme_tone(if dark { 0.775 } else { 0.535 },c,h)
+    ThemeTokens {
+        background,surface,foreground,muted,muted_foreground,border,ring,
+        primary_foreground:theme_ink(primary),accent_foreground:theme_ink(accent),primary,accent,
+    }
+}
+
+pub fn board_theme(colors: Vec<Swatch>) -> BoardTheme {
+    let samples = visible_swatches(colors)
+    let base = swatch(152,144,74)
+    let best = -1.0
+    for s in samples {
+        let score = (0.02+theme_chroma(s))*s.weight.sqrt()
+        if score > best {
+            base = s.clone()
+            best = score
+        }
+    }
+    let second = base.clone()
+    let separation = 0.0
+    for s in samples {
+        let a = s.a-base.a
+        let b = s.b-base.b
+        let score = (a*a+b*b).sqrt()*theme_chroma(s)
+        if score > separation {
+            second = s.clone()
+            separation = score
+        }
+    }
+    let light = theme_mode(base,second,false,samples.is_empty())
+    let dark = theme_mode(base,second,true,samples.is_empty())
+    let checks = ThemeChecks { light:theme_checks(light),dark:theme_checks(dark) }
+    BoardTheme { light,dark,checks }
+}

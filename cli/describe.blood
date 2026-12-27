@@ -80,6 +80,7 @@ priv fn describe() -> str {
         command("font","FILE.ttf|FILE.otf","[--out FILE.png] [--theme dark|light] [--replace]",true),
         command("color","COLOR","",false),
         command("sample","FILE","[--count 1..8]",false),
+        command("theme","BOARD","[--out FILE.png] [--theme dark|light] [--replace]",true),
         command("contrast","BOARD","[--out FILE.png] [--theme dark|light] [--replace]",true),
         command("export","","--pdf BOARD --out FILE.pdf [--theme light|dark] [--replace]",true),
         command("export","","--svg BOARD --out FILE.svg [--theme light|dark] [--replace]",true),

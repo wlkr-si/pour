@@ -1,0 +1,101 @@
+namespace pour.engine
+
+@derive(std.Json)
+priv struct ThemeReport {
+    changed: bool
+    dry_run: bool
+    board: str
+    saves: u64
+    @std.Json(flatten: true)
+    tokens: pour.BoardTheme
+    @std.Json(omit_empty: true)
+    file: str
+    theme: str
+    width: u64 = 1600
+    height: u64 = 900
+}
+
+priv fn theme_preview(font: Map<u32,Glyph>, t: pour.ThemeTokens) -> str {
+    let art = "<rect x=\"32\" y=\"84\" width=\"656\" height=\"210\" rx=\"10\" fill=\"${t.surface}\" stroke=\"${t.border}\"/>"
+    art.push(label(font,"Share board",60,138,36,380,t.foreground))
+    art.push("<rect x=\"560\" y=\"109\" width=\"100\" height=\"36\" rx=\"18\" fill=\"${t.accent}\"/>")
+    art.push(label(font,"Private",610-measure(font,"Private",20)/2,134,20,88,t.accent_foreground))
+    art.push(label(font,"Invite people to view this collection.",60,175,22,575,t.muted_foreground))
+    art.push("<rect x=\"60\" y=\"207\" width=\"438\" height=\"58\" rx=\"7\" fill=\"${t.surface}\" stroke=\"${t.ring}\" stroke-width=\"2\"/>")
+    art.push("<rect x=\"77\" y=\"223\" width=\"2\" height=\"26\" fill=\"${t.ring}\"/>")
+    art.push(label(font,"Name or email",86,244,22,230,t.muted_foreground))
+    art.push("<rect x=\"360\" y=\"217\" width=\"127\" height=\"38\" rx=\"6\" fill=\"${t.muted}\"/>")
+    art.push(label(font,"Can view",374,243,20,86,t.muted_foreground))
+    art.push("<path d=\"M459 233l6 6 6-6\" stroke=\"${t.muted_foreground}\" stroke-width=\"2\" fill=\"none\"/>")
+    art.push("<rect x=\"514\" y=\"207\" width=\"146\" height=\"58\" rx=\"7\" fill=\"${t.primary}\"/>")
+    art.push(label(font,"Invite",545,244,24,72,t.primary_foreground))
+    art.push("<path d=\"M610 236h19m-8-8 8 8-8 8\" stroke=\"${t.primary_foreground}\" stroke-width=\"2\" fill=\"none\"/>")
+    art
+}
+
+priv fn theme_chip(font: Map<u32,Glyph>, hex: str, x: u64, y: u64, t: pour.ThemeTokens) -> str {
+    let art = "<rect x=\"$x\" y=\"${y-18}\" width=\"22\" height=\"22\" rx=\"4\" fill=\"$hex\" stroke=\"${t.border}\"/>"
+    art.push(label(font,hex,x+32,y,19,105,t.foreground))
+    art
+}
+
+priv fn theme_panel(font: Map<u32,Glyph>, x: u64, title: str, t: pour.ThemeTokens, checks: Vec<pour.ThemeCheck>) -> str {
+    let art = "<g transform=\"translate($x 200)\"><rect width=\"720\" height=\"648\" rx=\"12\" fill=\"${t.background}\" stroke=\"${t.border}\"/>"
+    art.push(label(font,title,32,55,32,240,t.foreground))
+    let aaa = checks.count({ check => check.pair.grade == "AAA" })
+    let aa = checks.len()-aaa
+    let summary = if aa == 0 { "$aaa AAA" } else if aaa == 0 { "$aa AA" } else { "$aa AA    ·    $aaa AAA" }
+    art.push(label(font,summary,688-measure(font,summary,21),52,21,360,t.muted_foreground))
+    art.push(theme_preview(font,t))
+    let names = ["Text on background","Text on surface","Muted on background","Muted on surface","Primary button","Accent badge"]
+    for i in 0..checks.len() {
+        let p = checks[i].pair
+        let y = 343+42*i
+        art.push(label(font,names[i],32,y,20,203,t.foreground))
+        art.push(theme_chip(font,p.fg,247,y,t))
+        art.push(theme_chip(font,p.bg,389,y,t))
+        let ratio = "${hundredths(p.ratio)}:1"
+        art.push(label(font,ratio,612-measure(font,ratio,20),y,20,94,t.muted_foreground))
+        art.push(label(font,p.grade,688-measure(font,p.grade,20),y,20,60,t.foreground))
+    }
+    art.push("<rect x=\"32\" y=\"580\" width=\"656\" height=\"1\" fill=\"${t.border}\"/>")
+    let labels = ["Muted","Border","Ring"]
+    let fills = [t.muted.clone(),t.border.clone(),t.ring.clone()]
+    for i in 0..3u64 {
+        let left = 32+232*i
+        art.push(label(font,labels[i],left,622,19,72,t.muted_foreground))
+        art.push(theme_chip(font,fills[i],left+74,622,t))
+    }
+    art.push("</g>")
+    art
+}
+
+priv fn theme_png(title: str, saves: u64, data: pour.BoardTheme, paper: Paper) -> Vec<u8> fails { Problem } {
+    let font = lettering()?
+    let art = specimen_header(font,title,paper)
+    let summary = "${saves_label(saves)}    ·    11 tokens per mode    ·    WCAG 2.1 contrast"
+    art.push(label(font,summary,64,167,25,1200,paper.muted))
+    art.push(theme_panel(font,64,"Light UI",data.light,data.checks.light))
+    art.push(theme_panel(font,816,"Dark UI",data.dark,data.checks.dark))
+    art.push("</svg>")
+    image.png_encode(rendered(art)?) ?? { fail failed("Cannot encode theme PNG") }
+}
+
+priv fn theme_command(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let path = a.get("out")
+    let output = a.opts.contains("--out")
+    let replace = a.opts.contains("--replace")
+    if a.words.len() != 2 || a.yes || !a.steps.is_empty() || (replace && !output) || path.contains("\0") || a.opts.keys_view().any({ k => k != "--out" && k != "--theme" && k != "--replace" }) {
+        fail usage("Use theme BOARD [--out FILE.png] [--theme dark|light] [--replace] [--dry-run]")
+    }
+    let paper = poster_theme(a)?
+    let exists = output && specimen_destination(path,replace)?
+    let b = view_board(root,a.word(1))?
+    let saves = b.items.count({ it => it.kind == "save" })
+    let tokens = pour.board_theme(board_samples(root,b,6)?)
+    if output && !a.dry {
+        let title = if b.title.trim().is_empty() { b.slug.clone() } else { b.title.trim() }
+        backup_write(path,theme_png(title,saves,tokens,paper)?,exists)?
+    }
+    std.json.encode(ThemeReport { changed:output,dry_run:a.dry,board:b.slug.clone(),saves,tokens,file:path,theme:a.opt("theme","light") })
+}

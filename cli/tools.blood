@@ -10,13 +10,14 @@ priv struct Tool {
 priv fn tools() -> Vec<Tool> {
     [
         Tool { name:"audit_board",description:"Check board contrast, similar swatches, save metadata and flow integrity. Returns a score, counts, palette checks and findings.",required:["board"],optional:["dry_run"] },
+        Tool { name:"board_theme",description:"Derive light and dark semantic tokens and WCAG contrast checks from a local or smart board. Optionally render both previews on a light or dark 1600×900 PNG.",required:["board"],optional:["out","theme","replace","dry_run"] },
         Tool { name:"contrast_matrix",description:"Grade every foreground and background pair in a local or smart board palette plus Paper and Obsidian. AA counts include AAA. Optionally write a light or dark 1600×900 PNG.",required:["board"],optional:["out","theme","replace","dry_run"] },
         Tool { name:"export_board_deck",description:"Export up to ten numbered PNG slides from a local or smart board. Choose portrait (default), square or landscape and dark (default) or light. Preview the output directory and filenames with dry_run. Replace only Pour slides.",required:["board","out"],optional:["format","theme","replace","dry_run"] },
         Tool { name:"export_board_pdf",description:"Export a light or dark US Letter lookbook with private previews, quotes and flow storyboards. Preview pages and bytes with dry_run. Limited to 12 pages and 32 MB.",required:["board","out"],optional:["theme","replace","dry_run"] },
         Tool { name:"export_board_svg",description:"Export a local or smart board as a 1600px light or dark SVG sheet with editable text, swatches and embedded PNG previews. Includes up to 18 items and 16 MB. Preview dimensions and bytes with dry_run.",required:["board","out"],optional:["theme","replace","dry_run"] },
         Tool { name:"export_slideshow",description:"Export a private offline slideshow with a cover, palette, up to 24 saves and flow steps. Preview before overwriting. Limit 32 MB.",required:["board","out"],optional:["theme","force","dry_run"] },
         Tool { name:"export_single_file_board",description:"Export a private offline HTML board with embedded previews, notes and flows up to 32 MB. Preview before replacing a file.",required:["board","out"],optional:["theme","replace","dry_run"] },
-        Tool { name:"inspect_font",description:"Read names, license, style flags, glyph count and table tags from a local TrueType or OpenType font up to 16 MB. Optionally export a 1600×900 PNG in light or dark. No library required.",required:["path"],optional:["out","theme","replace","dry_run"] },
+        Tool { name:"inspect_font",description:"Read names, license, style flags, monospace status, glyph count and table tags from a local TrueType or OpenType font up to 16 MB. Optionally export a 1600×900 PNG in light or dark. No library required.",required:["path"],optional:["out","theme","replace","dry_run"] },
         Tool { name:"inspect_color",description:"Inspect #rgb, #rrggbb, rgb(...) or hsl(...) without a library. Returns RGB, HSL, OkLab, OkLCh, mood, WCAG contrast and ink, color vision simulations and five harmonies.",required:["color"] },
         Tool { name:"sample_image",description:"Read a local PNG, JPEG, WebP or GIF up to 32 MB and 40 million pixels without a library. Returns dimensions, dHash, 1–8 color swatches (default 5), contrast, ink and JPEG camera metadata without GPS.",required:["path"],optional:["count"] },
         Tool { name:"list_trash",description:"Inspect deleted boards and items, restore eligibility and conflicts. Optionally filter both lists by board slug.",optional:["board"] },
@@ -151,6 +152,7 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
         "inspect_font" => ["font",a.opts.remove("--path") ?? ""],
         "inspect_color" => ["color",a.opts.remove("--color") ?? ""],
         "sample_image" => ["sample",a.opts.remove("--path") ?? ""],
+        "board_theme" => ["theme",a.opts.remove("--board") ?? ""],
         "contrast_matrix" => ["contrast",a.opts.remove("--board") ?? ""],
         "export_slideshow" => {
             let path = a.opts.remove("--out") ?? ""

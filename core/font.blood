@@ -20,6 +20,7 @@ pub struct Font {
     pub italic: bool = false
     pub bold: bool = false
     pub regular: bool = false
+    pub monospace: bool = false
     pub glyphs: u64 = 0
     pub bytes: u64
     pub tables: Vec<str> = []
@@ -154,6 +155,9 @@ pub fn inspect_font(data: [u8]) -> Font fails { InvalidFont } {
                 font.italic = (selection & 1) != 0
                 font.bold = (selection & 32) != 0
                 font.regular = (selection & 64) != 0
+            },
+            "post" => {
+                if size >= 16 { font.monospace = std.bytes.load_u32_be(data,offset+12) != 0 }
             },
             "maxp" => {
                 if size < 6 { fail InvalidFont {} }

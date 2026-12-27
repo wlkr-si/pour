@@ -51,6 +51,7 @@ priv fn font_flags(face: pour.Font) -> str {
     if face.bold { flags.push("Bold") }
     if face.italic { flags.push("Italic") }
     if face.regular { flags.push("Regular") }
+    if face.monospace { flags.push("Monospace") }
     if flags.is_empty() && face.tables.contains("OS/2") { return "None" }
     std.text.join(flags,"   ·   ")
 }
