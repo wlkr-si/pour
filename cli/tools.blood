@@ -16,6 +16,7 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"save_item",description:"Save a trusted file path or HTTP(S) URL into a board. Use comma-separated tags and optional kind styleguide.",required:["source","board"],optional:["title","source_url","tags","kind","dry_run"] },
         Tool { name:"follow_node",description:"Cache public board manifests and thumbnails from a node URL or @handle.",required:["node"],optional:["dry_run"] },
         Tool { name:"repour",description:"Copy a public @handle/board[/item] or board URL into a local board with attribution.",required:["ref","into"],optional:["dry_run"] },
+        Tool { name:"compile_design_md",description:"Compile a local board into DESIGN.md, tokens and a reference manifest. Use dry_run for a preview.",required:["board"],optional:["dry_run"] },
         Tool { name:"status",description:"Inspect this library, item counts, daemon and window state." },
     ]
 }
@@ -73,6 +74,7 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
         },
         "follow_node" => ["follow",a.get("node")],
         "repour" => ["repour",a.get("ref")],
+        "compile_design_md" => ["pack",a.get("board")],
         "status" => ["status"],
         _ => { fail pour.engine.usage("Unknown tool") },
     }

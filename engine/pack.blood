@@ -1,0 +1,98 @@
+namespace pour.engine
+
+priv struct Document { path: str, contents: str }
+
+priv fn documents(docs: Vec<Document>, a: Args) -> bool needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let pending: Vec<u64> = []
+    for i in 0..docs.len() {
+        let path = docs[i].path.clone()
+        if (try std.sys.Fs.lstat(path)) is .Ok(stat) {
+            if !(stat.kind is .File) { fail refused("Choose a regular file for $path") }
+            if stat.len == docs[i].contents.len() {
+                let current: Option<str> = try std.sys.Fs.read_text(path)
+                if current is .Some(value) && value == docs[i].contents { continue }
+            }
+            if !a.dry && !a.opts.contains("--replace") { fail refused("Use --replace to update $path") }
+        }
+        pending.push(i)
+    }
+    if !a.dry {
+        for i in pending {
+            let folder = std.path.parent(docs[i].path) ?? "."
+            if !std.sys.Fs.exists(folder)? { std.sys.Fs.make_dir_all(folder)? }
+            put(docs[i].path,docs[i].contents)?
+        }
+    }
+    !pending.is_empty()
+}
+
+@derive(std.Json)
+priv struct Pack {
+    directory: str
+    files: Vec<str>
+    design_md: str
+    tokens: pour.Tokens
+    references: u64
+    flows: u64
+}
+
+pub fn pack(root: str, a: Args) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let b = board(root,a.word(1))?
+    if b.items.is_empty() { fail refused("Save a reference before compiling this board") }
+    let base = "$root/boards/${b.slug}"
+    let dir = a.opt("out","$base/pack")
+    if dir.is_empty() { fail usage("Choose a pack directory") }
+    if (try std.sys.Fs.lstat(dir)) is .Ok(st) && !(st.kind is .Dir) { fail refused("Choose a directory for the pack") }
+    let t = pour.tokens(b)
+    let brief = pour.design(b,t)
+    let docs: Vec<Document> = [
+        Document { path:"$dir/DESIGN.md",contents:brief.clone() },
+        Document { path:"$dir/tokens.json",contents:"${std.json.encode(t)}\n" },
+        Document { path:"$dir/references.json",contents:"${std.json.encode(b)}\n" },
+    ]
+    if a.opts.contains("--publish") { docs.push(Document { path:"$base/design.md",contents:brief.clone() }) }
+    let changed = documents(docs,a)?
+    let files = [doc.path.clone() for doc in docs]
+    let payload = Pack { directory:dir,files,design_md:brief,tokens:t,references:b.items.len(),flows:b.flows.len() }
+    reply(changed,a.dry,"pack",std.json.encode(payload))
+}
+
+priv fn execute(code: str, b: pour.Board) -> str needs { std.sys.Clock } fails { Problem } {
+    let data = std.json.encode(b)
+    if data.len() > 8_000_000 { fail refused("Board is too large for a recipe") }
+    let spec = ps.run_spec_default()
+    spec.mode = .Plan { no_clock:"Recipes cannot read a clock",no_random:"Recipes cannot request randomness" }
+    spec.limits.timeout_ms = .Some(1500)
+    spec.limits.max_steps = .Some(4_000_000)
+    spec.limits.max_heap_bytes = .Some(64_000_000)
+    spec.limits.max_array_length = .Some(200_000)
+    spec.limits.max_source_bytes = .Some(66_000)
+    spec.limits.max_result_bytes = .Some(2_000_000)
+    spec.limits.max_output_bytes = .Some(4096)
+    spec.globals.push(.Value { name:"boardJson",value:ps.str(data) })
+    spec.globals.push(.Value { name:"tokensJson",value:ps.str(std.json.encode(pour.tokens(b))) })
+    let script = ps.Script { name:"recipe.js",code:"$code\nreturn JSON.stringify(recipe(JSON.parse(boardJson),JSON.parse(tokensJson)))" }
+    let outcome = provide { ps.NoHost, ps.InternalSecrets } { ps.run_pure(spec,script) }
+    match outcome.result {
+        .Done { value } => value.text() ?? { fail usage("Return text or a JSON value from recipe(board, tokens)") },
+        .Failed { error } => { fail refused("${error.kind} at line ${error.line} — ${error.message}") },
+    }
+}
+
+pub fn recipe(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let b = board(root,a.word(1))?
+    let file = a.word(2)
+    if !file.ends_with(".js") { fail usage("Choose a JS recipe") }
+    if !std.sys.Fs.exists(file)? { fail missing("Recipe not found") }
+    let data = std.sys.Fs.read_regular_bounded(file,65_536)?
+    let code = data.to_str() ?? { fail usage("Expected a UTF-8 recipe") }
+    let raw = execute(code,b)?
+    let result = std.json.Value.parse(raw) ?? { fail refused("Recipe must return a JSON value") }
+    let path = a.get("out")
+    let changed = false
+    if !path.is_empty() {
+        let contents = result.as_str() ?? "$raw\n"
+        changed = documents([Document { path:path.clone(),contents }],a)?
+    }
+    reply(changed,a.dry,"result",result.encode())
+}

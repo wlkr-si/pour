@@ -1,0 +1,131 @@
+namespace pour
+
+@derive(std.Json)
+pub struct Tokens {
+    pub palette: Vec<Swatch> = []
+    pub styles: StyleGuide = StyleGuide {}
+}
+
+priv fn include_values(mut dest: Vec<str>, values: Vec<str>) {
+    for raw in values {
+        if dest.len() >= 32 { break }
+        let s = raw.trim()
+        if !s.is_empty() && !dest.contains(s) { dest.push(s) }
+    }
+}
+
+priv fn board_palette(b: Board) -> Vec<Swatch> {
+    let colors: Vec<Swatch> = []
+    for item in b.items {
+        let sum = 0.0
+        for c in item.palette { if c.weight > 0.0 { sum += c.weight } }
+        if sum == 0.0 { continue }
+        for c in item.palette {
+            let .Some(sample) = color(c.hex) else { continue }
+            if c.weight <= 0.0 { continue }
+            let index = colors.len()
+            let best = 0.045
+            for i in 0..colors.len() {
+                let d = distance(colors[i],sample)
+                if d < best { index = i; best = d }
+            }
+            if index < colors.len() { colors[index].weight += c.weight / sum }
+            else {
+                sample.weight = c.weight / sum
+                colors.push(sample)
+            }
+        }
+    }
+    colors.sort_by { x,y => if x.weight > y.weight { .Less } else if x.weight < y.weight { .Greater } else { x.hex.cmp(y.hex) } }
+    let top = colors.slice(0,std.num.min(8u64,colors.len()))
+    let total = 0.0
+    for c in top { total += c.weight }
+    for c in mut top { c.weight /= total }
+    top
+}
+
+pub fn tokens(b: Board) -> Tokens {
+    let out = Tokens { palette:board_palette(b) }
+    for item in b.items {
+        let .Some(s) = item.styleguide else { continue }
+        include_values(mut out.styles.colors,s.colors)
+        include_values(mut out.styles.fonts,s.fonts)
+        include_values(mut out.styles.type_scale,s.type_scale)
+        include_values(mut out.styles.spacing,s.spacing)
+        include_values(mut out.styles.radii,s.radii)
+        include_values(mut out.styles.shadows,s.shadows)
+    }
+    out
+}
+
+priv fn label(raw: str) -> str {
+    raw.replace("\r"," ").replace("\n"," ").replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("[","\\[").replace("]","\\]").replace("`","'").trim()
+}
+
+priv fn dimension(s: str) -> bool {
+    for suffix in ["px","rem","em"] {
+        if s.ends_with(suffix) && s.len() > suffix.len() {
+            let n = std.num.parse_f64(s[0..s.len()-suffix.len()]) ?? -1.0
+            return n >= 0.0 && n < 100_000.0
+        }
+    }
+    false
+}
+
+priv fn lengths(mut text: str, group: str, values: Vec<str>) {
+    let n: u64 = 0
+    for s in values {
+        if !dimension(s) { continue }
+        if n == 0 { text.push("$group:\n") }
+        n += 1
+        text.push("  sample-$n: ${std.json.encode(s)}\n")
+    }
+}
+
+pub fn design(b: Board, t: Tokens) -> str {
+    let name = if b.title.trim().is_empty() { b.slug.clone() } else { b.title.trim() }
+    let text = "---\nversion: alpha\nname: ${std.json.encode(name)}\n"
+    if !t.palette.is_empty() {
+        text.push("colors:\n")
+        for i in 0..t.palette.len() { text.push("  swatch-${i+1}: \"${t.palette[i].hex}\"\n") }
+    }
+    let families = [s.clone() for s in t.styles.fonts if !s.contains("\n") && !s.contains("{") && !s.contains("}")]
+    let sizes = [s.clone() for s in t.styles.type_scale if dimension(s)]
+    if !families.is_empty() || !sizes.is_empty() {
+        text.push("typography:\n")
+        for i in 0..families.len() { text.push("  family-${i+1}:\n    fontFamily: ${std.json.encode(families[i])}\n") }
+        for i in 0..sizes.len() { text.push("  size-${i+1}:\n    fontSize: ${std.json.encode(sizes[i])}\n") }
+    }
+    lengths(mut text,"rounded",t.styles.radii)
+    lengths(mut text,"spacing",t.styles.spacing)
+    text.push("---\n\n## Overview\n\n")
+    if !b.description.trim().is_empty() { text.push("${label(b.description)}\n\n") }
+    text.push("This board collects ${b.items.len()}")
+    text.push(if b.items.len() == 1 { " reference" } else { " references" })
+    if !b.tags.is_empty() { text.push(" tagged ${label(std.text.join(b.tags,", "))}") }
+    text.push(".\n")
+    if !t.palette.is_empty() {
+        text.push("\n## Colors\n\nStart with the most prevalent swatches and compare the smaller accents against their original screens. Each reference contributes equally to the ranking.\n")
+    }
+    if !families.is_empty() || !sizes.is_empty() {
+        text.push("\n## Typography\n\nCheck the captured type sizes and families against the source before pairing them. The samples are independent.\n")
+    }
+    if b.flows.any({ f => !f.steps.is_empty() }) {
+        text.push("\n## Layout\n")
+        for flow in b.flows {
+            if flow.steps.is_empty() { continue }
+            text.push("\n### ${label(flow.title)}")
+            if !flow.app_name.is_empty() { text.push(" · ${label(flow.app_name)}") }
+            text.push("\n\n")
+            for i in 0..flow.steps.len() {
+                let s = flow.steps[i].clone()
+                let screen = if s.screen_name.is_empty() { s.item_id.clone() } else { s.screen_name.clone() }
+                text.push("${i+1}. ${label(screen)}")
+                if !s.caption.is_empty() { text.push(" — ${label(s.caption)}") }
+                if !s.interaction.is_empty() { text.push(" (${label(s.interaction)})") }
+                text.push("\n")
+            }
+        }
+    }
+    text
+}

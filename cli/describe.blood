@@ -62,6 +62,8 @@ priv fn describe() -> str {
         command("version","","[--version] [-V]",false),
         command("describe","","",false),
         command("skill","","",false),
+        command("pack","BOARD","[--out DIRECTORY] [--publish] [--replace]",true),
+        command("recipe","BOARD SCRIPT.js","[--out FILE] [--replace]",true),
         command("mcp","","",false),
     ]
     for op in ["delete","restore","purge"] {

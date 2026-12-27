@@ -144,3 +144,22 @@ The loopback server accepts an authenticated `GET /api/boards` and JSON posts to
 Run `pour describe --json` for command syntax, flags, exit codes and tool schemas. `pour skill` prints the bundled [agent guide](skills/pour/SKILL.md). To use MCP, configure a stdio server with the absolute path to the Pour executable, the argument `mcp` and the same `POUR_HOME` as your CLI. No HTTP listener is needed. Connect only a trusted client with permission to read local paths and save references.
 
 `list_boards` and `status` report the local collection. `search_visual` accepts a query or a similar item ID. `search_by_color` accepts hex colors. Both searches return the first 20 matches and a total count. `get_flow` returns screen steps. `save_item`, `follow_node` and `repour` accept `dry_run`. Use `tools/list` for exact arguments.
+
+## Design packs and recipes
+
+```sh
+pour pack studio --dry-run --json
+pour pack studio
+pour pack studio --out studio-kit --publish
+pour recipe studio recipes/screens.js --json
+pour recipe studio recipes/css.js --out studio.css
+pour recipe studio recipes/tailwind.js --out theme.css
+pour recipe studio recipes/rune.js --out palette.rs
+pour recipe studio recipes/swiftui.js --out Palette.swift
+```
+
+`pack` writes `DESIGN.md`, `tokens.json` and the complete board manifest in `references.json` under the board's `pack` directory or a directory of your choice. Each reference contributes equal weight. Nearby colors are grouped in OkLab, then the largest eight groups are normalized. The brief keeps captured families and sizes separate and preserves ordered flow annotations. It leaves semantic roles such as primary color for the designer. Inspect source URLs and notes before sharing.
+
+`--publish` also copies the brief to the board's `design.md`. Only a public board exposes that file. Existing files with different contents require `--replace`. The MCP tool `compile_design_md` accepts a board slug and optional `dry_run`. It uses the local pack directory and cannot publish.
+
+A recipe defines `function recipe(board, tokens)` and returns text or a JSON value. Without `--out`, the result stays on stdout. The [examples](recipes/) include a smart view restricted to screens used in flows. The [vendored Psychoscript VM](vendor/psychoscript/README.md) runs with no host functions, filesystem, network, clock or randomness. Recipe source is limited to 64 KiB and board JSON to 8 MB. Execution has a 1.5 second deadline and a four million step limit. Review generated files before using them.

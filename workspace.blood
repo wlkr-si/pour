@@ -1,5 +1,5 @@
 Workspace {
-    members: ["core", "engine", "cli"]
+    members: ["core", "engine", "cli", "vendor/psychoscript"]
     toolchain: "0.0.21"
     grants: [
         Grant { via: ["http", "schedule"], caps: [.Clock] }

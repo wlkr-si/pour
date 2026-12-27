@@ -1,0 +1,6 @@
+Package {
+    name: "psychoscript"
+    src: "src"
+    deps: [Dep { name: "regex", source: .Blood, caps: [] }]
+    caps: []
+}
