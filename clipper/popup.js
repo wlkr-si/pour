@@ -1,6 +1,7 @@
 const $ = id => document.getElementById(id)
 const store = chrome.storage.local
-let connected = false
+let usable = false
+let working = false
 let harvestedTab, savingImages = false
 const harvestStatus = text => { $("harvest-status").textContent = text }
 function configure(open) {
@@ -13,7 +14,7 @@ function status(text) {
 }
 async function send(type, fields) {
   const reply = await chrome.runtime.sendMessage({type, ...fields})
-  if (reply.error) throw new Error(reply.error)
+  if (reply.error) throw Object.assign(new Error(reply.error), {code:reply.code})
   return reply.result
 }
 function primaryCapture() {
@@ -33,59 +34,75 @@ async function recording() {
   $("summary").textContent = flow ? flow.title + " · " + flow.app_name : ""
   $("finish").disabled = !n
   primaryCapture()
-  await chrome.action.setBadgeText({text: flow ? "●" : ""})
 }
+async function queueState() {
+  const {queue = []} = await store.get("queue")
+  $("offline-queue").hidden = !queue.length
+  $("queue-count").textContent = queue.length + (queue.length === 1 ? " pending clip" : " pending clips")
+  $("retry-queue").disabled = $("clear-queue").disabled = working
+}
+
 async function load() {
-  connected = false
+  usable = false
   $("tools").disabled = true
   $("connect").disabled = true
   $("connection").textContent = "Connecting…"
   $("connection").classList.remove("online")
+  const {port = 4190, token, board, flow, lastMessage} = await store.get(["port", "token", "board", "flow", "lastMessage"])
+  $("port").value = port
+  $("token").placeholder = token ? "Saved on this device" : "Paste your token"
+  $("token").required = !token
+  await queueState()
   try {
-    const {port = 4190, token, board, flow, lastMessage} = await store.get(["port", "token", "board", "flow", "lastMessage"])
-    $("port").value = port
-    $("token").placeholder = token ? "Saved on this device" : "Paste your token"
-    $("token").required = !token
     const boards = await send("boards")
     $("connection").textContent = "Connected"
     $("connection").classList.add("online")
     $("board").replaceChildren(...boards.map(b => new Option(b.title || b.slug, b.slug)))
     if (!boards.length) throw new Error("Create a board in Pour, then reconnect.")
-    if (flow && !boards.some(b => b.slug === flow.board)) {
+    let recordingFlow = flow
+    if (recordingFlow && !boards.some(b => b.slug === recordingFlow.board)) {
       if (!confirm("This flow’s board is missing. Stop recording and choose another board?")) throw new Error("Restore the board, then reconnect.")
       await send("discard")
+      recordingFlow = null
     }
-    const selected = boards.find(b => b.slug === (flow?.board || board)) || boards[0]
+    const selected = boards.find(b => b.slug === (recordingFlow?.board || board)) || boards[0]
     $("board").value = selected.slug
     await store.set({board:selected.slug})
-    connected = true
+    usable = true
     await recording()
     configure(false)
     status(lastMessage)
-    await store.remove("lastMessage")
   } catch (error) {
-    if (!$("connection").classList.contains("online")) $("connection").textContent = "Offline"
-    status(error.message)
-    configure(true)
+    if (!$("connection").classList.contains("online")) {
+      $("connection").textContent = error.code === "offline" ? "Offline" : token ? "Check connection" : "Connect"
+    }
+    usable = error.code === "offline" && Boolean(token && board)
+    if (usable) {
+      $("board").replaceChildren(new Option(flow?.board || board))
+      await recording()
+    }
+    status(usable && lastMessage ? lastMessage : error.message)
+    configure(!usable)
   } finally {
     $("connect").disabled = false
-    $("tools").disabled = !connected
+    $("tools").disabled = !usable
   }
 }
 $("settings").onsubmit = async event => {
   event.preventDefault()
   const token = $("token").value.trim()
   const port = $("port").valueAsNumber
-  const current = await store.get(["port","flow"])
+  const current = await store.get(["port", "flow", "queue"])
   if (port !== (current.port || 4190)) {
     if (current.flow) return status("Finish or cancel your flow before changing ports.")
+    if (current.queue?.length) return status("Retry or clear the queue before changing ports.")
     if (!token) return status("Enter the token for the new port.")
   }
   await store.set(token ? {port, token} : {port})
   $("token").value = ""
   await load()
 }
-$("connection").onclick = () => configure($("settings").hidden || !connected)
+$("connection").onclick = () => configure($("settings").hidden)
 $("board").onchange = async () => {
   $("tools").disabled = true
   await store.set({board:$("board").value})
@@ -156,7 +173,7 @@ $("harvest").onclick = async () => {
   } catch (error) {
     harvestStatus(error.message)
   } finally {
-    $("tools").disabled = !connected
+    $("tools").disabled = !usable
     $("connection").disabled = false
     const next = imageChoices[0]?.choice || $("harvest")
     next.focus()
@@ -174,8 +191,8 @@ $("save-selected").onclick = async () => {
   $("tools").disabled = $("connection").disabled = true
   harvestStatus("Saving " + selected.length + (selected.length === 1 ? " image…" : " images…"))
   try {
-    const {saved, message} = await send("harvest-save", {tab:harvestedTab, images:selected.map(({image}) => image)})
-    const completed = new Set(saved.map(index => selected[index]))
+    const {saved, queued, message} = await send("harvest-save", {tab:harvestedTab, images:selected.map(({image}) => image)})
+    const completed = new Set([...saved, ...queued].map(index => selected[index]))
     for (const {label} of completed) label.remove()
     imageChoices = imageChoices.filter(choice => !completed.has(choice))
     updateHarvest()
@@ -185,28 +202,34 @@ $("save-selected").onclick = async () => {
     harvestStatus(error.message)
   } finally {
     savingImages = false
-    $("tools").disabled = !connected
+    $("tools").disabled = !usable
     $("connection").disabled = false
     const next = $("save-selected").disabled ? imageChoices[0]?.choice || $("harvest") : $("save-selected")
     next.focus()
   }
 }
 async function capture(type, fields = {}) {
+  if (working) return
+  working = true
+  await queueState()
   $("tools").disabled = $("connection").disabled = true
   status("Working…")
   try {
     const message = await send(type, fields)
+    if (type === "pick") window.close()
     if (type === "step" || type === "discard" || type === "finish") {
       $("screen-name").value = $("caption").value = ""
     }
     if (type === "start") $("new-flow").reset()
-    await recording()
+    if (type === "retry-queue") await load()
+    else await recording()
     status(message)
-    await store.remove("lastMessage")
   } catch (error) {
     status(error.message)
   } finally {
-    $("tools").disabled = !connected
+    working = false
+    await queueState()
+    $("tools").disabled = !usable
     $("connection").disabled = false
   }
 }
@@ -218,8 +241,16 @@ $("step").onclick = () => capture("step", {screen:$("screen-name").value.trim(),
 $("discard").onclick = () => {
   if (confirm("Stop recording? The saved screens will stay on your board.")) capture("discard")
 }
-for (const type of ["screen", "guide", "finish"]) $(type).onclick = () => capture(type)
+for (const type of ["screen", "guide", "finish", "pick", "full-page", "retry-queue"]) $(type).onclick = () => capture(type)
+$("clear-queue").onclick = () => {
+  if (confirm("Clear all pending offline clips?")) capture("clear-queue")
+}
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local") return
+  if (changes.queue) queueState()
+  if (changes.flow && !working && usable) recording()
+})
 chrome.commands.getAll().then(commands => {
-  $("hotkey").textContent = commands.find(c => c.name === "capture-step")?.shortcut || ""
+  $("hotkey").textContent = commands.find(c => c.name === "record-flow-step")?.shortcut || ""
 })
 load()

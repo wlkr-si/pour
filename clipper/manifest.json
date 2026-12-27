@@ -17,8 +17,22 @@
   },
   "background": { "service_worker": "background.js" },
   "commands": {
-    "capture-step": {
-      "suggested_key": { "default": "Alt+Shift+P" },
+    "quick-capture": {
+      "suggested_key": {
+        "default": "Alt+Shift+P"
+      },
+      "description": "Capture the visible tab to Pour"
+    },
+    "pick-region": {
+      "suggested_key": {
+        "default": "Alt+Shift+E"
+      },
+      "description": "Pick an element or region to capture"
+    },
+    "record-flow-step": {
+      "suggested_key": {
+        "default": "Alt+Shift+F"
+      },
       "description": "Capture the next step in your active Pour flow"
     }
   }

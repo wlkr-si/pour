@@ -20,6 +20,10 @@
     <label for="board">Save to</label>
     <select id="board" aria-label="Board"></select>
     <button id="screen" class="primary">Clip visible screenshot</button>
+    <div class="row capture-options">
+      <button id="pick">Pick element / region</button>
+      <button id="full-page">Capture full page</button>
+    </div>
     <button id="guide">Extract style guide</button>
     <button id="harvest" aria-controls="harvest-results" aria-expanded="false">Harvest page images</button>
     <div id="harvest-results" hidden>
@@ -43,6 +47,10 @@
       </div>
     </section>
   </fieldset>
+  <section id="offline-queue" hidden aria-labelledby="queue-heading">
+    <div class="row"><h2 id="queue-heading">Offline queue</h2><span id="queue-count"></span></div>
+    <div class="row"><button id="retry-queue">Retry queued</button><button id="clear-queue">Clear queue</button></div>
+  </section>
   <p id="message" role="status"></p>
 </body>
 </html>
