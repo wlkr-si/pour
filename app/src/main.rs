@@ -10,6 +10,7 @@ mod compare;
 mod curate;
 mod demo;
 mod diff;
+mod digest;
 mod duplicates;
 mod flows;
 mod gallery;

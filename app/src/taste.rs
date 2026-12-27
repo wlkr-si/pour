@@ -5,7 +5,7 @@ use crate::{
     palette::Sample,
     search, share,
     studio::Studio,
-    view::{action, button},
+    view::{action, button, link},
 };
 use rune::{El, ScrollSpec, Tx, col, el, row};
 use serde::Deserialize;
@@ -14,6 +14,8 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+
+mod facets;
 
 #[derive(Deserialize)]
 struct Counts {
@@ -41,7 +43,7 @@ struct Storage {
 
 #[derive(Deserialize)]
 pub struct Entry {
-    #[serde(alias = "tag", alias = "camera", alias = "domain", alias = "mood")]
+    #[serde(alias = "tag", alias = "camera", alias = "domain", alias = "mood", alias = "value")]
     pub name: String,
     count: usize,
 }
@@ -60,6 +62,9 @@ struct Stats {
 
 pub struct Taste {
     stats: Option<Stats>,
+    facets: Option<facets::Facets>,
+    show_facets: bool,
+    scope: Option<usize>,
     file: Option<PathBuf>,
 }
 
@@ -74,7 +79,11 @@ pub fn ranked(names: impl Iterator<Item = String>, limit: usize) -> Vec<Entry> {
     entries
 }
 
-fn domain(url: &str) -> Option<String> {
+pub fn tags<'a>(values: impl Iterator<Item = &'a Vec<String>>, limit: usize) -> Vec<Entry> {
+    ranked(values.flat_map(|v| v.iter().map(|t| t.trim()).collect::<std::collections::BTreeSet<_>>()).map(str::to_owned), limit)
+}
+
+pub fn domain(url: &str) -> Option<String> {
     let (scheme, rest) = url.split_once("://")?;
     if !matches!(scheme, "http" | "https") {
         return None;
@@ -142,10 +151,7 @@ fn local(s: &Pour) -> Stats {
         palette,
         moods: ranked(saves.clone().filter_map(|it| Some(Sample::from_hex(&it.palette.first()?.hex)?.mood().into())), 6),
         orientations: Orientations { portrait: oriented("portrait"), landscape: oriented("landscape"), square: oriented("square") },
-        top_tags: ranked(
-            items.clone().flat_map(|it| it.tags.iter().map(|t| t.trim()).collect::<std::collections::BTreeSet<_>>()).map(str::to_owned),
-            8,
-        ),
+        top_tags: tags(items.clone().map(|it| &it.tags), 8),
         top_cameras: ranked(saves.filter_map(|it| it.exif.as_ref().map(Exif::camera)), 5),
         top_domains: ranked(items.filter_map(|it| domain(&it.source_url)), 5),
     }
@@ -157,15 +163,16 @@ impl Pour {
             return;
         }
         let stats = self.demo.then(|| local(self));
-        self.start_studio(trigger, Studio::Taste(Box::new(Taste { stats, file: None })));
+        let facets = self.demo.then(|| facets::local(&self.boards, None));
+        self.start_studio(trigger, Studio::Taste(Box::new(Taste { stats, facets, show_facets: false, scope: None, file: None })));
         if !self.demo {
             self.studio_request(
                 |socket| {
                     let stats = library::request(socket, &["stats"]).and_then(|v| serde_json::from_value::<Stats>(v).ok());
                     let usage = if stats.is_none() { disk_usage(&library::root(socket)) } else { None };
-                    Ok((stats, usage))
+                    Ok((stats, usage, facets::read(socket, None).ok()))
                 },
-                |s, (reply, usage)| {
+                |s, (reply, usage, facets)| {
                     let mut stats = reply.unwrap_or_else(|| local(s));
                     if let Some((storage, snapshots)) = usage {
                         stats.bytes = Some(storage);
@@ -173,6 +180,7 @@ impl Pour {
                     }
                     if let Some(Studio::Taste(t)) = &mut s.studio {
                         t.stats = Some(stats);
+                        t.facets = facets;
                     }
                 },
             );
@@ -216,20 +224,39 @@ impl Pour {
     }
 }
 
-pub fn export_button(s: &Pour, t: &Taste, k: Theme) -> El {
+pub fn controls(s: &Pour, t: &Taste, k: Theme) -> El {
+    let mut controls = row().center_y().ml(32.).grow(1.).gap(24.);
+    if t.facets.is_some() {
+        for (key, name, facets) in [("taste-show-overview", "Overview", false), ("taste-show-facets", "Facets", true)] {
+            controls = controls.child(
+                link(k, key, name, t.show_facets == facets, move |s, _| {
+                    if let Some(Studio::Taste(t)) = &mut s.studio {
+                        t.show_facets = facets;
+                    }
+                })
+                .disabled(s.busy),
+            );
+        }
+    }
+    controls = controls.child(link(k, "taste-digest", "Digest", false, |s, _| s.open_digest(&s.layer_trigger.clone())).disabled(s.busy));
+    if t.show_facets {
+        return controls;
+    }
     let title = if s.busy && t.stats.is_some() { "Exporting…" } else { "Export Taste Card PNG" };
-    button(k, "btn-export-taste", title, true, move |s, tx| s.export_taste(k.dark, tx)).disabled(s.busy || t.stats.is_none())
+    controls
+        .child(el().grow(1.))
+        .child(button(k, "btn-export-taste", title, true, move |s, tx| s.export_taste(k.dark, tx)).disabled(s.busy || t.stats.is_none()))
 }
 
-fn strip(s: &Pour, data: &Stats, k: Theme, width: f32, height: f32, now: i64) -> El {
-    let mut colors = row().key("taste-palette").label("Library palette").w_full();
-    if data.palette.is_empty() {
-        return colors.child(label("No colors in this library yet.", "heading", k.soft));
+pub fn strip(s: &Pour, palette: &[Swatch], prefix: &str, k: Theme, width: f32, height: f32, now: i64) -> El {
+    let mut colors = row().key(format!("{prefix}-palette")).label("Dominant OkLab palette").w_full();
+    if palette.is_empty() {
+        return colors.child(label("No colors recorded.", "body", k.soft));
     }
-    let cell = width / data.palette.len() as f32;
-    for (i, swatch) in data.palette.iter().enumerate() {
+    let cell = width / palette.len() as f32;
+    for (i, swatch) in palette.iter().enumerate() {
         let hex = swatch.hex.to_ascii_lowercase();
-        let key = format!("taste-swatch-{i}");
+        let key = format!("{prefix}-swatch-{i}");
         let copied = s.copied.as_ref().is_some_and(|(id, until)| id == &key && *until > now);
         let code = if copied { "Copied" } else { hex.trim_start_matches('#') };
         let value = hex.clone();
@@ -264,7 +291,7 @@ fn line(k: Theme, name: &str, value: impl ToString) -> El {
     ))
 }
 
-fn top(k: Theme, title: &str, entries: &[Entry], width: f32) -> El {
+pub fn top(k: Theme, title: &str, entries: &[Entry], width: f32) -> El {
     let mut list = table(k, title, width);
     if entries.is_empty() {
         return list.child(label("None recorded", "body", k.soft));
@@ -305,6 +332,11 @@ fn moods(k: Theme, data: &Stats, width: f32) -> El {
 }
 
 pub fn view(s: &Pour, t: &Taste, k: Theme, width: f32, height: f32, now: i64) -> El {
+    if t.show_facets
+        && let Some(data) = &t.facets
+    {
+        return facets::view(s, data, t.scope, k, width, height);
+    }
     let mut page = col().key("taste-overview").w(width).h(height).pt(16.).pb(32.).scroll(ScrollSpec::default());
     let Some(data) = &t.stats else { return page.child(label("Reading library…", "body", k.soft)) };
     if let Some(path) = &t.file {
@@ -332,7 +364,7 @@ pub fn view(s: &Pour, t: &Taste, k: Theme, width: f32, height: f32, now: i64) ->
     dimensions = dimensions.child(label("Storage", "heading", k.ink).mt(16.).mb(8.)).child(line(k, "Media", storage));
     let ranked_rows = data.top_tags.len().max(data.top_cameras.len()).max(data.top_domains.len()).max(5);
     let strip_height = (height - 344. - 24. * ranked_rows as f32).clamp(120., 300.);
-    page.child(strip(s, data, k, width, strip_height, now))
+    page.child(strip(s, &data.palette, "taste", k, width, strip_height, now))
         .child(row().mt(24.).gap(gap).child(moods(k, data, col_width)).child(totals).child(dimensions))
         .child(
             row()

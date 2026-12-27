@@ -1,5 +1,10 @@
 use super::{Drawer, Export, copy_path, export_path, theme_picker};
-use crate::{Pour, brand::*, library, view::button};
+use crate::{
+    Pour,
+    brand::*,
+    library,
+    view::{button, radio},
+};
 use rune::{El, col, row};
 use std::{io::Read, path::Path};
 
@@ -11,14 +16,83 @@ pub(super) struct State {
 
 pub(super) struct Receipt {
     file: String,
-    count: u64,
-    bytes: u64,
+    summary: String,
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(super) enum Format {
+    #[default]
+    Portrait,
+    Square,
+    Landscape,
+}
+
+impl Format {
+    fn spec(self) -> (&'static str, &'static str, u32, u32) {
+        match self {
+            Self::Portrait => ("portrait", "Portrait 4:5", 1080, 1350),
+            Self::Square => ("square", "Square 1:1", 1080, 1080),
+            Self::Landscape => ("landscape", "Landscape 16:9", 1600, 900),
+        }
+    }
+
+    fn picker(self, k: Theme, busy: bool) -> El {
+        let mut choices = row().role("radiogroup").label("Carousel format").w_full().justify_between();
+        for format in [Self::Portrait, Self::Square, Self::Landscape] {
+            let (id, name, ..) = format.spec();
+            let option = radio(k, format!("deck-{id}"), name, self == format, move |s, _| {
+                if let Some(drawer) = &mut s.share
+                    && drawer.format != format
+                {
+                    drawer.format = format;
+                    drawer.deck.result = None;
+                }
+            });
+            choices = choices.child(option.disabled(busy));
+        }
+        choices
+    }
+
+    fn export(self, socket: &Path, slug: &str, theme: &str, now: i64) -> Result<Receipt, String> {
+        let (format, _, width, height) = self.spec();
+        let path = export_path(socket, &format!("{slug}-deck-{format}-{theme}-{now}"))?;
+        let dir = path.to_str().ok_or("Couldn’t read the exports folder path.")?;
+        let reply = library::call(socket, &["deck", slug, "--out", dir, "--format", format, "--theme", theme])
+            .map_err(|e| library::feature_error(e, "export carousel decks"))?;
+        let invalid = "Couldn’t verify the slides. Check the exports folder.";
+        let slides = reply["slides"].as_array().ok_or(invalid)?;
+        if reply["changed"] != true
+            || reply["dry_run"] != false
+            || reply["board"] != slug
+            || reply["dir"] != dir
+            || reply["format"] != format
+            || reply["theme"] != theme
+            || reply["width"] != width
+            || reply["height"] != height
+            || !path.symlink_metadata().is_ok_and(|m| m.is_dir())
+            || slides.is_empty()
+        {
+            return Err(invalid.into());
+        }
+        for (i, slide) in slides.iter().enumerate() {
+            let name = slide.as_str().ok_or(invalid)?;
+            if !name.starts_with(&format!("{:02}-", i + 1))
+                || name.contains('/')
+                || !name.ends_with(".png")
+                || super::png_size(&path.join(name)) != Some((width, height))
+            {
+                return Err(invalid.into());
+            }
+        }
+        Ok(Receipt { file: dir.into(), summary: format!("Saved  ·  {} slides  ·  {width} × {height}", slides.len()) })
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Kind {
     Html,
     Pdf,
+    Deck(Format),
 }
 
 impl Kind {
@@ -26,6 +100,7 @@ impl Kind {
         match self {
             Self::Html => &mut drawer.html,
             Self::Pdf => &mut drawer.pdf,
+            Self::Deck(_) => &mut drawer.deck,
         }
     }
 
@@ -33,6 +108,7 @@ impl Kind {
         match self {
             Self::Html => "btn-copy-html-path",
             Self::Pdf => "btn-copy-pdf-path",
+            Self::Deck(_) => "btn-copy-deck-path",
         }
     }
 
@@ -40,21 +116,24 @@ impl Kind {
         match self {
             Self::Html => "html-result",
             Self::Pdf => "pdf-result",
+            Self::Deck(_) => "deck-result",
         }
     }
 
     pub fn export(self, socket: &Path, slug: &str, dark: bool, now: i64) -> Result<Receipt, String> {
-        let (ext, flag, count_key, action) = match self {
-            Self::Html => ("html", "--single-file", "items", "export offline HTML"),
-            Self::Pdf => ("pdf", "--pdf", "pages", "export PDF lookbooks"),
-        };
         let theme = if dark { "dark" } else { "light" };
+        let (ext, flag, count_key, action, unit) = match self {
+            Self::Html => ("html", "--single-file", "items", "export offline HTML", "item"),
+            Self::Pdf => ("pdf", "--pdf", "pages", "export PDF lookbooks", "page"),
+            Self::Deck(format) => return format.export(socket, slug, theme, now),
+        };
         let path = export_path(socket, &format!("{slug}-{theme}-{now}.{ext}"))?;
         let file = path.to_str().ok_or("Couldn’t read the exports folder path.")?;
         let reply = library::call(socket, &["export", flag, slug, "--out", file, "--theme", theme]).map_err(|e| library::feature_error(e, action))?;
-        let invalid = match self {
-            Self::Html => "Couldn’t verify the HTML file. Check the exports folder.",
-            Self::Pdf => "Couldn’t verify the PDF file. Check the exports folder.",
+        let invalid = if self == Self::Html {
+            "Couldn’t verify the HTML file. Check the exports folder."
+        } else {
+            "Couldn’t verify the PDF file. Check the exports folder."
         };
         let bytes = reply["bytes"].as_u64().ok_or(invalid)?;
         let count = reply[count_key].as_u64().ok_or(invalid)?;
@@ -74,13 +153,16 @@ impl Kind {
                 return Err(invalid.into());
             }
         }
-        Ok(Receipt { file: file.into(), count, bytes })
+        let plural = if count == 1 { "" } else { "s" };
+        let summary = format!("Saved  ·  {}  ·  {count} {unit}{plural}", library::byte_size(bytes));
+        Ok(Receipt { file: file.into(), summary })
     }
 
     pub fn view(self, s: &Pour, drawer: &Drawer, k: Theme, now: i64, width: f32, busy: bool) -> El {
-        let (state, key, prefix, title, name, unit, default_dark) = match self {
-            Self::Html => (&drawer.html, "btn-export-html", "html", "HTML", "offline HTML", "item", k.dark),
-            Self::Pdf => (&drawer.pdf, "btn-export-pdf", "pdf", "PDF", "PDF lookbook", "page", false),
+        let (state, key, prefix, title, name, default_dark) = match self {
+            Self::Html => (&drawer.html, "btn-export-html", "html", "HTML", "offline HTML", k.dark),
+            Self::Pdf => (&drawer.pdf, "btn-export-pdf", "pdf", "PDF", "PDF lookbook", false),
+            Self::Deck(_) => (&drawer.deck, "btn-export-deck", "deck", "carousel deck", "carousel deck", k.dark),
         };
         let dark = state.dark.unwrap_or(default_dark);
         let disabled = busy || s.demo;
@@ -91,6 +173,7 @@ impl Kind {
         let theme_title = match self {
             Self::Html => "Offline HTML theme",
             Self::Pdf => "PDF lookbook theme",
+            Self::Deck(_) => "Carousel deck theme",
         };
         let themes = theme_picker(k, prefix, theme_title, dark, busy, move |s, value| {
             if let Some(drawer) = &mut s.share {
@@ -99,12 +182,16 @@ impl Kind {
                 state.result = None;
             }
         });
-        let panel =
-            col().key(format!("{prefix}-export")).w(width).gap(8.).child(row().w_full().center_y().justify_between().child(export).child(themes));
+        let mut panel = col().key(format!("{prefix}-export")).w(width).gap(8.);
+        if let Self::Deck(format) = self {
+            panel = panel.child(format.picker(k, busy));
+        }
+        panel = panel.child(row().w_full().center_y().justify_between().child(export).child(themes));
         let result = if s.demo {
             let message = match self {
                 Self::Html => "Connect to your library to export offline HTML.",
                 Self::Pdf => "Connect to your library to export a PDF lookbook.",
+                Self::Deck(_) => "Connect to your library to export a carousel deck.",
             };
             label(message, "body", k.soft).role("status")
         } else {
@@ -113,13 +200,14 @@ impl Kind {
                 Some(Err(error)) => label(error, "body", k.danger).role("alert"),
                 Some(Ok(receipt)) => {
                     let copy = copy_path(s, k, now, self.copy_key(), title, &receipt.file);
-                    let plural = if receipt.count == 1 { "" } else { "s" };
-                    let summary = format!("Saved  ·  {}  ·  {} {unit}{plural}", library::byte_size(receipt.bytes), receipt.count);
                     return panel.child(
                         col()
                             .key(self.result_key())
                             .w_full()
-                            .child(row().w_full().center_y().justify_between().child(label(summary, "label", k.ink).role("status")).child(copy))
+                            .gap(8.)
+                            .child(
+                                row().w_full().center_y().justify_between().child(label(&receipt.summary, "label", k.ink).role("status")).child(copy),
+                            )
                             .child(label(&receipt.file, "code", k.soft).wrap().max_w(width)),
                     );
                 }

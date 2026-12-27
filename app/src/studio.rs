@@ -1,7 +1,7 @@
 use crate::{
     Pour, activity, board,
     brand::*,
-    cluster, diff, duplicates, health, palette, profile, snapshots, starter, taste, taxonomy, trash,
+    cluster, diff, digest, duplicates, health, palette, profile, snapshots, starter, taste, taxonomy, trash,
     view::{link, notice},
 };
 use rune::{El, Tx, col, row};
@@ -20,6 +20,7 @@ pub enum Studio {
     Taxonomy(Box<taxonomy::Manager>),
     Palette(Box<palette::Studio>),
     Taste(Box<taste::Taste>),
+    Digest(Box<digest::Digest>),
     Cluster(Box<cluster::Studio>),
 }
 
@@ -65,13 +66,17 @@ impl Pour {
                         | Studio::Taxonomy(_)
                         | Studio::Palette(_)
                         | Studio::Taste(_)
+                        | Studio::Digest(_)
                         | Studio::Cluster(_)
                 )
             )
         {
             return;
         }
-        self.studio = None;
+        self.studio = match self.studio.take() {
+            Some(Studio::Digest(d)) => d.back.map(Studio::Taste),
+            _ => None,
+        };
         if self.undo.is_none() {
             self.message.clear();
         }
@@ -134,13 +139,15 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
         Studio::Taxonomy(_) => ("taxonomy", "Manage tags & sections"),
         Studio::Palette(_) => ("palette", "Palette studio"),
         Studio::Taste(_) => ("taste", "Library taste"),
+        Studio::Digest(_) => ("digest", "Weekly digest"),
         Studio::Cluster(_) => ("cluster", "Cluster board"),
         Studio::Profile(editor) => return profile::view(s, editor, k, h, now),
         Studio::Board(editor) => return board::view(s, editor, k, h),
         Studio::Starter(editor) => return starter::view(s, editor, k, h, now),
         Studio::Trash(bin) => return trash::view(s, bin, k, w, h),
     };
-    let mut panel = col().key(format!("{key}-studio")).role("dialog").label(title).focus_return(&s.layer_trigger);
+    let trigger = if matches!(studio, Studio::Digest(d) if d.back.is_some()) { "taste-digest" } else { &s.layer_trigger };
+    let mut panel = col().key(format!("{key}-studio")).role("dialog").label(title).focus_return(trigger);
     if s.audit.is_none() {
         panel = panel.modal_tx(true, |s: &mut Pour, tx: &mut Tx| {
             s.dismiss_studio(tx);
@@ -172,7 +179,10 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
     let width = (w - pad * 2.).min(1104.);
     let mut heading = row().w(width).h(64.).center_y().justify_between().child(label(title, "title", k.ink));
     if let Studio::Taste(t) = studio {
-        heading = heading.child(taste::export_button(s, t, k));
+        heading = heading.child(taste::controls(s, t, k));
+    }
+    if let Studio::Digest(d) = studio {
+        heading = heading.child(digest::periods(s, d, k));
     }
     if let Studio::Cluster(c) = studio {
         heading = heading.child(cluster::controls(s, c, k));
@@ -208,6 +218,7 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
         Studio::Diff(diff) => diff::view(s, diff, k, width, h - 128., now),
         Studio::Taxonomy(t) => taxonomy::view(s, t, k, width, h - 128.),
         Studio::Taste(t) => taste::view(s, t, k, width, h - 128., now),
+        Studio::Digest(d) => digest::view(s, d, k, width, h - 128., now),
         Studio::Cluster(c) => cluster::view(s, c, k, width, h - 128.),
         Studio::Palette(p) => palette::view(s, p, k, width, h - 128., now),
         Studio::Snapshots(t) => snapshots::view(s, t, k, width, h - 128.),

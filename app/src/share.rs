@@ -44,6 +44,8 @@ pub struct Drawer {
     guide: Option<PathBuf>,
     html: document::State,
     pdf: document::State,
+    deck: document::State,
+    format: document::Format,
     vault: Option<(PathBuf, u64)>,
     error: Option<&'static str>,
 }
@@ -216,14 +218,24 @@ pub fn copy_path(s: &Pour, k: Theme, now: i64, key: &'static str, title: &str, f
     link(k, key, if copied { "Copied" } else { "Copy path" }, true, move |s, tx| s.copy(key, path.clone(), tx)).label(format!("Copy {title} path"))
 }
 
-pub fn verified_png(path: &Path, reply: &serde_json::Value) -> bool {
+pub fn png_size(path: &Path) -> Option<(u32, u32)> {
     use std::io::Read;
-    let mut magic = [0u8; 8];
+    if !path.symlink_metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut header = [0; 24];
+    std::fs::File::open(path).ok()?.read_exact(&mut header).ok()?;
+    if &header[..16] != b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR" {
+        return None;
+    }
+    Some((u32::from_be_bytes(header[16..20].try_into().ok()?), u32::from_be_bytes(header[20..].try_into().ok()?)))
+}
+
+pub fn verified_png(path: &Path, reply: &serde_json::Value) -> bool {
     reply["file"].as_str().is_some_and(|file| Path::new(file) == path)
         && reply["changed"] == true
         && reply["dry_run"] == false
-        && std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut magic)).is_ok()
-        && &magic == b"\x89PNG\r\n\x1a\n"
+        && png_size(path).is_some()
 }
 
 fn pack_boards(boards: &[Board]) -> impl Iterator<Item = &Board> {
@@ -463,6 +475,7 @@ impl Pour {
         self.copied = None;
         self.message.clear();
         let (handle, socket, now) = (self.handle.clone(), self.socket.clone(), tx.unix_ms());
+        let focused = tx.focused() == Some(key);
         drawer.started = now;
         std::thread::spawn(move || {
             let result = export(&socket, &slug, format, now, demo.as_deref(), flow.as_deref());
@@ -475,7 +488,7 @@ impl Pour {
                 tx.instant();
                 match result {
                     Some(Output::Document(kind, result)) => {
-                        if result.is_ok() && tx.focused() == Some(key) {
+                        if result.is_ok() && (tx.focused() == Some(key) || focused && matches!(tx.focused(), None | Some("btn-share-close"))) {
                             tx.focus(kind.copy_key(), true);
                         }
                         kind.state_mut(drawer).result = Some(result);
@@ -710,7 +723,7 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
     }
     panel = panel.child(links);
     if remote.is_none() && board.is_some() {
-        for kind in [Kind::Html, Kind::Pdf] {
+        for kind in [Kind::Deck(drawer.format), Kind::Html, Kind::Pdf] {
             panel = panel.child(kind.view(s, drawer, k, now, inside, busy));
         }
     }
