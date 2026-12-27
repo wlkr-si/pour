@@ -335,6 +335,27 @@ dialog::backdrop { background: var(--over-picture-scrim) }
 .palette-modes { gap: 4px; margin-block: 16px }
 .palette-modes [aria-pressed=false], .harmony-controls label { color: var(--text-secondary) }
 .palette-modes button:hover { color: var(--text-primary) }
+.palette-audit {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  align-items: center;
+  gap: 8px 24px;
+  border-block: 1px solid var(--line-hairline);
+  padding-block: 16px;
+  margin-bottom: 16px;
+}
+.palette-audit > button { min-width: 176px; border: 1px solid var(--line-strong) }
+.palette-audit code { white-space: nowrap }
+.audit-findings { display: grid; gap: 4px; justify-items: start }
+.audit-findings span { margin-right: 4px }
+.audit-findings summary { cursor: pointer }
+.audit-findings button { padding-inline: 0; text-decoration: underline; text-underline-offset: 3px }
+@media (min-width: 1040px) {
+  .palette-audit ~ .color-sheet { margin-block: 16px }
+  .palette-audit ~ .color-sheet .sample-color::before { height: clamp(96px, 14svh, 160px) }
+  .palette-audit ~ .color-sheet dl { margin-block: 12px }
+  .palette-audit ~ .color-sheet .contrast { margin-bottom: 12px }
+}
 .harmony-controls .palette { gap: 0 }
 .harmony-controls .swatch { width: 36px }
 .harmony-controls .swatch::before { margin: auto; width: 20px; height: 20px }
@@ -397,7 +418,7 @@ dialog::backdrop { background: var(--over-picture-scrim) }
   font-variant-numeric: tabular-nums;
 }
 .taste-moods { display: grid; gap: 16px }
-.taste-moods h3, .related h3 { margin: 0; font: 500 16px/24px var(--sans); letter-spacing: -.16px }
+.palette-audit h3, .taste-moods h3, .related h3 { margin: 0; font: 500 16px/24px var(--sans); letter-spacing: -.16px }
 .taste-mood { display: grid; grid-template-columns: 48px 1fr 64px; align-items: center; gap: 12px }
 .taste-mood > :last-child { text-align: right }
 .taste-track { height: 8px; background: var(--control-pressed) }
@@ -427,12 +448,17 @@ dialog::backdrop { background: var(--over-picture-scrim) }
   .harmonies .color-sheet { grid-template-columns: repeat(min(var(--samples), 3), minmax(0, 1fr)) }
 }
 @media (max-width: 1039px) {
+  .palette-audit { grid-template-columns: 1fr auto }
+  .audit-findings { grid-row: 2 }
+  .palette-audit > button { grid-area: 1 / 2 / 3 }
   .color-sheet { grid-template-columns: repeat(min(var(--samples), 4), minmax(0, 1fr)) }
   .sample-color::before { height: 96px }
   .palette-head { position: sticky; top: 0; z-index: 2; background: var(--surface-raised); padding-block: 8px }
   #board-palette { padding: 0 16px 16px }
 }
 @media (max-width: 599px) {
+  .palette-audit { grid-template-columns: 1fr; padding-block: 12px }
+  .palette-audit > button { grid-area: auto; margin-top: 4px }
   .color-sheet { grid-template-columns: repeat(min(var(--samples), 2), minmax(0, 1fr)); margin-block: 16px }
   .palette-head { gap: 8px }
   .palette-head h2 { font-size: 24px }
@@ -541,6 +567,7 @@ dialog::backdrop { background: var(--over-picture-scrim) }
 button.sheet-link { padding-inline: 0 }
 .sheet-link:hover, .website:hover { text-decoration-color: currentColor }
 .export-footer { margin-top: 16px; min-height: var(--control-height) }
+.export-footer [data-key="copy-single-file-command"] { min-width: min(252px, 100%) }
 #export-status { color: var(--text-secondary) }
 #inspector { --sidebar: clamp(320px, 24vw, 400px) }
 .inspector-controls, #save-nav { display: flex; align-items: center; font-variant-numeric: tabular-nums }

@@ -30,7 +30,7 @@
       <h1>Coding agents</h1>
       <p>Give your agent a board to work from. Ask it to find a matching color, compare the steps in a flow or capture the current wall without opening a window.</p>
       <h2>The CLI contract</h2>
-      <p><a href="/docs/">Initialize a library</a> first. Run the agent with the same <code>POUR_HOME</code> as the desktop app. Use <code>--json</code> for machine-readable output and <code>--dry-run</code> to preview a change.</p>
+      <p>For board work, <a href="/docs/">initialize a library</a> first. Run the agent with the same <code>POUR_HOME</code> as the desktop app. Use <code>--json</code> for machine-readable output and <code>--dry-run</code> to preview a change.</p>
       <pre id="inspect-library"><code>pour describe --json
 pour status --json
 pour board list --json
@@ -79,6 +79,9 @@ pour sheet studio --out studio-dark.png --theme dark --cols 3 --palette --json</
       <h3 id="styleguide-sheet">Render the saved style guides</h3>
       <p>For boards with <code>kind</code> set to <code>styleguide</code> on at least one item, call <code>export_styleguide_sheet</code> with <code>board</code> and <code>out</code>. Check <code>items</code> for the guide count and <code>width</code> for the 2400-pixel poster.</p>
       <pre id="styleguide-poster"><code>pour styleguide sheet studio --out guide.png --json</code></pre>
+      <h3 id="font">Read font metadata</h3>
+      <p>Pass a local <code>.ttf</code> or <code>.otf</code> file up to 16 MB to <code>inspect_font</code> as <code>path</code>. It works without a library. Read <code>family</code>, <code>weight_class</code>, <code>italic</code>, <code>glyphs</code> and <code>tables</code>. The <code>license</code> field is empty when the file omits that text.</p>
+      <pre id="inspect-font"><code>pour font Studio-Regular.otf --json</code></pre>
       <h3 id="storyboard">Check a flow in one image</h3>
       <p>Read the step order with <code>get_flow</code>. In v0.6, use <code>export_flow_sheet</code> with the board, flow and output path to render a numbered storyboard. Compare its captions with the recorded steps.</p>
       <pre id="flow-poster"><code>pour flow sheet studio first-visit --out flow.png --theme dark --json</code></pre>
@@ -141,11 +144,19 @@ pour following --status --json</code></pre>
       <p>Give <code>extract_palette</code> a board slug or local image path as <code>source</code>. Choose a <code>count</code> from 5 to 8. The JSON <code>swatches</code> run from dark to light, with hex, weight, OkLCh coordinates, mood and suggested text color.</p>
       <pre id="inspect-palette"><code>pour palette studio --count 8 --json
 pour palette studio --count 8 --out card.png --theme dark --json</code></pre>
-      <p>Read <code>contrast_paper</code> and <code>contrast_obsidian</code> for ratios against <code>#F7F6F3</code> and <code>#0B0B0C</code>. Use the unrounded ratios for WCAG 2.1 text ratings. AAA starts at 7:1, AA at 4.5:1 and AA for large text at 3:1. The <a href="#recipes">contrast audit</a> compares the swatches with each other.</p>
+      <p>The palette card’s <code>contrast_paper</code> and <code>contrast_obsidian</code> use <code>#F7F6F3</code> and <code>#0B0B0C</code>. Use the unrounded ratios for WCAG 2.1 text ratings. AAA starts at 7:1, AA at 4.5:1 and AA for large text at 3:1. The <a href="#recipes">contrast audit recipe</a> compares the swatches with each other.</p>
       <h3 id="harmonies">Match a color harmony</h3>
       <p>In v0.9, the MCP tool <code>color_harmony</code> accepts a hex code or board slug as <code>source</code>. Set <code>scheme</code> to a <a href="/docs/#harmonies">harmony scheme</a> and optionally scope matches with <code>board</code>.</p>
       <pre id="inspect-harmony"><code>pour harmony '#dc1f3a' --scheme triadic --board studio --json</code></pre>
       <p>Each entry in <code>swatches</code> includes a hex code, OkLCh coordinates, contrast ratios and up to three <code>matches</code> ordered by OkLab distance. Use each match’s <code>board</code> and <code>id</code> to identify the save.</p>
+      <h2 id="audit">Audit a board before sharing</h2>
+      <p>Pass a regular or smart board slug to <code>audit_board</code> as <code>board</code>. The read-only report includes <code>score</code>, severity <code>counts</code>, <code>palette_checks</code> and <code>findings</code>. Check each finding’s <code>code</code> and <code>target</code> for missing metadata or broken flow steps.</p>
+      <pre id="audit-board"><code>pour audit studio --json</code></pre>
+      <p>The audit checks distinct swatches before grouping. It uses the same surfaces as the web drawer and the offline HTML file. A swatch <code>passes</code> when its contrast reaches 4.5:1 on Paper (<code>#F5F4F1</code>) or Obsidian (<code>#181817</code>). Check <code>paper_aa</code> and <code>obsidian_aa</code> separately when the background is fixed. A <code>near-duplicate</code> finding marks a repeated swatch in one item or two colors less than 0.04 apart in OkLab.</p>
+      <h3 id="single-file">Preview an offline board</h3>
+      <p>Give <code>export_single_file_board</code> a <code>board</code> and an <code>out</code> path ending in <code>.html</code>. Set <code>dry_run</code> to <code>true</code> and check <code>items</code>, <code>flows</code> and <code>bytes</code> before writing. The file can include private previews, notes and captions. The size limit is 32 MB.</p>
+      <pre id="preview-single-file"><code>pour export --single-file studio --out board.html --dry-run --json</code></pre>
+      <p>Choose <code>light</code> (default) or <code>dark</code> for <code>theme</code>. Omit <code>--dry-run</code> to write the file. Set <code>replace</code> only when you intend to overwrite an existing export.</p>
       <h2 id="taste">Read a collection’s visual patterns</h2>
       <p>Use <code>library_stats</code> over MCP or run <code>pour stats</code>. The report covers all regular boards unless you supply a board slug. Read <code>counts</code>, <code>orientations</code>, <code>top_tags</code>, <code>top_cameras</code> and <code>top_domains</code>. Each mood’s <code>share</code> is a fraction of saves with a usable first swatch.</p>
       <pre id="inspect-taste"><code>pour stats --board studio --json
@@ -223,7 +234,7 @@ pour recipe studio "$recipes/css-theme.js" --out studio.css</code></pre>
 pour window press tab-flows
 pour window tree --json</code></pre>
       <h2 id="mcp">Connect over MCP</h2>
-      <p>Pour v1.4 exposes 54 MCP tools, including <a href="#trash"><code>list_trash</code></a> and <a href="#portfolio"><code>export_portfolio_sheet</code></a>. Use <code>tools/list</code> to inspect the names and input schemas in your installed version.</p>
+      <p>Pour v1.5 exposes 57 MCP tools, including <a href="#audit"><code>audit_board</code></a>, <a href="#single-file"><code>export_single_file_board</code></a> and <a href="#font"><code>inspect_font</code></a>. Use <code>tools/list</code> to inspect the names and input schemas in your installed version.</p>
       <p>The client starts <code>pour mcp</code> over standard input and output. It needs access to the Pour executable and your library. Use a separate <code>POUR_HOME</code> if you want to share only a subset of references.</p>
       <h3>Codex</h3>
       <pre id="codex"><code>codex mcp add pour -- pour mcp</code></pre>

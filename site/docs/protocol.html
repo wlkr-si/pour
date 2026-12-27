@@ -102,7 +102,10 @@ pour flow sheet studio first-visit --out flow.png</code></pre>
       <p>On a creator’s <code>/@handle</code> page or in the node’s <strong>Export</strong> drawer, choose <strong>Copy portfolio command</strong>. Run it against your own library to create a 2400-pixel-wide <a href="/docs/#portfolio">creator portfolio poster</a>.</p>
       <pre id="local-portfolio"><code>pour portfolio --out portfolio.png</code></pre>
       <p>Add <code>--theme dark</code> for Obsidian or <code>--theme light</code> for Paper. The poster can include private boards, and its totals and palette cover the entire library. Review the file before sharing. The command works independently of <code>sheets</code>. Clients should never request <code>/portfolio.png</code> from a node.</p>
-      <p>Pour v1.4 includes <code>list_trash</code> and <code>export_portfolio_sheet</code> among its <a href="/docs/agents.html#mcp">54 local MCP tools</a>. The <a href="/docs/agents.html#recipes">14 confined Psychoscript recipes</a> also run locally. Files from <code>svg-palette.js</code>, <code>design-brief.js</code>, <code>css-theme.js</code> and <code>taste-report.js</code> stay outside the public protocol.</p>
+      <h3 id="audit">Check published swatches</h3>
+      <p>On live nodes and static sites, <strong>Palette</strong> → <strong>Accessibility check</strong> reads the board manifest in the browser. It checks AA contrast on Paper (<code>#F5F4F1</code>) and Obsidian (<code>#181817</code>) and flags swatches less than 0.04 apart in OkLab. <strong>Copy audit command</strong> gives you a command for the full <a href="/docs/agents.html#audit">local report</a>.</p>
+      <pre id="local-audit"><code>pour audit studio</code></pre>
+      <p>Pour v1.5 includes <code>audit_board</code>, <code>export_single_file_board</code> and <code>inspect_font</code> among its <a href="/docs/agents.html#mcp">57 MCP tools</a>. These run locally, as do the <a href="/docs/agents.html#recipes">14 confined Psychoscript recipes</a>. A node needs no additional routes. To inspect a local <code>.ttf</code> or <code>.otf</code> file, run <a href="/docs/#font"><code>pour font Studio-Regular.ttf</code></a>. The font stays on your machine.</p>
       <h2 id="embed">Embed a board or flow</h2>
       <p>Open the board on its public host. Choose <strong>Export</strong> → <strong>Embed HTML</strong>. If the board has flows, choose the whole board or a single flow under <strong>View</strong>. Copy the iframe into your page.</p>
       <pre id="embed-board"><code>&lt;iframe src="https://art.example/b/studio/?embed=1" width="100%" height="640" style="border:1px solid #d9d6cf;border-radius:10px" loading="lazy"&gt;&lt;/iframe&gt;</code></pre>
@@ -113,6 +116,11 @@ pour flow sheet studio first-visit --out flow.png</code></pre>
       <pre id="oembed-request"><code>curl -G https://art.example/oembed.json --data-urlencode 'url=https://art.example/b/studio/?flow=first-visit'</code></pre>
       <p>The oEmbed 1.0 response has type <code>rich</code>. It includes iframe markup in <code>html</code> and the social card in <code>thumbnail_url</code>. Static sites can share the iframe directly.</p>
       <h2 id="bundle">Send a board offline</h2>
+      <h3 id="single-file">For viewing in a browser</h3>
+      <p>Choose <strong>Export</strong> → <strong>Copy single-file HTML command</strong> on a board to use its slug and the viewer’s light or dark theme. Run the command against a local copy of the board. You can also choose a different output name.</p>
+      <pre id="local-html"><code>pour export --single-file studio --out board.html</code></pre>
+      <p>The HTML file embeds previews, notes and flow captions and opens without contacting the node. Review private content before sharing. Exporting the file leaves the board’s visibility unchanged.</p>
+      <h3>For importing into Pour</h3>
       <p>Keep <a href="/docs/#backup">full-library backups</a> outside the public site. A <code>.pourbackup</code> file includes private boards, snapshots and history.</p>
       <p><code>pour bundle</code> puts one board, its flows, originals, previews, notes and optional design brief in a <code>.pourpack</code> archive. Check the notes and source URLs before sending it.</p>
       <pre id="create-bundle"><code>pour bundle create studio --out studio.pourpack</code></pre>

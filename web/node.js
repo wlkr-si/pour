@@ -211,13 +211,14 @@ function cameraLine(exif) {
 function copyButton(label, value, cls, key, title) {
   let timer
   const button = action(label, async () => {
+    const text = typeof value === "function" ? value() : value
     try {
-      await navigator.clipboard.writeText(value)
+      await navigator.clipboard.writeText(text)
       button.textContent = "Copied"
       clearTimeout(timer)
       timer = setTimeout(() => button.textContent = label, 1000)
     } catch {
-      window.prompt("Copy this text", value)
+      window.prompt("Copy this text", text)
     }
   }, cls, key)
   if (title) {
@@ -293,9 +294,12 @@ function luminance(hex) {
   })
   return .2126*r + .7152*g + .0722*b
 }
+const auditPaper = "#F5F4F1", auditObsidian = "#181817"
+function contrastRatio(light, base) {
+  return (Math.max(light, base) + .05) / (Math.min(light, base) + .05)
+}
 function contrastRow(name, reference, light) {
-  const base = luminance(reference)
-  const ratio = (Math.max(light, base) + .05) / (Math.min(light, base) + .05)
+  const ratio = contrastRatio(light, luminance(reference))
   const level = ratio >= 7 ? "AAA" : ratio >= 4.5 ? "AA" : ratio >= 3 ? "AA Large" : "Low"
   const row = el("div", "contrast")
   const label = el("span", "meta", name)
@@ -338,7 +342,7 @@ function colorColumn(sample, dialog) {
   }, "", "filter-palette-" + code)
   filter.setAttribute("aria-label", "Filter board by #" + code)
   column.append(sampleColor(hex, "copy-palette-" + code), el("figcaption", "", swatchMood(color)), coordinates(color),
-    contrastRow("Paper", "#F7F6F3", light), contrastRow("Obsidian", "#0B0B0C", light), filter)
+    contrastRow("Paper", auditPaper, light), contrastRow("Obsidian", auditObsidian, light), filter)
   return column
 }
 function gamutHex(l, c, h) {
@@ -540,6 +544,84 @@ function tastePanel(board, samples) {
   }
   return panel
 }
+function* closePairs(swatches) {
+  for (const [i, first] of swatches.entries()) {
+    for (let j = i + 1; j < swatches.length; j++) {
+      const next = swatches[j]
+      if (next.lab[0] - first.lab[0] >= .04) break
+      if (Math.sqrt(labDistanceSquared(first.lab, next.lab)) < .04) yield [first.hex, next.hex]
+    }
+  }
+}
+function paletteAudit(items) {
+  const photos = items.some(item => item.kind === "save" && item.palette?.length)
+  const seen = new Map(), repeated = new Set()
+  for (const item of items) {
+    if (photos && item.kind === "note" || !Array.isArray(item.palette)) continue
+    for (const sample of item.palette) {
+      if (!validSwatch(sample) || !weightedSwatch(sample)) continue
+      const hex = (sample.hex ?? sample).toLowerCase()
+      if (seen.get(hex) === item) repeated.add(hex)
+      seen.set(hex, item)
+    }
+  }
+  const swatches = [...seen.keys()].map(hex => ({hex, lab:lab(hex)}))
+    .sort((a, b) => a.lab[0] - b.lab[0] || a.hex.localeCompare(b.hex))
+  const paper = luminance(auditPaper), obsidian = luminance(auditObsidian)
+  const low = swatches.filter(({hex}) => {
+    const light = luminance(hex)
+    return Math.max(contrastRatio(light, paper), contrastRatio(light, obsidian)) < 4.5
+  })
+  const section = el("section", "palette-audit")
+  const heading = el("h3", "", "Accessibility check")
+  heading.id = "audit-title"
+  section.setAttribute("aria-labelledby", heading.id)
+  const summary = el("div")
+  const count = swatches.length
+  const result = count === 1 ? (low.length ? "No swatches pass" : "1 swatch passes") :
+    (count - low.length) + " of " + count + " swatches pass"
+  summary.append(heading, el("p", "", count ? result + " AA on Paper or Obsidian." : "No swatches to check."))
+  const findings = el("div", "audit-findings")
+  function report(label, hexes, key) {
+    const row = el("p")
+    for (const hex of hexes) row.append(" ", el("code", "", hex))
+    if (hexes.length > 4) {
+      const details = el("details")
+      const toggle = el("summary", "", hexes.length + " " + label.toLowerCase())
+      toggle.dataset.key = key
+      details.append(toggle, row)
+      findings.append(details)
+    } else {
+      row.prepend(el("span", "muted", label))
+      findings.append(row)
+    }
+  }
+  if (low.length) report("Below 4.5:1 on both", low.map(s => s.hex), "audit-low-contrast")
+  if (repeated.size) report("Repeated in the same item", [...repeated], "audit-repeated")
+  const pairs = closePairs(swatches)
+  let pair = pairs.next().value
+  const more = action("Show more pairs", () => showPairs(20), "", "audit-more-pairs")
+  function showPairs(limit) {
+    for (let i = 0; i < limit && pair; i++) {
+      const row = el("p")
+      row.append(el("code", "", pair[0]), " and ", el("code", "", pair[1]), " are very close.")
+      more.before(row)
+      pair = pairs.next().value
+    }
+    more.hidden = !pair
+  }
+  if (pair) {
+    findings.append(more)
+    showPairs(1)
+  } else if (!repeated.size && count) findings.append(el("p", "muted", "No near-duplicate swatches"))
+  section.append(summary, findings)
+  if (validSlug(slug)) {
+    const copy = copyButton("Copy audit command", "pour audit " + slug, "", "copy-audit-command")
+    copy.setAttribute("aria-live", "polite")
+    section.append(copy)
+  }
+  return section
+}
 function paletteButton(board, samples) {
   const dialog = el("dialog")
   dialog.id = "board-palette"
@@ -558,7 +640,9 @@ function paletteButton(board, samples) {
     trigger.focus({preventScroll:true})
   }
   function specimenPanel() {
-    if (!samples.length) return el("p", "muted", "No colors on this board yet.")
+    const specimen = el("div")
+    specimen.append(paletteAudit(board.items))
+    if (!samples.length) return specimen
     const sheet = el("div", "color-sheet")
     sheet.style.setProperty("--samples", samples.length)
     for (const sample of samples) sheet.append(colorColumn(sample, dialog))
@@ -571,8 +655,11 @@ function paletteButton(board, samples) {
       line.append(el("code", "", command), copyButton("Copy", command, "", "copy-palette-command", "Copy pour palette command"))
       actions.prepend(line)
     }
-    const specimen = el("div")
-    specimen.append(el("p", "meta", "OkLab · Lightness / Chroma / Hue · WCAG 2.1 contrast"), sheet, actions)
+    const legend = el("div", "row meta")
+    const surfaces = el("span", "", "WCAG 2.1 AA ≥ 4.5:1 · Paper ")
+    surfaces.append(el("code", "", auditPaper.toLowerCase()), " · Obsidian ", el("code", "", auditObsidian.toLowerCase()))
+    legend.append(el("span", "", "OkLab · Lightness / Chroma / Hue"), surfaces)
+    specimen.append(legend, sheet, actions)
     return specimen
   }
   function build() {
@@ -1112,7 +1199,13 @@ const exportFormat = $("export-format")
 const embedFlow = $("embed-flow")
 const exportPreview = $("export-preview")
 const exportStatus = $("export-status")
-exportStatus.before(portfolioAction())
+const singleFile = copyButton("Copy single-file HTML command", () => {
+  const name = exportsForBoard.board.slug
+  const theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
+  return "pour export --single-file " + name + " --out " + name + ".html --theme " + theme
+}, "", "copy-single-file-command")
+singleFile.setAttribute("aria-live", "polite")
+exportStatus.before(singleFile, portfolioAction())
 let exportsForBoard
 
 async function copyExport(field) {
@@ -1218,6 +1311,7 @@ async function openExporter(board) {
     dtcg:dtcgTokens(tokens)
   } : {}
   exportsForBoard = outputs
+  singleFile.hidden = !validSlug(board?.slug)
   exportCard.hidden = true
   if (document.querySelector('meta[property="og:image"]')) exportCard.src = (board ? boardLink(board) : "/") + "og.png"
   $("export-scope").hidden = !!slug || !boards.length
@@ -1370,7 +1464,7 @@ if (!embedded) quickJump(add => {
   if (follow) add("Action", "Follow " + (handle || location.host), "follow", () => follow.click())
   if (!slug) add("Action", "Export profile", "export-profile", () => openExporter(), "Share feed embed HTML")
   for (const board of boards) {
-    add("Action", "Export" + (slug ? "" : " · " + board.title), "export-" + board.slug, () => openExporter(board), "Copy DESIGN.md tokens feed embed HTML share sheet poster")
+    add("Action", "Export" + (slug ? "" : " · " + board.title), "export-" + board.slug, () => openExporter(board), "Copy DESIGN.md tokens feed embed HTML share sheet poster single-file offline")
   }
   for (const name of nodeBoards) {
     const board = boards.find(board => board.slug === name)
@@ -1378,7 +1472,7 @@ if (!embedded) quickJump(add => {
   }
   const palette = $("intro").querySelector('[data-key="palette"]')
   if (palette) {
-    add("Action", "Palette", "palette", () => palette.click(), "WCAG contrast colors CSS OkLCh harmonies")
+    add("Action", "Palette", "palette", () => palette.click(), "WCAG contrast colors CSS OkLCh harmonies accessibility audit")
     add("Action", "Board taste", "palette-taste", () => {
       palette.click()
       document.querySelector('[data-key="palette-taste"]').click()

@@ -103,6 +103,10 @@ pour search --board studio --mood warm --sort hue</code></pre>
       <pre id="palette-card"><code>pour palette studio --out card.png
 pour palette poster.png --count 8 --theme dark --out poster-colors.png</code></pre>
       <p>The 1600 × 900 card defaults to five swatches. Add <code>--count 8</code> for up to eight, as in the public board viewer. Omit <code>--out</code> to inspect the colors without writing a PNG. For a stylesheet or a contrast report, try a <a href="/docs/agents.html#recipes">built-in recipe</a>.</p>
+      <h3 id="audit">Check a board before sharing</h3>
+      <p>In Pour v1.5, open <strong>Palette</strong> → <strong>Specimen</strong> on a board. The <strong>Accessibility check</strong> counts distinct swatches across the board before Pour groups similar colors. It names colors that fall below WCAG 2.1 AA for normal text on both Paper and Obsidian and points out pairs that look alike.</p>
+      <p>Choose <strong>Copy audit command</strong> and run it in a library containing that board. The full report also flags missing captions, sources and broken flow steps.</p>
+      <pre id="audit-board"><code>pour audit studio</code></pre>
       <h3 id="harmonies">Find colors that work together</h3>
       <p>Start with a hex code or use a board slug for its lead color. Pour builds a harmony in OkLCh and finds up to three saves per color by OkLab distance. Add <code>--board</code> to limit the matches to one board.</p>
       <pre id="color-harmony"><code>pour harmony '#dc1f3a' --scheme triadic --board studio</code></pre>
@@ -155,6 +159,9 @@ pour watch pour-inbox --board studio</code></pre>
       <h3 id="styleguide-sheet">Print a style guide</h3>
       <p>Collect the board’s saved style guides in one 2400-pixel-wide PNG. The poster shows colors, type, corner radii and spacing. Add <code>--theme dark</code> for Obsidian.</p>
       <pre id="guide-poster"><code>pour styleguide sheet studio --out guide.png</code></pre>
+      <h3 id="font">Inspect a font file</h3>
+      <p>Run <code>pour font</code> on a local TrueType (<code>.ttf</code>) or OpenType (<code>.otf</code>) file up to 16 MB. Read the family, style, weight, glyph count and any license text the designer included. You can do this before you create a library.</p>
+      <pre id="inspect-font"><code>pour font Studio-Regular.ttf</code></pre>
       <h3 id="crawl">Capture a sequence of pages</h3>
       <p>Use <code>pour crawl</code> to follow links on one site or set <code>--routes</code> to visit paths in a specific order. Each run saves a flow with page titles, URL captions and a shared style guide.</p>
       <pre id="crawl-site"><code>pour crawl https://example.org --board studio --flow first-visit --pages 3</code></pre>
@@ -215,6 +222,10 @@ pour serve --port 4190</code></pre>
       <pre id="create-starter-pack"><code>pour starter-pack create --title "Print studies" --handles @atelier,@folio --out starter-pack.json</code></pre>
       <p>To follow a pack someone sent you, review the <a href="/docs/protocol.html#starter-pack">node addresses</a> first. Run this command in the folder containing the file.</p>
       <pre id="follow-starter-pack"><code>pour starter-pack follow starter-pack.json</code></pre>
+      <h2 id="single-file">Share a board as one HTML file</h2>
+      <p>Choose <strong>Export</strong> → <strong>Copy single-file HTML command</strong> to keep the viewer’s theme and use the board slug as the filename. Run the command in your local library, or choose a filename yourself.</p>
+      <pre id="export-single-file"><code>pour export --single-file studio --out board.html</code></pre>
+      <p>Open the file in a browser to review the previews, notes and flow captions, including any private material. The file works offline and can be up to 32 MB. Send it by AirDrop or email. For originals that someone can import into Pour, <a href="/docs/protocol.html#bundle">create a .pourpack archive</a>.</p>
       <h2>Export a static site</h2>
       <p>Choose a new or empty directory. Upload its contents to the root of your own site, including the hidden <code>.well-known</code> folder. Run the export again whenever you want to publish changes.</p>
       <pre id="export-site"><code>pour export --static public-site --strip-exif</code></pre>
@@ -222,9 +233,8 @@ pour serve --port 4190</code></pre>
       <p><code>--strip-exif</code> removes EXIF from exported JPEGs and hides camera details in board manifests. Captions remain public. <a href="/docs/protocol.html#exif">Check other file formats for location data</a> before sharing.</p>
       <p>The <a href="https://github.com/wlkr-si/pour/blob/main/docs/self-hosting.md">self-hosting guide</a> covers release installation, a Linux service, GitHub Pages and Cloudflare Pages.</p>
       <p>Once the files are live, <a href="/docs/protocol.html#verify-node">check the public node</a>. To keep a copy of another creator’s originals, <a href="/docs/protocol.html#mirror">mirror their node</a>.</p>
-      <p>For an offline handoff, <a href="/docs/protocol.html#bundle">create a .pourpack file</a> instead.</p>
       <h2 id="agents">Work with a coding agent</h2>
-      <p>Pour v1.4 includes <a href="/docs/agents.html#mcp">54 MCP tools</a>. Ask an agent to inspect deleted saves with <code>list_trash</code> or preview a poster with <code>export_portfolio_sheet</code>.</p>
+      <p>Pour v1.5 includes <a href="/docs/agents.html#mcp">57 MCP tools</a>. Ask an agent to check your board with <code>audit_board</code>, preview an offline copy with <code>export_single_file_board</code> or read a typeface’s details with <code>inspect_font</code>.</p>
       <p>For a custom export, choose from <a href="/docs/agents.html#recipes">14 bundled Psychoscript recipes</a>. Try <code>svg-palette.js</code> for a swatch sheet, <code>css-theme.js</code> for light and dark colors, or <code>design-brief.js</code> and <code>taste-report.js</code> for Markdown reports.</p>
       <p><a href="/docs/protocol.html">Connect your domain and handle →</a></p>
     </article>
