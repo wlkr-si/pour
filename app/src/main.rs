@@ -1326,6 +1326,9 @@ fn main() {
     let scene = args.iter().any(|a| a == "--scene" || a.starts_with("--scene="));
     let headless = rune::tooling::Args::parse_from(args.clone()).headless();
     let managed = !headless && !scene && (!explicit_socket || socket == run.join("pour.sock"));
+    if explicit_socket && let Ok(resolved) = socket.canonicalize() {
+        socket = resolved;
+    }
     if !args.iter().any(|a| a.starts_with("--inspect-socket")) && !headless {
         let door = run.join("window.sock");
         if std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&run).is_ok() && UnixStream::connect(&door).is_err() {

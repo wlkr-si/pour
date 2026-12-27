@@ -802,15 +802,42 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
         let name = if drawer.working == Some("btn-copy-design-brief") {
             "Compiling…"
         } else if copied("btn-copy-design-brief") {
-            "Copied DESIGN.md"
+            "Copied text brief"
         } else {
-            "Copy DESIGN.md for an agent"
+            "Copy text brief for an agent"
         };
         links = links.child(
             link(k, "btn-copy-design-brief", name, true, |s, tx| s.export_board("btn-copy-design-brief", Export::Design, tx))
                 .justify_start()
                 .disabled(busy),
         );
+    }
+    if remote.is_none() && board.is_some_and(|b| !b.smart()) {
+        let vault = if drawer.working == Some("btn-export-markdown") { "Exporting…" } else { "Export Markdown with originals" };
+        links = links.child(
+            link(k, "btn-export-markdown", vault, true, |s, tx| s.export_board("btn-export-markdown", Export::Vault, tx))
+                .justify_start()
+                .disabled(busy),
+        );
+        if let Some((path, count)) = &drawer.vault {
+            let unit = if *count == 1 { "asset" } else { "assets" };
+            let actions = destination::actions(s, k, "vault", path, busy);
+            let path = destination::shown(s, path).display().to_string();
+            let line = label(&path, "code", k.ink).max_w(inside).wrap();
+            let count = label(format!("Exported {count} {unit}"), "body", k.soft).key("vault-assets").role("status");
+            let key = "btn-copy-vault-path";
+            let copy = link(k, key, if copied(key) { "Copied" } else { "Copy path" }, false, move |s, tx| s.copy(key, path.clone(), tx))
+                .label("Copy vault path");
+            let result = col()
+                .key("vault-result")
+                .w(inside)
+                .pb(12.)
+                .gap(8.)
+                .child(line)
+                .child(row().w_full().center_y().justify_between().child(count).child(copy))
+                .child(actions);
+            links = links.child(result);
+        }
     }
     if !follow.is_empty() && (board.is_none() || public.is_some()) {
         links = links.child(copy_button(s, k, now, "btn-copy-link", "link", url, false)).child(copy_button(
@@ -933,31 +960,6 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
         }
     }
     if remote.is_none() && board.is_some_and(|b| !b.smart()) {
-        let vault = if drawer.working == Some("btn-export-markdown") { "Exporting…" } else { "Export Markdown vault" };
-        tools = tools.child(
-            link(k, "btn-export-markdown", vault, true, |s, tx| s.export_board("btn-export-markdown", Export::Vault, tx))
-                .justify_start()
-                .disabled(busy),
-        );
-        if let Some((path, count)) = &drawer.vault {
-            let unit = if *count == 1 { "asset" } else { "assets" };
-            let actions = destination::actions(s, k, "vault", path, busy);
-            let path = destination::shown(s, path).display().to_string();
-            let line = label(&path, "code", k.ink).max_w(inside).wrap();
-            let count = label(format!("Exported {count} {unit}"), "body", k.soft).key("vault-assets").role("status");
-            let key = "btn-copy-vault-path";
-            let copy = link(k, key, if copied(key) { "Copied" } else { "Copy path" }, false, move |s, tx| s.copy(key, path.clone(), tx))
-                .label("Copy vault path");
-            let result = col()
-                .key("vault-result")
-                .w(inside)
-                .pb(12.)
-                .gap(8.)
-                .child(line)
-                .child(row().w_full().center_y().justify_between().child(count).child(copy))
-                .child(actions);
-            tools = tools.child(result);
-        }
         let bundle = if drawer.working == Some("btn-export-bundle") { "Exporting…" } else { "Export .pourpack bundle" };
         tools = tools.child(
             link(k, "btn-export-bundle", bundle, true, |s, tx| s.export_board("btn-export-bundle", Export::Bundle, tx))

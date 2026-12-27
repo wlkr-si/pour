@@ -295,11 +295,16 @@ pub fn home() -> PathBuf {
 pub const RESTART_SERVICE: &str =
     "An earlier version of Pour is running. Restart the local service to finish upgrading. Current work will finish first.";
 
+fn earlier_service(version: &str) -> bool {
+    let Some((series, patch)) = version.rsplit_once('.') else { return false };
+    matches!(series, "0.1" | "0.2") && patch.parse::<u32>().is_ok()
+}
+
 fn check_service(socket: &Path) -> Result<(), String> {
     let reply = exchange(socket, &["version"]).ok_or("Couldn’t reach the local library service. Try again when it’s ready.")?;
     match reply["version"].as_str() {
         Some(env!("CARGO_PKG_VERSION")) => Ok(()),
-        Some(version) if version.starts_with("0.1.") => Err(RESTART_SERVICE.into()),
+        Some(version) if earlier_service(version) => Err(RESTART_SERVICE.into()),
         None if reply["message"] == "Unsupported socket command" => Err(RESTART_SERVICE.into()),
         _ => Err("This library service needs a different version of Pour. Check for an app update.".into()),
     }
@@ -308,7 +313,7 @@ fn check_service(socket: &Path) -> Result<(), String> {
 pub fn connect(socket: &Path, managed: bool, restart: bool) -> Result<(Vec<Board>, Vec<Board>), String> {
     if managed && restart && UnixStream::connect(socket).is_ok() && check_service(socket).is_err_and(|e| e == RESTART_SERVICE) {
         let status = call(socket, &["status"])?;
-        if !status["version"].as_str().is_some_and(|v| v.starts_with("0.1.")) {
+        if !status["version"].as_str().is_some_and(earlier_service) {
             return Err("Couldn’t confirm the earlier version. Please try again.".into());
         }
         crate::share::cli_result(&root(socket), &["stop"])?;
