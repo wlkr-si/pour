@@ -81,9 +81,6 @@
 @media (min-width: 1680px) {
   :root { --margin: 64px; --grid-cols: 5 }
 }
-@media (max-width: 599px), (pointer: coarse) {
-  :root { --button: 44px }
-}
 @media (prefers-reduced-motion: reduce) {
   :root { --fast: 80ms }
 }
@@ -95,7 +92,7 @@ body { padding-inline: var(--margin) }
 main { min-height: calc(100svh - var(--height)) }
 a { color: inherit; text-decoration: none; text-underline-offset: 3px }
 a:hover { text-decoration: underline }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px }
+:focus-visible, .address:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 3px }
 img { display: block; width: 100%; height: auto; outline: 1px solid var(--over-picture-edge); outline-offset: -1px }
 button, input { color: inherit; font: inherit; padding: 0; background: none; border: 0 }
 button, nav a { display: inline-flex; align-items: center; justify-content: center; font-weight: 500; min-height: var(--button) }
@@ -367,6 +364,7 @@ code, pre { font: 400 12px/16px "Geist Mono", monospace }
 .portfolio-bar i, #portfolio-palette button { flex: 1; min-width: 0 }
 #portfolio-palette button { display: grid; grid-template-columns: 1fr; padding: 0; gap: 6px; background: none; text-align: left; color: var(--text-secondary) }
 #portfolio-palette button::before { content: ""; height: clamp(28px, 3.4cqw, 36px); background: var(--color) }
+#portfolio-palette button:focus-visible { position: relative; z-index: 1 }
 #portfolio-palette button:is(:hover,:focus-visible) code { text-decoration: underline; text-underline-offset: 3px; color: var(--text-primary) }
 .portfolio-tools { flex-wrap: wrap; align-items: center; margin-top: 8px; row-gap: 0 }
 #copy-portfolio-command { gap: 12px; padding: 0; font-size: 12px; background: none }
@@ -392,14 +390,16 @@ code, pre { font: 400 12px/16px "Geist Mono", monospace }
   #specimens { grid-template-columns: repeat(3, minmax(0,1fr)) }
   .flows { margin-right: calc(-1 * var(--margin)); scroll-padding-inline: 5px }
 }
-@media (min-width: 1200px) and (max-width: 1359px), (max-width: 699px), (pointer: coarse) {
+@media (min-width: 1200px) and (max-width: 1359px), (max-width: 899px), (pointer: coarse) {
   #specimens figcaption { margin-top: 12px }
   #specimens figcaption span { width: 100% }
-  #specimens figcaption button { min-height: 44px; width: min(25%, 36px) }
+  #specimens figcaption button { min-height: 44px; width: 44px }
 }
 @media (max-width: 699px) {
-  #specimens { grid-template-columns: repeat(2, minmax(0,1fr)) }
+  #specimens { grid-template-columns: repeat(2, minmax(0,1fr)); margin-inline: clamp(-5px, 50% - 176px, 0px) }
   #specimens dd span { min-width: 0; margin-left: 4px }
+  #specimens figcaption { margin-inline: 0 }
+  #specimens figcaption span { padding-inline: var(--inset) }
   #modes { column-gap: 20px; padding-bottom: 4px }
   #modes [aria-selected=true] { text-underline-offset: 7px }
   #portfolio-demo { margin-top: 16px }
@@ -433,6 +433,13 @@ dialog::backdrop { background: var(--over-picture-scrim) }
 #notice:not(:empty) { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 6; border: 1px solid var(--line-strong); background: var(--surface-raised); min-height: 44px; border-radius: 10px; padding: 11px 16px; width: max-content; max-width: 90vw }
 footer { padding: 128px 0 48px; text-align: center; font: 400 12px/18px Geist,sans-serif }
 footer p { margin-top: 8px }
+@media (max-width: 899px), (pointer: coarse) {
+  :root { --button: 44px }
+  nav a, #views button, .surface button, #close { min-width: 44px }
+  a.logo, footer p a, .features a, #migration a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px }
+  footer p { margin-top: 0 }
+  footer p a:last-child { justify-content: start; margin-right: -32px }
+}
 .guide { display: grid; grid-template-columns: 212px minmax(0,680px); gap: 64px; justify-content: center; align-content: start; padding-top: 96px }
 .contents { flex-direction: column; align-items: start; gap: 4px; position: sticky; top: calc(var(--height) + 48px); align-self: start }
 .contents strong { margin-bottom: 12px }
@@ -458,6 +465,7 @@ article:only-child { grid-column: 1/-1; justify-self: center; width: min(100%,68
   #migration dl { grid-column: auto }
   .hero { max-width: 600px; margin: auto; padding-block: 24px 96px; min-height: auto }
   .hero figcaption { display: none }
+  .handle-card { margin-block: 12px }
   .primary, .address { width: 100% }
   .guide { padding-top: 24px; max-width: 680px; margin: auto }
   .contents { position: static; flex-direction: row; flex-wrap: wrap; gap: 16px }
@@ -466,24 +474,32 @@ article:only-child { grid-column: 1/-1; justify-self: center; width: min(100%,68
   .benchmarks dl { grid-template-columns: repeat(2,minmax(0,1fr)) }
   .features, #migration { margin-top: 64px }
 }
+@media (min-width: 680px) and (max-width: 899px) {
+  .features > div { display: grid; grid-template-columns: 1fr 2fr; gap: 0 var(--gutter); align-items: baseline }
+  .features p { margin: 0; max-width: none }
+  .features a { grid-column: 2; justify-self: start }
+}
 @media (max-width: 719px), (min-width: 900px) and (max-width: 1099px) {
   #migration dl { gap: 24px }
   #migration dl > div { grid-template-columns: minmax(0,1fr); gap: 0 }
   #migration dd { gap: 8px }
 }
 @media (max-width: 799px) {
-  #colors { order: 1; width: 100%; overflow-x: auto; padding: 5px; scroll-padding-inline: 5px; scrollbar-width: thin }
+  #colors { order: 1; width: 100%; flex-wrap: wrap }
   #colors .swatch { flex: 0 0 var(--button); margin: 0 }
+}
+@media (max-width: 471px) {
+  #colors { display: grid; grid-template-columns: repeat(5, 1fr); justify-items: center }
+  #color-all:nth-last-child(9) { grid-row: span 2 }
 }
 @media (max-width: 599px) {
   .tools { gap: 4px }
   #steps { margin-left: -12px }
-  #views { gap: 12px }
+  #views { gap: 6px }
   .wall { height: clamp(320px, 55svh, 440px) }
   .contents { font-size: 13px; gap: 12px }
   .install { gap: 8px; width: 100%; justify-content: space-between }
   .install code, #install-command code { font-size: min(12px,3.25vw) }
-  .pinboard .tile { width: 29% }
   #install-command { padding: 12px 8px 48px; white-space: nowrap }
   #install-command .copy { top: auto; bottom: 0 }
   .guide h1 { font-size: 36px; line-height: 40px }

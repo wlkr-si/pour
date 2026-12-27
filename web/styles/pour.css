@@ -1,6 +1,7 @@
 :root {
   --surface-page: #F7F6F3;
   --surface-raised: #FDFCFA;
+  --surface-sunken: #EFEDE8;
   --line-hairline: #E3E0D9;
   --line-strong: #C9C5BB;
   --text-primary: #161513;
@@ -119,7 +120,7 @@ input {
   border-radius: 0;
 }
 
-input:focus { border-bottom: 2px solid var(--focus); padding-bottom: 0; outline: 0 }
+input:focus { border-bottom: 2px solid var(--focus); padding-bottom: 0 }
 input:user-invalid { border-bottom: 2px solid var(--danger); padding-bottom: 0 }
 
 button, select, .primary {
@@ -349,7 +350,7 @@ dialog::backdrop { background: var(--over-picture-scrim) }
 .palette-audit code { white-space: nowrap }
 .audit-findings { display: grid; gap: 4px; justify-items: start }
 .audit-findings span { margin-right: 4px }
-.audit-findings summary { cursor: pointer }
+.audit-findings summary { cursor: pointer; min-height: var(--control-height); align-content: center }
 .audit-findings button { padding-inline: 0; text-decoration: underline; text-underline-offset: 3px }
 @media (min-width: 1040px) {
   .palette-audit ~ .color-sheet { margin-block: 16px }
@@ -358,7 +359,7 @@ dialog::backdrop { background: var(--over-picture-scrim) }
   .palette-audit ~ .color-sheet .contrast { margin-bottom: 12px }
 }
 .harmony-controls .palette { gap: 0 }
-.harmony-controls .swatch { width: 36px }
+.harmony-controls .swatch { width: var(--control-height) }
 .harmony-controls .swatch::before { margin: auto; width: 20px; height: 20px }
 .harmony-controls select { border: 1px solid var(--line-strong); color: var(--text-primary) }
 .color-sheet {
@@ -503,7 +504,7 @@ dialog::backdrop { background: var(--over-picture-scrim) }
   .harmonies .color-sheet dl { grid-template-columns: repeat(3, auto auto); width: fit-content; gap: 4px; margin: 8px auto 24px }
   .harmonies .color-sheet dt:not(:first-child) { margin-left: 12px }
 }
-@container (max-width: 164px) {
+@container (max-width: 170px) {
   .harmony-matches { flex-direction: column; align-items: center }
   .harmony-matches .tile { aspect-ratio: 3 / 2 }
   .harmonies .sample-color::before { height: 96px }
@@ -518,7 +519,15 @@ dialog::backdrop { background: var(--over-picture-scrim) }
   .color-sheet { grid-template-columns: repeat(min(var(--samples), 4), minmax(0, 1fr)) }
   .sample-color::before { height: 96px }
   .palette-head { position: sticky; top: 0; z-index: 2; background: var(--surface-raised); padding-block: 8px }
-  #board-palette { padding: 0 16px 16px }
+  #board-palette { padding: 0 16px 16px; scroll-padding-top: calc(var(--control-height) + 24px) }
+  .matrix-scroll table { border-spacing: 2px }
+  .matrix-scroll th:first-child { width: 74px; min-width: 74px }
+  .matrix-scroll code { gap: 4px }
+  .matrix-scroll code::before { width: 16px; height: 16px }
+  .matrix-scroll td { min-width: 72px; height: 48px; font-size: 14px }
+  .matrix-scroll td > span { gap: 4px }
+  .matrix-scroll td span span { font-size: 12px }
+  .matrix-scroll [data-grade="Fail"] > span { padding-inline: 6px }
 }
 @media (max-width: 599px) {
   .palette-audit { grid-template-columns: 1fr; padding-block: 12px }
@@ -526,16 +535,9 @@ dialog::backdrop { background: var(--over-picture-scrim) }
   .color-sheet { grid-template-columns: repeat(min(var(--samples), 2), minmax(0, 1fr)); margin-block: 16px }
   .palette-head { gap: 8px }
   .palette-head h2 { font-size: 24px }
-  .palette-modes { margin-block: 4px 12px; gap: 0; justify-content: space-between }
-  .palette-modes button { padding-inline: 4px; font-size: 13px; white-space: nowrap }
+  .palette-modes { margin-block: 4px 12px; gap: 4px }
+  .palette-modes button { flex: 1 0 28%; padding-inline: 4px; white-space: nowrap }
   .matrix-summary { margin-bottom: 8px }
-  .matrix-scroll table { border-spacing: 2px }
-  .matrix-scroll th:first-child { width: 80px; min-width: 80px }
-  .matrix-scroll code { gap: 5px }
-  .matrix-scroll code::before { width: 16px; height: 16px }
-  .matrix-scroll td { min-width: 78px; height: 48px; font-size: 14px }
-  .matrix-scroll td > span { gap: 4px }
-  .matrix-scroll td span span { font-size: 12px }
   .cvd-chart { gap: 12px }
   .cvd-row { grid-template-columns: repeat(var(--samples), minmax(0, 1fr)); row-gap: 4px }
   .cvd-row figcaption { grid-column: 1 / -1 }
@@ -543,9 +545,9 @@ dialog::backdrop { background: var(--over-picture-scrim) }
   .cvd-marker { top: 8px; right: 8px }
   .cvd-report { margin-block: 16px }
   .color-vision .palette-actions { padding-top: 12px }
-  .harmony-controls .swatch { width: 34px }
   .harmony-controls > .actions { width: 100%; justify-content: space-between }
   .harmony-controls .palette { flex: 1; justify-content: space-between }
+  .harmony-controls .palette:has(:nth-child(7)) { display: grid; grid-template-columns: repeat(4, 1fr); justify-items: center }
   :is(.harmonies, .taste) .palette-command button { width: 100% }
   .taste-layout { margin-block: 16px }
   .taste-mood { gap: 8px }
@@ -666,7 +668,7 @@ button.sheet-link { padding-inline: 0 }
   z-index: 1;
 }
 #close { margin-left: auto }
-#save-nav button { font-size: 18px }
+#save-nav button { font-size: 18px; min-width: var(--control-height) }
 #save-position { text-align: center; min-width: 6ch }
 #inspector:has(.compare) .inspector-controls { width: auto }
 #inspector:has(.compare) #save-nav { display: none }
@@ -741,7 +743,8 @@ footer > a { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacin
 .address label { color: var(--text-secondary); white-space: nowrap }
 .address input { flex: 1; letter-spacing: inherit }
 .landing .address:has(#handle:focus) { border-bottom: 2px solid var(--focus); padding-bottom: 1px }
-.address #handle { border: 0; padding: 0 }
+.address #handle { border: 0; padding: 0; outline: none }
+.landing .address:has(#handle:focus-visible) { outline: 2px solid var(--focus); outline-offset: 3px }
 #verify .address { gap: 8px }
 #availability, #result { min-height: 20px; margin-block: 8px; color: var(--text-secondary) }
 #submit { min-height: 44px; padding-inline: 20px; font-size: 16px; line-height: 24px; letter-spacing: -0.16px; margin-top: 8px }
@@ -839,7 +842,7 @@ footer > a { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacin
   #moods button { padding-inline: 0 }
   .discover #filters .row > .actions { width: 100%; justify-content: space-between }
   .discover #filters select { padding-inline: 0 }
-  .discover #filters .palette { justify-content: space-between; gap: 0 }
+  .discover #filters .palette { justify-content: space-between }
 }
 .gallery #filters { padding-bottom: 16px }
 .gallery #filters > .actions, .gallery #filters .row > .actions, #tags, .gallery #filters.row .palette {
@@ -993,12 +996,12 @@ footer > a { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacin
   #exporter { padding: 12px 16px 16px }
   .gallery { padding-top: 8px }
   .gallery .intro { padding-bottom: 8px }
-  .gallery .intro .actions { width: 100%; justify-content: space-between; gap: 8px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none }
+  .gallery .intro .actions { width: 100%; justify-content: space-between }
   .gallery .intro button { padding-inline: 4px }
   .gallery .intro .primary { padding-inline: 10px }
-  .gallery:has(.board-tools) .intro .actions { gap: 0; flex-wrap: wrap; overflow: visible }
+  .gallery:has(.board-tools) .intro .actions { font-size: 13px }
   .gallery #filters.row.board-tools { gap: 0 8px }
-  .gallery #filters.board-tools > .actions { overflow: visible; display: contents }
+  .gallery #filters.board-tools > .actions { display: contents }
   .board-tools #count { display: none }
   #board-search { flex: 1 0 120px; font-size: 16px; margin-right: 0 }
   .board-tools #mood { padding-inline: 0 }
@@ -1008,21 +1011,17 @@ footer > a { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacin
   .board-filters { gap: 0 16px; order: 3 }
   .board-filters .actions { gap: 0 16px }
   .board-filters .actions[aria-label="Kind"] { width: 100%; justify-content: space-between; gap: 0 }
-  .gallery #filters.board-tools #hues { width: auto; flex: 1 0 auto; overflow: visible }
-  .gallery #filters.board-tools #hues:has(.hex) { order: 1; width: 100% }
-  .gallery #filters.board-tools .swatch { flex: 1 }
+  .gallery #filters.board-tools #hues:has(.hex) { order: 1 }
   .gallery #filters.board-tools .hex { margin-left: auto; padding-inline: 8px }
   .gallery #filters { padding-bottom: 12px }
-  .gallery #filters.row { flex-wrap: wrap; gap: 0 }
-  .gallery #filters.row > .actions { width: 100%; overflow-x: auto; scrollbar-width: none }
+  .gallery #filters.row { gap: 0 }
+  .gallery #filters.row > .actions { width: 100%; flex-wrap: wrap }
   .gallery #filters.row > .actions:has(button:not([hidden])) .meta { display: none }
   .gallery #filters.row > .actions > button { padding-inline: 0 8px }
   #sections { gap: 0 }
   #sections button, #mood { padding-inline: 8px }
-  .gallery #filters.row .palette { gap: 0; flex: 1; justify-content: space-between }
-  .gallery #filters.row .swatch { min-width: 24px; padding-inline: 0 }
-  .gallery #filters.row .swatch::before { margin: auto }
-  #hues { width: 100%; overflow-x: auto; scrollbar-width: none }
+  .gallery #filters.row .palette { justify-content: space-between }
+  #hues { width: 100% }
   .gallery #filters .row { gap: 0 }
   .hud { bottom: max(16px, env(safe-area-inset-bottom)) }
 }
@@ -1033,6 +1032,7 @@ footer > a { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacin
 
 @media (max-width: 899px) {
   #detail { grid-template-columns: minmax(0, 1fr) }
+  #inspector:not(:has(.compare)) { scroll-padding-top: calc(var(--control-height) + 16px) }
   #inspector:not(:has(.compare)) .inspector-controls { position: sticky; width: 100%; padding: 4px 8px }
   #detail .note { gap: 16px; max-height: 44svh }
   #detail > :is(img, video) { max-height: 44svh }
@@ -1062,8 +1062,24 @@ footer > a { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacin
   :root { --margin: 64px; --columns: 5 }
 }
 
-@media (max-width: 599px), (pointer: coarse) {
+@media (max-width: 899px), (pointer: coarse) {
   :root { --control-height: 44px }
+  nav a, #moods button, .board-filters button { min-width: 44px }
+  .credit a, aside a, footer a, #verified a, .watermark { display: inline-block; align-content: center; min-height: 44px; min-width: 44px; max-width: 100% }
+  .watermark { text-align: center }
+  footer { gap: 0 }
+  footer p a:last-child { text-align: left; margin-right: -32px }
+  .gallery #filters.row { flex-wrap: wrap; overflow: visible }
+  .gallery #hues { max-width: 100% }
+  .gallery #filters.row .palette, .discover #hues .palette { flex-wrap: wrap; gap: 0 }
+  #hues .swatch { min-width: 44px; padding: 0 }
+  #hues .swatch::before { margin: auto }
+}
+@media (max-width: 599px) {
+  #hues .palette:has(.swatch:nth-child(9)) { display: grid; grid-template-columns: repeat(6, 1fr) }
+  #hues .palette:has(.swatch:nth-child(9)) .hex { grid-column: span 3 }
+  #hues .palette:has(.swatch:nth-child(8)) .hex { flex-basis: 100% }
+  #hues .palette:has(.swatch:nth-child(8)) { margin-inline: clamp(-5px, 50% - 176px, 0px) }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1075,6 +1091,7 @@ footer > a { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacin
   :root {
     --surface-page: #0B0B0C;
     --surface-raised: #141415;
+    --surface-sunken: #060607;
     --line-hairline: #232325;
     --line-strong: #3D3D40;
     --text-primary: #EDECE8;
@@ -1192,7 +1209,7 @@ footer > a { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacin
 }
 .grid .minimap { display: none }
 :root[data-embed=true] { --margin: 0px; --header-height: 0px; scroll-padding: 0 }
-[data-embed=true] :is(header, #intro, #filters, #fallback, footer) { display: none }
+[data-embed=true] :is(header, #intro, #filters, #fallback) { display: none }
 [data-embed=true] .gallery { padding: 0 }
 [data-embed=true] .field:not(.grid) { flex-basis: 0 }
 [data-embed=true] #state { margin: auto; padding: 16px }
@@ -1282,7 +1299,8 @@ footer > a { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacin
   #name { font-size: clamp(24px, 8.5vw, 44px) }
   #detail.compare { gap: 8px 12px; padding: 12px 12px 20px; grid-template-rows: auto min(42svh, 62vw) auto auto auto }
   .compare-bar { margin: 0 0 4px }
-  #detail.compare .swatch { font-size: 0; line-height: 0 }
+  #detail.compare .palette { flex-wrap: wrap; gap: 0 }
+  #detail.compare .swatch { flex-basis: 44px; font-size: 0; line-height: 0 }
   #detail.compare .swatch::before { margin: 0 }
 }
 

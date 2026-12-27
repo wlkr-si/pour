@@ -28,9 +28,9 @@
       </figure>
       <div class="label">
         <p class="pitch">A local-first library for images, boards and UI flows.</p>
-        <form id="claim" action="/claim" method="get">
+        <form id="claim" action="/claim/" method="get">
           <h1>Claim
-            <span class="address"><label for="handle">pour.sh/@</label><input id="handle" name="handle" type="text" placeholder="yourname" aria-label="Your handle" aria-describedby="availability" maxlength="24" minlength="3" required autocomplete="off" autocapitalize="none" spellcheck="false" pattern="(?=.{3,24}$)[a-z0-9]+(?:-[a-z0-9]+)*" title="Use 3–24 lowercase letters or digits with single hyphens between words."></span>
+            <span class="address"><label for="handle">pour.sh/@</label><input id="handle" name="handle" type="text" placeholder="yourname" aria-label="Your handle" aria-describedby="availability" maxlength="24" minlength="3" required autocomplete="off" autocapitalize="none" spellcheck="false" pattern="[a-z0-9_][a-z0-9_\-]{1,22}[a-z0-9_]" title="Use 3–24 lowercase letters, digits, underscores or internal hyphens."></span>
             <span id="ending">before it’s gone</span>
           </h1>
           <div class="handle-card">
@@ -120,7 +120,7 @@
             <span class="portfolio-address">pour.sh/<strong>@atelier</strong></span>
             <span class="logo"><span class="mark" aria-hidden="true"></span>Pour</span>
             <p>Studies in color, material and interface design.</p>
-            <span class="portfolio-count">22 saves · 6 boards</span>
+            <span class="portfolio-count"></span>
           </div>
           <div id="portfolio-boards"></div>
           <div class="portfolio-caption"><h3>Library palette</h3><span>OkLab</span></div>
@@ -154,21 +154,21 @@
     </section>
     <section class="benchmarks" aria-label="Performance measurements">
       <dl>
-        <div><dt>Import · 500 PNGs</dt><dd>112.25 <span>images/s</span></dd></div>
-        <div><dt>Median queries · 500 saves</dt><dd>7.0–8.3 <span>ms</span></dd></div>
-        <div><dt>Rune pan · 4,096 entries</dt><dd>1.8 <span>ms p95</span></dd></div>
-        <div><dt>Web canvas · 10,000 saves</dt><dd>60 <span>fps</span></dd></div>
-        <div><dt>Palette card · 5 swatches</dt><dd>16.6 <span>ms</span></dd></div>
-        <div><dt>Storyboard · 5 steps</dt><dd>45.4 <span>ms</span></dd></div>
-        <div><dt>Contact sheet · 50 saves</dt><dd>392.6 <span>ms</span></dd></div>
-        <div><dt>Static export · 50 saves, 1 flow</dt><dd>92.8 <span>ms</span></dd></div>
+        <div><dt>Color search</dt><dd>6.730 <span>ms</span></dd></div>
+        <div><dt>Mood search</dt><dd>5.552 <span>ms</span></dd></div>
+        <div><dt>Fuzzy search</dt><dd>6.299 <span>ms</span></dd></div>
+        <div><dt>Board audit</dt><dd>32.776 <span>ms</span></dd></div>
+        <div><dt>Color vision PNG</dt><dd>15.893 <span>ms</span></dd></div>
+        <div><dt>WCAG matrix PNG</dt><dd>18.816 <span>ms</span></dd></div>
+        <div><dt>Single-file HTML</dt><dd>14.892 <span>ms</span></dd></div>
+        <div><dt>7-page PDF lookbook</dt><dd>347.578 <span>ms</span></dd></div>
       </dl>
-      <p>Pure Blood CLI and offscreen Rune on an M1 Max. Chromium measured separately. An <a href="https://github.com/wlkr-si/pour/blob/f7a55e8fe2d623700635744482c6d3cd3598b344/docs/benchmarks.md">earlier run</a> measured 109.54 images/s and 6.2–7.2 ms median queries. <a href="https://github.com/wlkr-si/pour/blob/main/docs/benchmarks.md">How we measured →</a></p>
+      <p>Median v1.7 CLI times on an Apple M1 Max. Searches and audit used 500 saves. Light-theme exports used 50 saves, with one flow in the HTML and PDF. <a href="https://github.com/wlkr-si/pour/blob/1ebb22f88486459789bc467beb69b98b94bab924/docs/benchmarks.md">How we measured →</a></p>
     </section>
     <section class="features">
-      <div><h2>Start small.</h2><p>Drop a file into a board. Pour keeps the originals in local folders. The native Rune app lets you skim a wall, match a color or compare screens offline, without an account.</p><a href="/docs/">Install Pour →</a></div>
-      <div><h2>Share a board.</h2><p>Present a flow one screen at a time or embed a whole wall on your site. To share a board offline, put the originals and notes in one <code>.pourpack</code> file.</p><a href="/docs/protocol.html#embed">Embed a board →</a></div>
-      <div><h2>Build from it.</h2><p>Ask your coding agent to capture a flow, compare two palettes or turn the colors and type in a board into design tokens.</p><a href="/docs/agents.html">Connect an agent →</a></div>
+      <div><h2>Check a palette.</h2><p>Find readable text colors in a WCAG contrast matrix. Machado simulations show which swatches look alike with different types of color vision deficiency.</p><a href="/docs/#contrast">Explore palettes →</a></div>
+      <div><h2>Share a board.</h2><p>Send a board and its flows as a single offline HTML file. For print, Pour builds PDF lookbooks in pure Blood.</p><a href="/docs/protocol.html#bundle">Share offline →</a></div>
+      <div><h2>Build from it.</h2><p>Pour v1.7 includes 61 MCP tools and 17 Psychoscript recipes. Turn a board into design tokens or an accessibility report.</p><a href="/docs/agents.html">Connect an agent →</a></div>
     </section>
     <dialog id="inspector" aria-labelledby="title">
       <button aria-label="Close preview" id="close">×</button>

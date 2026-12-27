@@ -915,6 +915,7 @@ function paletteButton(board, samples) {
         if (!panel.childElementCount) panel.append(buildPanel())
         for (const [tab, view] of views) {
           tab.setAttribute("aria-selected", tab === button)
+          tab.tabIndex = tab === button ? 0 : -1
           view.hidden = tab !== button
         }
         dialog.scrollTop = 0

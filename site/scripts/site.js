@@ -1,6 +1,6 @@
 const byId = id => document.getElementById(id)
 const dark = matchMedia("(prefers-color-scheme: dark)")
-const valid = name => /^(?=.{3,24}$)[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)
+const valid = name => /^[a-z0-9_][a-z0-9_-]{1,22}[a-z0-9_]$/.test(name)
 document.documentElement.dataset.theme = dark.matches ? "dark" : "light"
 
 document.addEventListener("DOMContentLoaded", start)
@@ -152,7 +152,7 @@ function claim() {
     fit()
     if (!name) return message("Free, and your pictures stay with you.")
     if (name.length < 3) return message("At least 3 characters.", "error")
-    if (!valid(name)) return message("Use letters, digits and single internal hyphens.", "error")
+    if (!valid(name)) return message("Use letters, digits, underscores or internal hyphens.", "error")
     message("Checking availability…")
     timeout = setTimeout(() => request(name), 220)
   }
@@ -165,7 +165,7 @@ function claim() {
     await request(name)
     if (revision !== generation || input.value !== name || taken === name) return input.focus()
     try { sessionStorage.setItem("pour-pending", name) } catch {}
-    location.assign("/claim?handle=" + encodeURIComponent(name))
+    location.assign("/claim/?handle=" + encodeURIComponent(name))
   }
   new ResizeObserver(fit).observe(address.parentElement)
   document.fonts.ready.then(fit)
@@ -445,6 +445,8 @@ function portfolio(copy) {
     ["Design systems", 4, ["masonry-card.webp", "command-bar.webp", "typography-scale.webp"], ["202224", "777f79", "d1d3cc", "d6ee6d", "f2f1ef"]],
     ["First impressions", 5, ["welcome.webp", "handle-claim.webp", "theme-pick.webp", "import-saves.webp", "ready.webp"], ["253b32", "57665c", "908b77", "c8c7b7", "f3f1e7"]]
   ]
+  const total = boards.reduce((sum, [, saves]) => sum + saves, 0)
+  document.querySelector(".portfolio-count").textContent = total + " saves · " + boards.length + " boards"
   for (const [title, saves, files, palette] of boards) {
     const board = document.createElement("figure")
     board.innerHTML = `
