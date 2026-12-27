@@ -35,7 +35,7 @@ struct Travel {
 }
 
 pub fn poll(s: &mut Pour, now: f64, tx: &mut Tx) -> bool {
-    if s.undo.is_some() && tx.unix_ms() >= s.undo_until && !s.undo_hover && !matches!(tx.focused(), Some("bulk-undo" | "dismiss-notice")) {
+    if s.undo.is_some() && !s.busy && tx.unix_ms() >= s.undo_until && !s.undo_hover && !matches!(tx.focused(), Some("bulk-undo" | "dismiss-notice")) {
         s.undo = None;
         s.message.clear();
         tx.instant();

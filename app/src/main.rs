@@ -5,13 +5,18 @@ mod commands;
 mod compare;
 mod curate;
 mod demo;
+mod diff;
+mod duplicates;
 mod flows;
 mod gallery;
+mod health;
 mod library;
 mod phone;
 mod screens;
 mod share;
+mod smart;
 mod spatial;
+mod studio;
 mod view;
 use library::Board;
 use rune::{App, AppHandle, AppSpec, Key, KeyEvent, TextEdit, Titlebar, Tx};
@@ -39,6 +44,7 @@ struct Pick {
 #[derive(Clone, Copy, PartialEq)]
 enum Dialog {
     Board,
+    Smart,
     Note,
     Follow,
     Save,
@@ -74,6 +80,8 @@ struct Pour {
     commands: Option<commands::Palette>,
     comparison: Option<compare::Pair>,
     share: Option<share::Drawer>,
+    studio: Option<studio::Studio>,
+    criteria: smart::Criteria,
     export: Option<PathBuf>,
     minimap: bool,
     searching: bool,
@@ -139,6 +147,8 @@ impl Pour {
             commands: None,
             comparison: None,
             share: None,
+            studio: None,
+            criteria: Default::default(),
             export: None,
             minimap: true,
             searching: false,
@@ -175,6 +185,7 @@ impl Pour {
         self.editor = None;
         self.step = 0;
         self.commands = None;
+        self.studio = None;
         self.share = None;
         self.dialog = None;
         self.show_boards = false;
@@ -195,9 +206,10 @@ impl Pour {
         self.wall.center();
         self.saves.take();
         self.covers.take();
+        let switching_smart = self.read_only() || b.is_some_and(|i| self.boards[i].smart());
         self.board = b;
         self.sections.take();
-        if self.section.take().is_some() {
+        if self.section.take().is_some() || self.matches.is_some() || switching_smart {
             self.apply_filters();
         }
         self.selection = None;
@@ -207,6 +219,14 @@ impl Pour {
     fn open_dialog(&mut self, dialog: Dialog) {
         if self.busy {
             return;
+        }
+        if matches!(dialog, Dialog::Note | Dialog::Save | Dialog::Move | Dialog::Tag) && self.read_only() {
+            self.message = "Smart boards are read-only. Choose an original board.".into();
+            return;
+        }
+        if dialog == Dialog::Smart {
+            self.criteria = Default::default();
+            self.show_boards = false;
         }
         if dialog == Dialog::Note && self.writable_board().is_none() {
             self.open_dialog(Dialog::Board);
@@ -264,7 +284,9 @@ impl Pour {
             self.message = "Use a shorter name with letters or numbers".into();
             return;
         }
-        if let Some(i) = self.boards.iter().position(|b| b.slug == slug) {
+        if self.dialog == Some(Dialog::Smart) {
+            self.create_smart(slug, name);
+        } else if let Some(i) = self.boards.iter().position(|b| b.slug == slug) {
             self.board_created(i);
         } else if self.demo {
             self.boards.push(Board { slug, title: name, ..Default::default() });
@@ -295,6 +317,7 @@ impl Pour {
         if self.demo {
             let id = self.demo_id("note");
             self.boards[b].items.insert(0, demo::note(id, body, author, section));
+            smart::resolve(&mut self.boards, true);
             self.go(0);
             self.select_board(Some(b));
         } else {
@@ -309,7 +332,7 @@ impl Pour {
         }
     }
     fn set_cover(&mut self, p: Pick) {
-        if self.busy || p.remote {
+        if self.busy || p.remote || self.group(p).smart() || self.viewing_smart_flow() {
             return;
         }
         let slug = self.group(p).slug.clone();
@@ -395,7 +418,7 @@ impl Pour {
         self.matches = None;
         self.similar = None;
         self.request_id += 1;
-        if !self.demo {
+        if !self.demo && !self.read_only() {
             let mut args = vec!["search".to_owned()];
             for (flag, value) in [("--color", self.filter.as_deref()), ("--mood", self.mood), ("--section", self.section.as_deref())] {
                 if let Some(v) = value {
@@ -487,7 +510,14 @@ impl Pour {
         &self.group(p).items[p.i]
     }
     fn key(&self, p: Pick) -> String {
-        format!("{}-{}", self.group(p).slug, self.item(p).id)
+        let mut key = format!("{}-{}", self.group(p).slug, self.item(p).id);
+        if self.group(p).smart()
+            && let Some(source) = self.item(p).original
+        {
+            key.push('-');
+            key.push_str(&self.group(source).slug);
+        }
+        key
     }
     fn reset(&mut self) {
         self.clear_search();
@@ -511,6 +541,18 @@ impl Pour {
         work: impl FnOnce(&std::path::Path) -> Result<T, String> + Send + 'static,
         done: impl FnOnce(&mut Self, &mut Tx, T) + Send + 'static,
     ) {
+        self.refresh_after(work, move |s, tx, value, fresh| {
+            if fresh {
+                done(s, tx, value);
+            }
+        });
+    }
+
+    fn refresh_after<T: Send + 'static>(
+        &mut self,
+        work: impl FnOnce(&std::path::Path) -> Result<T, String> + Send + 'static,
+        done: impl FnOnce(&mut Self, &mut Tx, T, bool) + Send + 'static,
+    ) {
         if self.busy {
             return;
         }
@@ -526,6 +568,9 @@ impl Pour {
                 s.busy = false;
                 let Some((boards, mut network, offline)) = data else {
                     s.message = "Couldn’t refresh the library. Check the daemon before retrying.".into();
+                    if let Ok(value) = result {
+                        done(s, tx, value, false);
+                    }
                     return;
                 };
                 let slug = s.board.map(|i| s.boards[i].slug.clone());
@@ -558,7 +603,7 @@ impl Pour {
                 }
                 s.bulk = selected.map(|ids| ids.into_iter().filter_map(|(slug, id)| s.pick(&slug, &id)).collect());
                 match result {
-                    Ok(value) => done(s, tx, value),
+                    Ok(value) => done(s, tx, value, true),
                     Err(error) => s.message = error,
                 }
             });
@@ -600,8 +645,10 @@ impl Pour {
         }
     }
     fn writable_board(&self) -> Option<usize> {
+        if self.read_only() {
+            return None;
+        }
         self.board
-            .filter(|&b| !self.boards[b].smart())
             .or_else(|| self.boards.iter().position(|b| b.slug == "inbox" && !b.smart()))
             .or_else(|| self.boards.iter().position(|b| !b.smart()))
     }
@@ -613,6 +660,10 @@ impl Pour {
         })
     }
     fn repour(&mut self, b: usize, index: Option<usize>) {
+        if self.read_only() {
+            self.message = "Smart boards are read-only. Choose a board for this save.".into();
+            return;
+        }
         let Some(target) = self.writable_board() else {
             self.go(0);
             self.open_dialog(Dialog::Board);
@@ -632,6 +683,7 @@ impl Pour {
                 item.y = None;
                 self.boards[target].items.push(item)
             }
+            smart::resolve(&mut self.boards, true);
             self.saves.take();
             self.sections.take();
             self.covers.take();
@@ -650,6 +702,8 @@ impl Pour {
 fn keys(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
     match e.key {
         Key::Command('w') => tx.close_window(),
+        Key::Escape if s.studio.is_some() => s.close_studio(),
+        _ if s.studio.is_some() => return false,
         Key::Escape if s.commands.is_some() => s.commands = None,
         Key::Escape if s.comparison.is_some() => s.comparison = None,
         Key::Escape if s.share.is_some() => s.share = None,
@@ -657,12 +711,12 @@ fn keys(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Escape if s.lightbox => s.close_preview(),
         _ if s.dialog.is_some() || s.commands.is_some() || s.comparison.is_some() || s.share.is_some() => return false,
         Key::Command('k') if !s.lightbox => s.open_commands(tx),
+        Key::Escape if s.show_boards => s.show_boards = false,
         Key::Escape if s.bulk.is_some() => s.clear_bulk(),
         Key::Escape if s.editor.is_some() => s.editor = None,
         Key::Escape if s.selection.is_some() => s.selection = None,
         Key::Escape if s.searching => s.reset(),
         Key::Escape if s.page == 3 && s.feed_color.is_some() => s.filter_feed(None, tx),
-        Key::Escape if s.show_boards => s.show_boards = false,
         Key::Text(ref ch) if ch == "/" && !tx.text_focused() && !s.lightbox => {
             s.go(0);
             s.searching = true;

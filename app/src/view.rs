@@ -78,7 +78,10 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
             }));
         }
         left = left.child(field);
-        right = right.child(link(k, "btn-select-mode", if s.bulk.is_some() { "Done" } else { "Select" }, s.bulk.is_some(), |s, _| s.toggle_bulk()));
+        if !s.read_only() {
+            right =
+                right.child(link(k, "btn-select-mode", if s.bulk.is_some() { "Done" } else { "Select" }, s.bulk.is_some(), |s, _| s.toggle_bulk()));
+        }
         right = right.child(link(k, "close-search", "Close", true, |s, _| s.reset()));
     } else {
         let mut tabs = row().gap(gap).center_y().role("tablist").label("Views");
@@ -99,12 +102,14 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
                     .child(icon(&RELOAD, 16.).color(k.soft)),
             );
         }
-        if s.page == 0 {
+        if s.read_only() && w >= 840. {
+            right = right.child(label("Read-only", "caption", k.soft));
+        } else if s.page == 0 && w >= 840. {
             right =
                 right.child(link(k, "btn-select-mode", if s.bulk.is_some() { "Done" } else { "Select" }, s.bulk.is_some(), |s, _| s.toggle_bulk()));
         }
-        if s.page == 0 && w >= 840. {
-            let title = s.board.map_or("All saves", |b| s.boards[b].title.as_str());
+        if s.page == 0 {
+            let title = if w < 840. { "Boards" } else { s.board.map_or("All saves", |b| s.boards[b].title.as_str()) };
             right = right.child(
                 action("toggle-boards", "Choose board", |s, _| s.show_boards = !s.show_boards)
                     .h(36.)
@@ -134,13 +139,15 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
             tx.focus("search-input", false)
         }));
         right = right.child(link(k, "btn-share", "Share", false, |s, _| s.open_share()));
-        if w >= 1040. {
+        if w >= 1040. && !s.read_only() {
             right = right.child(link(k, "btn-new-note", "+ Note", false, |s, _| s.open_dialog(Dialog::Note)));
         }
         if w >= 940. {
             right = right.child(link(k, "btn-new-board", "+ Board", true, |s, _| s.open_dialog(Dialog::Board)));
         }
-        right = right.child(link(k, "btn-new-save", "+ Save", true, |s, _| s.open_dialog(Dialog::Save)));
+        if !s.read_only() {
+            right = right.child(link(k, "btn-new-save", "+ Save", true, |s, _| s.open_dialog(Dialog::Save)));
+        }
         right = right.child(
             action("btn-command", "Command palette", |s, tx| s.open_commands(tx))
                 .size(44., 32.)
@@ -189,6 +196,7 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
         Dialog::Tag => ("Add tags", "bulk-tags", "Tags, separated by commas", "Add tags", "bulk-tag"),
         Dialog::Save => ("New save", "save-source", "Image path or URL", "Save", "btn-new-save"),
         Dialog::Move | Dialog::AddStep => unreachable!(),
+        Dialog::Smart => ("New smart board", "smart-name", "Board name", "Create smart board", "toggle-boards"),
         Dialog::Board => ("New board", "board-name", "Board name", "Create", "btn-new-board"),
         Dialog::Note => ("New note", "note-body", "Quote or note", "Save note", "btn-new-note"),
         Dialog::Follow => ("Follow node", "node-input", "@handle or node URL", "Follow", "follow-node"),
@@ -217,7 +225,11 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
     }
     let labeled = |title: &str, field: El| col().w_full().gap(2.).child(label(title, "caption", k.soft)).child(field);
     let mut form = col()
-        .key(if d == Dialog::Save { "save-modal" } else { "composer" })
+        .key(match d {
+            Dialog::Save => "save-modal",
+            Dialog::Smart => "smart-modal",
+            _ => "composer",
+        })
         .label(title)
         .role("dialog")
         .modal_tx(true, |s: &mut Pour, tx| {
@@ -225,7 +237,9 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
             s.close_dialog()
         })
         .focus_return(trigger)
-        .w(shared("dialog", "width"))
+        .w(if d == Dialog::Smart { 520. } else { shared("dialog", "width") })
+        .max_h(h - 32.)
+        .scroll(ScrollSpec::default())
         .px(shared("dialog", "padding"))
         .py(shared("dialog", "padding"))
         .gap(if d == Dialog::Save { 16. } else { 24. })
@@ -265,6 +279,9 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
             ));
         }
     }
+    if d == Dialog::Smart {
+        form = form.child(crate::smart::fields(s, k));
+    }
     if invalid {
         form = form.child(label(&s.message, "body", k.danger).role("alert").wrap().max_w(350.));
     }
@@ -291,12 +308,16 @@ pub fn boards(s: &Pour, k: Theme) -> El {
         s.board.is_none(),
         |s, _| {
             s.select_board(None);
+            s.message.clear();
             s.show_boards = false;
         },
     ));
     for (i, b) in s.boards.iter().enumerate() {
-        let mut choice = action(format!("board-{}", b.slug), &b.title, move |s, _| {
+        let summary = b.smart.as_ref().map(|spec| spec.description());
+        let title = summary.as_ref().map_or_else(|| b.title.clone(), |line| format!("{} · {line}", b.title));
+        let mut choice = action(format!("board-{}", b.slug), title, move |s, _| {
             s.select_board(Some(i));
+            s.message.clear();
             s.show_boards = false;
         })
         .h(36.)
@@ -306,9 +327,85 @@ pub fn boards(s: &Pour, k: Theme) -> El {
         if let Some(index) = b.cover_indices().next() {
             choice = choice.child(image(&b.items[index], 28., 28., k).a11y_hidden());
         }
-        r = r.child(choice.child(label(&b.title, "label", if s.board == Some(i) { k.ink } else { k.soft }).group_color(k.ink).a11y_hidden()));
+        let mut name = col().child(label(&b.title, "label", if s.board == Some(i) { k.ink } else { k.soft }).group_color(k.ink).a11y_hidden());
+        if let Some(line) = summary {
+            name = name.child(label(line, "caption", k.soft).max_w(260.).truncate().a11y_hidden());
+        }
+        r = r.child(choice.child(name));
     }
     r
+}
+
+fn board_menu(s: &Pour, k: Theme, w: f32, h: f32) -> El {
+    let width = 368.;
+    let mut list = col().key("board-list").w_full().max_h((h - 184.).min(408.)).scroll(ScrollSpec::default()).gap(4.).child(
+        link(k, "board-all", "All saves", s.board.is_none(), |s, _| {
+            s.select_board(None);
+            s.message.clear();
+            s.show_boards = false;
+        })
+        .justify_start()
+        .px(12.),
+    );
+    for (i, board) in s.boards.iter().enumerate() {
+        let active = s.board == Some(i);
+        let mut line = col().min_w(0.).grow(1.).gap(2.).child(label(&board.title, "label", k.ink).truncate().a11y_hidden());
+        let mut name = board.title.clone();
+        if let Some(spec) = &board.smart {
+            let caption = spec.description();
+            name.push_str(&format!(" · {caption}"));
+            line = line.child(label(caption, "caption", k.soft).max_w(width - 92.).truncate().a11y_hidden());
+        }
+        let mut entry = action(format!("board-{}", board.slug), name, move |s, _| {
+            s.select_board(Some(i));
+            s.message.clear();
+            s.show_boards = false;
+        })
+        .w_full()
+        .h(56.)
+        .px(12.)
+        .gap(12.)
+        .justify_start()
+        .a11y_selected(active)
+        .radius(6.)
+        .hover_fill(k.tint)
+        .press_fill(k.pressed);
+        if active {
+            entry = entry.fill(k.pressed);
+        }
+        if let Some(cover) = board.cover_indices().next() {
+            entry = entry.child(image(&board.items[cover], 36., 36., k).a11y_hidden());
+        }
+        list = list.child(entry.child(line));
+    }
+    let actions = row()
+        .w_full()
+        .justify_between()
+        .center_y()
+        .px(12.)
+        .pt(4.)
+        .border_sides([1., 0., 0., 0.], k.line)
+        .child(link(k, "btn-smart-board", "+ Smart board", true, |s, _| s.open_dialog(Dialog::Smart)))
+        .child(link(k, "btn-dedupe", "Find duplicates", false, |s, _| s.open_duplicates()));
+    col()
+        .absolute((w * 0.52).min(w - width - 24.), 60.)
+        .w(width)
+        .key("board-picker")
+        .role("dialog")
+        .label("Choose board")
+        .modal_tx(true, |s: &mut Pour, tx| {
+            s.show_boards = false;
+            tx.instant()
+        })
+        .focus_return("toggle-boards")
+        .fill(k.raised)
+        .border(1., k.strong)
+        .radius(10.)
+        .px(4.)
+        .py(4.)
+        .gap(8.)
+        .child(list)
+        .child(actions)
 }
 
 pub fn colors(s: &Pour, k: Theme) -> El {
@@ -410,7 +507,7 @@ pub fn image(item: &Item, w: f32, h: f32, k: Theme) -> El {
     tile
 }
 
-fn filter_button(k: Theme, key: String, name: &str, active: bool, f: impl Fn(&mut Pour, &mut Tx) + 'static) -> El {
+pub fn filter_button(k: Theme, key: String, name: &str, active: bool, f: impl Fn(&mut Pour, &mut Tx) + 'static) -> El {
     let chip = action(key, name, f)
         .h(28.)
         .px(10.)
@@ -471,9 +568,26 @@ fn wall(s: &Pour, k: Theme, width: f32, mut height: f32, g: Grid, reduced: bool)
     let mut page = col().w_full().h_full();
     height -= 48.;
     page = page.child(filters(s, k, g));
-    if s.show_boards || s.searching {
+    if s.searching {
         height -= 48.;
         page = page.child(row().w_full().h(48.).px(g.margin).gap(24.).justify_between().center_y().child(boards(s, k)));
+    }
+    if let Some(b) = s.board.filter(|&b| s.boards[b].smart() && !s.boards[b].flows.is_empty()) {
+        let mut matches =
+            row().w_full().h(48.).px(g.margin).center_y().gap(24.).scroll_x().scroll_x_wheel(true).child(label("Flows", "body", k.soft));
+        let offset: usize = s.boards[..b].iter().map(|b| b.flows.len()).sum();
+        for (i, flow) in s.boards[b].flows.iter().enumerate() {
+            matches = matches.child(link(k, format!("smart-flow-{}", flow.id), &flow.title, true, move |s, tx| {
+                s.go(2);
+                s.flow = offset + i;
+                tx.scroll_to_instant("flow-strip", 0., 0.);
+            }));
+        }
+        height -= 48.;
+        page = page.child(matches);
+        if s.boards[b].items.is_empty() {
+            return page;
+        }
     }
     if let Some(title) = &s.similar {
         height -= 48.;
@@ -581,6 +695,25 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, now: i64) -> El {
     if item.kind != "note" || !item.note.starts_with(&item.title) {
         contents = contents.child(label(&item.title, "heading", k.ink).wrap().max_w(inner));
     }
+    if let Some(exif) = &item.exif {
+        let caption = exif.caption();
+        if !caption.is_empty() {
+            contents = contents.child(label(caption, "caption", k.soft).key("camera-info").wrap().max_w(inner));
+        }
+    }
+    let original = if s.viewing_smart_flow() && !board.smart() { Some(p) } else { item.original };
+    if let Some(original) = original.filter(|_| !p.remote) {
+        contents = contents.child(
+            link(k, "open-original-board", "Open original board", true, move |s, tx| {
+                s.go(0);
+                s.select_board(Some(original.b));
+                s.selection = Some(original);
+                tx.scroll_into_view(format!("save-{}", s.key(original)));
+            })
+            .justify_start()
+            .label(format!("Open original board · {}", s.group(original).title)),
+        );
+    }
     if !item.section.is_empty() {
         let badge = if p.remote {
             row().center().h(28.).px(10.).radius(6.).child(label(&item.section, "caption", k.soft).max_w(160.).truncate())
@@ -589,7 +722,7 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, now: i64) -> El {
         };
         contents = contents.child(row().gap(8.).center_y().child(label("Section", "body", k.soft)).child(badge.border(1., k.line)));
     }
-    if !p.remote && !board.smart() && item.kind != "styleguide" {
+    if !p.remote && !board.smart() && !s.viewing_smart_flow() && item.kind != "styleguide" {
         let active = item.id == board.cover_item_id;
         contents = contents.child(
             link(k, "btn-set-cover", if active { "Board cover" } else { "Set as board cover" }, true, move |s, _| s.set_cover(p))
@@ -733,6 +866,12 @@ pub fn view(s: &Pour, cx: &mut Cx<Pour>) -> El {
     let height = cx.window_height();
     let h = height - shared("header", "height");
     let g = Grid::new(w);
+    let mut root = col().key("window").label(TABS[s.page]).w_full().h_full().fill(k.bg);
+    if let Some(studio) = &s.studio
+        && !matches!(studio, crate::studio::Studio::Health(_))
+    {
+        return root.child(crate::studio::view(s, studio, k, cx));
+    }
     let reduced = cx.is_reduced_motion() || cx.system_reduced_motion();
     let page = match s.page {
         0 => wall(s, k, w, h, g, reduced),
@@ -745,14 +884,16 @@ pub fn view(s: &Pour, cx: &mut Cx<Pour>) -> El {
         let dw = if w < shared("inspector", "pageBelow") { w } else { g.column + tier("inspector", w)["extra"].as_f64().unwrap() as f32 };
         body = body.child(drawer(s, k, p, dw, cx.unix_ms()).absolute(w - dw, 0.));
     }
-    let mut root = col().key("window").label(TABS[s.page]).w_full().h_full().fill(k.bg).child(bar(s, k, cx, g)).child(body);
+    root = root.child(bar(s, k, cx, g)).child(body);
     if s.scrolled {
         root = root.child(el().absolute(0., 63.).w_full().h(1.).fill(k.line));
     }
     if let Some(picks) = &s.bulk {
         root = root.child(curate::bar(s, k, height, picks));
     }
-    if let Some(palette) = &s.commands {
+    if let Some(studio) = &s.studio {
+        root = root.child(crate::studio::view(s, studio, k, cx));
+    } else if let Some(palette) = &s.commands {
         root = root.child(commands::view(palette, k, w, height));
     } else if let Some(pair) = &s.comparison {
         root = root.child(compare::view(s, pair, k, w, height, cx.unix_ms()));
@@ -764,28 +905,34 @@ pub fn view(s: &Pour, cx: &mut Cx<Pour>) -> El {
         && s.lightbox
     {
         root = root.child(lightbox(s, k, p, w, height));
+    } else if s.show_boards && !s.searching && s.page == 0 {
+        root = root.child(board_menu(s, k, w, height));
     } else if s.busy || !s.message.is_empty() {
-        let msg = if s.busy { "Syncing…" } else { &s.message };
-        let mut notice = row().center_y().h(44.).px(16.).gap(16.).radius(10.).fill(k.raised).border(1., k.strong).child(
-            action("dismiss-notice", msg, |s, _| {
-                s.message.clear();
-                s.undo = None;
-            })
-            .role("status")
-            .h(44.)
-            .child(label(msg, "body", k.ink).max_w(w - 160.).truncate()),
-        );
-        if s.undo.is_some() && !s.busy {
-            notice = notice
-                .on_hover_change(|s: &mut Pour, active, tx| {
-                    s.undo_hover = active;
-                    if !active {
-                        tx.wake_at_unix(s.undo_until.max(tx.unix_ms() + 1));
-                    }
-                })
-                .child(link(k, "bulk-undo", "Undo", true, |s, _| s.undo_delete()));
-        }
-        root = root.child(row().absolute(0., height - if s.bulk.is_some() { 136. } else { 68. }).w_full().center().child(notice));
+        root = root.child(notice(s, k, w, height));
     }
     root
+}
+
+pub fn notice(s: &Pour, k: Theme, w: f32, height: f32) -> El {
+    let msg = if s.busy { "Syncing…" } else { &s.message };
+    let mut notice = row().center_y().h(44.).px(16.).gap(16.).radius(10.).fill(k.raised).border(1., k.strong).child(
+        action("dismiss-notice", msg, |s, _| {
+            s.message.clear();
+            s.undo = None;
+        })
+        .role("status")
+        .h(44.)
+        .child(label(msg, "body", k.ink).max_w(w - 160.).truncate()),
+    );
+    if s.undo.is_some() && !s.busy {
+        notice = notice
+            .on_hover_change(|s: &mut Pour, active, tx| {
+                s.undo_hover = active;
+                if !active {
+                    tx.wake_at_unix(s.undo_until.max(tx.unix_ms() + 1));
+                }
+            })
+            .child(link(k, "bulk-undo", "Undo", true, |s, _| s.undo_delete()));
+    }
+    row().absolute(0., height - if s.bulk.is_some() { 136. } else { 68. }).w_full().center().child(notice)
 }

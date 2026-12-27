@@ -1,6 +1,6 @@
 use crate::{
     art,
-    library::{Board, Flow, Item, Step, Swatch},
+    library::{Board, Exif, Flow, Item, Smart, Step, Swatch},
 };
 use serde_json::json;
 
@@ -49,6 +49,15 @@ pub fn library() -> (Vec<Board>, Vec<Board>) {
             id: slug.clone(),
             kind: "save".into(),
             title: title.into(),
+            phash: (id as u64 + 1).wrapping_mul(0x9e3779b97f4a7c15),
+            exif: (id == 0).then(|| Exif {
+                make: Some("Leica".into()),
+                model: Some("Q3".into()),
+                focal_mm: Some(28.),
+                aperture: Some(2.),
+                iso: Some(200),
+                ..Default::default()
+            }),
             width: 480,
             height: h,
             source_url: format!("https://studio.example/works/{slug}"),
@@ -98,6 +107,8 @@ pub fn library() -> (Vec<Board>, Vec<Board>) {
         ),
     ] {
         boards[b].flows.push(Flow {
+            id: app.to_lowercase(),
+            tags: Vec::new(),
             slug: app.to_lowercase(),
             title: title.into(),
             app_name: app.into(),
@@ -114,6 +125,22 @@ pub fn library() -> (Vec<Board>, Vec<Board>) {
                 .collect(),
         });
     }
+    let mut copy = art[0].clone();
+    copy.id = "seto-print".into();
+    copy.title = "Seto, print study".into();
+    copy.width = 400;
+    copy.height = 460;
+    copy.demo_order = 34;
+    copy.phash ^= 0x4804;
+    copy.pixels = Some(art::render(0, &[0x45639d, 0xf38674, 0xffcf9c, 0x805f84, 0x162952], copy.width, copy.height));
+    boards[1].items.push(copy);
+    boards.push(Board {
+        title: "Warm studies".into(),
+        slug: "warm-studies".into(),
+        smart: Some(Smart { mood: "warm".into(), kind: "save".into(), ..Default::default() }),
+        ..Default::default()
+    });
+    crate::smart::resolve(&mut boards, true);
     let network = [
         ("mira", "Light in transit", [0, 3, 9]),
         ("jun", "Material studies", [2, 11, 5]),
@@ -137,7 +164,7 @@ pub fn library() -> (Vec<Board>, Vec<Board>) {
         slug: owner.into(),
         title: title.into(),
         owner: owner.into(),
-        following: n == 1 || n == 3,
+        following: n <= 1 || n == 3,
         cover_item_id: if n == 1 { art[ids[1]].id.clone() } else { String::new() },
         items: ids.map(|i| art[i].clone()).into(),
         ..Default::default()

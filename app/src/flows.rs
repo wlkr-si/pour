@@ -71,7 +71,8 @@ impl Pour {
             return;
         }
         if self.demo {
-            self.boards[b].flows.push(Flow { slug: slug.clone(), title, steps, ..Default::default() });
+            self.boards[b].flows.push(Flow { id: slug.clone(), slug: slug.clone(), title, steps, ..Default::default() });
+            crate::smart::resolve(&mut self.boards, true);
             self.show_flow(&board, &slug, tx);
             return;
         }
@@ -209,6 +210,7 @@ impl Pour {
         if self.demo {
             let offset = self.boards[..b].iter().map(|b| b.flows.len()).sum::<usize>();
             self.boards[b].flows[self.flow - offset].steps = steps;
+            crate::smart::resolve(&mut self.boards, true);
             finish(self, tx, ());
         } else {
             let original = flow.steps.clone();
@@ -312,9 +314,10 @@ pub fn view(s: &Pour, k: Theme, width: f32, height: f32) -> El {
     };
     let mut selector = row().key("flow-selector").center_y().gap(24.).scroll_x().shrink().min_w(0.);
     for (i, (board, f)) in s.flows().enumerate() {
+        let slug = if s.boards[board].smart() { &f.id } else { &f.slug };
         let title = if f.app_name.is_empty() { f.title.clone() } else { format!("{}   /   {}", f.title, f.app_name) };
         selector = selector.child(
-            link(k, format!("flow-{}-{}", s.boards[board].slug, f.slug), &title, s.flow == i, move |s, tx| {
+            link(k, format!("flow-{}-{}", s.boards[board].slug, slug), &title, s.flow == i, move |s, tx| {
                 s.flow = i;
                 s.editor = None;
                 s.choose_step(0, tx);
@@ -324,8 +327,13 @@ pub fn view(s: &Pour, k: Theme, width: f32, height: f32) -> El {
             .disabled(s.busy),
         );
     }
+    let source = if s.boards[b].smart() {
+        s.boards.iter().find(|board| !board.smart() && board.flows.iter().any(|f| f.id == flow.id)).unwrap_or(&s.boards[b])
+    } else {
+        &s.boards[b]
+    };
     let lookup = |id: &str| {
-        s.pick(&s.boards[b].slug, id).or_else(|| {
+        s.pick(&source.slug, id).or_else(|| {
             if !s.demo {
                 return None;
             }

@@ -20,10 +20,11 @@ struct Profile {
 }
 
 pub struct Drawer {
-    board: Option<usize>,
+    pub board: Option<usize>,
     profile: Profile,
     working: Option<&'static str>,
     bundle: Option<PathBuf>,
+    sheet: Option<PathBuf>,
     error: Option<&'static str>,
 }
 
@@ -104,6 +105,7 @@ fn sample_library(board: &Board) -> Option<Sample> {
 enum Output {
     Copy(String),
     Bundle(PathBuf),
+    Sheet(PathBuf),
 }
 
 fn export(socket: &Path, slug: &str, format: &str, now: i64, demo: Option<&Board>) -> Option<Output> {
@@ -126,6 +128,15 @@ fn export(socket: &Path, slug: &str, format: &str, now: i64, demo: Option<&Board
         }
     };
     match format {
+        "sheet" => {
+            let path = root.join("exports").join(format!("{slug}-{now}.png"));
+            let file = path.to_str()?;
+            let result = execute(&["sheet", slug, "--out", file])?;
+            let mut magic = [0u8; 8];
+            std::io::Read::read_exact(&mut std::fs::File::open(&path).ok()?, &mut magic).ok()?;
+            (result["file"] == file && result["changed"] == true && result["dry_run"] == false && &magic == b"\x89PNG\r\n\x1a\n")
+                .then_some(Output::Sheet(path))
+        }
         "bundle" => {
             let path = root.join("exports").join(format!("{slug}-{now}.pourpack"));
             let result = execute(&["bundle", "create", slug, "--out", path.to_str()?])?;
@@ -162,7 +173,7 @@ impl Pour {
         };
         self.message.clear();
         self.undo = None;
-        self.share = Some(Drawer { board, profile, working: None, bundle: None, error: None });
+        self.share = Some(Drawer { board, profile, working: None, bundle: None, sheet: None, error: None });
     }
 
     fn export_board(&mut self, key: &'static str, format: &'static str, tx: &mut Tx) {
@@ -202,6 +213,13 @@ impl Pour {
                     Some(Output::Bundle(path)) => {
                         drawer.bundle = Some(path);
                         tx.scroll_into_view("btn-copy-bundle-path");
+                    }
+                    Some(Output::Sheet(path)) => {
+                        drawer.sheet = Some(path);
+                        tx.scroll_into_view("btn-copy-sheet-path");
+                    }
+                    None if format == "sheet" => {
+                        drawer.error = Some("Couldn’t export the PNG. Check that Pour supports sheet and the thumbnails are available.")
                     }
                     None => drawer.error = Some("Couldn’t export this board. Check the Pour CLI."),
                 }
@@ -361,8 +379,17 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
     }
     panel = panel.child(links);
     let mut tools = col().w(inside).gap(4.);
+    let busy = drawer.working.is_some() || s.busy;
+    tools = tools.child(link(k, "btn-diff", "Diff two boards", true, |s, _| s.open_diff()).justify_start().disabled(busy));
+    if remote.is_none() && board.is_some_and(|b| b.items.iter().any(|it| matches!(it.kind.as_str(), "save" | "note"))) {
+        let name = if drawer.working == Some("btn-export-sheet") { "Exporting…" } else { "Export moodboard PNG" };
+        tools = tools
+            .child(link(k, "btn-export-sheet", name, true, |s, tx| s.export_board("btn-export-sheet", "sheet", tx)).justify_start().disabled(busy));
+        if let Some(path) = &drawer.sheet {
+            tools = tools.child(copy_button(s, k, now, "btn-copy-sheet-path", "PNG path", path.display().to_string(), true));
+        }
+    }
     if remote.is_none() && board.is_some_and(|b| !b.smart()) {
-        let busy = drawer.working.is_some() || s.busy;
         let copied = |key: &str| s.copied.as_ref().is_some_and(|(id, until)| id == key && *until > now);
         let bundle = if drawer.working == Some("btn-export-bundle") { "Exporting…" } else { "Export .pourpack bundle" };
         tools = tools.child(
@@ -429,7 +456,7 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
     }
     tools = tools.child(link(k, "btn-refresh-discover", "Refresh Discover", false, |s, _| s.refresh_discover()).justify_start().disabled(s.busy));
     if let Some(error) = drawer.error {
-        tools = tools.child(label(error, "body", k.danger).role("alert"));
+        tools = tools.child(label(error, "body", k.danger).max_w(inside).wrap().role("alert"));
     } else if s.busy || !s.message.is_empty() {
         tools = tools.child(label(if s.busy { "Working…" } else { &s.message }, "body", k.soft).role("status"));
     }

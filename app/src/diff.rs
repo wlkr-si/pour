@@ -1,0 +1,265 @@
+use crate::{
+    Pour,
+    brand::*,
+    library::{self, Board, Item},
+    share,
+    studio::Studio,
+    view::{action, image, link},
+};
+use rune::{El, ScrollSpec, col, el, row};
+use serde::Deserialize;
+use std::collections::{BTreeSet, HashMap};
+
+#[derive(Deserialize)]
+struct Changes {
+    added: Vec<String>,
+    removed: Vec<String>,
+    shared: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Color {
+    hex: String,
+    nearest: Option<String>,
+    delta_e: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct Report {
+    saves: Changes,
+    palette: Vec<Color>,
+    reverse_palette: Vec<Color>,
+}
+
+fn identity(item: &Item) -> &str {
+    if item.hash.is_empty() { &item.id } else { &item.hash }
+}
+
+fn demo_palette(board: &Board) -> Vec<Color> {
+    let mut seen = BTreeSet::new();
+    (0..5)
+        .flat_map(|i| board.items.iter().filter_map(move |it| it.palette.get(i)))
+        .filter(|sw| seen.insert(&sw.hex))
+        .take(8)
+        .map(|sw| Color { hex: sw.hex.clone(), nearest: None, delta_e: None })
+        .collect()
+}
+
+fn sample(left: &Board, right: &Board) -> Report {
+    let saves = |b: &Board| b.items.iter().filter(|it| it.kind == "save").map(|it| identity(it).to_owned()).collect::<BTreeSet<_>>();
+    let (a, b) = (saves(left), saves(right));
+    Report {
+        saves: Changes {
+            shared: a.intersection(&b).cloned().collect(),
+            removed: a.difference(&b).cloned().collect(),
+            added: b.difference(&a).cloned().collect(),
+        },
+        palette: demo_palette(left),
+        reverse_palette: demo_palette(right),
+    }
+}
+
+struct Source {
+    remote: bool,
+    index: usize,
+    reference: String,
+}
+
+impl Source {
+    fn board<'a>(&self, s: &'a Pour) -> &'a Board {
+        if self.remote { &s.network[self.index] } else { &s.boards[self.index] }
+    }
+}
+
+pub struct Comparison {
+    choices: Vec<Source>,
+    sides: [usize; 2],
+    choosing: Option<usize>,
+    report: Option<Report>,
+}
+
+impl Pour {
+    pub fn open_diff(&mut self) {
+        if self.busy {
+            return;
+        }
+        let mut choices: Vec<_> =
+            self.boards.iter().enumerate().map(|(index, b)| Source { remote: false, index, reference: b.slug.clone() }).collect();
+        choices.extend(self.network.iter().enumerate().filter(|(_, b)| b.following).map(|(index, b)| Source {
+            remote: true,
+            index,
+            reference: format!("@{}/{}", b.owner, b.slug),
+        }));
+        let active = self
+            .selection
+            .and_then(|p| choices.iter().position(|c| c.remote == p.remote && c.index == p.b))
+            .or_else(|| self.share.as_ref().and_then(|drawer| drawer.board))
+            .or(self.board)
+            .unwrap_or(0);
+        let other = if self.demo && active == 0 && choices.len() > self.boards.len() { self.boards.len() } else { usize::from(active == 0) };
+        self.start_studio(Studio::Diff(Comparison { choices, sides: [active, other], choosing: None, report: None }));
+        self.compare_boards();
+    }
+
+    fn compare_boards(&mut self) {
+        let Some(Studio::Diff(diff)) = &self.studio else { return };
+        if diff.choices.len() < 2 {
+            return;
+        }
+        let [a, b] = diff.sides.map(|i| &diff.choices[i]);
+        if self.demo {
+            let report = sample(a.board(self), b.board(self));
+            if let Some(Studio::Diff(d)) = &mut self.studio {
+                d.report = Some(report);
+            }
+            return;
+        }
+        let (a, b) = (a.reference.clone(), b.reference.clone());
+        self.studio_request(
+            move |socket| {
+                let args = ["diff", &a, &b];
+                let mut reply = match library::call(socket, &args) {
+                    Err(error) if error == "Unsupported socket command" => {
+                        share::cli(&library::root(socket), &args).ok_or("Update Pour to compare boards")?
+                    }
+                    other => other?,
+                };
+                serde_json::from_value::<Report>(reply["diff"].take()).map_err(|_| "Couldn’t read board differences".into())
+            },
+            |s, report| {
+                if let Some(Studio::Diff(diff)) = &mut s.studio {
+                    diff.report = Some(report);
+                }
+            },
+        );
+    }
+}
+
+fn selector(s: &Pour, diff: &Comparison, k: Theme, side: usize, width: f32) -> El {
+    let source = &diff.choices[diff.sides[side]];
+    let board = source.board(s);
+    let letter = ["A", "B"][side];
+    let title = format!("Board {letter}  ·  {}", source.reference);
+    action(format!("diff-choose-{}", letter.to_ascii_lowercase()), format!("{title} · {}", board.title), move |s, tx| {
+        if let Some(Studio::Diff(d)) = &mut s.studio {
+            d.choosing = (d.choosing != Some(side)).then_some(side);
+            tx.scroll_to_instant("diff-options", 0., 0.);
+        }
+    })
+    .w(width)
+    .h(64.)
+    .disabled(s.busy)
+    .justify_between()
+    .gap(16.)
+    .border_sides([0., 0., 1., 0.], k.soft)
+    .hover_group()
+    .child(col().min_w(0.).grow(1.).gap(4.).child(label(title, "caption", k.soft).truncate()).child(label(&board.title, "heading", k.ink).truncate()))
+    .child(label(if diff.choosing == Some(side) { "Cancel" } else { "Change" }, "label", k.soft).group_color(k.ink))
+}
+
+fn options(s: &Pour, diff: &Comparison, side: usize, k: Theme, w: f32, h: f32) -> El {
+    let mut list = col().key("diff-options").label("Choose board").w(w).max_h(h).scroll(ScrollSpec::default()).gap(4.);
+    for (index, source) in diff.choices.iter().enumerate() {
+        let b = source.board(s);
+        let name = format!("{} · {}", b.title, source.reference);
+        let selected = diff.sides[side] == index;
+        let mut option = action(format!("diff-board-{}", source.reference), name, move |s, _| {
+            let Some(Studio::Diff(d)) = &mut s.studio else { return };
+            if d.sides[1 - side] == index {
+                d.sides.swap(0, 1);
+            } else {
+                d.sides[side] = index;
+            }
+            d.choosing = None;
+            d.report = None;
+            s.compare_boards();
+        })
+        .w_full()
+        .h(48.)
+        .gap(16.)
+        .px(12.)
+        .radius(6.)
+        .hover_fill(k.tint)
+        .press_fill(k.pressed)
+        .a11y_selected(selected)
+        .justify_start();
+        if let Some(i) = b.cover_indices().next() {
+            option = option.child(image(&b.items[i], 36., 36., k));
+        }
+        if selected {
+            option = option.fill(k.pressed);
+        }
+        list = list.child(
+            option
+                .child(label(&b.title, "label", k.ink).min_w(0.).truncate())
+                .child(label(&source.reference, "body", k.soft).max_w(w * 0.45).truncate()),
+        );
+    }
+    list
+}
+
+fn palette(colors: &[Color], k: Theme, w: f32, side: &str) -> El {
+    let mut strip = row().key(format!("diff-palette-{side}")).label("OkLab palette").w(w).h(40.).center_y();
+    if colors.is_empty() {
+        return strip.child(label("No palette", "body", k.soft));
+    }
+    for color in colors {
+        let mut name = color.hex.clone();
+        if let (Some(nearest), Some(delta)) = (&color.nearest, color.delta_e) {
+            name.push_str(&format!(" · nearest {nearest} · ΔE {delta:.3}"));
+        }
+        strip = strip.child(el().label(name).grow(1.).h(40.).fill(rgb(&color.hex)).border(1., k.edge));
+    }
+    strip
+}
+
+fn strip(board: &Board, ids: &[String], title: &str, key: &str, k: Theme, w: f32, h: f32) -> El {
+    let mut line = row().key(format!("diff-{key}")).w(w).h(h).scroll_x().scroll_x_wheel(true).gap(12.);
+    let items: HashMap<_, _> = board.items.iter().filter(|it| it.kind == "save").map(|it| (identity(it), it)).collect();
+    for id in ids {
+        if let Some(it) = items.get(id.as_str()) {
+            line = line.child(image(it, (h / it.aspect()).clamp(h * 0.55, h * 1.6), h, k).role("img").label(&it.title));
+        } else {
+            line = line.child(el().size(h, h).fill(k.tint).center().child(label("Unavailable", "caption", k.soft)));
+        }
+    }
+    let heading = row().gap(12.).center_y().child(label(title, "heading", k.ink)).child(label(ids.len().to_string(), "body", k.soft));
+    col().w(w).gap(12.).child(heading).child(line)
+}
+
+pub fn view(s: &Pour, diff: &Comparison, k: Theme, w: f32, h: f32) -> El {
+    let mut body = col().w(w).h(h).gap(24.).pb(24.).scroll(ScrollSpec::default());
+    if diff.choices.len() < 2 {
+        return body.child(label("Choose two local or followed boards to compare.", "body", k.soft));
+    }
+    let width = (w - 48.) / 2.;
+    body = body.child(row().w_full().gap(48.).child(selector(s, diff, k, 0, width)).child(selector(s, diff, k, 1, width)));
+    if let Some(side) = diff.choosing {
+        return body.child(options(s, diff, side, k, w, h - 120.));
+    }
+    let Some(report) = &diff.report else {
+        return if s.busy {
+            body.child(label("Comparing boards…", "body", k.soft).role("status"))
+        } else {
+            body.child(link(k, "diff-retry", "Try again", true, |s, _| s.compare_boards()))
+        };
+    };
+    let [a, b] = diff.sides.map(|i| diff.choices[i].board(s));
+    let height = ((h - 320.) / 2.).clamp(84., 182.);
+    body.child(
+        col()
+            .gap(12.)
+            .child(label("OkLab palettes", "body", k.soft))
+            .child(row().gap(48.).child(palette(&report.palette, k, width, "a")).child(palette(&report.reverse_palette, k, width, "b"))),
+    )
+    .child(row().w_full().gap(48.).child(strip(a, &report.saves.removed, "Only in A", "only-a", k, width, height)).child(strip(
+        b,
+        &report.saves.added,
+        "Only in B",
+        "only-b",
+        k,
+        width,
+        height,
+    )))
+    .child(strip(a, &report.saves.shared, "Shared", "shared", k, w, height))
+}

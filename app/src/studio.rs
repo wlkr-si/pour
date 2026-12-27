@@ -1,0 +1,133 @@
+use crate::{
+    Pour,
+    brand::*,
+    diff, duplicates, health,
+    view::{link, notice},
+};
+use rune::{El, Tx, col, row};
+use std::path::Path;
+
+pub enum Studio {
+    Duplicates(duplicates::Review),
+    Diff(diff::Comparison),
+    Health(Option<health::Report>),
+}
+
+impl Pour {
+    pub fn start_studio(&mut self, studio: Studio) {
+        self.commands = None;
+        self.share = None;
+        self.show_boards = false;
+        self.bulk = None;
+        self.undo = None;
+        self.message.clear();
+        self.studio = Some(studio);
+    }
+
+    pub fn close_studio(&mut self) {
+        self.studio = None;
+        if self.undo.is_none() {
+            self.message.clear();
+        }
+    }
+
+    pub fn studio_request<T: Send + 'static>(
+        &mut self,
+        work: impl FnOnce(&Path) -> Result<T, String> + Send + 'static,
+        done: impl FnOnce(&mut Self, T) + Send + 'static,
+    ) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        if self.undo.is_none() {
+            self.message.clear();
+        }
+        let (socket, handle) = (self.socket.clone(), self.handle.clone());
+        std::thread::spawn(move || {
+            let result = work(&socket);
+            handle.update(move |s, tx| {
+                tx.instant();
+                s.busy = false;
+                if s.undo.is_some() {
+                    s.undo_until = tx.unix_ms() + shared("motion", "noticeStay") as i64;
+                    tx.wake_at_unix(s.undo_until);
+                    if tx.focus_visible() {
+                        tx.focus("bulk-undo", true);
+                    }
+                }
+                if s.studio.is_none() {
+                    return;
+                }
+                match result {
+                    Ok(value) => done(s, value),
+                    Err(message) if s.undo.is_some() => s.message.push_str(&format!(". {message}")),
+                    Err(message) => s.message = message,
+                }
+            });
+        });
+    }
+}
+
+pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
+    let (w, h, now) = (cx.window_width(), cx.window_height(), cx.unix_ms());
+    let (key, title) = match studio {
+        Studio::Duplicates(_) => ("dedupe", "Find duplicates"),
+        Studio::Diff(_) => ("diff", "Diff two boards"),
+        Studio::Health(_) => ("doctor", "Library health"),
+    };
+    let mut panel = col()
+        .key(format!("{key}-studio"))
+        .role("dialog")
+        .label(title)
+        .modal_tx(true, |s: &mut Pour, tx: &mut Tx| {
+            s.close_studio();
+            tx.instant();
+        })
+        .focus_return("btn-command");
+    let close = link(k, format!("{key}-close"), "Close", false, |s, _| s.close_studio()).autofocus();
+    if let Studio::Health(report) = studio {
+        let width = w.min(408.);
+        return panel
+            .absolute(w - width, 64.)
+            .size(width, h - 64.)
+            .fill(k.raised)
+            .border_sides([1., 0., 0., 1.], k.line)
+            .px(24.)
+            .pb(24.)
+            .gap(24.)
+            .scroll(rune::ScrollSpec::default())
+            .child(row().w_full().h(56.).justify_between().center_y().child(label(title, "heading", k.ink)).child(close))
+            .child(health::view(s, report.as_ref(), k, now));
+    }
+    let pad = Grid::new(w).margin;
+    let width = (w - pad * 2.).min(1104.);
+    panel = panel
+        .absolute(0., 0.)
+        .size(w, h)
+        .fill(k.bg)
+        .items_center()
+        .child(
+            row()
+                .w_full()
+                .h(64.)
+                .pl((cx.chrome_insets().leading + 12.).max(pad))
+                .pr(pad)
+                .center_y()
+                .justify_between()
+                .window_drag()
+                .child(logo(k))
+                .child(close),
+        )
+        .child(row().w(width).h(64.).center_y().child(label(title, "title", k.ink)));
+    let body = match studio {
+        Studio::Duplicates(review) => duplicates::view(s, review, k, width, h - 128.),
+        Studio::Diff(diff) => diff::view(s, diff, k, width, h - 128.),
+        Studio::Health(_) => unreachable!(),
+    };
+    panel = panel.child(body);
+    if !s.busy && !s.message.is_empty() {
+        panel = panel.child(notice(s, k, w, h));
+    }
+    panel
+}

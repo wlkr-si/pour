@@ -21,6 +21,10 @@ fn move_pin(s: &mut Pour, p: Pick, d: &mut Drag, origin: [f32; 2], scale: f32) {
         s.selection = Some(p);
         return;
     }
+    if s.group(p).smart() {
+        s.message = "Smart boards are read-only. Move pins on the original board.".into();
+        return;
+    }
     let position = if d.cancelled() { d.data_xy } else { [d.data_xy[0] + d.dx / scale, d.data_xy[1] + d.dy / scale] };
     let position = if s.snap && !d.cancelled() { position.map(|v| (v / 16.).round() * 16.) } else { position };
     let b = &mut s.boards[p.b];

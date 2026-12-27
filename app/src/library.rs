@@ -28,6 +28,8 @@ pub struct Item {
     pub section: String,
     pub hash: String,
     pub mime: String,
+    pub phash: u64,
+    pub exif: Option<Exif>,
     pub width: u32,
     pub height: u32,
     pub source_url: String,
@@ -42,6 +44,52 @@ pub struct Item {
     pub poster: Option<usize>,
     #[serde(skip)]
     pub demo_order: usize,
+    #[serde(skip)]
+    pub original: Option<crate::Pick>,
+}
+
+#[derive(Default, Clone, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Smart {
+    pub query: String,
+    pub color: String,
+    pub mood: String,
+    pub tag: String,
+    pub section: String,
+    pub kind: String,
+}
+
+#[derive(Default, Clone, Deserialize)]
+#[serde(default)]
+pub struct Exif {
+    pub make: Option<String>,
+    pub model: Option<String>,
+    pub lens: Option<String>,
+    pub focal_mm: Option<f64>,
+    pub aperture: Option<f64>,
+    pub iso: Option<u64>,
+    pub taken_at: Option<String>,
+}
+
+impl Exif {
+    pub fn caption(&self) -> String {
+        let make = self.make.as_deref().unwrap_or_default().trim();
+        let model = self.model.as_deref().unwrap_or_default().trim();
+        let camera = if model.to_lowercase().starts_with(&make.to_lowercase()) { model.into() } else { format!("{make} {model}").trim().to_owned() };
+        let mut parts = vec![camera];
+        if let Some(mm) = self.focal_mm.filter(|&n| n > 0.) {
+            parts.push(format!("{mm}mm"));
+        }
+        if let Some(f) = self.aperture.filter(|&n| n > 0.) {
+            parts.push(format!("f/{f:.1}"));
+        }
+        if let Some(iso) = self.iso.filter(|&n| n > 0) {
+            parts.push(format!("ISO {iso}"));
+        }
+        parts.extend([self.lens.clone(), self.taken_at.clone()].into_iter().flatten());
+        parts.retain(|s| !s.trim().is_empty());
+        parts.join(" · ")
+    }
 }
 
 #[derive(Default, Clone, Deserialize, PartialEq)]
@@ -58,6 +106,8 @@ pub struct Step {
 #[derive(Default, Clone, Deserialize)]
 #[serde(default)]
 pub struct Flow {
+    pub id: String,
+    pub tags: Vec<String>,
     pub slug: String,
     pub title: String,
     pub app_name: String,
@@ -68,7 +118,7 @@ pub struct Flow {
 #[serde(default)]
 pub struct Board {
     pub visibility: String,
-    pub smart: Option<Value>,
+    pub smart: Option<Smart>,
     pub slug: String,
     pub title: String,
     #[serde(alias = "handle")]
@@ -87,7 +137,7 @@ pub struct Board {
 
 impl Board {
     pub fn smart(&self) -> bool {
-        self.smart.as_ref().is_some_and(Value::is_object)
+        self.smart.is_some()
     }
 
     pub fn cover_indices(&self) -> impl Iterator<Item = usize> + '_ {
@@ -183,7 +233,7 @@ pub fn command(socket: &Path, args: &[String]) -> Result<Value, String> {
 
 pub fn call(socket: &Path, args: &[&str]) -> Result<Value, String> {
     let v = exchange(socket, args).ok_or("Library unavailable")?;
-    if v.get("error").is_some() || v.get("ok") == Some(&Value::Bool(false)) || v.get("code").is_some() {
+    if v.get("error").is_some() || (v.get("ok") == Some(&Value::Bool(false)) && args.first() != Some(&"doctor")) || v.get("code").is_some() {
         return Err(v["message"].as_str().unwrap_or("The library couldn’t complete that change").to_string());
     }
     Ok(v)
@@ -191,8 +241,13 @@ pub fn call(socket: &Path, args: &[&str]) -> Result<Value, String> {
 
 fn exchange(socket: &Path, args: &[&str]) -> Option<Value> {
     let mut stream = UnixStream::connect(socket).ok()?;
-    let timeout =
-        Some(Duration::from_secs(if matches!(args.first(), Some(&"follow" | &"repour" | &"discover" | &"save" | &"bundle")) { 20 } else { 4 }));
+    let timeout = Some(Duration::from_secs(
+        if matches!(args.first(), Some(&"doctor" | &"dedupe" | &"sheet" | &"follow" | &"repour" | &"discover" | &"save" | &"bundle")) {
+            20
+        } else {
+            4
+        },
+    ));
     stream.set_write_timeout(timeout).ok()?;
     stream.set_read_timeout(timeout).ok()?;
     writeln!(stream, "{}", json!({"args":args})).ok()?;
@@ -245,7 +300,7 @@ fn thumbnail(root: &Path, owner: &str, hash: &str) -> Option<Pixels> {
         return None;
     }
     let name = owner.trim_start_matches('@');
-    if !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+    if name.starts_with('.') || name.ends_with('.') || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)) {
         return None;
     }
     let paths = [
@@ -269,6 +324,9 @@ pub fn load(socket: &Path, discover: bool) -> Option<(Vec<Board>, Vec<Board>, bo
 
         for b in &mut boards {
             b.owner = b.owner.trim_start_matches('@').to_owned();
+            if args[0] == "board" && b.smart() {
+                continue;
+            }
             if b.items.is_empty() {
                 for url in b.thumbnails.iter().take(6) {
                     let hash = url.rsplit('/').next().unwrap_or_default().trim_end_matches(".png");
@@ -303,7 +361,8 @@ pub fn load(socket: &Path, discover: bool) -> Option<(Vec<Board>, Vec<Board>, bo
         }
         Some(boards)
     };
-    let local = read(&["board", "list"])?;
+    let mut local = read(&["board", "list"])?;
+    crate::smart::resolve(&mut local, false);
     let listings = discover.then(|| read(&["discover", "--cache"])).flatten();
     let mut network = read(&["following"]).unwrap_or_default();
     for b in &mut network {

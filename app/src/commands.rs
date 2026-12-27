@@ -21,6 +21,9 @@ enum Command {
     Minimap,
     Theme,
     Share,
+    Duplicates,
+    Diff,
+    Health,
     Refresh,
 }
 
@@ -87,6 +90,7 @@ impl Palette {
 
 impl Pour {
     pub fn open_commands(&mut self, tx: &mut Tx) {
+        self.show_boards = false;
         let mut choices = vec![];
         let mut add = |key: String, name: &str, detail: &str, command| {
             choices.push(Choice { key, name: name.into(), detail: detail.into(), terms: format!("{name} {detail}").to_lowercase(), command });
@@ -97,6 +101,10 @@ impl Pour {
         add("cmd-new-save".into(), "New save", "File or URL", Command::New(Dialog::Save));
         add("cmd-select-mode".into(), if self.bulk.is_some() { "Exit Select mode" } else { "Select mode" }, "Wall", Command::Select);
         add("cmd-new-board".into(), "New board", "Create", Command::New(Dialog::Board));
+        add("cmd-smart-board".into(), "+ Smart board", "Create", Command::New(Dialog::Smart));
+        add("cmd-dedupe".into(), "Find duplicates", "Library", Command::Duplicates);
+        add("cmd-diff".into(), "Diff two boards", "Library", Command::Diff);
+        add("cmd-doctor".into(), "Library health", "Maintenance", Command::Health);
         add("cmd-new-note".into(), "New note", "Create", Command::New(Dialog::Note));
         add("cmd-layout".into(), "Toggle Spatial / List", "Canvas", Command::Layout);
         add("cmd-center".into(), "Center canvas", "Canvas", Command::Center);
@@ -112,10 +120,11 @@ impl Pour {
         }
         let mut flow = 0;
         for (b, board) in self.boards.iter().enumerate() {
-            add(format!("cmd-board-{}", board.slug), &board.title, "Board", Command::Board(b));
+            add(format!("cmd-board-{}", board.slug), &board.title, if board.smart() { "Smart board" } else { "Board" }, Command::Board(b));
             for f in &board.flows {
                 let detail = if f.app_name.is_empty() { "Flow".to_string() } else { format!("Flow · {}", f.app_name) };
-                add(format!("cmd-flow-{}-{}", board.slug, f.slug), &f.title, &detail, Command::Flow(flow));
+                let slug = if board.smart() { &f.id } else { &f.slug };
+                add(format!("cmd-flow-{}-{}", board.slug, slug), &f.title, &detail, Command::Flow(flow));
                 flow += 1;
             }
             let sections: std::collections::BTreeSet<_> = board.items.iter().map(|it| &it.section).filter(|v| !v.is_empty()).collect();
@@ -185,6 +194,9 @@ impl Pour {
             }
             Command::Theme => self.dark = Some(!k.dark),
             Command::Share => self.open_share(),
+            Command::Duplicates => self.open_duplicates(),
+            Command::Diff => self.open_diff(),
+            Command::Health => self.open_health(),
             Command::Refresh => self.refresh_discover(),
         }
     }

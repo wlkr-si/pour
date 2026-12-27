@@ -2,6 +2,8 @@ use rune::{Color, El, Family, OpticalSize, TextStyle, el, text};
 use serde_json::Value;
 use std::sync::LazyLock;
 
+const OLIVE: &str = "#8B8543";
+
 static TOKENS: LazyLock<Value> = LazyLock::new(|| serde_json::from_str(include_str!("../../brand/tokens.json")).expect("Pour brand tokens"));
 
 pub fn shared(group: &str, key: &str) -> f32 {
@@ -80,7 +82,7 @@ impl Theme {
             selected: color(&t["selection"]["fill"]),
             danger: color(&t["danger"]),
             focus: color(&t["focus"]),
-            olive: color(&TOKENS["brand"]["olive"]),
+            olive: rgb(OLIVE),
             action: ["rest", "hover", "pressed", "text"].map(|key| color(&t["action"][key])),
         }
     }
@@ -107,12 +109,11 @@ pub fn label(words: impl Into<String>, style: &str, color: Color) -> El {
 
 pub fn logo(k: Theme) -> El {
     static MARKS: LazyLock<[rune::Pixels; 2]> = LazyLock::new(|| {
-        [include_bytes!("../../brand/icon/pour-mark-light.svg").as_slice(), include_bytes!("../../brand/icon/pour-mark-dark.svg").as_slice()].map(
-            |svg| {
-                let (w, h, data) = rune::image::svg_rgba(svg, 112).expect("Monolith P");
-                rune::Pixels::from_rgba(w, h, data)
-            },
-        )
+        [include_str!("../../brand/icon/pour-mark-light.svg"), include_str!("../../brand/icon/pour-mark-dark.svg")].map(|svg| {
+            let svg = svg.replace(TOKENS["brand"]["olive"].as_str().expect("Olive brand token"), OLIVE);
+            let (w, h, data) = rune::image::svg_rgba(svg.as_bytes(), 112).expect("Monolith P");
+            rune::Pixels::from_rgba(w, h, data)
+        })
     });
     let mut face = font("heading");
     face.tracking = face.size * number(&TOKENS["brand"]["addressTrackingEm"]);

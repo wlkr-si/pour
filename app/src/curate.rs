@@ -44,6 +44,10 @@ impl Pour {
         if self.busy {
             return;
         }
+        if self.read_only() {
+            self.message = "Smart boards are read-only. Select saves on the original board.".into();
+            return;
+        }
         if self.bulk.is_some() {
             self.clear_bulk();
             return;
@@ -86,6 +90,9 @@ impl Pour {
     }
 
     fn finish_bulk(&mut self) {
+        if self.demo {
+            crate::smart::resolve(&mut self.boards, true);
+        }
         self.dialog = None;
         self.clear_bulk();
         self.selection = None;
@@ -189,6 +196,13 @@ impl Pour {
             return;
         }
         let ids: Vec<_> = picks.iter().map(|&p| (self.group(p).slug.clone(), self.item(p).id.clone())).collect();
+        self.trash(ids, None, tx);
+    }
+
+    pub fn trash(&mut self, ids: Vec<(String, String)>, keeper: Option<(String, String, String)>, tx: &mut Tx) {
+        if self.busy || ids.is_empty() {
+            return;
+        }
         if self.demo {
             let before = self.boards.clone();
             for (slug, id) in &ids {
@@ -205,32 +219,54 @@ impl Pour {
                 }
             }
             self.deleted(Undo::Demo(before), ids.len(), tx);
+            self.refresh_duplicates();
             return;
         }
-        self.update_library(
+        self.refresh_after(
             move |socket| {
+                if let Some((slug, id, hash)) = keeper {
+                    let keep = library::call(socket, &["board", "show", &slug])?;
+                    if keep["board"]["smart"].is_object()
+                        || keep["board"]["slug"] != slug
+                        || !keep["board"]["items"]
+                            .as_array()
+                            .is_some_and(|items| items.iter().any(|it| it["id"] == id && it["hash"] == hash && it["kind"] == "save"))
+                    {
+                        return Err("The other copy is gone. Nothing moved to trash.".into());
+                    }
+                }
                 for (board, id) in &ids {
-                    library::call(socket, &["delete", id, "--board", board, "--dry-run"])?;
+                    let preview = library::call(socket, &["delete", id, "--board", board, "--dry-run"])?;
+                    if preview["changed"] != true || preview["dry_run"] != true || preview["id"] != *id {
+                        return Err("This selection changed. Nothing moved to trash.".into());
+                    }
                 }
                 let mut removed = vec![];
                 for (board, id) in ids {
                     match library::call(socket, &["delete", &id, "--board", &board]) {
-                        Ok(v) if v["changed"] == true => removed.push((board, id)),
-                        Ok(_) => (),
+                        Ok(v) if v["changed"] == true && v["dry_run"] == false && v["id"] == id => removed.push((board, id)),
+                        Ok(_) => return Ok((removed, Some("Couldn’t confirm the change".into()))),
                         Err(e) => return Ok((removed, Some(e))),
                     }
                 }
                 Ok((removed, None))
             },
-            |s, tx, (removed, error)| {
+            |s, tx, (removed, error), fresh| {
                 let n = removed.len();
                 if n > 0 {
                     s.deleted(Undo::Live(removed), n, tx);
+                    if fresh {
+                        s.refresh_duplicates();
+                    } else {
+                        s.close_studio();
+                    }
                 } else {
                     s.finish_bulk();
                 }
                 if let Some(e) = error {
                     s.message = format!("{n} moved to trash. {e}");
+                } else if !fresh {
+                    s.message = format!("{n} moved to trash. Couldn’t refresh the library.");
                 }
             },
         );
@@ -256,26 +292,35 @@ impl Pour {
             Some(Undo::Demo(boards)) => {
                 self.boards = boards;
                 self.finish_bulk();
+                self.message = "Restored".into();
+                self.refresh_duplicates();
             }
             Some(Undo::Live(mut ids)) => {
-                self.update_library(
+                self.refresh_after(
                     move |socket| {
                         while let Some((slug, id)) = ids.last() {
-                            if let Err(error) = library::call(socket, &["restore", id, "--board", slug]) {
-                                return Ok(Some((ids, error)));
+                            match library::call(socket, &["restore", id, "--board", slug]) {
+                                Ok(v) if v["id"] == *id && v["dry_run"] == false && v["changed"].is_boolean() => (),
+                                Ok(_) => return Ok(Some((ids, "Couldn’t confirm the restore".into()))),
+                                Err(error) => return Ok(Some((ids, error))),
                             }
                             ids.pop();
                         }
                         Ok(None)
                     },
-                    |s, tx, failure| {
+                    |s, tx, failure, fresh| {
                         if let Some((ids, error)) = failure {
                             s.undo_until = tx.unix_ms() + shared("motion", "noticeStay") as i64;
                             tx.wake_at_unix(s.undo_until);
                             s.undo = Some(Undo::Live(ids));
                             s.message = error;
                         } else {
-                            s.message = "Restored".into();
+                            if fresh {
+                                s.refresh_duplicates();
+                            } else {
+                                s.close_studio();
+                            }
+                            s.message = if fresh { "Restored" } else { "Restored. Couldn’t refresh the library." }.into();
                         }
                     },
                 );
@@ -344,6 +389,7 @@ impl Pour {
                 item.pixels = Some(rune::Pixels::from_rgba(w, h, rgba));
             }
             self.boards[b].items.insert(0, item);
+            crate::smart::resolve(&mut self.boards, true);
             self.go(0);
             self.select_board(Some(b));
             self.selection = Some(Pick { b, i: 0, remote: false });
