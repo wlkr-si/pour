@@ -28,6 +28,7 @@ enum Command {
     Duplicates,
     Diff,
     Health,
+    Activity,
     Refresh,
 }
 
@@ -111,6 +112,7 @@ impl Pour {
         add("cmd-dedupe".into(), "Find duplicates", "Library", Command::Duplicates);
         add("cmd-diff".into(), "Diff two boards", "Library", Command::Diff);
         add("cmd-doctor".into(), "Library health", "Maintenance", Command::Health);
+        add("cmd-activity".into(), "Activity history", "Library", Command::Activity);
         add("cmd-new-note".into(), "New note", "Create", Command::New(Dialog::Note));
         add("cmd-layout".into(), "Toggle Spatial / List", "Canvas", Command::Layout);
         add("cmd-center".into(), "Center canvas", "Canvas", Command::Center);
@@ -214,6 +216,7 @@ impl Pour {
             Command::Duplicates => self.open_duplicates(),
             Command::Diff => self.open_diff(),
             Command::Health => self.open_health(),
+            Command::Activity => self.open_activity(),
             Command::Refresh => self.refresh_discover(),
         }
     }

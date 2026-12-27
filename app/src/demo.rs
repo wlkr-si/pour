@@ -45,6 +45,7 @@ pub fn library() -> (Vec<Board>, Vec<Board>) {
     let mut art = vec![];
     for (id, (title, b, h, p)) in SAVES.into_iter().enumerate() {
         let slug = title.to_lowercase().replace(',', "").replace('é', "e").replace(' ', "-");
+        let (width, height) = if id == 0 { (1440, h * 3) } else { (480, h) };
         let item = Item {
             id: slug.clone(),
             kind: "save".into(),
@@ -58,8 +59,8 @@ pub fn library() -> (Vec<Board>, Vec<Board>) {
                 iso: Some(200),
                 ..Default::default()
             }),
-            width: 480,
-            height: h,
+            width,
+            height,
             source_url: format!("https://studio.example/works/{slug}"),
             section: match id {
                 1 | 6 | 8 | 12 => "Print",
@@ -70,7 +71,7 @@ pub fn library() -> (Vec<Board>, Vec<Board>) {
             .into(),
             tags: vec![boards[b].title.clone(), ["Landscape", "Poster", "Still life", "Interiors"][b].into()],
             palette: p.into_iter().map(|hex| Swatch::from_hex(format!("#{hex:06X}"))).collect(),
-            pixels: Some(art::render(id, &p, 480, h)),
+            pixels: Some(art::render(id, &p, width, height)),
             poster: Some(id),
             demo_order: id * 2 + 2,
             styleguide: json!({"fonts":["Geist","Geist Mono"],"type_scale":["12","16","32"],"spacing":["8","16","24"],"radii":["6"]}),

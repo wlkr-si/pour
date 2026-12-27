@@ -1,5 +1,5 @@
 use crate::{
-    Pour,
+    Pour, activity,
     brand::*,
     diff, duplicates, health, palette, profile, snapshots, taxonomy,
     view::{link, notice},
@@ -11,6 +11,7 @@ pub enum Studio {
     Duplicates(duplicates::Review),
     Diff(diff::Comparison),
     Health(Option<health::Report>),
+    Activity(activity::Timeline),
     Profile(Box<profile::Editor>),
     Snapshots(Box<snapshots::Timeline>),
     Taxonomy(Box<taxonomy::Manager>),
@@ -90,6 +91,7 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
         Studio::Duplicates(_) => ("dedupe", "Find duplicates"),
         Studio::Diff(_) => ("diff", "Diff two boards"),
         Studio::Health(_) => ("doctor", "Library health"),
+        Studio::Activity(_) => ("activity", "Activity history"),
         Studio::Snapshots(_) => ("snapshots", "Snapshots"),
         Studio::Taxonomy(_) => ("taxonomy", "Manage tags & sections"),
         Studio::Palette(_) => ("palette", "Palette studio"),
@@ -110,22 +112,34 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
             _ => "btn-command",
         });
     let close = link(k, format!("{key}-close"), "Close", false, |s, _| s.close_studio()).autofocus();
-    if let Studio::Health(report) = studio {
+    if matches!(studio, Studio::Health(_) | Studio::Activity(_)) {
         let width = w.min(408.);
-        return panel
+        panel = panel
             .absolute(w - width, 64.)
             .size(width, h - 64.)
             .fill(k.raised)
             .border_sides([1., 0., 0., 1.], k.line)
             .px(24.)
             .pb(24.)
-            .gap(24.)
-            .scroll(rune::ScrollSpec::default())
-            .child(row().w_full().h(56.).justify_between().center_y().child(label(title, "heading", k.ink)).child(close))
-            .child(health::view(s, report.as_ref(), k, now));
+            .child(row().w_full().h(56.).justify_between().center_y().child(label(title, "heading", k.ink)).child(close));
+        return match studio {
+            Studio::Health(report) => panel
+                .gap(24.)
+                .scroll(rune::ScrollSpec::default())
+                .child(health::view(s, report.as_ref(), k, now))
+                .child(link(k, "doctor-activity", "View activity", true, |s, _| s.open_activity()).disabled(s.busy)),
+            Studio::Activity(t) => panel.child(activity::view(s, t, k, width - 48., h - 144.)),
+            _ => unreachable!(),
+        };
     }
     let pad = Grid::new(w).margin;
     let width = (w - pad * 2.).min(1104.);
+    let mut heading = row().w(width).h(64.).center_y().justify_between().child(label(title, "title", k.ink));
+    if let Studio::Diff(d) = studio
+        && let Some(export) = diff::export_button(s, d, k)
+    {
+        heading = heading.child(export);
+    }
     panel = panel
         .absolute(0., 0.)
         .size(w, h)
@@ -143,14 +157,14 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
                 .child(logo(k))
                 .child(close),
         )
-        .child(row().w(width).h(64.).center_y().child(label(title, "title", k.ink)));
+        .child(heading);
     let body = match studio {
         Studio::Duplicates(review) => duplicates::view(s, review, k, width, h - 128.),
-        Studio::Diff(diff) => diff::view(s, diff, k, width, h - 128.),
+        Studio::Diff(diff) => diff::view(s, diff, k, width, h - 128., now),
         Studio::Taxonomy(t) => taxonomy::view(s, t, k, width, h - 128.),
         Studio::Palette(p) => palette::view(s, p, k, width, h - 128., now),
         Studio::Snapshots(t) => snapshots::view(s, t, k, width, h - 128.),
-        Studio::Health(_) | Studio::Profile(_) => unreachable!(),
+        Studio::Activity(_) | Studio::Health(_) | Studio::Profile(_) => unreachable!(),
     };
     panel = panel.child(body);
     if !s.busy && !s.message.is_empty() {

@@ -4,11 +4,14 @@ use crate::{
     library::{self, Board, Item},
     share,
     studio::Studio,
-    view::{action, image, link},
+    view::{action, button, image, link},
 };
-use rune::{El, ScrollSpec, col, el, row};
+use rune::{El, ScrollSpec, Tx, col, el, row};
 use serde::Deserialize;
-use std::collections::{BTreeSet, HashMap};
+use std::{
+    collections::{BTreeSet, HashMap},
+    path::PathBuf,
+};
 
 #[derive(Deserialize)]
 struct Changes {
@@ -76,6 +79,7 @@ pub struct Comparison {
     sides: [usize; 2],
     choosing: Option<usize>,
     report: Option<Report>,
+    file: Option<PathBuf>,
 }
 
 impl Pour {
@@ -97,8 +101,68 @@ impl Pour {
             .or(self.board)
             .unwrap_or(0);
         let other = if self.demo && active == 0 && choices.len() > self.boards.len() { self.boards.len() } else { usize::from(active == 0) };
-        self.start_studio(Studio::Diff(Comparison { choices, sides: [active, other], choosing: None, report: None }));
+        self.start_studio(Studio::Diff(Comparison { choices, sides: [active, other], choosing: None, report: None, file: None }));
         self.compare_boards();
+    }
+
+    fn export_diff(&mut self, tx: &mut Tx) {
+        let Some(Studio::Diff(diff)) = &self.studio else { return };
+        if self.busy || diff.report.is_none() || diff.choosing.is_some() {
+            return;
+        }
+        if self.demo && !self.scene {
+            self.message = "Connect to a library to export a diff PNG.".into();
+            return;
+        }
+        let sides = diff.sides.map(|i| &diff.choices[i]);
+        let sample = self.scene.then(|| {
+            sides.map(|side| {
+                let mut board = side.board(self).clone();
+                board.flows.clear();
+                board
+            })
+        });
+        let [left, right] = sides.map(|side| side.reference.clone());
+        let now = tx.unix_ms();
+        self.copied = None;
+        if let Some(Studio::Diff(diff)) = &mut self.studio {
+            diff.file = None;
+        }
+        self.studio_request_tx(
+            move |socket| {
+                let root = library::root(socket);
+                let dir = root.join("exports");
+                let mut path = dir.join("diff-now.png");
+                if path.exists() {
+                    path = dir.join(format!("diff-{now}.png"));
+                }
+                let file = path.to_str().ok_or("Invalid export path")?;
+                let args = ["diff", &left, &right, "--out", file];
+                let reply = if let Some(mut boards) = sample {
+                    boards[0].slug = "side-a".into();
+                    boards[1].slug = "side-b".into();
+                    share::sample_command(&boards, &["diff", "side-a", "side-b", "--out", file])
+                } else {
+                    match library::call(socket, &args) {
+                        Ok(reply) if reply["file"].is_string() => Some(reply),
+                        Err(e) if e != "Unsupported socket command" && !e.starts_with("Unknown option") => return Err(e),
+                        _ => share::cli(&root, &args),
+                    }
+                };
+                let reply = reply.filter(|r| r["file"].is_string()).ok_or("Update Pour and restart the daemon to export a diff PNG.")?;
+                if !share::verified_png(&path, &reply) {
+                    return Err("Couldn’t verify the exported PNG.".into());
+                }
+                Ok(path)
+            },
+            |s, tx, path| {
+                if let Some(Studio::Diff(diff)) = &mut s.studio {
+                    diff.file = Some(path);
+                    tx.scroll_into_view("btn-copy-diff-path");
+                    tx.focus("btn-copy-diff-path", true);
+                }
+            },
+        );
     }
 
     fn compare_boards(&mut self) {
@@ -172,6 +236,8 @@ fn options(s: &Pour, diff: &Comparison, side: usize, k: Theme, w: f32, h: f32) -
             }
             d.choosing = None;
             d.report = None;
+            d.file = None;
+            s.message.clear();
             s.compare_boards();
         })
         .w_full()
@@ -227,10 +293,19 @@ fn strip(board: &Board, ids: &[String], title: &str, key: &str, k: Theme, w: f32
     col().w(w).gap(12.).child(heading).child(line)
 }
 
-pub fn view(s: &Pour, diff: &Comparison, k: Theme, w: f32, h: f32) -> El {
+pub fn export_button(s: &Pour, diff: &Comparison, k: Theme) -> Option<El> {
+    let title = if s.busy && diff.report.is_some() { "Exporting…" } else { "Export diff PNG" };
+    (diff.choices.len() >= 2)
+        .then(|| button(k, "btn-export-diff", title, true, Pour::export_diff).disabled(s.busy || diff.report.is_none() || diff.choosing.is_some()))
+}
+
+pub fn view(s: &Pour, diff: &Comparison, k: Theme, w: f32, h: f32, now: i64) -> El {
     let mut body = col().w(w).h(h).gap(24.).pb(24.).scroll(ScrollSpec::default());
     if diff.choices.len() < 2 {
         return body.child(label("Choose two local or followed boards to compare.", "body", k.soft));
+    }
+    if let Some(path) = &diff.file {
+        body = body.child(share::copy_button(s, k, now, "btn-copy-diff-path", "diff PNG path", path.display().to_string(), true));
     }
     let width = (w - 48.) / 2.;
     body = body.child(row().w_full().gap(48.).child(selector(s, diff, k, 0, width)).child(selector(s, diff, k, 1, width)));
@@ -245,7 +320,8 @@ pub fn view(s: &Pour, diff: &Comparison, k: Theme, w: f32, h: f32) -> El {
         };
     };
     let [a, b] = diff.sides.map(|i| diff.choices[i].board(s));
-    let height = ((h - 320.) / 2.).clamp(84., 182.);
+    let space = if diff.file.is_some() { h - 60. } else { h };
+    let height = ((space - 320.) / 2.).clamp(84., 182.);
     body.child(
         col()
             .gap(12.)

@@ -46,13 +46,20 @@ impl Drop for Sample {
     }
 }
 
-fn sample_library(board: &Board) -> Option<Sample> {
+fn sample_library(boards: &[Board]) -> Option<Sample> {
     let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
     let root = std::env::temp_dir().join(format!("pour-sample-{}-{nonce}", std::process::id()));
     std::fs::DirBuilder::new().mode(0o700).create(&root).ok()?;
     let sample = Sample(root.clone());
     cli(&root, &["init"])?;
-    cli(&root, &["board", "create", &board.slug, "--title", &board.title])?;
+    for board in boards {
+        add_sample(&root, board)?;
+    }
+    Some(sample)
+}
+
+fn add_sample(root: &Path, board: &Board) -> Option<()> {
+    cli(root, &["board", "create", &board.slug, "--title", &board.title])?;
     let path = root.join("picture.png");
     let mut ids = std::collections::HashMap::new();
     for item in board.items.iter().filter(|it| it.kind != "styleguide") {
@@ -65,18 +72,18 @@ fn sample_library(board: &Board) -> Option<Sample> {
             vec!["save", path.to_str()?]
         };
         args.extend(["--board", &board.slug, "--title", &item.title, "--section", &item.section, "--source-url", &item.source_url, "--tags", &tags]);
-        let value = cli(&root, &args)?;
+        let value = cli(root, &args)?;
         let id = value["item"]["id"].as_str()?.to_owned();
         if board.cover_item_id == item.id {
-            cli(&root, &["board", "cover", &board.slug, &id])?;
+            cli(root, &["board", "cover", &board.slug, &id])?;
         }
         ids.insert(&item.id, id);
     }
     for flow in &board.flows {
-        cli(&root, &["flow", "create", &board.slug, &flow.slug, "--title", &flow.title, "--app", &flow.app_name])?;
+        cli(root, &["flow", "create", &board.slug, &flow.slug, "--title", &flow.title, "--app", &flow.app_name])?;
         for step in &flow.steps {
             cli(
-                &root,
+                root,
                 &[
                     "flow",
                     "add-step",
@@ -93,7 +100,26 @@ fn sample_library(board: &Board) -> Option<Sample> {
             )?;
         }
     }
-    Some(sample)
+    Some(())
+}
+
+pub fn sample_command(boards: &[Board], args: &[&str]) -> Option<serde_json::Value> {
+    let sample = sample_library(boards)?;
+    cli(&sample.0, args)
+}
+
+pub fn verified_png(path: &Path, reply: &serde_json::Value) -> bool {
+    use std::io::Read;
+    let mut magic = [0u8; 8];
+    reply["file"].as_str().is_some_and(|file| Path::new(file) == path)
+        && reply["changed"] == true
+        && reply["dry_run"] == false
+        && std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut magic)).is_ok()
+        && &magic == b"\x89PNG\r\n\x1a\n"
+}
+
+fn pack_boards(boards: &[Board]) -> impl Iterator<Item = &Board> {
+    boards.iter().filter(|board| !board.smart() && !board.items.is_empty())
 }
 
 enum Output {
@@ -102,15 +128,11 @@ enum Output {
     Sheet(PathBuf),
 }
 
-fn export(socket: &Path, slug: &str, format: &str, now: i64, demo: Option<&Board>, flow: Option<&str>) -> Option<Output> {
-    let sample = match demo {
-        Some(board) => Some(sample_library(board)?),
-        None => None,
-    };
+fn export(socket: &Path, slug: &str, format: &str, now: i64, demo: Option<&[Board]>, flow: Option<&str>) -> Option<Output> {
     let root = library::root(socket);
     let execute = |args: &[&str]| {
-        if let Some(sample) = &sample {
-            return cli(&sample.0, args);
+        if let Some(boards) = demo {
+            return sample_command(boards, args);
         }
         if args[0] == "pack" {
             return cli(&root, args);
@@ -132,10 +154,7 @@ fn export(socket: &Path, slug: &str, format: &str, now: i64, demo: Option<&Board
             let file = path.to_str()?;
             let result =
                 if format == "poster" { execute(&["flow", "sheet", slug, flow?, "--out", file])? } else { execute(&["sheet", slug, "--out", file])? };
-            let mut magic = [0u8; 8];
-            std::io::Read::read_exact(&mut std::fs::File::open(&path).ok()?, &mut magic).ok()?;
-            (result["file"] == file && result["changed"] == true && result["dry_run"] == false && &magic == b"\x89PNG\r\n\x1a\n")
-                .then_some(Output::Sheet(path))
+            verified_png(&path, &result).then_some(Output::Sheet(path))
         }
         "bundle" => {
             let path = root.join("exports").join(format!("{slug}-{now}.pourpack"));
@@ -143,7 +162,11 @@ fn export(socket: &Path, slug: &str, format: &str, now: i64, demo: Option<&Board
             let bytes = std::fs::metadata(&path).ok()?.len();
             (bytes > 0 && result["bytes"].as_u64() == Some(bytes)).then_some(Output::Bundle(path))
         }
-        "design" => Some(Output::Copy(execute(&["pack", slug, "--dry-run"])?["pack"]["design_md"].as_str()?.to_owned())),
+        "design" | "library" => {
+            let result = execute(&["pack", if format == "library" { "--all" } else { slug }, "--dry-run"])?;
+            let brief = result["pack"]["design_md"].as_str()?;
+            (result["dry_run"] == true && !brief.trim().is_empty()).then(|| Output::Copy(brief.to_owned()))
+        }
         _ => Some(Output::Copy(execute(&["export", "--tokens", format, slug])?["tokens"].as_str()?.to_owned())),
     }
 }
@@ -194,13 +217,18 @@ impl Pour {
         if self.busy || self.share.as_ref().is_some_and(|d| d.working.is_some()) {
             return;
         }
+        if format == "library" && self.demo && !self.scene {
+            self.message = "Connect to your library to copy all boards.".into();
+            tx.scroll_into_view("share-status");
+            return;
+        }
         let (board, flow) = if format == "poster" {
             let Some((b, f)) = self.current_flow() else { return };
             (self.flow_source(b, f), Some(f.slug.clone()))
         } else {
             (&self.boards[index], None)
         };
-        let demo = self.demo.then(|| {
+        let sample_board = |board: &Board| {
             let mut sample = board.clone();
             for step in board.flows.iter().flat_map(|flow| &flow.steps) {
                 if !sample.items.iter().any(|it| it.id == step.item_id)
@@ -210,7 +238,9 @@ impl Pour {
                 }
             }
             sample
-        });
+        };
+        let demo =
+            self.demo.then(|| if format == "library" { pack_boards(&self.boards).map(sample_board).collect() } else { vec![sample_board(board)] });
         let slug = board.slug.clone();
         let Some(drawer) = &mut self.share else { return };
         if format == "poster" {
@@ -222,7 +252,7 @@ impl Pour {
         self.message.clear();
         let (handle, socket, now) = (self.handle.clone(), self.socket.clone(), tx.unix_ms());
         std::thread::spawn(move || {
-            let result = export(&socket, &slug, format, now, demo.as_ref(), flow.as_deref());
+            let result = export(&socket, &slug, format, now, demo.as_deref(), flow.as_deref());
             handle.update(move |s, tx| {
                 let Some(drawer) = &mut s.share else { return };
                 if drawer.working != Some(key) || drawer.board != Some(index) {
@@ -250,6 +280,10 @@ impl Pour {
                     }
                     None if format == "sheet" => {
                         drawer.error = Some("Couldn’t export the PNG. Check that Pour supports sheet and the thumbnails are available.")
+                    }
+                    None if format == "library" => {
+                        drawer.error = Some("Couldn’t compile the library. Update the Pour CLI to copy all boards.");
+                        tx.scroll_into_view("share-error");
                     }
                     None => drawer.error = Some("Couldn’t export this board. Check the Pour CLI."),
                 }
@@ -435,6 +469,18 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
     }
     tools = tools.child(link(k, "btn-edit-profile", "Edit profile", true, |s, _| s.open_profile("btn-share")).justify_start().disabled(busy));
     tools = tools.child(link(k, "btn-diff", "Diff two boards", true, |s, _| s.open_diff()).justify_start().disabled(busy));
+    let copied = |key: &str| s.copied.as_ref().is_some_and(|(id, until)| id == key && *until > now);
+    if pack_boards(&s.boards).nth(1).is_some() {
+        let key = "btn-copy-library-design";
+        let name = if drawer.working == Some(key) {
+            "Compiling library…"
+        } else if copied(key) {
+            "Copied full library DESIGN.md"
+        } else {
+            "Copy full library DESIGN.md"
+        };
+        tools = tools.child(link(k, key, name, true, move |s, tx| s.export_board(key, "library", tx)).justify_start().disabled(busy));
+    }
     if remote.is_none() && board.is_some_and(|b| b.items.iter().any(|it| matches!(it.kind.as_str(), "save" | "note"))) {
         let name = if drawer.working == Some("btn-export-sheet") { "Exporting…" } else { "Export moodboard PNG" };
         tools = tools
@@ -444,7 +490,6 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
         }
     }
     if remote.is_none() && board.is_some_and(|b| !b.smart()) {
-        let copied = |key: &str| s.copied.as_ref().is_some_and(|(id, until)| id == key && *until > now);
         let bundle = if drawer.working == Some("btn-export-bundle") { "Exporting…" } else { "Export .pourpack bundle" };
         tools = tools.child(
             link(k, "btn-export-bundle", bundle, true, |s, tx| s.export_board("btn-export-bundle", "bundle", tx)).justify_start().disabled(busy),
@@ -512,7 +557,7 @@ pub fn view(s: &Pour, drawer: &Drawer, k: Theme, w: f32, h: f32, now: i64) -> El
     if let Some(error) = drawer.error {
         tools = tools.child(label(error, "body", k.danger).key("share-error").max_w(inside).wrap().role("alert"));
     } else if s.busy || !s.message.is_empty() {
-        tools = tools.child(label(if s.busy { "Working…" } else { &s.message }, "body", k.soft).role("status"));
+        tools = tools.child(label(if s.busy { "Working…" } else { &s.message }, "body", k.soft).key("share-status").role("status"));
     }
     panel.child(el().w(inside).h(1.).fill(k.line)).child(tools)
 }

@@ -8,10 +8,7 @@ use crate::{
 };
 use rune::{El, ScrollSpec, Tx, col, el, row};
 use serde::Deserialize;
-use std::{
-    io::Read,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 pub struct Studio {
     pub trigger: String,
@@ -172,13 +169,7 @@ fn export(socket: &Path, slug: &str, now: i64) -> Result<PathBuf, String> {
     }
     let file = path.to_str().ok_or("Invalid export path")?;
     let reply = palette(socket, &["palette", slug, "--out", file])?;
-    let mut magic = [0u8; 8];
-    if reply["file"] != file
-        || reply["changed"] != true
-        || reply["dry_run"] != false
-        || std::fs::File::open(&path).and_then(|mut f| f.read_exact(&mut magic)).is_err()
-        || &magic != b"\x89PNG\r\n\x1a\n"
-    {
+    if !share::verified_png(&path, &reply) {
         return Err("Couldn’t verify the exported PNG.".into());
     }
     Ok(path)

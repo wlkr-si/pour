@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod activity;
 mod art;
 mod brand;
 mod commands;

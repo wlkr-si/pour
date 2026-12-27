@@ -58,6 +58,9 @@ pub struct Smart {
     pub tag: String,
     pub section: String,
     pub kind: String,
+    pub orientation: String,
+    pub camera: String,
+    pub min_width: u32,
 }
 
 #[derive(Default, Clone, Deserialize)]
@@ -243,7 +246,7 @@ pub fn call(socket: &Path, args: &[&str]) -> Result<Value, String> {
 fn exchange(socket: &Path, args: &[&str]) -> Option<Value> {
     let mut stream = UnixStream::connect(socket).ok()?;
     let timeout = Some(Duration::from_secs(match args.first().copied().unwrap_or_default() {
-        "tag" | "section" | "palette" | "sync" | "following" | "doctor" | "snapshot" | "flow" | "dedupe" | "sheet" | "follow" | "repour"
+        "tag" | "section" | "palette" | "diff" | "sync" | "following" | "doctor" | "snapshot" | "flow" | "dedupe" | "sheet" | "follow" | "repour"
         | "discover" | "save" | "bundle" => 20,
         _ => 4,
     }));

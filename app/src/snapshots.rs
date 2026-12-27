@@ -318,9 +318,14 @@ impl Pour {
 }
 
 pub fn timestamp(ms: u64) -> String {
-    let Ok(date) = rune_time::CivilDateTime::from_unix_millis(ms as i64) else { return "Unknown date".into() };
+    let (day, time) = date_time(ms);
+    if time.is_empty() { day } else { format!("{day}  ·  {time} UTC") }
+}
+
+pub fn date_time(ms: u64) -> (String, String) {
+    let Ok(date) = rune_time::CivilDateTime::from_unix_millis(ms as i64) else { return ("Unknown date".into(), String::new()) };
     let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][date.month as usize - 1];
-    format!("{month} {}, {}  ·  {:02}:{:02} UTC", date.day, date.year, date.hour, date.minute)
+    (format!("{month} {}, {}", date.day, date.year), format!("{:02}:{:02}", date.hour, date.minute))
 }
 
 fn counts(items: usize, flows: usize) -> String {

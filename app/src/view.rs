@@ -355,7 +355,7 @@ fn board_menu(s: &Pour, k: Theme, w: f32, h: f32) -> El {
         if let Some(spec) = &board.smart {
             let caption = spec.description();
             name.push_str(&format!(" · {caption}"));
-            line = line.child(label(caption, "caption", k.soft).max_w(width - 92.).truncate().a11y_hidden());
+            line = line.child(label(caption, "caption", k.soft).max_w(width - 92.).wrap().a11y_hidden());
         }
         let mut entry = action(format!("board-{}", board.slug), name, move |s, _| {
             s.select_board(Some(i));
@@ -363,7 +363,8 @@ fn board_menu(s: &Pour, k: Theme, w: f32, h: f32) -> El {
             s.show_boards = false;
         })
         .w_full()
-        .h(56.)
+        .min_h(56.)
+        .py(8.)
         .px(12.)
         .gap(12.)
         .justify_start()
@@ -897,7 +898,7 @@ pub fn view(s: &Pour, cx: &mut Cx<Pour>) -> El {
     let g = Grid::new(w);
     let mut root = col().key("window").label(TABS[s.page]).w_full().h_full().fill(k.bg);
     if let Some(studio) = &s.studio
-        && !matches!(studio, crate::studio::Studio::Health(_) | crate::studio::Studio::Profile(_))
+        && !matches!(studio, crate::studio::Studio::Activity(_) | crate::studio::Studio::Health(_) | crate::studio::Studio::Profile(_))
     {
         return root.child(crate::studio::view(s, studio, k, cx));
     }
