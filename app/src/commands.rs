@@ -34,6 +34,7 @@ enum Command {
     Diff,
     Health,
     Activity,
+    Starter,
     Refresh,
 }
 
@@ -142,6 +143,7 @@ impl Pour {
         add("cmd-profile".into(), "Edit profile", "Creator", Command::Profile);
         add("cmd-share".into(), "Open Share / Export", "Board", Command::Share);
         add("cmd-refresh".into(), "Refresh Discover", "Community", Command::Refresh);
+        add("cmd-starter-packs".into(), "Starter packs", "Export or follow", Command::Starter);
         for (mood, title) in MOODS {
             add(format!("cmd-mood-{mood}"), title, "Mood", Command::Mood(mood));
         }
@@ -234,6 +236,7 @@ impl Pour {
             Command::Diff => self.open_diff(),
             Command::Health => self.open_health(),
             Command::Activity => self.open_activity(),
+            Command::Starter => self.open_starter(&palette.trigger),
             Command::Refresh => self.refresh_discover(),
         }
     }

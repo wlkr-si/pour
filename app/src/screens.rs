@@ -236,7 +236,7 @@ pub fn pinboard(s: &Pour, k: Theme, w: f32, h: f32) -> El {
 
 pub fn discover(s: &Pour, k: Theme, width: f32, height: f32, reduced: bool) -> El {
     let g = Grid::new(width);
-    let mut tabs = row().gap(24.).px(g.margin).h(64.).center_y().w_full();
+    let mut tabs = row().gap(if width < 980. { 12. } else { 24. }).px(g.margin).h(64.).center_y().w_full();
     for (on, title) in [(false, "Community"), (true, "Following")] {
         tabs = tabs.child(link(k, format!("feed-{}", title.to_lowercase()), title, on == s.following, move |s, tx| {
             s.following = on;
@@ -247,11 +247,15 @@ pub fn discover(s: &Pour, k: Theme, width: f32, height: f32, reduced: bool) -> E
     if !s.demo {
         tabs = tabs.child(link(k, "follow-node", "Follow node", false, |s, _| s.open_dialog(Dialog::Follow)));
     }
-    tabs = tabs.child(colors(s, k));
+    tabs = tabs
+        .child(link(k, "btn-starter-packs", "Starter packs", false, |s, _| s.open_starter("btn-starter-packs")).disabled(s.busy))
+        .child(colors(s, k));
     if let Some(dest) = s.writable_board()
         && width >= 900.
     {
-        tabs = tabs.child(el().grow(1.)).child(label(format!("Repour to {}", s.boards[dest].title), "body", k.soft).max_w(width * 0.32).truncate());
+        tabs = tabs
+            .child(el().grow(1.))
+            .child(label(format!("Repour to {}", s.boards[dest].title), "body", k.soft).min_w(0.).shrink().max_w(width * 0.32).truncate());
     }
     let mut page = col().w_full().h_full().child(tabs);
     let mut available = height - 64.;

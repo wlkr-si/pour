@@ -246,7 +246,10 @@ pub fn valid_name(name: &str) -> bool {
 }
 
 pub fn feature_error(error: String, action: &str) -> String {
-    if matches!(error.as_str(), "Unsupported socket command" | "Unknown board command") || error.starts_with("Unknown option") {
+    if matches!(error.as_str(), "Unsupported socket command" | "Unknown board command")
+        || error.starts_with("Unknown option")
+        || error.starts_with("Unknown command")
+    {
         format!("Update Pour and restart the daemon to {action}.")
     } else {
         error
@@ -285,10 +288,11 @@ pub fn call(socket: &Path, args: &[&str]) -> Result<Value, String> {
 fn exchange(socket: &Path, args: &[&str]) -> Option<Value> {
     let mut stream = UnixStream::connect(socket).ok()?;
     let timeout = Some(Duration::from_secs(match args.first().copied().unwrap_or_default() {
+        "starter-pack" => 300,
         "save" if args.get(1) == Some(&"--from-list") => 300,
         "board" if args.get(1) == Some(&"edit") => 60,
         "stats" | "cluster" | "related" | "tag" | "section" | "palette" | "diff" | "sync" | "following" | "doctor" | "snapshot" | "flow"
-        | "dedupe" | "sheet" | "styleguide" | "follow" | "repour" | "discover" | "save" | "bundle" => 20,
+        | "dedupe" | "sheet" | "styleguide" | "follow" | "repour" | "discover" | "save" | "bundle" | "copy" => 20,
         _ => 4,
     }));
     stream.set_write_timeout(timeout).ok()?;

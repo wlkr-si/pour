@@ -86,10 +86,7 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
             }));
         }
         left = left.child(field);
-        if !s.read_only() {
-            right =
-                right.child(link(k, "btn-select-mode", if s.bulk.is_some() { "Done" } else { "Select" }, s.bulk.is_some(), |s, _| s.toggle_bulk()));
-        }
+        right = right.child(link(k, "btn-select-mode", if s.bulk.is_some() { "Done" } else { "Select" }, s.bulk.is_some(), |s, _| s.toggle_bulk()));
         right = right.child(link(k, "close-search", "Close", true, |s, _| s.reset()));
     } else {
         let mut tabs = row().gap(gap).center_y().role("tablist").label("Views");
@@ -112,7 +109,8 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
         }
         if s.read_only() && w >= 840. {
             right = right.child(label("Read-only", "caption", k.soft));
-        } else if s.page == 0 && w >= 840. {
+        }
+        if s.page == 0 && w >= 840. {
             right =
                 right.child(link(k, "btn-select-mode", if s.bulk.is_some() { "Done" } else { "Select" }, s.bulk.is_some(), |s, _| s.toggle_bulk()));
         }
@@ -197,7 +195,7 @@ pub fn field_rule(field: El, s: &Pour, k: Theme, key: &'static str, invalid: boo
 }
 
 fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
-    if matches!(d, Dialog::AddStep | Dialog::Move) {
+    if matches!(d, Dialog::AddStep | Dialog::Move | Dialog::Copy) {
         return curate::picker(s, k, d, h);
     }
     let save = matches!(d, Dialog::Save | Dialog::Batch);
@@ -206,7 +204,7 @@ fn dialog(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
         Dialog::Tag => ("Add tags", "bulk-tags", "Tags, separated by commas", "Add tags", "bulk-tag"),
         Dialog::Save => ("New save", "save-source", "Image path or URL", "Save", "btn-new-save"),
         Dialog::Batch => ("New save", "save-list-path", "File list (.txt)", "Save list", "btn-new-save"),
-        Dialog::Move | Dialog::AddStep => unreachable!(),
+        Dialog::Move | Dialog::Copy | Dialog::AddStep => unreachable!(),
         Dialog::Smart => ("New smart board", "smart-name", "Board name", "Create smart board", "toggle-boards"),
         Dialog::Board => ("New board", "board-name", "Board name", "Create", "btn-new-board"),
         Dialog::Note => ("New note", "note-body", "Quote or note", "Save note", "btn-new-note"),
@@ -789,6 +787,10 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, now: i64) -> El {
         .child(head)
         .child(preview);
     let mut contents = col().w(inner).pt(12.).gap(16.).child(curate::caption(s, k, p, inner));
+    if !p.remote {
+        contents = contents
+            .child(button(k, "inspector-copy", "Copy to board", false, |s, _| s.open_dialog(Dialog::Copy)).border(1., k.strong).disabled(s.busy));
+    }
     if item.kind == "styleguide" && !p.remote {
         contents = contents.child(share::guide_button(k, "inspector-export-styleguide", s.busy, false));
     }
@@ -978,6 +980,7 @@ pub fn view(s: &Pour, cx: &mut Cx<Pour>) -> El {
             crate::studio::Studio::Activity(_)
                 | crate::studio::Studio::Health(_)
                 | crate::studio::Studio::Profile(_)
+                | crate::studio::Studio::Starter(_)
                 | crate::studio::Studio::Board(_)
         )
     {

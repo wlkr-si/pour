@@ -24,6 +24,7 @@ mod share;
 mod smart;
 mod snapshots;
 mod spatial;
+mod starter;
 mod studio;
 mod taste;
 mod taxonomy;
@@ -61,6 +62,7 @@ enum Dialog {
     Batch,
     Tag,
     Move,
+    Copy,
     AddStep,
 }
 

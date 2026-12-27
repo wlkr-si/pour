@@ -229,10 +229,6 @@ impl Pour {
         if self.busy {
             return;
         }
-        if self.read_only() {
-            self.message = "Smart boards are read-only. Select saves on the original board.".into();
-            return;
-        }
         if self.bulk.is_some() {
             self.clear_bulk();
             return;
@@ -255,10 +251,6 @@ impl Pour {
 
     pub fn toggle_pick(&mut self, p: Pick) {
         if self.busy {
-            return;
-        }
-        if self.group(p).smart() {
-            self.message = "Select this save on its original board".into();
             return;
         }
         self.message.clear();
@@ -328,6 +320,114 @@ impl Pour {
                 s.finish_bulk();
                 s.message = message;
             },
+        );
+    }
+
+    fn copy_sources(&self) -> Option<Vec<Pick>> {
+        self.bulk
+            .as_deref()
+            .unwrap_or(self.selection.as_slice())
+            .iter()
+            .map(|&p| {
+                if p.remote {
+                    None
+                } else if self.group(p).smart() {
+                    self.item(p).original
+                } else {
+                    Some(p)
+                }
+            })
+            .collect()
+    }
+
+    fn copy_selection(&mut self, b: usize, tx: &mut Tx) {
+        let section = self.draft.text.trim().to_owned();
+        let Some(picks) = self.copy_sources() else { return };
+        if self.busy || picks.is_empty() || self.boards[b].smart() || section.starts_with("--") {
+            return;
+        }
+        let title = self.boards[b].title.clone();
+        let total = picks.len();
+        let summary = move |copied: usize, skipped: usize| {
+            if copied == 0 {
+                return format!("Already on {title}");
+            }
+            let saves = if copied == 1 { "save" } else { "saves" };
+            let mut message = format!("Copied {copied} {saves} to {title}");
+            if skipped > 0 {
+                message.push_str(&format!(" · {skipped} already there"));
+            }
+            message
+        };
+        let inspector = self.selection.map(|p| (self.group(p).slug.clone(), self.group(picks[0]).slug.clone(), self.item(p).id.clone()));
+        let caption = self.caption.take();
+        let finish = move |s: &mut Pour, tx: &mut Tx, message: String, fresh: bool| {
+            s.finish_bulk();
+            if let Some((view, from, id)) = inspector {
+                s.selection = s.pick(&from, &id).and_then(|source| {
+                    if view == from {
+                        return Some(source);
+                    }
+                    let b = s.boards.iter().position(|board| board.slug == view)?;
+                    let i = s.boards[b].items.iter().position(|item| item.original == Some(source))?;
+                    Some(Pick { b, i, remote: false })
+                });
+                if let (Some(p), Some(mut draft)) = (s.selection, caption) {
+                    draft.pick = p;
+                    s.caption = Some(draft);
+                }
+            } else {
+                tx.focus("btn-select-mode", true);
+            }
+            s.message = if fresh { message } else { format!("{message} · Refresh the library") };
+        };
+        if self.demo {
+            let mut copied = 0;
+            for p in picks {
+                let mut item = self.item(p).clone();
+                if self.boards[b].items.iter().any(|it| it.id == item.id) {
+                    continue;
+                }
+                if !section.is_empty() {
+                    item.section.clone_from(&section);
+                }
+                self.boards[b].items.push(item);
+                copied += 1;
+            }
+            finish(self, tx, summary(copied, total - copied), true);
+            return;
+        }
+        let slug = self.boards[b].slug.clone();
+        let targets = picks.iter().map(|&p| (self.group(p).slug.clone(), self.item(p).id.clone())).collect::<Vec<_>>();
+        self.refresh_after(
+            move |socket| {
+                let mut copied = 0;
+                for (from, id) in &targets {
+                    let mut args = vec!["copy", id, "--from", from, "--to", &slug];
+                    if !section.is_empty() {
+                        args.extend(["--section", &section]);
+                    }
+                    let result = library::call(socket, &args).and_then(|reply| {
+                        if reply["dry_run"] == false
+                            && reply["id"] == *id
+                            && let Some(changed) = reply["changed"].as_bool()
+                        {
+                            return Ok(changed);
+                        }
+                        Err("Couldn’t confirm the copy. Check the destination board.".into())
+                    });
+                    match result {
+                        Ok(true) => copied += 1,
+                        Ok(false) => (),
+                        Err(e) => {
+                            let error = library::feature_error(e, "copy saves");
+                            return Ok(if copied == 0 { error } else { format!("Copied {copied} of {total}. {error}") });
+                        }
+                    }
+                }
+                Ok(summary(copied, total - copied))
+            },
+            finish,
         );
     }
 
@@ -699,7 +799,7 @@ fn sample_list(slug: &str, args: &[String]) -> Result<(Batch, Vec<Item>), String
 pub fn bar(s: &Pour, k: Theme, height: f32, picks: &[Pick]) -> El {
     let n = picks.len();
     let idle = n == 0 || s.busy;
-    let panel = row()
+    let mut panel = row()
         .key("bulk-bar")
         .label(format!("{n} selected"))
         .role("toolbar")
@@ -712,11 +812,15 @@ pub fn bar(s: &Pour, k: Theme, height: f32, picks: &[Pick]) -> El {
         .border(1., k.strong)
         .radius(10.)
         .child(label(format!("{n} selected"), "label", k.ink))
-        .child(el().size(1., 20.).mx(12.).fill(k.strong))
-        .child(button(k, "bulk-tag", "Tag", false, |s, _| s.open_dialog(Dialog::Tag)).disabled(idle))
-        .child(button(k, "bulk-move", "Move", false, |s, _| s.open_dialog(Dialog::Move)).disabled(idle))
-        .child(button(k, "bulk-flow", "New flow", false, Pour::new_flow).disabled(idle))
-        .child(
+        .child(el().size(1., 20.).mx(12.).fill(k.strong));
+    if !s.read_only() {
+        panel = panel
+            .child(button(k, "bulk-tag", "Tag", false, |s, _| s.open_dialog(Dialog::Tag)).disabled(idle))
+            .child(button(k, "bulk-move", "Move", false, |s, _| s.open_dialog(Dialog::Move)).disabled(idle));
+    }
+    panel = panel.child(button(k, "bulk-copy", "Copy to board", false, |s, _| s.open_dialog(Dialog::Copy)).disabled(idle));
+    if !s.read_only() {
+        panel = panel.child(button(k, "bulk-flow", "New flow", false, Pour::new_flow).disabled(idle)).child(
             action("bulk-delete", "Delete", Pour::delete_selection)
                 .h(36.)
                 .px(14.)
@@ -725,15 +829,24 @@ pub fn bar(s: &Pour, k: Theme, height: f32, picks: &[Pick]) -> El {
                 .press_fill(k.pressed)
                 .disabled(idle)
                 .child(label("Delete", "label", if idle { k.disabled } else { k.danger }).a11y_hidden()),
-        )
-        .child(link(k, "bulk-clear", "Clear", false, |s, _| s.clear_bulk()).px(12.).disabled(s.busy));
+        );
+    }
+    panel = panel.child(link(k, "bulk-clear", "Clear", false, |s, _| s.clear_bulk()).px(12.).disabled(s.busy));
     row().absolute(0., height - 76.).w_full().center().child(panel)
 }
 
 pub fn picker(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
     let adding = d == Dialog::AddStep;
-    let (title, key, trigger) = if adding { ("Add step", "step-picker", "btn-add-step") } else { ("Move to board", "move-picker", "bulk-move") };
-    let mut list = col().key(format!("{key}-list")).w_full().max_h((h - 200.).min(360.)).scroll(ScrollSpec::default()).gap(4.);
+    let copying = d == Dialog::Copy;
+    let (title, key, trigger) = match d {
+        Dialog::AddStep => ("Add step", "step-picker", "btn-add-step"),
+        Dialog::Copy => ("Copy to board", "copy-picker", if s.bulk.is_some() { "bulk-copy" } else { "inspector-copy" }),
+        _ => ("Move to board", "move-picker", "bulk-move"),
+    };
+    let invalid = copying && s.draft.text.trim().starts_with("--");
+    let sources = copying.then(|| s.copy_sources()).flatten();
+    let mut list =
+        col().key(format!("{key}-list")).w_full().max_h((h - if copying { 244. } else { 200. }).min(360.)).scroll(ScrollSpec::default()).gap(4.);
     let mut count = 0;
     type Press = Box<dyn Fn(&mut Pour, &mut Tx)>;
     let mut option = |key: String, title: &str, picture: Option<&Item>, f: Press| {
@@ -746,9 +859,11 @@ pub fn picker(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
             .radius(6.)
             .hover_fill(k.tint)
             .press_fill(k.pressed)
-            .disabled(s.busy);
+            .disabled(s.busy || invalid);
         if let Some(it) = picture {
             line = line.child(image(it, 48., 44., k));
+        } else if copying {
+            line = line.child(el().size(48., 44.).fill(k.sunken).border(1., k.line));
         }
         count += 1;
         line.child(label(title, "body", k.ink).min_w(0.).truncate().a11y_hidden())
@@ -760,8 +875,20 @@ pub fn picker(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
             }
         }
     } else {
-        let picks = s.bulk.as_deref().unwrap_or_default();
+        let picks = if copying { sources.as_deref() } else { s.bulk.as_deref() }.unwrap_or_default();
         for (b, board) in s.boards.iter().enumerate().filter(|(b, board)| !board.smart() && picks.iter().any(|p| p.b != *b)) {
+            if copying {
+                let n = board.items.len();
+                let name = if n == 1 { "1 save".into() } else { format!("{n} saves") };
+                let choice = option(
+                    format!("copy-to-{}", board.slug),
+                    &board.title,
+                    board.cover_indices().next().map(|i| &board.items[i]),
+                    Box::new(move |s, tx| s.copy_selection(b, tx)),
+                );
+                list = list.child(choice.child(el().grow(1.)).child(label(name, "caption", k.soft)));
+                continue;
+            }
             let steps = picks
                 .iter()
                 .filter(|p| p.b != b)
@@ -781,7 +908,14 @@ pub fn picker(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
         }
     }
     if count == 0 {
-        list = list.child(label(if adding { "No screens on this board." } else { "No other boards yet." }, "body", k.soft));
+        let empty = if adding {
+            "No screens on this board."
+        } else if copying && sources.is_none() {
+            "Couldn’t find the original board. Refresh the library."
+        } else {
+            "No other boards yet."
+        };
+        list = list.child(label(empty, "body", k.soft).wrap().max_w(350.));
     }
     let mut panel = col()
         .key(key)
@@ -806,8 +940,34 @@ pub fn picker(s: &Pour, k: Theme, d: Dialog, h: f32) -> El {
                 .justify_between()
                 .child(label(title, "heading", k.ink))
                 .child(link(k, "picker-close", "Cancel", false, |s, _| s.close_dialog()).autofocus()),
-        )
-        .child(list);
+        );
+    if copying && count > 0 {
+        let field = text_input(&s.draft, font("body"))
+            .key("copy-section")
+            .label("Section (optional)")
+            .placeholder("Keep original section", k.soft)
+            .w_full()
+            .h(36.)
+            .single_line()
+            .color(k.ink)
+            .selection_color(k.selected)
+            .on_edit(|s: &mut Pour| &mut s.draft)
+            .on_input_change(|_: &mut Pour, tx| tx.instant())
+            .disabled(s.busy);
+        panel = panel.child(col().w_full().gap(4.).child(label("Section (optional)", "caption", k.soft)).child(field_rule(
+            field,
+            s,
+            k,
+            "copy-section",
+            invalid,
+        )));
+        if invalid {
+            panel = panel.child(label("A section can’t start with a command flag.", "caption", k.danger).role("alert"));
+        } else if s.busy {
+            panel = panel.child(label("Copying…", "caption", k.soft).role("status"));
+        }
+    }
+    panel = panel.child(list);
     if !s.message.is_empty() {
         panel = panel.child(label(&s.message, "body", k.danger).max_w(350.).wrap().role("alert"));
     }
