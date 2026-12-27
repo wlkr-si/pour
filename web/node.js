@@ -174,7 +174,14 @@ function specimenSheet(guide, palette) {
   if (!sheet.childElementCount) sheet.append(el("p", "muted", "No samples in this guide."))
   return sheet
 }
-function media(item, large = false) {
+function mediaStatus(key) {
+  const status = el("p", "meta")
+  status.dataset.key = key
+  status.setAttribute("role", "status")
+  status.hidden = true
+  return status
+}
+function media(item, large = false, status) {
   if (item.kind === "note") {
     const note = el("span", "note")
     if (item.section?.trim()) note.append(el("span", "meta", item.section))
@@ -191,8 +198,46 @@ function media(item, large = false) {
     movie.src = src
     return movie
   }
-  const image = large ? pic(src, item.title) : pic(nodePath("thumbs/" + hash), item.title, src)
+  const image = pic(nodePath("thumbs/" + hash), item.title, large ? undefined : src)
   if (item.width && item.height) image.style.aspectRatio = item.width + " / " + item.height
+  if (!large) return image
+  image.loading = "eager"
+  const full = pic(src, item.title)
+  full.loading = "eager"
+  full.style.aspectRatio = image.style.aspectRatio
+  let visible = image
+  let failed = false
+  function announce(text) {
+    status.textContent = text
+    status.hidden = !text
+  }
+  function previewStatus() {
+    announce(failed ? "Full-size image unavailable. Showing preview." : "Showing preview while the full-size image loads.")
+  }
+  announce("Loading full-size image…")
+  image.onload = () => {
+    if (image.isConnected) previewStatus()
+  }
+  image.onerror = () => {
+    if (!image.isConnected) return
+    visible = el("span", "unavailable", failed ? "Preview unavailable" : "Loading image…")
+    image.replaceWith(visible)
+    if (failed) announce("Full-size image unavailable.")
+  }
+  full.decode().then(() => {
+    if (!visible.isConnected) return
+    visible.replaceWith(full)
+    announce("")
+  }, () => {
+    if (!visible.isConnected) return
+    failed = true
+    if (visible === image && image.complete && image.naturalWidth) previewStatus()
+    else if (visible === image) announce("Full-size image unavailable. Loading preview…")
+    else {
+      visible.textContent = "Preview unavailable"
+      announce("Full-size image unavailable.")
+    }
+  })
   return image
 }
 function closestSave(board, current) {
@@ -230,10 +275,13 @@ function compare(board, current, step) {
     const figure = el("figure")
     figure.dataset.key = "compare-" + item.id
     const title = el("h2", "", item.title || item.id)
-    const size = item.width && item.height ? item.width + " × " + item.height : ""
+    const size = item.width && item.height ? "Original: " + item.width + " × " + item.height : ""
+    const status = mediaStatus("compare-media-status-" + item.id)
+    const meta = el("div")
+    meta.append(el("p", "meta", size), status)
     const palette = paletteBar(colors(paletteFor(item)).slice(0, 5))
     for (const swatch of palette.children) swatch.textContent = swatch.title.slice(-6).toLowerCase()
-    figure.append(media(item, true), title, el("p", "meta", size), palette)
+    figure.append(media(item, true, status), title, meta, palette)
     return figure
   })
   $("detail").classList.add("compare")
@@ -1045,24 +1093,17 @@ function inspectorColors(item) {
 const inspector = $("inspector")
 let inspected, opener, sequence
 const currentItemId = () => new URLSearchParams(location.search).get("item")
-async function inspect(board, item, step, trigger, fromAddress = false) {
+function inspect(board, item, step, trigger, fromAddress = false) {
   const opening = !inspector.open
   if (opening) {
     opener = trigger || document.activeElement
     sequence = fromAddress ? board.items : board.items.filter(included)
   }
-  const current = inspected = {board, item}
+  inspected = {board, item}
   const index = sequence.indexOf(item)
   const guide = item.styleguide || (item.kind === "styleguide" ? {} : null)
-  let preview = guide ? null : media(item, true)
-  if (preview instanceof HTMLImageElement) {
-    preview.loading = "eager"
-    if (!opening && !$("detail").classList.contains("compare")) {
-      await preview.decode().catch(() => {})
-      if (inspected !== current || !inspector.open) return
-      if (preview.complete && !preview.naturalWidth) preview = el("span", "unavailable", "Preview unavailable")
-    }
-  }
+  const status = mediaStatus("save-media-status")
+  let preview = guide ? null : media(item, true, status)
   const aside = el("aside")
   const note = item.kind === "note"
   const title = note && item.note?.startsWith(item.title) ? "Note" : item.title
@@ -1070,7 +1111,7 @@ async function inspect(board, item, step, trigger, fromAddress = false) {
   heading.id = "save-title"
   const back = link(shareURL(board), board.title, "meta node-board-link")
   back.dataset.key = "save-board-link"
-  aside.append(back, heading)
+  aside.append(back, heading, status)
   if (step) aside.append(el("p", "", [step.caption, step.interaction].filter(Boolean).join(" · ")))
   const camera = item.exif && cameraLine(item.exif)
   if (camera) aside.append(el("p", "meta camera", camera))
@@ -1193,6 +1234,8 @@ function tile(board, item, step, index) {
 const presentation = $("presentation")
 const previousStep = presentation.querySelector('[data-key="previous-step"]')
 const nextStep = presentation.querySelector('[data-key="next-step"]')
+const presentationMediaStatus = mediaStatus("presentation-media-status")
+$("step-caption").after(presentationMediaStatus)
 function present(flow, steps) {
   let index = 0
   const number = value => String(value).padStart(2, "0")
@@ -1200,11 +1243,9 @@ function present(flow, steps) {
     if (i < 0 || i >= steps.length) return
     index = i
     const {item, step} = steps[i]
-    const screen = media(item, true)
-    if (screen instanceof HTMLImageElement) {
-      screen.loading = "eager"
-      screen.decoding = "auto"
-    }
+    presentationMediaStatus.textContent = ""
+    presentationMediaStatus.hidden = true
+    const screen = media(item, true, presentationMediaStatus)
     $("screen").replaceChildren(screen)
     $("step-progress").textContent = number(i + 1) + " / " + number(steps.length)
     $("step-name").textContent = step.screen_name || item.title || item.id
