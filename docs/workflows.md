@@ -455,3 +455,20 @@ pour export client-review --slideshow "$work/client-review.html" --theme dark --
 ```
 
 Open `client-review.html` locally. Use the arrow keys to advance or go back, G for the grid, T to switch themes and F for fullscreen. Review the embedded previews and any private notes or flow captions before sending the HTML file. Add `--force` only when you intend to replace it.
+
+## 18. Semantic UI theme
+
+Start with two references. Check the weakest text contrast in each mode, then render a side-by-side specimen and export the board for code and design.
+
+```sh
+export POUR_HOME="$work/library"
+pour board create ui-theme
+pour save examples/demo/assets/editorial-objects/blue-hour.png --board ui-theme
+pour save examples/demo/assets/editorial-objects/kiln-signal.png --board ui-theme
+pour theme ui-theme --json | jq '.checks | map_values(min_by(.ratio))'
+pour theme ui-theme --out "$work/ui-theme.png" --theme dark --json
+pour recipe ui-theme recipes/shadcn-theme.js --out "$work/ui-theme.css"
+pour recipe ui-theme recipes/figma-variables.js --out "$work/figma-variables.json"
+```
+
+Review the CSS under `:root` and `.dark` alongside the Light and Dark values in the Figma JSON. Both recipes derive their own roles from the board palette. Check the exported colors separately before relying on the specimen’s contrast ratios.

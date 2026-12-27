@@ -335,6 +335,19 @@ for theme in ("dark", "light"):
         samples.append(seconds)
     print(f"CVD specimen {theme} render median {median(samples) * 1000:.3f} ms (1600 × 900, {len(sample)} saves)")
 
+tokens = run("theme", "sample", "--json")[1]
+require(tokens["saves"] == len(sample) and not tokens["changed"], "Unexpected semantic theme source")
+for theme in ("dark", "light"):
+    samples = []
+    for i in range(10):
+        path = f"theme-{theme}-{i}.png"
+        seconds, report = run("theme", "sample", "--out", path, "--theme", theme, "--json")
+        require(report == dict(tokens, changed=True, file=path, theme=theme, width=1600, height=900),
+                f"Unexpected {theme} semantic theme receipt")
+        check_png(path, 1600, 900)
+        samples.append(seconds)
+    print(f"Semantic theme {theme} render median {median(samples) * 1000:.3f} ms (1600 × 900, {len(sample)} saves)")
+
 matrix = run("contrast", "sample", "--json")[1]
 swatches = len(matrix["swatches"])
 pairs = len(matrix["pairs"])

@@ -2452,7 +2452,7 @@ prove_v113() {
 }
 
 prove_v114() {
-  local board=mobile-onboarding-flow slug theme path receipt preview status=0 pid attempt
+  local board=mobile-onboarding-flow slug theme path receipt preview status=0
   for slug in "$board" handoff-screens; do
     pour mono board show "$slug" > "$run/slideshow-$slug-source.json"
     for theme in dark light; do
@@ -2503,14 +2503,21 @@ PY
   pour mono export "$board" --slideshow "$path" --theme light --force > "$run/slideshow-replaced.json"
   cmp -s "$path" "$run/slideshow-$board-light.html" || die 'Forced replacement differs from the light slideshow.'
 
-  POUR_HOME="$run/mono" "$binary" daemon --json > "$run/logs/slideshow-daemon.log" 2>&1 &
+  prove_socket_command font "$root/brand/fonts/geist-400.ttf"
+  require_json '. == $font[0]' 'Daemon font reply differs from CLI inspection' "$run/socket-font.json" \
+    --slurpfile font "$run/font-spec.json"
+}
+
+prove_socket_command() {
+  local command=$1 argument=$2 pid attempt
+  POUR_HOME="$run/mono" "$binary" daemon --json > "$run/logs/$command-daemon.log" 2>&1 &
   pid=$!
   pids+=("$pid")
   for ((attempt=0; attempt<100; attempt++)); do
     [ -S "$run/mono/run/pour.sock" ] && break
     sleep .05
   done
-  python3 - "$run/mono/run/pour.sock" "$root/brand/fonts/geist-400.ttf" > "$run/socket-font.json" <<'PY'
+  python3 - "$run/mono/run/pour.sock" "$command" "$argument" > "$run/socket-$command.json" <<'PY'
 import json
 import socket
 import sys
@@ -2518,14 +2525,70 @@ import sys
 with socket.socket(socket.AF_UNIX) as client:
     client.settimeout(5)
     client.connect(sys.argv[1])
-    client.sendall(json.dumps({"args": ["font", sys.argv[2]]}).encode() + b"\n")
+    client.sendall(json.dumps({"args": sys.argv[2:]}).encode() + b"\n")
     print(client.makefile().readline())
 PY
-  pour mono stop > "$run/daemon-stop.json"
+  pour mono stop > "$run/$command-daemon-stop.json"
   wait "$pid"
   forget_pid "$pid"
-  require_json '. == $font[0]' 'Daemon font reply differs from CLI inspection' "$run/socket-font.json" \
-    --slurpfile font "$run/font-spec.json"
+}
+
+prove_v115() {
+  local board=mobile-onboarding-flow slug theme path status=0
+  require_json '.monospace == false' 'Expected proportional Geist font' "$run/font-spec.json"
+  pour mono board create theme-empty > "$run/theme-empty-created.json"
+  for slug in "$board" handoff-screens theme-empty; do
+    pour mono theme "$slug" > "$run/theme-$slug.json"
+    python3 - "$run/theme-$slug.json" "$slug" <<'PY'
+import json
+import math
+import re
+import sys
+from pathlib import Path
+
+def luminance(color):
+    channels = [value / 255 for value in bytes.fromhex(color[1:])]
+    return sum(weight * (x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4)
+               for weight, x in zip((0.2126, 0.7152, 0.0722), channels))
+
+report = json.loads(Path(sys.argv[1]).read_bytes())
+assert report["board"] == sys.argv[2] and not report["changed"] and not report["dry_run"]
+assert report["saves"] == 0 if sys.argv[2] == "theme-empty" else report["saves"] > 0
+keys = set("background surface foreground muted muted_foreground primary primary_foreground accent accent_foreground border ring".split())
+pairs = {(fg, bg) for fg in ("foreground", "muted_foreground") for bg in ("background", "surface")}
+pairs.update({("primary_foreground", "primary"), ("accent_foreground", "accent")})
+for mode in ("light", "dark"):
+    colors = report[mode]
+    assert colors.keys() == keys and all(re.fullmatch(r"#[0-9a-fA-F]{6}", c) for c in colors.values())
+    checks = report["checks"][mode]
+    assert len(checks) == len(pairs) and {(c["foreground"], c["background"]) for c in checks} == pairs
+    for check in checks:
+        assert check["fg"] == colors[check["foreground"]] and check["bg"] == colors[check["background"]]
+        low, high = sorted(map(luminance, (check["fg"], check["bg"])))
+        ratio = (high + 0.05) / (low + 0.05)
+        assert min(ratio, check["ratio"]) >= 4.5 and math.isclose(ratio, check["ratio"]), check
+PY
+  done
+  for theme in dark light; do
+    path="$run/theme-$theme.png"
+    pour mono theme "$board" --out "$path" --theme "$theme" --dry-run > "$path-preview.json"
+    [ ! -e "$path" ] || die "Theme dry run wrote $path."
+    pour mono theme "$board" --out "$path" --theme "$theme" > "$path.json"
+    require_json '. == ($preview[0] | .dry_run = false) and $preview[0].dry_run and
+      . == ($source[0] + {changed:true, file:$file, theme:$theme, width:1600, height:900})'       "Incorrect $theme specimen receipt" "$path.json" --slurpfile preview "$path-preview.json"       --slurpfile source "$run/theme-$board.json" --arg file "$path" --arg theme "$theme"
+    require_png "$path" 1600 900
+  done
+  if cmp -s "$run/theme-dark.png" "$run/theme-light.png"; then die 'Theme specimens are identical.'; fi
+  path="$run/theme-replacement.png"
+  cp "$run/theme-dark.png" "$path"
+  POUR_HOME="$run/mono" "$binary" theme "$board" --out "$path" --theme light --json > "$path-refused.json" || status=$?
+  [ "$status" -eq 4 ] || die "Theme overwrite returned $status instead of 4."
+  require_json '.code == "refused" and .changed == false' 'Expected theme refusal' "$path-refused.json"
+  cmp -s "$path" "$run/theme-dark.png" || die 'Refusal changed the theme specimen.'
+  pour mono theme "$board" --out "$path" --theme light --replace > "$path.json"
+  cmp -s "$path" "$run/theme-light.png" || die 'Replacement differs from the light specimen.'
+  prove_socket_command theme "$board"
+  require_json '. == $source[0]' 'Daemon theme differs from CLI' "$run/socket-theme.json"     --slurpfile source "$run/theme-$board.json"
 }
 
 prove_milestone() {
@@ -2628,7 +2691,8 @@ else
   prove_milestone 100 prove_v112 'export:--svg' 'search:--save-smart'
   prove_milestone 112 prove_v113 'font:--out' 'palette:--all'
   prove_milestone 122 prove_v114 'export:--slideshow' font
-  jq -n --slurpfile diff "$run/issue-13.json" --slurpfile migration "$run/issue-14.json" \
+  prove_milestone 128 prove_v115 'theme:--out' font
+  jq -n --slurpfile v115 "$run/issue-128.json" --slurpfile diff "$run/issue-13.json" --slurpfile migration "$run/issue-14.json" \
     --slurpfile portability "$run/issue-15.json" --slurpfile curation "$run/issue-18.json" \
     --slurpfile v05 "$run/issue-24.json" --slurpfile v06 "$run/issue-28.json" --slurpfile recipes "$run/issue-32.json" \
     --slurpfile v07 "$run/issue-33.json" --slurpfile v08 "$run/issue-38.json" --slurpfile v09 "$run/issue-42.json" \
@@ -2640,7 +2704,7 @@ else
     '{"13": $diff[0], "14": $migration[0], "15": $portability[0], "18": $curation[0], "24": $v05[0],
       "28": $v06[0], "32": $recipes[0], "33": $v07[0], "38": $v08[0], "42": $v09[0], "46": $v10[0], "50": $v11[0],
       "55": $v12[0], "60": $v13[0], "71": $v14[0], "74": $v15[0], "78": $v16[0], "81": $v17[0], "84": $v18[0],
-      "89": $v19[0], "94": $v110[0], "96": $v111[0], "100": $v112[0], "112": $v113[0], "122": $v114[0]}' > "$run/milestones.json"
+      "89": $v19[0], "94": $v110[0], "96": $v111[0], "100": $v112[0], "112": $v113[0], "122": $v114[0], "128": $v115[0]}' > "$run/milestones.json"
 fi
 pour atelier status > "$run/atelier-status.json"
 pour mono status > "$run/mono-status.json"

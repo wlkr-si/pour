@@ -96,6 +96,7 @@ pour harmony HEX_OR_BOARD [--scheme complementary|analogous|triadic|split|ramp] 
 pour palette (BOARD [--cvd] | IMAGE) [--count 5..8] [--out FILE.png] [--theme light|dark] [--replace]
 pour palette --all [--count 1..8] [--cvd] [--out FILE.png] [--theme light|dark] [--replace] [--dry-run]
 pour palette-diff BOARD_A BOARD_B [--out FILE.png [--theme dark|light] [--replace]] [--dry-run]
+pour theme BOARD [--out FILE.png] [--theme dark|light] [--replace]
 pour contrast BOARD [--out FILE.png] [--theme dark|light] [--replace] [--dry-run]
 pour cluster BOARD [--groups 3..6] [--by color|visual] [--apply-sections] [--replace] [--dry-run]
 pour related BOARD [--include-following] [--limit N]
@@ -130,6 +131,10 @@ Add `--out FILE.png` to export either library palette as a 1600 × 900 card. The
 `palette-diff` compares the visible swatches in two local, smart or cached followed boards. Use `@handle/slug` for a board in the follow cache. The comparison works offline and returns `board_a`, `board_b`, `changed: false` and `dry_run`. `distance` averages the nearest-swatch OkLab distances in both directions. `similarity` is 1 at distance 0 and falls to 0 at distance 0.5. `delta_l`, `delta_c` and `delta_warm_share` report board B minus board A with each visible swatch weighted equally. `shared_moods` lists the moods in both palettes. `pairs` and `reverse_pairs` give each direction's nearest matches as `from_hex`, `to_hex` and `delta_oklab`.
 
 Add `--out FILE.png` to render a 1600 × 900 palette comparison. The response retains the comparison and adds `file`, `width`, `height` and `changed: true`. The default theme is light. Use `--dry-run` to preview the same report with `dry_run: true` before writing, and `--replace` to overwrite an existing PNG. An existing destination without `--replace` returns `code: "refused"` and exit 4.
+
+`theme` derives both `light` and `dark` from a local or smart board. Empty boards use fallback colors. Each mode has 11 hex colors called `background`, `surface`, `foreground`, `muted`, `muted_foreground`, `primary`, `primary_foreground`, `accent`, `accent_foreground`, `border` and `ring`. The report includes the board slug and save count. Each of `checks.light` and `checks.dark` lists six text pairs with role names, hex values, WCAG ratio and grade. All six meet at least 4.5:1.
+
+Use `--out FILE.png` for a 1600 × 900 specimen showing both modes. `--theme` selects the card background and defaults to light. Preview the receipt with `--dry-run`. Existing files require `--replace`.
 
 `contrast` uses up to six swatches from a local or smart board and adds Paper (`#F5F4F1`) and Obsidian (`#181817`). Its WCAG 2.1 report returns `board`, `changed`, `dry_run`, `swatches`, `pairs`, `aa_count`, `aaa_count` and `best_pair`. Each ordered pair contains `bg`, `fg`, `ratio` and `grade`. A ratio of 7 or higher earns `AAA`, 4.5 or higher earns `AA`, and 3 or higher earns `AA Large`. Lower ratios earn `Fail`. Both directions count separately, and `aa_count` includes AAA. `best_pair` gives a highest-ratio pair.
 
@@ -258,7 +263,7 @@ The response contains `changed`, `dry_run`, `board`, `dir`, `format`, `theme`, `
 
 `export --svg` writes a self-contained 1600px-wide vector sheet from a regular or smart board. It includes editable SVG text and palette swatches, plus embedded PNG previews among the first 18 items. It defaults to `light` and is limited to 16 MB. The response contains `changed`, `dry_run`, `board`, `file`, `theme`, `width`, `height`, `items` and `bytes`. Use `--dry-run` to measure the sheet without writing it. An existing output returns `refused` with exit code 4 unless you supply `--replace`. Review the sheet before sharing because it can include private previews and captions.
 
-`font` inspects a local TrueType or OpenType file up to 16 MB and can run without a library. The response includes `format`, family and style names, `version`, license and copyright text when present, `weight_class`, `width_class`, `italic`, `bold`, `regular`, `glyphs`, `bytes` and `tables` (table tags). Invalid or truncated font data returns `refused` with exit code 4.
+`font` inspects a local TrueType or OpenType file up to 16 MB and can run without a library. The response includes `format`, family and style names, `version`, license and copyright text when present, `weight_class`, `width_class`, `italic`, `bold`, `regular`, `monospace` (boolean), `glyphs`, `bytes` and `tables` (table tags). Invalid or truncated font data returns `refused` with exit code 4.
 
 Add `--out FILE.png` to write a 1600 × 900 Font Spec Card with the font’s names, weight, style, glyph count, license and table tags. The default theme is light. The receipt retains the metadata and adds `changed: true`, `dry_run`, `file`, `width` and `height`. Use `--dry-run` to preview that receipt without writing. An existing PNG returns `refused` with exit code 4 unless you supply `--replace`.
 
@@ -357,7 +362,7 @@ Open a new connection for each request. Send one UTF-8 JSON object with a newlin
 
 The reply is one newline-terminated JSON object with the command's result, such as `{"events":[]}`, or a problem with `code`, `message` and `changed`. The daemon limits requests to 64,000,000 bytes and uses a three-second read timeout. `pour stop` sends the literal `{"args":["stop"]}` frame and receives `{"running":false,"changed":true}`.
 
-Supported command groups are `status`, `history`, `trash list`, `profile`, `snapshot`, `sheet`, `deck`, `portfolio`, `diff`, `board` (including `board edit`), `dedupe`, `doctor`, `tag`, `section`, `palette`, `palette-diff`, `contrast`, `harmony`, `cluster`, `related`, `stats`, `digest`, `facets`, `audit`, `verify-node`, `move`, `copy`, `bundle create`, `color`, `font`, `sample`, `import --css`, `import --tokens`, `starter-pack`, `export BOARD --slideshow`, `export --tokens`, `export --single-file`, `export --pdf`, `export --svg`, `save`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search` (including `search --save-smart`), `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. The aliases accept the same arguments as the following forms.
+Supported command groups are `status`, `history`, `trash list`, `profile`, `snapshot`, `sheet`, `deck`, `portfolio`, `diff`, `board` (including `board edit`), `dedupe`, `doctor`, `tag`, `section`, `palette`, `palette-diff`, `theme`, `contrast`, `harmony`, `cluster`, `related`, `stats`, `digest`, `facets`, `audit`, `verify-node`, `move`, `copy`, `bundle create`, `color`, `font`, `sample`, `import --css`, `import --tokens`, `starter-pack`, `export BOARD --slideshow`, `export --tokens`, `export --single-file`, `export --pdf`, `export --svg`, `save`, `note`, `annotate`, `styleguide` (including `styleguide sheet`), `flow`, `item`, `delete`, `restore`, `purge`, `search` (including `search --save-smart`), `similar`, `follow`, `following`, `sync`, `repour`, `discover` and `pin`. The aliases accept the same arguments as the following forms.
 
 | Socket alias | Command |
 | --- | --- |
@@ -376,7 +381,7 @@ Supported command groups are `status`, `history`, `trash list`, `profile`, `snap
 pour mcp
 ```
 
-Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tool array as `pour describe --json` under `mcp.tools`. The table covers all 72 v1.14 tools.
+Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimited JSON-RPC 2.0. The server implements `initialize`, `ping`, `tools/list` and `tools/call`. Initialization accepts protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, and defaults to `2025-11-25`. Valid notifications have no reply. `tools/list` returns the same tool array as `pour describe --json` under `mcp.tools`. The table covers all 73 v1.15 tools.
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"library_history","arguments":{"board":"studio","limit":10}}}
@@ -389,13 +394,14 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `gro
 | Tool | Required | Optional | Operation |
 | --- | --- | --- | --- |
 | `audit_board` | `board` | `dry_run` | Check board contrast, similar swatches, save metadata and flow integrity. Returns a score, counts, palette checks and findings. |
+| `board_theme` | `board` | `out`, `theme`, `replace`, `dry_run` | Derive light and dark semantic tokens and WCAG contrast checks from a local or smart board. Optionally render both previews on a light or dark 1600×900 PNG. |
 | `contrast_matrix` | `board` | `out`, `theme`, `replace`, `dry_run` | Grade every foreground and background pair in a local or smart board palette plus Paper and Obsidian. AA counts include AAA. Optionally write a light or dark 1600×900 PNG. |
 | `export_board_deck` | `board`, `out` | `format`, `theme`, `replace`, `dry_run` | Export up to ten numbered PNG slides from a local or smart board. Choose portrait (default), square or landscape and dark (default) or light. Preview the output directory and filenames with dry_run. Replace only Pour slides. |
 | `export_board_pdf` | `board`, `out` | `theme`, `replace`, `dry_run` | Export a light or dark US Letter lookbook with private previews, quotes and flow storyboards. Preview pages and bytes with dry_run. Limited to 12 pages and 32 MB. |
 | `export_board_svg` | `board`, `out` | `theme`, `replace`, `dry_run` | Export a local or smart board as a 1600px light or dark SVG sheet with editable text, swatches and embedded PNG previews. Includes up to 18 items and 16 MB. Preview dimensions and bytes with dry_run. |
 | `export_slideshow` | `board`, `out` | `theme`, `force`, `dry_run` | Export a private offline slideshow with a cover, palette, up to 24 saves and flow steps. Preview before overwriting. Limit 32 MB. |
 | `export_single_file_board` | `board`, `out` | `theme`, `replace`, `dry_run` | Export a private offline HTML board with embedded previews, notes and flows up to 32 MB. Preview before replacing a file. |
-| `inspect_font` | `path` | `out`, `theme`, `replace`, `dry_run` | Read names, license, style flags, glyph count and table tags from a local TrueType or OpenType font up to 16 MB. Optionally export a 1600×900 PNG in light or dark. No library required. |
+| `inspect_font` | `path` | `out`, `theme`, `replace`, `dry_run` | Read names, license, style flags, monospace status, glyph count and table tags from a local TrueType or OpenType font up to 16 MB. Optionally export a 1600×900 PNG in light or dark. No library required. |
 | `inspect_color` | `color` | — | Inspect #rgb, #rrggbb, rgb(...) or hsl(...) without a library. Returns RGB, HSL, OkLab, OkLCh, mood, WCAG contrast and ink, color vision simulations and five harmonies. |
 | `sample_image` | `path` | `count` | Read a local PNG, JPEG, WebP or GIF up to 32 MB and 40 million pixels without a library. Returns dimensions, dHash, 1–8 color swatches (default 5), contrast, ink and JPEG camera metadata without GPS. |
 | `list_trash` | — | `board` | Inspect deleted boards and items, restore eligibility and conflicts. Optionally filter both lists by board slug. |
@@ -463,7 +469,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `gro
 
 The search tools return `total` and `results`, with at most 20 returned hits by default. An explicit `search_saves.limit` applies before `total` is calculated. `dedupe` returns `clusters` of references with `board`, `id` and `title`. `list_boards` without `board` gives summaries with `slug`, `title`, `visibility`, `cover_item_id`, `items`, `flows` and `smart` when applicable. `repour` returns a board summary.
 
-The history, harmony, cluster, related, stats, facets, color inspection, image sampling, library digest, library palette, palette simulation, palette diff, backup, board edit, audit, contrast matrix, deck export, PDF export, SVG export, slideshow export, single-file HTML export, search promotion, font inspection, vault export, batch save, copy, trash, portfolio and Starter Pack tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
+The history, harmony, cluster, related, stats, facets, color inspection, image sampling, library digest, library palette, palette simulation, palette diff, backup, board edit, audit, board theme, contrast matrix, deck export, PDF export, SVG export, slideshow export, single-file HTML export, search promotion, font inspection, vault export, batch save, copy, trash, portfolio and Starter Pack tools use their corresponding CLI response shapes in `structuredContent`. For backup verification and restoration, the MCP `path` is the input archive.
 
 `import_css_styleguide` and `import_dtcg_tokens` return the token-import receipt in `structuredContent`. Use `dry_run: true` to preview the style guide before saving it.
 
