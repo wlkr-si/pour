@@ -71,7 +71,7 @@ function originals(assets) {
   return sources
 }
 
-async function collect(stage) {
+async function collect(stage, packs) {
   const assets = new Map()
   const sources = originals(assets)
   const nodes = Object.keys(boards).map(handle => ({
@@ -87,34 +87,43 @@ async function collect(stage) {
   process.env = { HOME:stage, TMPDIR:stage, POUR_APP_DIR:root, POUR_BIN:binary }
   const { seed } = await import("./seed.mjs")
   seed(stage, nodes)
+  const collection = []
+  if (packs) {
+    regular(join(root, "deploy/atlas.mjs"))
+    const { importAtlas } = await import("./atlas.mjs")
+    collection.push(...importAtlas(stage, packs).boards)
+  }
   for (const { home, handle, url } of nodes) {
     const exported = join(stage, "public-" + handle)
     execFileSync(binary, ["export", "--static", exported, "--json"], {
-      env:{ ...process.env, POUR_HOME:home, POUR_WEB:join(root, "web") }, timeout:60000
+      env:{ ...process.env, POUR_HOME:home, POUR_WEB:join(root, "web") }, timeout:300000
     })
-    for (const slug of boards[handle]) {
+    const styles = collection.filter(b => b.handle === handle).map(b => b.slug)
+    for (const slug of [...boards[handle], ...styles]) {
       const board = json(join(home, "boards", slug, "board.json"))
       ok(board.slug === slug && board.visibility === "public", "Expected public board " + slug)
       const expected = sources.get(slug)
       for (const { kind, hash, mime, thumb_sha256 } of board.items) {
         if (kind === "note" || kind === "styleguide") continue
-        const image = expected.get(hash)
+        const image = expected ? expected.get(hash) : { ext:".webp" }
         ok(kind === "save" && image && types[image.ext] === mime, "Unexpected media on " + slug)
-        const blob = read(join(home, "blobs", hash.slice(0, 2), hash + image.ext))
-        ok(blob.equals(image.bytes), "Original mismatch on " + slug)
-        const thumb = read(join(home, "thumbs", hash + "_400.png"))
+        const source = join(home, "blobs", hash.slice(0, 2), hash + image.ext)
+        const blob = read(source)
+        ok(digest(blob) === hash && (!expected || blob.equals(image.bytes)), "Original mismatch on " + slug)
+        const png = join(home, "thumbs", hash + "_400.png")
+        const thumb = read(png)
         ok(thumb.subarray(0, 8).toString("hex") === "89504e470d0a1a0a" && digest(thumb) === thumb_sha256, "Invalid preview on " + slug)
-        if (image.ext !== ".svg") assets.set(url.hostname + "/blobs/" + hash + image.ext, blob)
-        assets.set(url.hostname + "/thumbs/" + hash + ".png", thumb)
+        if (image.ext !== ".svg") assets.set(url.hostname + "/blobs/" + hash + image.ext, source)
+        assets.set(url.hostname + "/thumbs/" + hash + ".png", png)
         const jpg = join(exported, "previews", hash + ".jpg")
         if (lstatSync(jpg, { throwIfNoEntry:false })) {
           const compact = read(jpg)
           ok(compact.length < thumb.length && compact[0] === 255 && compact[1] === 216, "Invalid compact image on " + slug)
-          assets.set(url.hostname + "/previews/" + hash + ".jpg", compact)
-        } else assets.set(url.hostname + "/previews/" + hash + ".png", thumb)
-        expected.delete(hash)
+          assets.set(url.hostname + "/previews/" + hash + ".jpg", jpg)
+        } else assets.set(url.hostname + "/previews/" + hash + ".png", png)
+        expected?.delete(hash)
       }
-      ok(!expected.size, "Missing media on " + slug)
+      ok(!expected?.size, "Missing media on " + slug)
     }
   }
   return assets
@@ -125,7 +134,8 @@ function write(output, assets) {
   try {
     let bytes = 0
     const dirs = new Set([output])
-    for (const [name, data] of assets) {
+    for (const [name, file] of assets) {
+      const data = typeof file === "string" ? read(file) : file
       const path = join(output, name)
       for (let dir = dirname(path); !dirs.has(dir); dir = dirname(dir)) dirs.add(dir)
       mkdirSync(dirname(path), { recursive:true })
@@ -143,12 +153,12 @@ function write(output, assets) {
   }
 }
 
-if (process.argv.length !== 3 || !process.argv[2]) throw Error("Usage: node deploy/edge-assets.mjs OUTPUT")
+if (process.argv.length > 4 || !process.argv[2]) throw Error("Usage: node deploy/edge-assets.mjs OUTPUT [ATLAS_PACKS]")
 const output = resolve(process.argv[2])
 if (lstatSync(output, { throwIfNoEntry:false })) throw Error("Output already exists")
 const stage = realpathSync(mkdtempSync(join(tmpdir(), "pour-edge-")))
 try {
-  write(output, await collect(stage))
+  write(output, await collect(stage, process.argv[3]))
 } finally {
   rmSync(stage, { recursive:true, force:true })
 }

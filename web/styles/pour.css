@@ -833,6 +833,52 @@ footer > a { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacin
 .discover .spatial .board-credit a { display: block; align-content: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .discover #state:not(:empty) { margin: 64px auto 8px; text-align: center }
 .discover #state a { color: var(--text-primary); font-weight: 500; display: inline-block; padding-block: 12px }
+#explore { display: flex; align-items: center; margin: -10px 0 18px; gap: 22px; font-size: 14px; font-weight: 500 }
+#formats { gap: 16px; flex: none }
+#styles { position: relative; min-width: 0; gap: 22px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-inline: contain }
+#styles::-webkit-scrollbar { display: none }
+#styles.before { --start-fade: 16px }
+#styles.after { --end-fade: 16px }
+#styles:has(+ [aria-expanded="false"]):not(:focus-within) {
+  mask-image: linear-gradient(to right, transparent, #000 var(--start-fade, 0px), #000 calc(100% - var(--end-fade, 0px)), transparent)
+}
+#expand-styles { flex: none; width: var(--control-height); padding: 0; margin-inline: -14px -8px; color: var(--text-secondary) }
+#expand-styles::before { content: ""; display: block; width: 7px; height: 7px; margin: -4px auto 0; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) }
+#expand-styles[aria-expanded="true"]::before { transform: rotate(225deg); margin-top: 4px }
+#explore:has([aria-expanded="true"]) { align-items: flex-start }
+#explore:has([aria-expanded="true"]) #styles { flex-wrap: wrap; row-gap: 0; flex: 1 }
+#formats:has(+ #styles:not([hidden]))::after { content: ""; width: 1px; height: 16px; background: var(--line-strong); margin-left: 6px }
+#explore a { white-space: nowrap; display: inline-flex; align-items: center; min-height: var(--control-height); flex: none }
+#explore a:focus-visible { outline-offset: -1px }
+#explore a[aria-current] { color: var(--text-primary); text-decoration: underline; text-underline-offset: 5px }
+#images { display: grid; position: relative; grid-template-columns: repeat(auto-fill, minmax(min(232px, 100%), 1fr)); gap: clamp(10px, 1.2vw, 20px) }
+.stream-card { position: absolute; margin: 0 }
+.stream-card .stream-open { display: block; padding: 0; border-radius: 0; width: 100%; height: 100%; min-height: 0; background: var(--surface-sunken) }
+.stream-open > * { width: 100%; height: 100%; object-fit: cover; outline: 1px solid var(--over-picture-edge); outline-offset: -1px }
+.stream-card .row { display: none }
+@media (min-width: 681px) and (hover: hover) and (pointer: fine) {
+  .stream-card .row {
+    display: flex; position: absolute; top: 100%; left: 0; right: 0; z-index: 2;
+    align-items: center; flex-wrap: nowrap; padding: 8px 0;
+    background: var(--surface-page); opacity: 0; pointer-events: none;
+  }
+  .stream-card:is(:hover, :focus-within) .row { opacity: 1; pointer-events: auto }
+  .stream-card .row a { font-size: 14px; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+  .stream-card .row button { flex: none; padding-inline: 12px; font-size: 14px }
+}
+#continuation { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: var(--control-height); margin-block: 16px; color: var(--text-secondary) }
+#page-status:empty { display: none }
+#page-status a { color: var(--text-primary) }
+@media (max-width: 680px) {
+  #images { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px }
+  #explore { gap: 14px; margin-block: -12px 12px }
+  #formats { gap: 12px }
+  #styles { gap: 16px }
+  #expand-styles { margin-inline-start: -12px }
+  #explore:has([aria-expanded="true"]) { flex-wrap: wrap; justify-content: space-between; row-gap: 0 }
+  #explore:has([aria-expanded="true"]) #formats::after { display: none }
+  #explore:has([aria-expanded="true"]) #styles { flex-basis: 100%; order: 1 }
+}
 .discover #search-summary { margin: -8px 0 16px; flex-wrap: nowrap }
 .discover #reset { flex: none; color: var(--text-secondary); align-self: center; margin: 0 -12px 0 0 }
 .discover #matches { font-weight: 500 }
@@ -924,6 +970,8 @@ button.picture-link:not(:disabled):is(:hover, :active) { background: transparent
 .picture-info .row { flex-wrap: nowrap }
 .picture-info h2 { font-size: 20px; line-height: 24px; letter-spacing: -.025em }
 .picture-info p { margin-top: 12px }
+.picture-info .rationale { white-space: pre-line; overflow-wrap: anywhere }
+.rationale a { text-decoration: underline; text-underline-offset: 3px }
 .reference-credit { color: var(--text-secondary); margin-top: 4px }
 .social-dialog { width: min(440px, 94vw); padding: 20px 24px 24px; overscroll-behavior: contain }
 .social-dialog[open] { display: grid; gap: 16px }

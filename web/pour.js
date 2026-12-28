@@ -25,6 +25,27 @@ function link(href, text, cls = "") {
   anchor.href = href
   return anchor
 }
+function itemCaption(text) {
+  const paragraph = el("p", "rationale", text)
+  const credit = /^([^\n]+ · )(CC0|NASA media guidelines|CC BY(?:-SA)? [1-4]\.[05])(?:\n([\s\S]*))?$/.exec(text)
+  if (!credit) return paragraph
+  const [, byline, label] = credit
+  let note = credit[3] || "", url
+  if (label === "CC0") url = "https://creativecommons.org/publicdomain/zero/1.0/"
+  else if (label === "NASA media guidelines") url = "https://www.nasa.gov/nasa-brand-center/images-and-media/"
+  else {
+    const terms = /^Resized for Pour · (https:\/\/creativecommons\.org\/licenses\/(by(?:-sa)?)\/([1-4]\.[05])(?:\/[a-z]{2})?\/?)(?:\n|$)/.exec(note)
+    if (!terms || label !== "CC " + terms[2].toUpperCase() + " " + terms[3]) return paragraph
+    url = terms[1]
+    note = " · Resized for Pour\n" + note.slice(terms[0].length)
+  }
+  const license = link(url, label + " ↗")
+  license.target = "_blank"
+  license.rel = "noopener noreferrer"
+  license.dataset.key = "item-license"
+  paragraph.replaceChildren(byline, license, !note || note.startsWith(" · ") ? note : "\n" + note)
+  return paragraph
+}
 function sheetLink(path, label, key) {
   const anchor = link(path, label, "sheet-link")
   anchor.dataset.key = key

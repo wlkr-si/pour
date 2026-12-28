@@ -28,7 +28,7 @@
     </nav>
     <div id="browse-tools" hidden>
       <div id="wall-controls"></div>
-      <input id="search" data-key="search" type="search" placeholder="Saves and boards" aria-label="Search saves, boards, creators and tags" aria-controls="collection wall" autocomplete="off">
+      <input id="search" data-key="search" type="search" placeholder="Saves and boards" aria-label="Search saves, boards, creators and tags" aria-controls="collection wall images" autocomplete="off">
       <button id="filter-toggle" data-key="filters" type="button" aria-expanded="false" aria-controls="filters">Filters</button>
     </div>
     <div id="saved-tools" class="actions" hidden>
@@ -54,11 +54,23 @@
     <button id="refresh-recent" data-key="refresh-recent" type="button" aria-controls="collection">Refresh</button>
   </div>
   <div id="context"></div>
+  <div id="explore" hidden>
+    <nav id="formats" aria-label="Browse by"></nav>
+    <nav id="styles" aria-label="Styles"></nav>
+    <button id="expand-styles" data-key="expand-styles" type="button" aria-label="Show all styles" aria-expanded="false" aria-controls="styles" hidden></button>
+  </div>
   <div class="row" id="search-summary" hidden>
     <div id="matches" role="status"></div>
     <button id="reset" data-key="reset" hidden>Clear filters</button>
   </div>
   <div id="collection"></div>
+  <div id="image-feed" hidden>
+    <section id="images" aria-label="Public images"></section>
+    <div id="continuation">
+      <span role="status" id="page-status"></span>
+      <button type="button" id="more" data-key="more-images" aria-controls="images" hidden>More images</button>
+    </div>
+  </div>
   <div id="board-heading" class="row" hidden>
     <h2 id="board-matches" tabindex="-1"></h2>
   </div>

@@ -69,10 +69,10 @@ const readJson = path => JSON.parse(readFileSync(path, "utf8"))
 const boardFile = (home, slug) => join(home, "boards", slug, "board.json")
 const occupied = path => Boolean(lstatSync(path, { throwIfNoEntry:false }))
 
-function command(home) {
+export function command(home) {
   return (...args) => {
     const result = execFileSync(process.env.POUR_BIN, [...args, "--json"], {
-      env: { ...process.env, POUR_HOME:home }, encoding:"utf8", timeout:60000
+      env: { ...process.env, POUR_HOME:home }, encoding:"utf8", timeout:60000, maxBuffer:8_000_000
     })
     return JSON.parse(result)
   }
@@ -105,7 +105,7 @@ function publishLegacy(home, handle, origin) {
   pour("profile", "--pin-boards", boards[0].slug)
 }
 
-function listing(board, shared, updated_at) {
+export function listing(board, shared, updated_at) {
   const { slug, title, description, tags, items, flows, visibility } = board
   if (visibility !== "public") throw Error("Unpublished showcase board")
   const kinds = [...new Set(items.map(item => item.kind))]
@@ -311,21 +311,25 @@ function publicIndex(home, { path, initial, board }) {
 }
 
 function studioIndex(home, source, existing) {
-  if (existing) {
-    const missingLabel = existing.saves?.some(save => {
-      const label = searchLabels[save?.item?.hash]
-      return label && typeof save.labels === "string" && !save.labels.endsWith(label)
-    })
-    if (!missingLabel) return
-  }
+  if (existing && (!Array.isArray(existing.saves) ||
+    existing.saves.some(save => !save?.item?.hash || typeof save.labels !== "string"))) return
+  if (existing && !existing.saves.some(save => {
+    const label = searchLabels[save.item.hash]
+    return !Array.isArray(save.colors) || (label && !save.labels.endsWith(label))
+  })) return
   const index = publicIndex(home, source)
   if (index.partial) throw Error("Incomplete showcase index")
-  if (existing && !isDeepStrictEqual(existing, index)) return
-  for (const save of index.saves) {
-    const label = searchLabels[save.item.hash]
-    if (label) save.labels = [save.labels, label].filter(Boolean).join(" ")
-  }
-  return index
+  const enrich = entry => ({
+    ...entry,
+    saves:entry.saves.map((save, i) => {
+      const label = searchLabels[save.item.hash]
+      const labels = label && !save.labels.endsWith(label) ? [save.labels, label].filter(Boolean).join(" ") : save.labels
+      return { ...save, labels, colors:save.colors ?? index.saves[i]?.colors }
+    })
+  })
+  const updated = enrich(index)
+  if (existing && !isDeepStrictEqual(enrich(existing), updated)) return
+  return updated
 }
 
 function enrich(node, registry, staging, progress, media, boards, reconcile, deferred) {

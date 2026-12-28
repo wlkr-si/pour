@@ -119,7 +119,7 @@ priv fn describe() -> str {
         command("claim","HANDLE","[--node-url URL] [--registry URL]",true),
         command("verify","HANDLE","[--node-url URL] [--registry URL]",true),
         command("discover","[QUERY]","[--registry URL] [--color #rrggbb] [--tag TAG] [--kind save|flow|styleguide] [--sort recent|trending] [--cache]",true),
-        command("discover","","--items QUERY [--registry URL] [--color #rrggbb] [--tag TAG] [--kind save|flow|styleguide] [--sort recent|trending] [--cache]",true),
+        command("discover","","--items [QUERY] [--page N [--mood MOOD]] [--registry URL] [--color #rrggbb] [--tag TAG] [--kind save|flow|styleguide] [--sort recent|trending] [--cache]",true),
         command("discover","","--status [--registry URL]",false),
         command("daemon","","",true),
         command("start","","",true),

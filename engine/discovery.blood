@@ -17,7 +17,12 @@ pub struct PublicSave {
 }
 
 @derive(std.Json)
-priv struct IndexedSave { item: PublicSave, labels: str = "" }
+priv struct IndexedSave {
+    item: PublicSave
+    labels: str = ""
+    @std.Json(omit_empty: true)
+    colors: Vec<str> = []
+}
 
 @derive(std.Json)
 priv struct IndexedBoard {
@@ -53,6 +58,10 @@ priv fn index_saves(b: pour.Board, mut indexed: u64) -> IndexedBoard fails { Pro
             width:it.width,height:it.height,mime:it.mime.clone(),tags:it.tags.clone()
         }
         let save = IndexedSave { item }
+        for sw in it.palette {
+            if save.colors.len() == 8 { break }
+            if sw.weight > 0.0 && pour.color(sw.hex).is_some() { save.colors.push(sw.hex.clone()) }
+        }
         let size = std.json.encode(save).len()+1
         if size > 32_768 || indexed+size > SAVE_INDEX_BYTES { index.partial = true; continue }
         indexed += size
@@ -88,18 +97,51 @@ priv fn save_terms(raw: str) -> Vec<str> fails { Problem } {
     terms
 }
 
-priv fn matching_saves(acc: Account, b: Listing, terms: Vec<str>, mut truncated: bool) -> Vec<PublicSave> {
+priv fn page_number(value: str) -> u64 fails { Problem } {
+    let n = std.num.parse_u64(value) ?? 0
+    if n < 1 || n > 1_000_000 { fail usage("Use a page number from 1 to 1000000") }
+    n
+}
+
+priv struct ImageFilter {
+    tag: str
+    mood: str
+    color: Option<pour.Swatch>
+    paged: bool
+}
+
+priv fn matches_colors(filter: ImageFilter, palette: Vec<pour.Swatch>) -> bool {
+    if filter.color is .Some(c) && pour.closest(palette,c) > 0.09 { return false }
+    filter.mood.is_empty() || pour.matches_mood(palette,filter.mood)
+}
+
+priv fn matching_saves(acc: Account, b: Listing, terms: Vec<str>, filter: ImageFilter, mut truncated: bool) -> Vec<PublicSave> {
     let matches: Vec<PublicSave> = []
     for index in acc.search {
         if index.slug != b.slug { continue }
         if index.partial { truncated = true }
         let context = std.text.lower("@${b.handle} ${b.domain_alias} ${acc.profile.display_name} ${b.slug} ${b.title} ${std.text.join(index.tags," ")}")
         let remaining = [term.clone() for term in terms if !context.contains(term)]
+        let by_tag = filter.paged && !filter.tag.is_empty() && !index.tags.contains(filter.tag)
+        let by_color = filter.paged && (!filter.mood.is_empty() || filter.color.is_some())
         for save in index.saves {
             let item = save.item
-            let text = std.text.lower("${item.title} ${item.caption} ${std.text.join(item.tags," ")} ${save.labels}")
-            if remaining.any({ term => !text.contains(term) }) { continue }
-            if matches.len() == SAVE_RESULTS { truncated = true; break }
+            if filter.paged && !item.mime.starts_with("image/") { continue }
+            if by_tag && !item.tags.contains(filter.tag) { continue }
+            if !remaining.is_empty() {
+                let text = std.text.lower("${item.title} ${item.caption} ${std.text.join(item.tags," ")} ${save.labels}")
+                if remaining.any({ term => !text.contains(term) }) { continue }
+            }
+            if by_color {
+                if save.colors.is_empty() {
+                    if !matches_colors(filter,b.palette) { continue }
+                } else {
+                    let palette: Vec<pour.Swatch> = []
+                    for hex in save.colors { if pour.color(hex) is .Some(c) { palette.push(c.clone()) } }
+                    if !matches_colors(filter,palette) { continue }
+                }
+            }
+            if !filter.paged && matches.len() == SAVE_RESULTS { truncated = true; break }
             matches.push(item.clone())
         }
         break
@@ -107,11 +149,44 @@ priv fn matching_saves(acc: Account, b: Listing, terms: Vec<str>, mut truncated:
     matches
 }
 
-priv fn save_response(boards: Vec<Listing>, mut truncated: bool) -> str {
+priv fn save_page(mut boards: Vec<Listing>, page: u64) -> u64 {
+    let start = (page-1)*SAVE_RESULTS
+    let seen: Set<str> = Set.new()
+    let active = [i for i in 0..boards.len()]
+    let picks: Vec<Vec<PublicSave>> = []
+    for _ in boards { picks.push([]) }
+    let rank: u64 = 0
+    while !active.is_empty() {
+        let next: Vec<u64> = []
+        for i in active {
+            let items = boards[i].items
+            if items.len() > rank+1 { next.push(i) }
+            let it = items[rank]
+            if !seen.insert(it.hash.clone()) { continue }
+            if seen.len() > start && seen.len() <= start+SAVE_RESULTS { picks[i].push(it.clone()) }
+        }
+        active = next
+        rank += 1
+    }
+    for i in 0..boards.len() {
+        boards[i].items = std.mem.take(mut picks[i])
+        boards[i].palette.clear()
+        boards[i].thumbnails.clear()
+        boards[i].thumbnail_ids.clear()
+    }
+    seen.len()
+}
+
+priv fn save_response(move boards: Vec<Listing>, page: u64, mut truncated: bool) -> str {
+    let paging = if page > 0 {
+        let total = save_page(mut boards,page)
+        ",\"page\":$page,\"page_size\":$SAVE_RESULTS,\"total\":$total"
+    } else { "" }
     let parts: Vec<str> = []
     let left = SAVE_RESULTS
     let bytes: u64 = 0
     for board in boards {
+        if board.items.is_empty() { continue }
         if left == 0 { truncated = true; break }
         let result = board.clone()
         if result.items.len() > left {
@@ -125,5 +200,5 @@ priv fn save_response(boards: Vec<Listing>, mut truncated: bool) -> str {
         parts.push(part)
     }
     let more = if truncated { ",\"truncated\":true" } else { "" }
-    "{\"changed\":false,\"dry_run\":false,\"item_search\":true$more,\"boards\":[${std.text.join(parts,",")}]}"
+    "{\"changed\":false,\"dry_run\":false,\"item_search\":true$paging$more,\"boards\":[${std.text.join(parts,",")}]}"
 }

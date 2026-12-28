@@ -325,7 +325,7 @@ pour registry refresh [--all] [--handle NAME] [--registry URL]
 pour claim HANDLE [--node-url URL] [--registry URL]
 pour verify HANDLE [--node-url URL] [--registry URL]
 pour discover [QUERY] [--registry URL] [--color #rrggbb] [--tag TAG] [--kind save|flow|styleguide] [--sort recent|trending] [--cache]
-pour discover --items QUERY [--registry URL] [--color #rrggbb] [--tag TAG] [--kind save|flow|styleguide] [--sort recent|trending] [--cache]
+pour discover --items [QUERY] [--page N [--mood MOOD]] [--registry URL] [--color #rrggbb] [--tag TAG] [--kind save|flow|styleguide] [--sort recent|trending] [--cache]
 pour discover --status [--registry URL]
 ```
 
@@ -334,6 +334,8 @@ The node and registry listen on loopback by default, on ports 4190 and 4191 resp
 To export only one already-public local board, add `--board SLUG`. Check the dry run first. The selected slug must appear as `board` and as the sole entry in `boards`. An older helper may ignore the selection, so stop if either field is missing. Omitting the selector exports every public board. Export keeps the library’s existing visibility settings.
 
 `discover [QUERY]` searches public board listings by creator and board metadata. `pour discover --items "claim a handle" --json` searches public visual saves by indexed text, including titles, captions and tags. Every query term must match the save or its board and creator context. The query goes to the registry. Use `pour search` for your local library, including private saves.
+
+Run `pour discover --items --page 1 --json` to mix public images across boards. Try `--tag bauhaus`, `--color '#b23824'` or `--mood warm` to narrow the selection. Supply an optional query to search the selection. Each page holds up to 100 unique images. Increment `--page` until `page * page_size >= total`. For MCP, call `discover_public` with `page` and optional `query`, `tag`, `color` and `mood`.
 
 Item search returns `item_search: true`, matching `boards` and their `items`. Read the containing board’s `handle`, `slug` and `node_url`, and the selected item’s `id` and `hash`. `truncated: true` marks a partial result set. Use the [one-picture workflow](workflows.md#find-and-keep-one-public-picture) to keep just that match.
 
@@ -489,7 +491,7 @@ Run the stdio server with the intended `POUR_HOME`. Messages are newline-delimit
 
 Tool results carry `structuredContent`, a `content` array with the same payload as JSON text and `isError`. Engine errors set `isError: true` and put the problem object in `structuredContent`. Protocol errors use JSON-RPC `error`. These include `-32700` for parse errors, `-32600` for invalid or oversized requests, `-32601` for unknown methods and `-32602` for unknown tools or invalid tool arguments. Request frames are capped at 1,048,576 bytes.
 
-Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `groups`, `limit`, `min_width`, `pages` and `threshold`. The boolean fields are `all`, `apply_sections`, `clear`, `cvd`, `dry_run`, `fix`, `force`, `headless`, `include_following`, `mirror`, `mobile`, `palette`, `public`, `replace`, `require_private` and `styleguide`. Use comma-separated strings where the corresponding CLI uses CSV. Unknown fields are rejected.
+Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `groups`, `limit`, `min_width`, `page`, `pages` and `threshold`. The boolean fields are `all`, `apply_sections`, `clear`, `cvd`, `dry_run`, `fix`, `force`, `headless`, `include_following`, `mirror`, `mobile`, `palette`, `public`, `replace`, `require_private` and `styleguide`. Use comma-separated strings where the corresponding CLI uses CSV. Unknown fields are rejected.
 
 | Tool | Required | Optional | Operation |
 | --- | --- | --- | --- |
@@ -565,7 +567,7 @@ Tool arguments are objects. The integer fields are `cols`, `count`, `days`, `gro
 | `following_status` | — | — | Read peer sync times, errors and offline media counts. |
 | `following_recent` | — | `limit` | Read recent public visual saves from the local follow cache. Uses the `following --recent --json` response in `structuredContent`. |
 | `verify_node` | `node` | `registry` | Audit a live node or @handle including public boards, feed, PNG and sampled media. |
-| `discover_public` | `query` | — | Find public pictures through the server’s configured registry. Read `boards[].items` for the actual IDs and hashes. |
+| `discover_public` | — | `query`, `page`, `tag`, `color`, `mood` | Browse or search public images through the configured registry. Pages start at 1. Read `boards[].items` for the actual IDs and hashes. |
 | `public_flows` | `reference` | `registry`, `handle` | List public flows with ordered steps, media hashes and revisions. Pass `handle` for a direct board URL. |
 | `repour` | `ref` | `into`, `registry`, `handle`, `hash`, `flow`, `flow_revision`, `require_private`, `dry_run` | Copy a public board, item or flow. For one flow use its slug, the reviewed revision and `require_private: true`. `structuredContent.flow` gives the source sequence and `local_slug`. For one picture or style guide use its ID and hash and read `structuredContent.source`. `board.items` is the destination’s item count. |
 | `compile_design_md` | — | `board`, `all`, `selection`, `if_revision`, `require_private`, `out`, `replace`, `dry_run` | Compile DESIGN.md, tokens and references. Pass `board` as a slug or comma-separated slugs, or set `all` for non-empty regular boards. With `selection` use one regular board and pass the selection array as a JSON string. Use `pack.revision` as `if_revision` to guard the save and `require_private: true` to require a private source board. To save selected originals, supply `out` with a new or empty directory. |

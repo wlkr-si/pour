@@ -70,7 +70,7 @@ function browseParams() {
   const search = new URLSearchParams()
   if (view !== "discover") search.set("view", view)
   if (view === "saved") return search
-  if (view === "following" && url.get("feed") === "boards") search.set("feed", "boards")
+  if (url.get("feed") === "boards") search.set("feed", "boards")
   for (const name of ["q", "kind", "tag", "mood", "color", "sort"]) {
     const value = url.get(name)
     if (value) search.set(name, value)
@@ -94,7 +94,7 @@ function restoreSearch() {
   $("filter-toggle").setAttribute("aria-expanded", !$("filters").hidden)
 }
 function wallPosition() {
-  return {top:scrollY, wall:showWall.position()}
+  return {top:scrollY, wall:showWall.position(), pages:stream?.page}
 }
 function rememberSearch() {
   history.replaceState({...wallPosition(), base:history.state?.base, key:document.activeElement.dataset.key, filters:!$("filters").hidden}, "")
@@ -173,22 +173,25 @@ function findSaves(query) {
     restorePosition()
   }, 220)
 }
-function matchingReferences(pool) {
+function matchingReferences(pool, listings = searchResult?.boards, mix = false) {
   const entries = []
-  if (!searchResult?.boards.length) return entries
+  if (!listings?.length) return entries
   const eligible = new Map(pool.map(board => [board.handle + "/" + board.slug, board.node_url]))
   const seen = new Set()
-  for (const board of searchResult.boards) {
+  for (const board of listings) {
     const key = board.handle + "/" + board.slug
     if (eligible.get(key) !== board.node_url || !Array.isArray(board.items)) continue
+    let rank = 0
     for (const item of board.items) {
       if (item?.kind !== "save" || typeof item.id !== "string" || !/^[a-f0-9]{16}$/.test(item.id) ||
           typeof item.hash !== "string" || !/^[a-f0-9]{64}$/.test(item.hash) || seen.has(key + "/" + item.id)) continue
       seen.add(key + "/" + item.id)
+      if (mix && !item.mime?.startsWith("image/")) continue
       const ref = social.reference(board, item)
-      entries.push({ref, caption:ref.caption})
+      entries.push({ref, caption:ref.caption, rank:rank++, previews:board.sheets === true})
     }
   }
+  if (mix) entries.sort((a,b) => a.rank - b.rank)
   return entries
 }
 function showSearch(pool, hasFilters) {
@@ -236,9 +239,241 @@ function restorePosition() {
   if (returning && !searchResult?.loading) {
     const {top, key} = returning
     returning = null
-    if (key) showWall.restoreFocus(document.querySelector('[data-key="' + CSS.escape(key) + '"]'))
     if (top != null) window.scrollTo(0, top)
+    if (stream) paintImages()
+    if (key) showWall.restoreFocus(document.querySelector('[data-key="' + CSS.escape(key) + '"]'))
   }
+}
+
+let stream
+const styles = $("styles")
+const expandStyles = $("expand-styles")
+function foldStyles(open) {
+  expandStyles.setAttribute("aria-expanded", open)
+  expandStyles.setAttribute("aria-label", open ? "Collapse styles" : "Show all styles")
+  if (!open) fitStyles()
+}
+function styleEdges() {
+  styles.classList.toggle("before", styles.scrollLeft > 1)
+  styles.classList.toggle("after", styles.scrollLeft + styles.clientWidth < styles.scrollWidth - 1)
+}
+function fitStyles() {
+  if (styles.hidden || expandStyles.getAttribute("aria-expanded") === "true") return
+  expandStyles.hidden = true
+  expandStyles.hidden = styles.scrollWidth <= styles.clientWidth
+  const current = styles.querySelector("[aria-current]")
+  if (current && (current.offsetLeft + current.offsetWidth > styles.scrollLeft + styles.clientWidth - 14 ||
+      current.offsetLeft < styles.scrollLeft + 14)) styles.scrollLeft = current.offsetLeft - 16
+  styleEdges()
+}
+expandStyles.onclick = () => foldStyles(expandStyles.getAttribute("aria-expanded") !== "true")
+styles.onscroll = styleEdges
+new ResizeObserver(fitStyles).observe($("explore"))
+document.fonts.ready.then(fitStyles)
+
+function explore(images) {
+  $("explore").hidden = false
+  const search = browseParams()
+  const navigation = (label, key, name, value, current) => {
+    const next = new URLSearchParams(search)
+    if (value) next.set(name, value)
+    else next.delete(name)
+    if (key === "browse-images" && next.get("kind") !== "save") next.delete("kind")
+    const a = destination(browsePath(next), label, key)
+    if (current) a.setAttribute("aria-current", "page")
+    a.onclick = event => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+      event.preventDefault()
+      rememberSearch()
+      history.pushState({filters:!$("filters").hidden}, "", a.href)
+      restoreSearch()
+      render()
+      document.querySelector('[data-key="' + CSS.escape(key) + '"]')?.focus({preventScroll:true})
+    }
+    return a
+  }
+  $("formats").replaceChildren(navigation("Images", "browse-images", "feed", "", images),
+    navigation("Boards", "browse-boards", "feed", "boards", !images))
+  const selected = search.get("tag")
+  const tags = new Map()
+  for (const b of boards) {
+    if (b.handle !== "atelier" && b.handle !== "mono") continue
+    if (b.node_url !== "https://" + b.handle + ".pour.sh" && b.node_url !== location.origin + "/nodes/" + b.handle) continue
+    if (b.tags.includes("atlas") && b.tags.includes(b.slug)) tags.set(b.slug, b.title)
+  }
+  const offset = styles.scrollLeft
+  styles.replaceChildren(navigation("All", "style-all", "tag", "", !selected))
+  for (const [tag, title] of [...tags].sort((a,b) => a[1].localeCompare(b[1]))) styles.append(navigation(title, "style-" + tag, "tag", tag, selected === tag))
+  styles.hidden = !tags.size
+  styles.scrollLeft = offset
+  foldStyles(false)
+}
+
+function imageCard(index) {
+  const {ref, previews} = pictures[index]
+  const key = ref.handle + "-" + ref.board_slug + "-" + ref.item_id
+  const card = el("article", "stream-card")
+  const open = action("", () => inspect(index), "stream-open", "item-" + key)
+  open.setAttribute("aria-label", "Open " + ref.title + " from " + ref.board_title)
+  open.setAttribute("aria-haspopup", "dialog")
+  const image = previews ? pic(ref.node_url + "/previews/" + ref.hash, "", ref.node_url + "/thumbs/" + ref.hash) : social.preview(ref)
+  open.append(image)
+  const credit = el("div", "row")
+  const board = link(boardPath(ref.handle, ref.board_slug), ref.title)
+  board.dataset.key = "source-" + key
+  board.referrerPolicy = "same-origin"
+  credit.append(board, social.saveButton(ref.handle, ref.board_slug, ref.item_id, ref))
+  card.append(open, credit)
+  return card
+}
+function paintImages() {
+  const job = stream
+  if (!job) return
+  const wall = $("images")
+  const width = wall.clientWidth
+  if (!width) return
+  if (job.width !== width) {
+    job.width = width
+    const style = getComputedStyle(wall)
+    const gap = parseFloat(style.columnGap)
+    const columns = style.gridTemplateColumns.split(" ").length
+    const unit = (width - gap*(columns-1))/columns
+    const heights = Array(columns).fill(0)
+    job.boxes = pictures.map(({ref}) => {
+      const column = heights.indexOf(Math.min(...heights))
+      const top = heights[column]
+      const ratio = ref.height > 0 && ref.width > 0 ? ref.width/ref.height : 1
+      const height = Math.round(unit / Math.max(.48, Math.min(2.8, ratio)))
+      heights[column] += height + gap
+      return {left:column*(unit+gap), top, width:unit, height}
+    })
+    wall.style.height = Math.max(...heights) + "px"
+  }
+  const top = -wall.getBoundingClientRect().top
+  const pad = Math.max(innerHeight, 600)
+  const low = top - pad, high = top + innerHeight + pad
+  for (const [i, card] of job.mounted) {
+    const box = job.boxes[i]
+    if ((box.top > high || box.top + box.height < low) && !card.contains(document.activeElement) &&
+        !(lightbox.open && i === job.opener)) {
+      job.mounted.delete(i)
+      card.remove()
+    }
+  }
+  let after = null
+  for (let i = job.boxes.length-1; i >= 0; i--) {
+    const box = job.boxes[i]
+    let card = job.mounted.get(i)
+    if (!card) {
+      if (box.top > high || box.top + box.height < low) continue
+      card = imageCard(i)
+      job.mounted.set(i, card)
+      wall.insertBefore(card, after)
+    }
+    after = card
+    if (card.dataset.width === String(width)) continue
+    card.dataset.width = width
+    for (const prop of ["top", "left", "width", "height"]) card.style[prop] = box[prop] + "px"
+  }
+  if (job.more && !job.failed && !job.loading && high >= wall.offsetHeight && !lightbox.open) loadImages(job)
+}
+let painting = false
+function schedulePaint() {
+  if (stream && !painting) {
+    painting = true
+    requestAnimationFrame(() => {
+      painting = false
+      paintImages()
+    })
+  }
+}
+window.addEventListener("scroll", schedulePaint, {passive:true})
+new ResizeObserver(schedulePaint).observe($("images"))
+function resetImages() {
+  if (!stream) return
+  stream.controller.abort()
+  clearTimeout(stream.timer)
+  stream = null
+  pictures = []
+  $("images").replaceChildren()
+  $("images").style.height = ""
+  $("image-feed").hidden = true
+  if (lightbox.open) lightbox.close()
+}
+async function loadImages(job) {
+  if (job !== stream || job.loading) return
+  job.loading = true
+  job.failed = false
+  const status = $("page-status")
+  const more = $("more")
+  const page = job.page+1
+  $("images").setAttribute("aria-busy", "true")
+  status.textContent = page === 1 ? "Loading images…" : "Loading more…"
+  more.hidden = true
+  try {
+    const data = await request(job.path + "&page=" + page, {
+      cache:"no-store", redirect:"error", signal:AbortSignal.any([job.controller.signal, AbortSignal.timeout(15000)])
+    })
+    if (job !== stream) return
+    if (!data.item_search || data.page !== page || !Number.isSafeInteger(data.total) || !data.page_size) throw Error()
+    const listings = data.boards.map(social.listing).filter(Boolean)
+    const entries = matchingReferences(job.pool, listings, true)
+    for (const item of entries) if (!job.seen.has(item.ref.hash)) {
+      job.seen.add(item.ref.hash)
+      pictures.push(item)
+    }
+    job.width = 0
+    job.page = page
+    job.total = data.total
+    job.more = data.total > page * data.page_size && listings.length > 0
+    if (lightbox.open) updatePosition()
+    status.textContent = !job.more && !pictures.length ? "No matching images." : ""
+    if (!$("search-summary").hidden) $("matches").textContent = count(data.total, "image")
+  } catch {
+    if (job !== stream) return
+    job.failed = true
+    status.textContent = "Couldn’t load images."
+  }
+  job.loading = false
+  more.hidden = !job.failed && !job.more
+  more.textContent = job.failed ? "Try again" : "More images"
+  if ((job.failed || !pictures.length && !job.more) && shown.length) {
+    status.append(" ", destination($("formats").lastChild.href, "See boards →", "see-boards"))
+  }
+  $("images").setAttribute("aria-busy", "false")
+  paintImages()
+  if (returning?.pages > page && !job.failed && job.more) loadImages(job)
+  else {
+    restorePosition()
+    schedulePaint()
+  }
+}
+$("more").onclick = () => { if (stream) loadImages(stream) }
+function showImages(pool, query, color, filtered) {
+  const filters = browseParams()
+  filters.delete("feed")
+  if (color) {
+    filters.set("color", query)
+    filters.delete("q")
+  }
+  filters.set("items", "1")
+  const path = "/api/discover?" + filters.toString().replaceAll("+", "%20")
+  $("search-summary").hidden = $("reset").hidden = !filtered
+  $("board-heading").hidden = true
+  $("state").textContent = ""
+  if (stream?.path === path) return schedulePaint()
+  resetImages()
+  $("matches").textContent = ""
+  if (new TextEncoder().encode(query).length > 256 || query.split(/\s+/).length > 16) {
+    $("state").textContent = "Try a shorter search."
+    return
+  }
+  $("image-feed").hidden = false
+  $("more").hidden = true
+  $("page-status").textContent = "Loading images…"
+  const job = stream = {path, pool, page:0, mounted:new Map(), seen:new Set(), controller:new AbortController()}
+  if (query && !returning?.pages) job.timer = setTimeout(() => loadImages(job), 220)
+  else loadImages(job)
 }
 
 const recentLimit = 24
@@ -358,7 +593,10 @@ function render() {
     (!tag || board.tags.includes(tag)) &&
     matchesMood(board.palette, mood.value) &&
     matches(board.palette, active))
-  findSaves(!color && pool.length ? $("search").value.trim() : "")
+  const images = !following && !browseParams().has("feed") && (!kind || kind === "save")
+  if (!images) resetImages()
+  if (!following) explore(images)
+  findSaves(following && !color && pool.length ? $("search").value.trim() : "")
   const result = filtered.filter(board => !query || (color ? matches(board.palette, query) : words.every(word => board.keywords.includes(word))))
   const recent = $("sort").value === "recent"
   const ranks = new Map()
@@ -370,10 +608,11 @@ function render() {
   const picturesOnly = following && pool.length && !filters && !query && !recent && !browseParams().has("feed")
   if (!picturesOnly) resetRecent()
   shown = result
-  showWall(picturesOnly ? [] : result, returning?.wall)
+  showWall(picturesOnly || images ? [] : result, returning?.wall)
   $("starter-pack").disabled = !result.length
   $("starter-pack").onclick = () => openPack(result)
   $("context").replaceChildren()
+  if (images) return showImages(pool, query, color, !!(filters || query))
   showSearch(filtered, !!(filters || query))
   if (following) showFollowing(saved, people, pool, query, picturesOnly)
   if (picturesOnly) return loadRecent(result)
@@ -437,7 +676,10 @@ $("filter-toggle").onclick = () => {
 document.addEventListener("keydown", event => {
   if (!feed || event.key !== "Escape" || event.defaultPrevented || event.isComposing || document.querySelector("dialog[open]")) return
   event.preventDefault()
-  if (!$("filters").hidden) {
+  if (expandStyles.getAttribute("aria-expanded") === "true") {
+    foldStyles(false)
+    expandStyles.focus()
+  } else if (!$("filters").hidden) {
     $("filter-toggle").click()
     $("filter-toggle").focus()
   } else clearFilters()
@@ -454,8 +696,16 @@ function credit(ref) {
 
 const lightbox = $("lightbox")
 let pictures = [], position = 0
+function updatePosition() {
+  const total = stream?.more ? stream.total : pictures.length
+  $("position").textContent = (position + 1) + " / " + total
+  $("previous").disabled = stream ? position === 0 : pictures.length < 2
+  $("next").disabled = stream ? position + 1 >= pictures.length : pictures.length < 2
+}
 async function inspect(index) {
   position = (index + pictures.length) % pictures.length
+  if (stream && !lightbox.open) stream.opener = position
+  if (stream?.more && position >= pictures.length - 5 && !stream.failed) loadImages(stream)
   const {ref, caption} = pictures[position]
   const info = el("div", "picture-info")
   const name = el("h2", "", ref.title)
@@ -466,10 +716,9 @@ async function inspect(index) {
   row.append(name, save)
   const byline = credit(ref)
   info.append(row, byline)
-  if (caption) info.append(el("p", "", caption))
+  if (caption) info.append(itemCaption(caption))
   $("picture").replaceChildren(social.preview(ref, !feed || !!recentFeed), info)
-  $("position").textContent = (position + 1) + " / " + pictures.length
-  $("previous").disabled = $("next").disabled = pictures.length < 2
+  updatePosition()
   if (!lightbox.open) lightbox.showModal()
   lightbox.scrollTop = 0
   if (!feed || recentFeed) return
@@ -491,6 +740,7 @@ $("next").onclick = () => inspect(position + 1)
 $("dismiss").onclick = () => lightbox.close()
 lightbox.onclose = () => {
   $("picture").replaceChildren()
+  schedulePaint()
   if (recentFeed && recentFeed.entries.some((entry, index) => pictures[index] !== entry)) showRecent()
 }
 lightbox.onkeydown = event => {
@@ -1203,6 +1453,7 @@ async function discover() {
   for (const tag of [...new Set(boards.flatMap(board => board.tags))].sort()) $("tag").add(new Option(tag, tag, false, tag === selected))
   hues = selection(boards.flatMap(board => board.palette || []))
   loaded = true
+  resetImages()
   resetRecent()
   render()
 }

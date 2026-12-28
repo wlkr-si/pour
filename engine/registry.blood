@@ -190,7 +190,16 @@ priv fn discover(dir: str, req: http.Request) -> http.Response needs { std.sys.F
     let kind = query(req,"kind")?
     let raw = query(req,"q")?
     let items = query(req,"items")? == "1"
-    let terms = if items { save_terms(raw)? } else { [] }
+    let number = query(req,"page")?
+    if !items && !number.is_empty() { fail usage("Use page with items=1") }
+    let page = if number.is_empty() { 0u64 } else { page_number(number)? }
+    let mood = query(req,"mood")?
+    let moods: Vec<str> = ["warm","cool","light","dark","muted","vivid"]
+    if !mood.is_empty() && (page == 0 || !moods.contains(mood)) {
+        fail usage("Supply a page and use warm, cool, light, dark, muted or vivid")
+    }
+    let filter = ImageFilter { tag, mood, color, paged:page > 0 }
+    let terms = if items && (page == 0 || !raw.is_empty()) { save_terms(raw)? } else { [] }
     let q = std.text.ascii_lower_str(raw)
     let recent = query(req,"sort")? == "recent"
     let truncated = false
@@ -205,11 +214,11 @@ priv fn discover(dir: str, req: http.Request) -> http.Response needs { std.sys.F
             counts.insert(key.clone(),n+1)
         }
         for b in acc.profile.boards {
-            if !tag.is_empty() && !b.tags.contains(tag) { continue }
+            if page == 0 && !filter.tag.is_empty() && !b.tags.contains(filter.tag) { continue }
             if !kind.is_empty() && !b.kinds.contains(kind) { continue }
-            if color is .Some(c) && pour.closest(b.palette,c) > 0.14 { continue }
+            if page == 0 && filter.color is .Some(c) && pour.closest(b.palette,c) > 0.14 { continue }
             if items {
-                let matches = matching_saves(acc,b,terms,mut truncated)
+                let matches = matching_saves(acc,b,terms,filter,mut truncated)
                 if matches.is_empty() { continue }
                 let listing = b.clone()
                 listing.items = matches
@@ -222,9 +231,11 @@ priv fn discover(dir: str, req: http.Request) -> http.Response needs { std.sys.F
     for b in mut out { b.repours = counts.lookup("${b.node_url}/${b.slug}") ?? 0 }
     out.sort_by { x,y =>
         if !recent && x.repours != y.repours { if x.repours > y.repours { .Less } else { .Greater } }
-        else if x.updated_at > y.updated_at { .Less } else if x.updated_at < y.updated_at { .Greater } else { .Equal }
+        else if x.updated_at != y.updated_at { y.updated_at.cmp(x.updated_at) }
+        else if x.handle != y.handle { x.handle.cmp(y.handle) }
+        else { x.slug.cmp(y.slug) }
     }
-    let body = if items { save_response(out,mut truncated) } else { reply(false,false,"boards",std.json.encode(out)) }
+    let body = if items { save_response(move out,page,mut truncated) } else { reply(false,false,"boards",std.json.encode(out)) }
     http.Response.text(200,body).with_content_type("application/json")
 }
 
@@ -290,7 +301,16 @@ priv fn registry_request(root: str, path: str, req: http.Request, limits: std.sy
 }
 
 @derive(std.Json)
-priv struct Feed { boards: Vec<Listing>, registry: str = "" }
+priv struct Feed {
+    boards: Vec<Listing>
+    registry: str = ""
+    @std.Json(omit_empty: true)
+    page: Option<u64> = .None
+    @std.Json(omit_empty: true)
+    page_size: Option<u64> = .None
+    @std.Json(omit_empty: true)
+    total: Option<u64> = .None
+}
 
 priv fn discovery_dir(root: str, handle: str, create: bool) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     let dir = "$root/discover/$handle/thumbs"
@@ -360,15 +380,16 @@ priv fn cache_flow_previews(root: str, link: SavedLink, items: Vec<pour.Item>, f
     (!saved.is_empty(),unavailable)
 }
 
-priv fn cache_listings(root: str, listings: Vec<Listing>, local: bool, dry: bool, until: u64) -> bool needs { World } fails { Problem, std.sys.IoError } {
+priv fn cache_listings(root: str, listings: Vec<Listing>, local: bool, dry: bool, until: u64, full: bool) -> bool needs { World } fails { Problem, std.sys.IoError } {
     let jobs: Vec<Preview> = []
     let seen: Set<str> = Set.new()
+    let limit = if full { 96u64 } else { 24u64 }
     let ranks: u64 = 3
     for b in listings { ranks = std.num.max(ranks,b.items.len()) }
     for rank in 0..ranks {
-        if jobs.len() >= 24 { break }
+        if jobs.len() >= limit { break }
         for b in listings {
-            if jobs.len() >= 24 { break }
+            if jobs.len() >= limit { break }
             let .Some(link) = b.thumbnails.get_cloned(rank) else { continue }
             let hash = std.path.file_name(link) ?? ""
             if !seen.insert("${b.handle}/$hash") { continue }
@@ -379,10 +400,11 @@ priv fn cache_listings(root: str, listings: Vec<Listing>, local: bool, dry: bool
     }
     if dry { return !jobs.is_empty() }
     for p in jobs { let _ = discovery_dir(root,p.handle,true)? }
+    let max_bytes = 192_000_000u64 / std.num.max(24u64,jobs.len())
     let results: Vec<Option<bool>> = std.tasks.par_map_dynamic(jobs,1) { p =>
         let clock = std.sys.Clock.now()
         let timeout = if clock < until { (until-clock)/1_000_000_000 } else { 0u64 }
-        if timeout > 0 && (try download(p.url,"/thumbs/${p.hash}",local,8_000_000,timeout)) is .Ok(bytes) && valid_png(bytes) {
+        if timeout > 0 && (try download(p.url,"/thumbs/${p.hash}",local,max_bytes,timeout)) is .Ok(bytes) && valid_png(bytes) {
             let written: Option<bool> = try cache_preview(root,p,bytes,false)
             written
         } else { .Some(false) }
@@ -396,19 +418,23 @@ pub fn discover_command(root: str, a: Args) -> str needs { World } fails { Probl
     let status = a.opts.contains("--status")
     let cache = a.opts.contains("--cache")
     let query = a.word(1)
+    let paged = a.opts.contains("--page")
+    if paged && !items { fail usage("Use --page with discover --items") }
+    if !paged && a.opts.contains("--mood") { fail usage("Use --mood with discover --items --page N") }
     if items {
-        let options: Vec<str> = ["--items","--registry","--tag","--color","--kind","--sort","--cache"]
-        if a.words.len() != 2 || query.contains("\0") || a.yes || !a.steps.is_empty() || a.opts.keys_view().any({ key => !options.contains(key) }) {
-            fail usage("Use discover --items QUOTED_QUERY [--cache]")
+        let options: Vec<str> = ["--items","--registry","--tag","--color","--kind","--sort","--cache","--page","--mood"]
+        if a.words.len() > 2 || query.contains("\0") || a.yes || !a.steps.is_empty() || a.opts.keys_view().any({ key => !options.contains(key) }) {
+            fail usage("Use discover --items [QUOTED_QUERY] [--page N] [--cache]")
         }
-        let _ = save_terms(query)?
+        if paged { let _ = page_number(a.get("page"))? }
+        if !paged || !query.is_empty() { let _ = save_terms(query)? }
     }
     let registry = registry_url(a)?
     let local = loopback(registry)
     let until = std.sys.Clock.now()+12_000_000_000
     let path = if items { "/api/discover?items=1&q=" } else if query.is_empty() { "/api/discover?" } else { "/api/discover?q=" }
     if !query.is_empty() { std.enc.push_percent(mut path,query,.Component) }
-    for key in ["tag","color","kind","sort"] {
+    for key in ["tag","color","kind","sort","page","mood"] {
         let value = a.get(key)
         if value.is_empty() { continue }
         if !path.ends_with("?") { path.push("&") }
@@ -430,6 +456,12 @@ pub fn discover_command(root: str, a: Args) -> str needs { World } fails { Probl
         (response.get("truncated") ?? std.json.Value.Null).as_bool()
     } else { .None }
     let feed = std.json.decode<Feed>(data) ?? { fail failed("Invalid discovery response") }
+    if paged {
+        let expected = page_number(a.get("page"))?
+        if feed.page != .Some(expected) || feed.page_size != .Some(SAVE_RESULTS) || feed.total.is_none() {
+            fail failed("This registry does not support paging through saves.")
+        }
+    }
     if status && feed.registry != registry { fail missing("No cached boards for this registry") }
     for b in mut feed.boards {
         b.handle = handle_name(b.handle)?
@@ -480,10 +512,14 @@ pub fn discover_command(root: str, a: Args) -> str needs { World } fails { Probl
         changed = !present(file,false)? || (std.text.from_utf8(disk_bytes(file,16_000_000) ?? []) ?? "") != snapshot
         if changed && !a.dry { put(file,snapshot)? }
     }
-    if cache && cache_listings(root,feed.boards,local,a.dry,until)? { changed = true }
+    if cache && cache_listings(root,feed.boards,local,a.dry,until,full)? { changed = true }
     if items {
         let limit = if truncated is .Some(value) { ",\"truncated\":$value" } else { "" }
-        return "{\"changed\":$changed,\"dry_run\":${a.dry},\"item_search\":true$limit,\"boards\":${std.json.encode(feed.boards)}}"
+        let paging = if paged {
+            let page = page_number(a.get("page"))?
+            ",\"page\":$page,\"page_size\":$SAVE_RESULTS,\"total\":${feed.total ?? 0}"
+        } else { "" }
+        return "{\"changed\":$changed,\"dry_run\":${a.dry},\"item_search\":true$paging$limit,\"boards\":${std.json.encode(feed.boards)}}"
     }
     reply(changed,a.dry,"boards",std.json.encode(feed.boards))
 }

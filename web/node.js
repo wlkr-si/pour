@@ -1151,7 +1151,7 @@ function inspect(board, item, step, trigger, fromAddress = false) {
   const camera = item.exif && cameraLine(item.exif)
   if (camera) aside.append(el("p", "meta camera", camera))
   const caption = trimmed(item.caption)
-  if (caption && itemKind(item) === "save") aside.append(el("p", "rationale", caption))
+  if (caption && itemKind(item) === "save") aside.append(itemCaption(caption))
   const controls = el("div", "actions node-save-actions")
   const save = collectionLink("Save", "save-item", "save", board, item)
   if (save) controls.append(save)

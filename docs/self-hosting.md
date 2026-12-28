@@ -248,7 +248,19 @@ For an isolated web deployment, `PORT` selects the gateway listener. `POUR_INTER
 
 Only the studio sites at `pour.sh`, `atelier.pour.sh` and `mono.pour.sh` use [the showcase proxy](../deploy/showcase.caddy). A personal site can use the standard Caddy setup above.
 
-From a clean release checkout, run `POUR_BIN=/path/to/pour node deploy/edge-assets.mjs NEW_DIRECTORY` with the matching Linux binary and its media tools. It builds a fresh temporary library from the public examples and writes the selected site files, raster originals and PNG thumbnails. The origin serves profiles, sign-in, publishing, manifests, SVG originals, live `/previews/*` and file misses.
+From a clean release checkout, run `POUR_BIN=/path/to/pour node deploy/edge-assets.mjs NEW_DIRECTORY` with the matching Linux binary and its media tools. It builds a fresh temporary library from the public examples and writes the selected site files, raster originals, compact previews and PNG thumbnails. The origin serves profiles, sign-in, publishing, manifests, SVG originals and file misses.
+
+The Discover collection is optional studio content. Personal installs start with an empty library. The [catalog](../deploy/atlas.json) records each studio board, its image count, the SHA-256 of its `.pourpack` and a digest of its ordered saves. Keep the packs separately with the deployment backups. Each `SLUG.pourpack` includes the media, source links and credits for that board.
+
+To install the collection for the first time, copy both studio nodes and their two registry records into a private, offline staging directory. Keep the original data tree for rollback. Use the same pack directory for both commands.
+
+```sh
+export POUR_BIN=/path/to/pour
+node deploy/atlas.mjs STAGED_DATA PACK_DIRECTORY
+node deploy/edge-assets.mjs NEW_DIRECTORY PACK_DIRECTORY
+```
+
+The importer checks the pack digests and studio identities, rejects existing slugs and duplicate sources or images, and publishes each board locally after a revision-checked preview. Discard the staged copy on failure. Verify the per-board totals, source links and image hashes with the staged registry before activating just those two nodes and records. For later site rebuilds, run only the edge command with the packs. Keep other creators’ records and private boards out of the site build.
 
 Compare the generated media hashes with the public board manifests before serving the files. Activate the complete directory alongside the matching server revision. Set `POUR_ORIGIN` to the existing gateway upstream. Set `POUR_PUBLIC_FILES` to the read-only release directory or point `/srv/pour-public/current` at it. Validate the configuration before reloading Caddy and retain the previous directory and proxy configuration for rollback. Treat these demo images as permanently public. Removing a board from the origin does not remove files already served by the proxy or cached by visitors.
 
