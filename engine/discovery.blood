@@ -143,6 +143,7 @@ priv struct Position {
     hash: str
     offset: u64
     score: u64
+    credit: u64
 }
 
 priv struct Row {
@@ -286,7 +287,11 @@ priv fn matching_saves(acc: Account, mut row: Row, terms: Vec<str>, filter: Imag
             }
             if !filter.paged && row.positions.len() == SAVE_RESULTS { truncated = true; break }
             let score = score_image(visual,save)
-            if score > 0 { row.positions.push(Position { hash:item.hash.clone(),offset:i,score }) }
+            if score == 0 { continue }
+            let credit = if item.rights.is_some() {
+                if row.local { 3u64 } else { 2u64 }
+            } else if !item.source_url.is_empty() { 1u64 } else { 0u64 }
+            row.positions.push(Position { hash:item.hash.clone(),offset:i,score,credit })
         }
         break
     }
@@ -330,6 +335,28 @@ priv fn collect_boards(records: Vec<Account>, local: bool, filter: ImageFilter, 
 
 @derive(Copy)
 priv struct Pick { row: u64, slot: u64, score: u64 }
+
+priv fn prefer_credits(mut rows: Vec<Row>) {
+    let best: Map<str,u64> = Map.new()
+    for row in rows {
+        if row.local { continue }
+        for pos in row.positions {
+            best.insert(pos.hash.clone(),std.num.max(pos.credit,best.lookup(pos.hash) ?? 0))
+        }
+    }
+    if best.is_empty() { return }
+    for row in rows {
+        if !row.local { continue }
+        for pos in row.positions {
+            if best.lookup(pos.hash) is .Some(current) && pos.credit > current { best.insert(pos.hash.clone(),pos.credit) }
+        }
+    }
+    for i in 0..rows.len() {
+        if rows[i].local && !rows[i].positions.any({ p => p.credit < 3 }) { continue }
+        let keep = [p.clone() for p in rows[i].positions if p.credit >= (best.lookup(p.hash) ?? 0)]
+        rows[i].positions = std.mem.take(mut keep)
+    }
+}
 
 priv fn design_group(board: Listing) -> u64 {
     let current = board.tags.contains("contemporary")
@@ -386,12 +413,14 @@ priv fn page_picks(rows: Vec<Row>, page: u64, similar: bool, mix: bool) -> (Vec<
         }
         return (picks,total)
     }
+    let active = [i for i in 0..rows.len() if !rows[i].positions.is_empty()]
+    if active.is_empty() { return (picks,0) }
+    let order = rows[active[0]].order
     let categories = if mix { [design_group(row.board) for row in rows] } else { [] }
     let counts: Vec<u64> = [0,0,0,0]
-    for c in categories { counts[c] += 1 }
+    if mix { for i in active { counts[categories[i]] += 1 } }
     let varied = counts[0]+counts[1] >= 4 && counts[2]+counts[3] >= 4
     let groups: Vec<Vec<Pick>> = [[] for _i in 0..4u64]
-    let active = [i for i in 0..rows.len()]
     let rank: u64 = 0
     while !active.is_empty() {
         let next: Vec<u64> = []
@@ -408,7 +437,7 @@ priv fn page_picks(rows: Vec<Row>, page: u64, similar: bool, mix: bool) -> (Vec<
         active = next
         rank += 1
     }
-    if varied { picks = mixed_page(groups,rows[0].order,start,seen.len()) }
+    if varied { picks = mixed_page(groups,order,start,seen.len()) }
     (picks,seen.len())
 }
 
@@ -418,6 +447,7 @@ priv fn page_item(records: Vec<Account>, row: Row, slot: u64) -> PublicSave {
 
 priv fn save_response(mut result: SearchResult, studio: Vec<Account>, live: Vec<Account>, page: u64, visual: Visual, seed: str, mix: bool) -> str {
     let similar = !visual.hash.is_empty()
+    if page > 0 && !live.is_empty() { prefer_credits(mut result.rows) }
     let (picks,total) = page_picks(result.rows,page,similar,mix)
     let truncated = result.partial || (page == 0 && total > SAVE_RESULTS)
     let session_key = if seed.is_empty() { "" } else { ",\"seed\":${std.json.encode(seed)}" }
