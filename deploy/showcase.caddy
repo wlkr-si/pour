@@ -6,6 +6,12 @@ pour.sh, atelier.pour.sh, mono.pour.sh {
 		host pour.sh
 		path /
 	}
+	@discover {
+		method GET HEAD
+		host pour.sh
+		path /discover
+		file /discover.html
+	}
 	@docs {
 		method GET HEAD
 		host pour.sh
@@ -28,9 +34,25 @@ pour.sh, atelier.pour.sh, mono.pour.sh {
 	}
 	rewrite @home /index.html
 	rewrite @docs /docs/index.html
+	rewrite @discover /discover.html
 	rewrite @chair /docs/chair.html
 	rewrite @flow /docs/first-run.html
 	rewrite @rain /docs/rain.html
+
+	@board {
+		method GET HEAD
+		host atelier.pour.sh mono.pour.sh
+		path_regexp board ^/boards/[a-z0-9-]+/board\.json$
+		file
+	}
+	handle @board {
+		header {
+			Access-Control-Allow-Origin *
+			Cache-Control "public, max-age=0, must-revalidate"
+			X-Content-Type-Options nosniff
+		}
+		file_server
+	}
 
 	@picture {
 		method GET HEAD
@@ -54,7 +76,7 @@ pour.sh, atelier.pour.sh, mono.pour.sh {
 
 	@site {
 		method GET HEAD
-		path /index.html /docs/*.html /styles/*.css /scripts/*.js /fonts/*.ttf /fonts/OFL.txt /portfolio/*.webp /portfolio/chair.jpg /portfolio/first-run.jpg /portfolio/rain.jpg /favicon.svg /mark.svg /pour-mark-light.svg /pour-mark-dark.svg /og.png /bedroom.jpg /claim.js /discover.js /node.js /pour.js
+		path /index.html /discover.html /docs/*.html /styles/*.css /scripts/*.js /fonts/*.ttf /fonts/OFL.txt /portfolio/*.webp /portfolio/chair.jpg /portfolio/first-run.jpg /portfolio/rain.jpg /favicon.svg /mark.svg /pour-mark-light.svg /pour-mark-dark.svg /og.png /bedroom.jpg /claim.js /discover.js /node.js /pour.js
 		file
 	}
 	handle @site {

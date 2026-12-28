@@ -271,7 +271,8 @@ styles.onscroll = styleEdges
 new ResizeObserver(fitStyles).observe($("explore"))
 document.fonts.ready.then(fitStyles)
 
-function explore(images) {
+let navigationState
+function explore(images, choices = boards) {
   $("explore").hidden = false
   const search = browseParams()
   const navigation = (label, key, name, value, current) => {
@@ -282,7 +283,7 @@ function explore(images) {
     const a = destination(browsePath(next), label, key)
     if (current) a.setAttribute("aria-current", "page")
     a.onclick = event => {
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+      if (!loaded || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
       event.preventDefault()
       rememberSearch()
       history.pushState({filters:!$("filters").hidden}, "", a.href)
@@ -292,18 +293,22 @@ function explore(images) {
     }
     return a
   }
-  $("formats").replaceChildren(navigation("Images", "browse-images", "feed", "", images),
-    navigation("Boards", "browse-boards", "feed", "boards", !images))
   const selected = search.get("tag")
   const tags = new Map()
-  for (const b of boards) {
+  for (const b of choices) {
     if (b.handle !== "atelier" && b.handle !== "mono") continue
     if (b.node_url !== "https://" + b.handle + ".pour.sh" && b.node_url !== location.origin + "/nodes/" + b.handle) continue
     if (b.tags.includes("atlas") && b.tags.includes(b.slug)) tags.set(b.slug, b.title)
   }
+  const labels = [...tags].sort((a,b) => a[1].localeCompare(b[1]))
+  const state = JSON.stringify([images, search.toString(), labels])
+  if (navigationState === state) return
+  navigationState = state
+  $("formats").replaceChildren(navigation("Images", "browse-images", "feed", "", images),
+    navigation("Boards", "browse-boards", "feed", "boards", !images))
   const offset = styles.scrollLeft
   styles.replaceChildren(navigation("All", "style-all", "tag", "", !selected))
-  for (const [tag, title] of [...tags].sort((a,b) => a[1].localeCompare(b[1]))) styles.append(navigation(title, "style-" + tag, "tag", tag, selected === tag))
+  for (const [tag, title] of labels) styles.append(navigation(title, "style-" + tag, "tag", tag, selected === tag))
   styles.hidden = !tags.size
   styles.scrollLeft = offset
   foldStyles(false)
@@ -417,7 +422,8 @@ async function loadImages(job) {
     if (job !== stream) return
     if (!data.item_search || data.page !== page || !Number.isSafeInteger(data.total) || !data.page_size) throw Error()
     const listings = data.boards.map(social.listing).filter(Boolean)
-    const entries = matchingReferences(job.pool, listings, true)
+    if (!job.pool && page === 1) explore(true, listings)
+    const entries = matchingReferences(job.pool || listings, listings, true)
     for (const item of entries) if (!job.seen.has(item.ref.hash)) {
       job.seen.add(item.ref.hash)
       pictures.push(item)
@@ -461,7 +467,10 @@ function showImages(pool, query, color, filtered) {
   $("search-summary").hidden = $("reset").hidden = !filtered
   $("board-heading").hidden = true
   $("state").textContent = ""
-  if (stream?.path === path) return schedulePaint()
+  if (stream?.path === path) {
+    stream.pool = pool
+    return schedulePaint()
+  }
   resetImages()
   $("matches").textContent = ""
   if (new TextEncoder().encode(query).length > 256 || query.split(/\s+/).length > 16) {
@@ -473,7 +482,7 @@ function showImages(pool, query, color, filtered) {
   $("page-status").textContent = "Loading images…"
   const job = stream = {path, pool, page:0, mounted:new Map(), seen:new Set(), controller:new AbortController()}
   if (query && !returning?.pages) job.timer = setTimeout(() => loadImages(job), 220)
-  else loadImages(job)
+  else return loadImages(job)
 }
 
 const recentLimit = 24
@@ -1434,6 +1443,11 @@ let discovery
 async function discover() {
   discovery?.abort()
   const controller = discovery = new AbortController()
+  const firstVisit = !loaded && view === "discover" && !browseParams().size && !params.has("action")
+  if (firstVisit) {
+    await showImages(null, "", false, false)
+    if (controller.signal.aborted) return
+  }
   const data = await request("/api/discover", {cache:"no-store", signal:AbortSignal.any([controller.signal, AbortSignal.timeout(15000)])})
   if (controller.signal.aborted) return
   const seen = new Set()
@@ -1453,7 +1467,7 @@ async function discover() {
   for (const tag of [...new Set(boards.flatMap(board => board.tags))].sort()) $("tag").add(new Option(tag, tag, false, tag === selected))
   hues = selection(boards.flatMap(board => board.palette || []))
   loaded = true
-  resetImages()
+  if (!firstVisit || stream?.failed) resetImages()
   resetRecent()
   render()
 }

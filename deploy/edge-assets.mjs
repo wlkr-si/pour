@@ -81,6 +81,7 @@ async function collect(stage, packs) {
     const bytes = read(join(root, "web", file))
     for (const host of ["pour.sh", "atelier.pour.sh", "mono.pour.sh"]) assets.set(host + "/" + file, bytes)
   }
+  assets.set("pour.sh/discover.html", read(join(root, "web/discover.html")))
   for (const file of site) assets.set("pour.sh/" + file, read(join(root, "site", file)))
 
   regular(join(root, "deploy/seed.mjs"))
@@ -102,6 +103,11 @@ async function collect(stage, packs) {
     for (const slug of [...boards[handle], ...styles]) {
       const board = json(join(home, "boards", slug, "board.json"))
       ok(board.slug === slug && board.visibility === "public", "Expected public board " + slug)
+      if (styles.includes(slug)) {
+        const manifest = join(exported, "boards", slug, "board.json")
+        deepStrictEqual(json(manifest), board)
+        assets.set(url.hostname + "/boards/" + slug + "/board.json", manifest)
+      }
       const expected = sources.get(slug)
       for (const { kind, hash, mime, thumb_sha256 } of board.items) {
         if (kind === "note" || kind === "styleguide") continue

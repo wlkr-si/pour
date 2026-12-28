@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises"
 import { createServer, request } from "node:http"
 import { isIP } from "node:net"
 import { extname, join } from "node:path"
+import { createGzip } from "node:zlib"
 import { seed } from "./seed.mjs"
 
 const env = process.env
@@ -41,6 +42,13 @@ async function asset(res, file) {
   send(res, 200, body, types[extname(file)])
 }
 
+function acceptsGzip(req) {
+  return req.headers["accept-encoding"]?.split(",").some(value => {
+    const [encoding, quality = "q=1"] = value.trim().toLowerCase().split(/\s*;\s*/)
+    return encoding === "gzip" && quality.startsWith("q=") && Number(quality.slice(2)) > 0
+  })
+}
+
 function proxy(req, res, port, path, transform) {
   const headers = {}
   if (port === registryPort) {
@@ -68,6 +76,16 @@ function proxy(req, res, port, path, transform) {
       response.on("data", chunk => { body += chunk })
       response.on("end", () => send(res, 200, transform(body), headers["content-type"]))
     } else {
+      const compressible = statusCode === 200 && req.method !== "POST" &&
+        /^(?:application\/json|text\/html)\b/i.test(headers["content-type"]) && Number(headers["content-length"]) >= 1024
+      if (compressible) res.setHeader("Vary", "Accept-Encoding")
+      if (compressible && acceptsGzip(req)) {
+        res.setHeader("Content-Encoding", "gzip")
+        const gzip = createGzip({level:4})
+        gzip.on("error", fail)
+        response.pipe(gzip).pipe(res)
+        return
+      }
       if (headers["content-length"]) res.setHeader("Content-Length", headers["content-length"])
       res.writeHead(statusCode)
       response.pipe(res)
