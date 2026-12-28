@@ -9,13 +9,12 @@ use crate::{
     view::{field_rule, link, radio},
 };
 use rune::{El, Key, Latest, TextEdit, Tx, row, text_input};
-use std::{collections::HashSet, path::Path};
+use std::path::Path;
 
 const UPDATE: &str = "Update Pour and its registry to search pictures.";
 const OFFLINE: &str = "Can’t reach picture search. Check your connection.";
 const INVALID: &str = "Couldn’t read these results. Try again.";
-const CACHE_BATCH: usize = 24;
-const CACHE_PASSES: usize = 5;
+const CACHE_PASSES: usize = 6;
 
 #[derive(Default)]
 pub struct Search {
@@ -33,6 +32,7 @@ pub struct Search {
     pub revision: u64,
     open_first: bool,
     cache_passes: usize,
+    cache_stalled: bool,
 }
 
 pub struct Matches {
@@ -86,8 +86,8 @@ impl Matches {
         self.boards.iter().flat_map(|b| &b.items).filter(|it| it.pixels.is_none()).count()
     }
 
-    fn add_previews(&mut self, updated: &Self) -> usize {
-        let mut loaded = HashSet::new();
+    fn add_previews(&mut self, updated: &Self) -> bool {
+        let mut loaded = false;
         for board in &mut self.boards {
             let Some(fresh) = updated.boards.iter().find(|b| b.owner == board.owner && b.slug == board.slug && b.node_url == board.node_url) else {
                 continue;
@@ -95,11 +95,11 @@ impl Matches {
             for item in board.items.iter_mut().filter(|it| it.pixels.is_none()) {
                 if let Some(hit) = fresh.items.iter().find(|it| it.id == item.id && it.hash == item.hash && it.pixels.is_some()) {
                     item.pixels = hit.pixels.clone();
-                    loaded.insert((&fresh.owner, &hit.hash));
+                    loaded = true;
                 }
             }
         }
-        loaded.len()
+        loaded
     }
 }
 
@@ -194,6 +194,7 @@ impl Search {
         self.flows.close();
         self.open_first = false;
         self.cache_passes = 0;
+        self.cache_stalled = false;
         self.revision += 1;
         self.results = None;
         self.error = None;
@@ -244,7 +245,12 @@ impl Search {
     fn poll(&mut self, socket: &Path, tx: &mut Tx) -> bool {
         let Some(result) = self.request.take() else { return false };
         let more = match (&mut self.results, result) {
-            (Some(shown), Ok(updated)) => shown.add_previews(&updated) >= CACHE_BATCH,
+            (Some(shown), update) => {
+                let progress = update.is_ok_and(|updated| shown.add_previews(&updated));
+                let retry = progress || !self.cache_stalled;
+                self.cache_stalled = !progress;
+                retry
+            }
             (None, Ok(found)) => {
                 self.results = Some(found);
                 true
@@ -253,7 +259,6 @@ impl Search {
                 self.error = Some(message);
                 false
             }
-            (Some(_), Err(_)) => false,
         };
         if more && self.cache_passes < CACHE_PASSES && self.results.as_ref().is_some_and(|m| !m.offline && m.missing() > 0) {
             self.cache_passes += 1;
