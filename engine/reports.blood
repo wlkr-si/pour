@@ -1,0 +1,317 @@
+namespace pour.engine
+
+@derive(std.Json)
+priv struct Notice {
+    handle: str
+    board_slug: str
+    item_id: str
+    hash: str
+    reason: str
+    details: str = ""
+    contact: str = ""
+}
+
+@derive(std.Json)
+priv struct Report {
+    id: str
+    received_at: u64
+    notice: Notice
+    title: str
+    source_key: str
+    source_url: str
+    node_url: str
+    status: str = "pending"
+}
+
+@derive(std.Json)
+priv struct Decision {
+    id: str
+    hash: str
+    source_key: str
+    status: str
+    decided_at: u64
+}
+
+priv struct Restrictions {
+    active: Vec<Decision> = []
+    hashes: Set<str> = Set.new()
+    sources: Set<str> = Set.new()
+}
+
+priv fn work_host(url: str) -> str {
+    let parts = url.split("#")[0].split("?")[0].split("/")
+    if parts.len() < 3 { return "" }
+    let host = std.text.ascii_lower_str(parts[2])
+    if url.starts_with("https://") && host.ends_with(":443") { return host[0..host.len()-4].clone() }
+    if url.starts_with("http://") && host.ends_with(":80") { return host[0..host.len()-3].clone() }
+    host
+}
+
+priv fn work_key(url: str) -> str {
+    if !http_url(url) || url.len() > 4096 { return "" }
+    let host = work_host(url)
+    if !domain(host) { return "" }
+    if host.starts_with("www.") && host.split(".").len() > 2 { host = host[4..host.len()].clone() }
+    let route = url.split("#")[0].split("?")
+    let parts = route[0].split("/")
+    let path = std.text.join(parts.slice(3,parts.len()),"/")
+    let keys: Vec<str> = []
+    if route.len() > 1 {
+        for key in std.text.join(route.slice(1,route.len()),"?").split("&") {
+            let k = std.text.ascii_lower_str(key.split("=")[0])
+            if k.starts_with("utm_") || k == "gclid" || k == "fbclid" || key.is_empty() { continue }
+            keys.push(key.clone())
+        }
+    }
+    keys.sort()
+    let base = if path.ends_with("/") { path[0..path.len()-1].clone() } else { path.clone() }
+    pour.digest("$host/$base?${std.text.join(keys,"&")}")
+}
+
+priv fn decisions(root: str) -> Vec<Decision> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let file = "$root/moderation.json"
+    if !present(file,false)? { return [] }
+    std.json.decode<Vec<Decision>>(read(file)?) ?? { fail failed("Cannot read publication decisions") }
+}
+
+priv fn restrictions(root: str) -> Restrictions needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let hidden = Restrictions {}
+    let latest: Map<str,u64> = Map.new()
+    let actions = decisions(root)?
+    for i in 0..actions.len() { latest.insert(actions[i].id.clone(),i) }
+    for i in 0..actions.len() {
+        let d = actions[i]
+        if latest.lookup(d.id) != .Some(i) || d.status != "hidden" { continue }
+        hidden.active.push(d.clone())
+        let _ = hidden.hashes.insert(d.hash.clone())
+        if !d.source_key.is_empty() { let _ = hidden.sources.insert(d.source_key.clone()) }
+    }
+    hidden
+}
+
+priv fn excluded(hidden: Restrictions, save: IndexedSave) -> bool {
+    hidden.hashes.contains(save.item.hash) || (!save.source_key.is_empty() && hidden.sources.contains(save.source_key))
+}
+
+priv fn visible_boards(boards: Vec<pour.Board>, hidden: Restrictions) -> Vec<pour.Board> {
+    let out: Vec<pour.Board> = []
+    for b in boards {
+        let copy = b.clone()
+        let old = std.mem.take(mut copy.items)
+        let removed: Set<str> = Set.new()
+        for it in old {
+            if hidden.hashes.contains(it.hash) || (!hidden.sources.is_empty() && hidden.sources.contains(work_key(it.source_url))) {
+                let _ = removed.insert(it.id.clone())
+            } else { copy.items.push(it.clone()) }
+        }
+        if !removed.is_empty() {
+            if copy.items.is_empty() { continue }
+            if removed.contains(copy.cover_item_id) { copy.cover_item_id = "" }
+            copy.flows = [f.clone() for f in copy.flows if !f.steps.any({ step => removed.contains(step.item_id) })]
+        }
+        out.push(copy)
+    }
+    out
+}
+
+priv fn filter_listing(mut b: Listing, acc: Account, hidden: Restrictions) -> bool {
+    if hidden.active.is_empty() { return true }
+    let filtered: Set<str> = Set.new()
+    let indexed: Set<str> = Set.new()
+    let removed: u64 = 0
+    let partial = true
+    let known: u64 = 0
+    for idx in acc.search {
+        if idx.slug != b.slug { continue }
+        partial = idx.partial
+        known = idx.saves.len()
+        for s in idx.saves {
+            let _ = indexed.insert(s.item.hash.clone())
+            if excluded(hidden,s) {
+                let _ = filtered.insert(s.item.hash.clone())
+                removed += 1
+            }
+        }
+        break
+    }
+    if removed >= b.item_count && removed > 0 { return false }
+    if partial {
+        b.item_count_partial = .Some(true)
+        b.item_count = known-removed
+    } else { b.item_count -= removed }
+    if removed > 0 || partial { b.palette.clear() }
+    let urls = std.mem.take(mut b.thumbnails)
+    let ids = std.mem.take(mut b.thumbnail_ids)
+    for i in 0..urls.len() {
+        let hash = std.path.file_name(urls[i]) ?? ""
+        if (!partial || indexed.contains(hash)) && !hidden.hashes.contains(hash) && !filtered.contains(hash) {
+            b.thumbnails.push(urls[i].clone())
+            if i < ids.len() { b.thumbnail_ids.push(ids[i].clone()) }
+        }
+    }
+    if b.thumbnails.is_empty() && (removed > 0 || partial) {
+        for idx in acc.search {
+            if idx.slug != b.slug { continue }
+            for s in idx.saves {
+                if excluded(hidden,s) { continue }
+                b.thumbnails.push("${b.node_url}/thumbs/${s.item.hash}")
+                b.thumbnail_ids.push(s.item.id.clone())
+                if b.thumbnails.len() == 6 { break }
+            }
+        }
+    }
+    true
+}
+
+priv fn published_profile(acc: Account, hidden: Restrictions) -> Profile {
+    let profile = acc.profile.clone()
+    let boards = std.mem.take(mut profile.boards)
+    for b in boards {
+        let item = b.clone()
+        if !filter_listing(mut item,acc,hidden) { continue }
+        item.verified = .Some(profile.verified)
+        profile.boards.push(item)
+    }
+    profile.pinned_boards = [s.clone() for s in acc.profile.pinned_boards if profile.boards.any({ b => b.slug == s })]
+    profile
+}
+
+priv fn visible_profile(root: str, name: str, edition: Edition) -> Profile needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let key = handle_name(name)?
+    let hidden = restrictions(root)?
+    for record in edition.registry { if record.profile.handle == key { return published_profile(record,hidden) } }
+    published_profile(account("$root/registry",key)?,hidden)
+}
+
+priv fn validate_notice(n: Notice) fails { Problem } {
+    if handle_name(n.handle)? != n.handle || !pour.slug(n.board_slug) || !std.enc.is_lower_hex(n.item_id) || n.item_id.len() != 16 {
+        fail usage("Supply a published handle, board and image identifier")
+    }
+    check_hash(n.hash)?
+    if !["copyright","credit","safety","other"].any({ reason => reason == n.reason }) { fail usage("Choose copyright, credit, safety or other") }
+    if n.details.len() > 4096 || n.contact.len() > 320 || n.contact.contains("\n") || n.contact.contains("\r") || n.details.contains("\0") || n.contact.contains("\0") {
+        fail usage("Use up to 4096 bytes for details and 320 bytes for a return address")
+    }
+    if (n.reason == "copyright" || n.reason == "credit") && n.details.trim().is_empty() { fail usage("Include the original work or the correction needed") }
+}
+
+priv fn reported_save(record: Account, n: Notice) -> IndexedSave fails { Problem } {
+    if record.profile.verified && record.profile.handle == n.handle && record.profile.boards.any({ board => board.slug == n.board_slug }) {
+        for b in record.search {
+            if b.slug != n.board_slug { continue }
+            for s in b.saves { if s.item.id == n.item_id && s.item.hash == n.hash { return s.clone() } }
+        }
+    }
+    fail missing("This public image has changed or is no longer indexed")
+}
+
+priv fn find_reported(root: str, n: Notice, edition: Edition) -> IndexedSave needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    for acc in edition.registry {
+        if acc.profile.handle == n.handle { return reported_save(acc,n)? }
+    }
+    reported_save(account("$root/registry",n.handle)?,n)?
+}
+
+priv fn accept_notice(root: str, n: Notice, edition: Edition) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
+    validate_notice(n)?
+    let name = n.handle
+    let record = find_reported(root,n,edition)?
+    let profile = public_profile("$root/registry",name,edition)?
+    let id = random_id()?
+    let report = Report { id:id.clone(),received_at:now(),notice:n.clone(),title:record.item.title.clone(),source_key:record.source_key.clone(),source_url:record.item.source_url.clone(),node_url:profile.node_url.clone() }
+    let dir = "$root/reports"
+    std.sys.Fs.with_lock("$root/.reports.lock",.Exclusive,|| -> () {
+        if !present(dir,true)? { std.sys.Fs.create_dir_mode(dir,448)? }
+        if std.sys.Fs.list(dir)?.len() >= 10000 { fail Problem { code:"rate-limited",message:"Report queue full" } }
+        std.sys.Fs.write_durable("$dir/$id.json",std.json.encode(report),.Ordered)?
+    })?
+    http.Response.text(201,"{\"changed\":true,\"dry_run\":false,\"status\":\"received\",\"id\":\"$id\"}").with_content_type("application/json").with_header("Cache-Control","no-store")
+}
+
+priv fn report_status(id: str, actions: Vec<Decision>) -> str {
+    let status: str = "pending"
+    for d in actions { if d.id == id { status = d.status.clone() } }
+    status
+}
+
+priv fn report_file(root: str, id: str) -> Report needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    check_hash(id)?
+    let path = "$root/reports/$id.json"
+    if !present(path,false)? { fail missing("No such report") }
+    let report = std.json.decode<Report>(read(path)?) ?? { fail failed("Invalid report file") }
+    if report.id != id { fail failed("Mismatched report ID") }
+    validate_notice(report.notice)?
+    report
+}
+
+priv fn moderate(root: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    if !present("$root/registry",true)? { fail missing("Run this on the registry host") }
+    if a.word(1) == "reports" {
+        if a.words.len() != 2 || !a.opts.is_empty() || !a.steps.is_empty() || a.yes { fail usage("Use registry reports") }
+        let actions = decisions(root)?
+        let reports: Vec<Report> = []
+        if present("$root/reports",true)? {
+            for d in std.sys.Fs.list("$root/reports")? {
+                if !(d.kind is .File) || !d.name.ends_with(".json") { continue }
+                let row = report_file(root,d.name[0..d.name.len()-5])?
+                row.status = report_status(row.id,actions)
+                reports.push(row)
+            }
+        }
+        reports.sort_by { x,y => y.received_at.cmp(x.received_at) }
+        return reply(false,a.dry,"reports",std.json.encode(reports))
+    }
+    if a.words.len() != 3 || a.opts.len() != 1 || !a.steps.is_empty() { fail usage("Use registry decide ID --action hide|dismiss|restore") }
+    let id = a.word(2)
+    let status = match a.get("action") {
+        "hide" => "hidden",
+        "dismiss" => "dismissed",
+        "restore" => "restored",
+        _ => { fail usage("Choose hide, dismiss or restore") },
+    }
+    let record = report_file(root,id)?
+    std.sys.Fs.with_lock("$root/.reports.lock",.Exclusive,|| -> str {
+        let actions = decisions(root)?
+        let current = report_status(id,actions)
+        if current != status && ((status == "restored" && current != "hidden") || (current == "hidden" && status == "dismissed")) {
+            fail refused("Only a hidden reference can be restored. Restore before dismissing.")
+        }
+        if !a.dry && !a.yes { fail refused("Review with --dry-run and apply with --yes") }
+        let d = Decision { id:id.clone(), hash:record.notice.hash.clone(), source_key:record.source_key.clone(),status:status.clone(),decided_at:now() }
+        let body = reply(current != status,a.dry,"decision",std.json.encode(d))
+        if !a.dry && current != status {
+            actions.push(d)
+            std.sys.Fs.write_durable("$root/moderation.json",std.json.encode(actions),.Ordered)?
+        }
+        body
+    })?
+}
+
+priv fn submit_report(a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let parts = a.word(1).split("/")
+    let keys: Vec<str> = ["--hash","--reason","--details","--contact","--registry"]
+    if a.words.len() != 2 || parts.len() != 3 || a.opts.keys_view().any({ key => !keys.contains(key) }) || !a.steps.is_empty() || a.yes {
+        fail usage("Use report @handle/board/item --hash HASH --reason copyright|credit|safety|other")
+    }
+    let n = Notice { handle:handle_name(parts[0])?,board_slug:parts[1].clone(),item_id:parts[2].clone(),hash:a.get("hash"),reason:a.get("reason"),details:a.get("details"),contact:a.get("contact") }
+    validate_notice(n)?
+    let registry = registry_url(a)?
+    let _ = node_endpoint(registry,true)?
+    if a.dry { return reply(true,true,"registry",std.json.encode(registry)) }
+    let args: Vec<str> = ["-q","--silent","--globoff","--max-time","12","--max-filesize","8192","--noproxy","*","--header","Content-Type: application/json","--write-out","\n%{http_code}","--data-binary","@-","--","$registry/api/reports"]
+    let response = pipe("curl",args,std.json.encode(n))?
+    let lines = response.lines()
+    if lines.len() < 2 { fail failed("No registry receipt") }
+    let data = std.text.join(lines.slice(0,lines.len()-1),"\n")
+    if lines[lines.len()-1] != "201" {
+        if (try std.json.decode<Problem>(data)) is .Ok(p) {
+            if lines[lines.len()-1] == "429" { fail Problem { code:"rate-limited",message:p.message.clone() } }
+            fail refused(p.message)
+        }
+        fail failed("The registry did not accept the report")
+    }
+    let r = std.json.Value.parse(data) ?? { fail failed("Invalid registry receipt") }
+    let id = (r.get("id") ?? std.json.Value.Null).as_str() ?? ""
+    check_hash(id)?
+    "{\"changed\":true,\"dry_run\":false,\"status\":\"received\",\"id\":\"$id\"}"
+}

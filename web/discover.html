@@ -45,6 +45,7 @@
       <select id="sort" data-key="sort" aria-label="Sort by"><option value="trending">Trending</option><option value="recent">Recent</option></select>
       <button id="starter-pack" type="button" data-key="starter-pack" aria-haspopup="dialog" aria-controls="pack" disabled>Starter pack</button>
     </div>
+    <label id="suggestions" hidden><input type="checkbox" id="local-mix" data-key="local-mix" checked>Use saves and follows to sort images on this device</label>
   </section>
   <div class="row" id="following-tools" hidden>
     <nav aria-label="Following">
@@ -64,6 +65,7 @@
     <button id="reset" data-key="reset" hidden>Clear filters</button>
   </div>
   <div id="collection"></div>
+  <div id="similar" hidden></div>
   <div id="image-feed" hidden>
     <section id="images" aria-label="Public images"></section>
     <div id="continuation">
@@ -125,6 +127,33 @@
     <button id="dismiss" data-key="close-item">Close</button>
   </div>
   <div id="picture"></div>
+</dialog>
+<dialog id="report" class="social-dialog" aria-labelledby="report-title">
+  <div class="row">
+    <h2 id="report-title">Report an image</h2>
+    <button id="report-close" type="button" data-key="close-report">Close</button>
+  </div>
+  <p id="report-which"></p>
+  <form id="report-form">
+    <label>What’s wrong?
+      <select id="reason" data-key="report-reason">
+        <option value="credit">Incorrect or missing credit</option>
+        <option value="copyright">Copyright or removal request</option>
+        <option value="safety">Harmful content</option>
+        <option value="other">Something else</option>
+      </select>
+    </label>
+    <label><span id="report-prompt">Where can we find the correct credit?</span>
+      <textarea id="report-details" data-key="report-details" rows="4" maxlength="4096" autocomplete="off" required></textarea>
+    </label>
+    <label>Contact for follow-up (optional)
+      <input id="report-contact" data-key="report-contact" maxlength="320" autocomplete="off">
+    </label>
+    <p class="muted">Pour receives this public image link and your answers for review. Your boards stay private.</p>
+    <button type="submit" class="primary" id="report-submit" data-key="submit-report">Send report</button>
+  </form>
+  <p id="report-status" role="status"></p>
+  <a href="/rights" data-key="image-rights" target="_blank" rel="noopener noreferrer">Image credits and removals ↗</a>
 </dialog>
 <dialog id="pack" aria-labelledby="pack-heading">
   <div class="row">

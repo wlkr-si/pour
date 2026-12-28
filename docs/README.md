@@ -31,6 +31,7 @@
 
 ## Publish a library
 
+- [Curating Discover](curation.md) explains source selection, visual review, duplicate checks, credit, publication and withdrawing work.
 - [Self-hosting](self-hosting.md) covers live nodes behind Caddy and systemd, static exports, handle verification and backup recovery.
 - [Open Pour Protocol](protocol.md) defines public node routes, registry schemas, cross-origin reads, peer mirrors, Starter Packs and portable board bundles.
 - [Security and deployment](security.md) covers local permissions, Clipper credentials, archive verification, publication boundaries and production registry setup.

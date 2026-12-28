@@ -1,0 +1,102 @@
+namespace pour.engine
+
+priv struct Signals {
+    saved: Set<str> = Set.new()
+    publishers: Set<str> = Set.new()
+    origins: Set<str> = Set.new()
+    followed: Set<str> = Set.new()
+    tags: Map<str,u64> = Map.new()
+}
+
+priv struct Interest {
+    tags: Vec<str>
+    source: Option<pour.Source>
+    saved_at: u64
+}
+
+priv fn local_interests(root: str) -> Signals needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let signals = Signals {}
+    if present("$root/following",true)? {
+        for name in peers(root)? {
+            let node = cached("$root/following/$name")?
+            let _ = signals.followed.insert(node.node_url.clone())
+        }
+    }
+    let interests: Vec<Interest> = []
+    if present("$root/boards",true)? {
+        for board in boards(root)? {
+            if board.smart.is_some() { continue }
+            for it in board.items {
+                if it.kind != "save" || !signals.saved.insert(it.hash.clone()) { continue }
+                interests.push(Interest { tags:it.tags.clone(),source:it.source.clone(),saved_at:it.created_at })
+            }
+        }
+    }
+    interests.sort_by { a,b => b.saved_at.cmp(a.saved_at) }
+    for i in 0..std.num.min(interests.len(),80u64) {
+        let it = interests[i]
+        if it.source is .Some(src) {
+            let _ = signals.publishers.insert(src.node_url.clone())
+            let _ = signals.origins.insert("${src.node_url}/${src.board_slug}")
+        }
+        for tag in it.tags {
+            if tag == "atlas" || tag == "image" || tag == "edition" || tag == "graphic design" { continue }
+            let n = signals.tags.lookup(tag) ?? 0
+            if n < 4 { signals.tags.insert(tag.clone(),n+1) }
+        }
+    }
+    signals
+}
+
+@derive(Copy)
+priv struct Preference {
+    board: u64
+    item: u64
+    rank: u64
+    score: u64
+    updated: u64
+    saved: bool
+}
+
+priv fn personal_order(mut rows: Vec<Listing>, signals: Signals) fails { Problem } {
+    let pool: Vec<Preference> = []
+    for i in 0..rows.len() {
+        let board = rows[i]
+        let base = if signals.origins.contains("${board.node_url}/${board.slug}") { 8u64 } else if signals.publishers.contains(board.node_url) { 2u64 } else { 0u64 }
+        if signals.followed.contains(board.node_url) { base += 4 }
+        for j in 0..board.items.len() {
+            if pool.len() >= SAVE_RESULTS { fail failed("Too many results on this page") }
+            let item = board.items[j]
+            let score = base
+            for tag in item.tags { score += signals.tags.lookup(tag) ?? 0 }
+            pool.push(Preference {board:i,item:j,rank:item.rank ?? pool.len(),score,updated:item.created_at ?? board.updated_at,saved:signals.saved.contains(item.hash)})
+        }
+    }
+    if signals.followed.is_empty() && signals.saved.is_empty() { return }
+    let assigned: Set<u64> = Set.new()
+    for n in 0..pool.len() {
+        let slot = n%20
+        let surprise = slot == 5 || slot == 12 || slot == 18
+        let fresh = slot == 2 || slot == 6 || slot == 10 || slot == 14 || slot == 17
+        let winner: u64 = 0
+        let best: u64 = 0
+        let strength: u64 = 0
+        let first: u64 = 0
+        for i in 0..pool.len() {
+            if assigned.contains(i) { continue }
+            let p = pool[i]
+            let match_pref = !fresh && ((p.score == 0) == surprise)
+            let tier = if p.saved { 1u64 } else if match_pref { 3u64 } else { 2u64 }
+            let weight = if p.saved { 0u64 } else if match_pref { p.score } else { p.updated }
+            if tier > best || (tier == best && (weight > strength || (weight == strength && p.rank < first))) {
+                winner = i
+                best = tier
+                strength = weight
+                first = p.rank
+            }
+        }
+        let _ = assigned.insert(winner)
+        let it = pool[winner]
+        rows[it.board].items[it.item].rank = .Some(n)
+    }
+}

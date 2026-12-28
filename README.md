@@ -8,6 +8,8 @@ Keep a collection of images, everyday objects, type, and the small decisions tha
 
 Search [Van Gogh chair](https://pour.sh/discover?q=Van%20Gogh%20chair) in Discover. Open *The Bedroom* and save it for the yellow chair. You can follow [@atelier](https://pour.sh/@atelier) for more. [Saved](https://pour.sh/discover?view=saved) keeps your links and credits in this browser. Clearing site data removes them. Export the collection to keep a copy.
 
+Choose **New mix** to see a different wall. Try [Swiss](https://pour.sh/discover?tag=swiss), [Bauhaus](https://pour.sh/discover?tag=bauhaus) or [graphic design](https://pour.sh/discover?tag=graphic%20design). Open a picture and choose **More like this** to find related images. Saves and follows help sort the wall on your device. The studio’s references link back to their sources. See [credits and reporting](https://pour.sh/rights) or [how the studio curates Discover](docs/curation.md).
+
 On an Apple silicon Mac running macOS 15 or later, unzip Pour, move it to Applications, and open it. Drop images on the Wall to review and save them to a private board. Choose **New flow** after saving to start with the screens in review order. The library works offline without an account. **Discover** lets you review and keep public flows, pictures and boards with their source credits.
 
 To keep a page address, choose **Save a link** on the empty Mac Wall or **+ Save → Link**. Paste the address, pick **Inbox** or another private board and choose **Save link**. The bookmark works offline. To save what the page shows, use [Clipper capture](docs/clipper.md).
@@ -55,6 +57,8 @@ pour repour https://mono.pour.sh/b/mobile-onboarding-flow/4cb49e28a71590bd --han
 To bookmark a page without fetching it, use `pour link "https://example.org/reference" --json`. Use `pour following --recent --json` to read recent pictures from your followed cache offline or `pour save ./reference.png` to keep a local image of your own. The default library is `~/.pour`. Set `POUR_HOME` to keep a separate library. Use `pour describe --json` for the command contract or [read the CLI and MCP guide](docs/cli.md).
 
 ## Build and verify
+
+The current version is **0.9.0**. Run `pour version --json` or open **Library health** in the Mac app to see which version you have.
 
 The [Blood](https://github.com/anomalyco/blood) 0.0.21 engine stores your library in plain folders with a rebuildable SQLite index. [Rune](https://github.com/anomalyco/rune) draws the Mac window. [Psychoscript](https://github.com/anomalyco/psychoscript) runs optional recipes. See [Contributing](CONTRIBUTING.md) for prerequisites.
 

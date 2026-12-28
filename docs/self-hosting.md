@@ -131,7 +131,7 @@ Validate and reload Caddy as for the creator node. Check `/api/config` for the C
 
 ### Claim and refresh a handle
 
-Set `POUR_REGISTRY` to the registry's HTTPS origin and provide an active Clerk session through `POUR_SESSION` for CLI requests. Claim the handle, then put the returned `claim_token` into the creator library.
+Set `POUR_REGISTRY` to the registry's HTTPS origin and provide an active Clerk session through `POUR_SESSION` for CLI requests. Run `pour init` first in a new creator library. Claim the handle, then put the returned `claim_token` into the creator library.
 
 ```sh
 pour claim gallery --node-url https://node.example.com --json
@@ -260,8 +260,16 @@ node deploy/atlas.mjs STAGED_DATA PACK_DIRECTORY
 node deploy/edge-assets.mjs NEW_DIRECTORY PACK_DIRECTORY
 ```
 
-The importer checks the pack digests and studio identities, rejects existing slugs and duplicate sources or images, and publishes each board locally after a revision-checked preview. Discard the staged copy on failure. Verify the per-board totals, source links and image hashes with the staged registry before activating just those two nodes and records. With packs present, the edge build also serves the public board manifests for those exact collections. They must match the public export and revalidate on every request. For later site rebuilds, run only the edge command with the packs. Keep other creators’ records and private boards out of the site build.
+The importer checks the pack digests and studio identities, rejects existing slugs and duplicate sources or images, and publishes each board locally after a revision-checked preview. Discard the staging copy on failure. Verify the per-board totals, source links and image hashes. For later site rebuilds, run only the edge command with the packs.
 
-Check each generated board manifest against the live node and compare all media hashes before serving the files. Activate the complete directory alongside the matching server revision. Set `POUR_ORIGIN` to the existing gateway upstream. Set `POUR_PUBLIC_FILES` to the read-only release directory or point `/srv/pour-public/current` at it. Validate the configuration before reloading Caddy and retain the previous directory and proxy configuration for rollback. Treat these demo images as permanently public. If you withdraw a collection, remove its edge manifest and media in the same release. Visitors may still have cached copies.
+The original studio collection has a separate rights receipt. Add the source links and structured credits to an offline copy before including these publishers in an edition.
 
-Showcase startup backfills eligible built-in search records from the existing public node libraries. The index migration writes registry metadata and leaves the node files alone. It drops stale search data and removes withdrawn showcase boards from discovery. To inspect the public save projection locally, run `pour registry index SLUG --json` against a creator library.
+```sh
+node deploy/atlas-credits.mjs STAGED_DATA Pour-Discover.json NEW_OVERLAY
+```
+
+This checks the original receipt digest, matches each save on both studio nodes, and rebuilds their search records. Apply the overlay to the offline copy, retaining the original media. A mismatch stops the import. Keep all private boards, other creators’ records, notices and credentials out of the build.
+
+Follow [Curating Discover](curation.md) for the optional larger edition. `registry/edition.json` lists the additional studio publishers. Set aside one consecutive loopback port per publisher above the first three ports. On startup the gateway checks the list, loads the studio indexes and public boards, and keeps new independent publishers on the live registry. Replace edition data while the service is stopped and restart to load it. Without an edition, startup rebuilds eligible showcase search records from the existing public example nodes. Inspect a public projection with `pour registry index SLUG --json` against its creator library.
+
+Use the gateway for every board manifest. The [edge configuration](../deploy/showcase.caddy) checks each studio media request against the corresponding live publisher before serving a local copy. Check the generated files against the origin and compare hashes before serving them. Set `POUR_ORIGIN` to the gateway upstream and `POUR_PUBLIC_FILES` to the read-only release directory, or point `/srv/pour-public/current` at it. Validate the configuration before reload. Keep the prior release, proxy configuration and studio data for rollback. Preserve the live reports and decisions through a rollback. Never restore a proxy that bypasses active withdrawals. Downloaded copies can remain on visitors’ devices.

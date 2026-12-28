@@ -1,6 +1,6 @@
 namespace pour
 
-pub const VERSION: str = "0.8.1"
+pub const VERSION: str = "0.9.0"
 pub const CAPTION_LIMIT: u64 = 2048
 
 @derive(std.Json)
@@ -10,6 +10,18 @@ pub struct Swatch {
     pub a: f64
     pub b: f64
     pub weight: f64
+}
+
+@derive(std.Json)
+pub struct Rights {
+    pub license: str
+    pub license_url: str
+    @std.Json(omit_empty: true)
+    pub provider: str = ""
+    @std.Json(omit_empty: true)
+    pub credit: str = ""
+    @std.Json(omit_empty: true)
+    pub changes: str = ""
 }
 
 @derive(std.Json)
@@ -34,6 +46,8 @@ pub struct Item {
     @std.Json(omit_empty: true)
     pub section: str = ""
     pub source_url: str = ""
+    @std.Json(omit_empty: true)
+    pub rights: Option<Rights> = .None
     pub tags: Vec<str> = []
     pub palette: Vec<Swatch> = []
     @std.Json(omit_empty: true)

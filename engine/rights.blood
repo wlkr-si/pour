@@ -1,0 +1,28 @@
+namespace pour.engine
+
+priv fn rights_link(s: str) -> bool {
+    if s.len() > 4096 || !s.starts_with("https://") || !http_url(s) || s.contains("\\") || s.contains("\t") || s.contains("\0") { return false }
+    let host = work_host(s)
+    domain(host) && !http.is_private(host)
+}
+
+priv fn validate_rights(it: pour.Item) fails { Problem } {
+    let .Some(r) = it.rights else { return }
+    if it.kind != "save" || !rights_link(it.source_url) || !rights_link(r.license_url) || r.license.trim().is_empty() {
+        fail refused("Supply the original public HTTPS page, license and HTTPS terms for a visual save")
+    }
+    if r.license.len() > 120 || it.author.len() > 1024 || r.credit.len() > 2048 || r.changes.len() > 512 || r.provider.len() > 512 {
+        fail refused("Credit information is too long")
+    }
+    for label in [r.license.clone(),it.author.clone(),r.provider.clone(),r.changes.clone(),r.credit.clone()] {
+        if label.contains("\0") || label.contains("\r") || label.contains("\n") { fail refused("Use one line for each credit field") }
+    }
+}
+
+priv fn md_rights(mut text: str, it: pour.Item) {
+    let .Some(r) = it.rights else { return }
+    if !r.credit.is_empty() { text.push("\n${md_text(r.credit)}\n") }
+    if !r.provider.is_empty() { text.push("\nVia ${md_text(r.provider)}\n") }
+    md_link(mut text,md_text(r.license),r.license_url)
+    if !r.changes.is_empty() { text.push("\n${md_text(r.changes)}\n") }
+}

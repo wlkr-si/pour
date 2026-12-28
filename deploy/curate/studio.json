@@ -1,0 +1,2909 @@
+{
+  "sources": {
+    "aesthetic-programming.net": [
+      "https://creativecommons.org/licenses/by/4.0"
+    ],
+    "archive.libregraphicsmag.com": [
+      "https://creativecommons.org/licenses/by-sa/3.0"
+    ],
+    "art.djnavarro.net": [
+      "https://creativecommons.org/licenses/by-sa/4.0",
+      "https://creativecommons.org/licenses/by/4.0",
+      "https://creativecommons.org/publicdomain/zero/1.0"
+    ],
+    "clevelandart.org": [
+      "https://creativecommons.org/publicdomain/zero/1.0"
+    ],
+    "commons.wikimedia.org": [
+      "https://creativecommons.org/licenses/by-sa/1.0",
+      "https://creativecommons.org/licenses/by-sa/2.0",
+      "https://creativecommons.org/licenses/by-sa/2.0/fr",
+      "https://creativecommons.org/licenses/by-sa/2.5",
+      "https://creativecommons.org/licenses/by-sa/3.0",
+      "https://creativecommons.org/licenses/by-sa/3.0/at",
+      "https://creativecommons.org/licenses/by-sa/3.0/au",
+      "https://creativecommons.org/licenses/by-sa/3.0/cz",
+      "https://creativecommons.org/licenses/by-sa/3.0/de",
+      "https://creativecommons.org/licenses/by-sa/3.0/igo",
+      "https://creativecommons.org/licenses/by-sa/3.0/nl",
+      "https://creativecommons.org/licenses/by-sa/3.0/pl",
+      "https://creativecommons.org/licenses/by-sa/4.0",
+      "https://creativecommons.org/licenses/by/1.0",
+      "https://creativecommons.org/licenses/by/2.0",
+      "https://creativecommons.org/licenses/by/2.0/de",
+      "https://creativecommons.org/licenses/by/2.5",
+      "https://creativecommons.org/licenses/by/2.5/pl",
+      "https://creativecommons.org/licenses/by/3.0",
+      "https://creativecommons.org/licenses/by/3.0/de",
+      "https://creativecommons.org/licenses/by/4.0",
+      "https://creativecommons.org/publicdomain/mark/1.0",
+      "https://creativecommons.org/publicdomain/zero/1.0"
+    ],
+    "communia-association.org": [
+      "https://creativecommons.org/publicdomain/zero/1.0"
+    ],
+    "creativecommons.org": [
+      "https://creativecommons.org/licenses/by/4.0"
+    ],
+    "digitalcollections.nypl.org": [
+      "https://www.nypl.org/research/collections/digital-collections/public-domain"
+    ],
+    "digitaltmuseum.se": [
+      "https://creativecommons.org/publicdomain/mark/1.0",
+      "https://creativecommons.org/publicdomain/zero/1.0"
+    ],
+    "discourse.ubuntu.com": [
+      "https://creativecommons.org/licenses/by-sa/4.0",
+      "https://creativecommons.org/licenses/by/4.0"
+    ],
+    "discuss.kde.org": [
+      "https://creativecommons.org/licenses/by-sa/4.0"
+    ],
+    "docs.blender.org": [
+      "https://creativecommons.org/licenses/by-sa/4.0"
+    ],
+    "docs.godotengine.org": [
+      "https://creativecommons.org/licenses/by/3.0"
+    ],
+    "docs.kdenlive.org": [
+      "https://creativecommons.org/licenses/by-sa/4.0"
+    ],
+    "docs.kicad.org": [
+      "https://creativecommons.org/licenses/by/3.0"
+    ],
+    "docs.nextcloud.com": [
+      "https://creativecommons.org/licenses/by/3.0"
+    ],
+    "elifesciences.org": [
+      "https://creativecommons.org/licenses/by/4.0",
+      "https://creativecommons.org/publicdomain/zero/1.0"
+    ],
+    "events.ccc.de": [
+      "https://creativecommons.org/licenses/by-sa/4.0",
+      "https://creativecommons.org/publicdomain/zero/1.0"
+    ],
+    "forge.fedoraproject.org": [
+      "https://creativecommons.org/licenses/by-sa/4.0"
+    ],
+    "freebeer.org": [
+      "https://creativecommons.org/licenses/by-sa/2.5"
+    ],
+    "fsfe.org": [
+      "https://creativecommons.org/licenses/by-sa/4.0"
+    ],
+    "github.com": [
+      "https://creativecommons.org/licenses/by-sa/3.0",
+      "https://creativecommons.org/licenses/by-sa/4.0",
+      "https://creativecommons.org/licenses/by/4.0",
+      "https://creativecommons.org/publicdomain/zero/1.0",
+      "https://github.com/uiverse-io/galaxy/blob/adbd2adde0a299a3956ea288fb444ec01891ca41/LICENSE"
+    ],
+    "gitlab.com": [
+      "https://creativecommons.org/licenses/by-sa/3.0",
+      "https://creativecommons.org/licenses/by-sa/4.0"
+    ],
+    "help.gnome.org": [
+      "https://creativecommons.org/licenses/by-sa/3.0"
+    ],
+    "id.smb.museum": [
+      "https://creativecommons.org/publicdomain/mark/1.0"
+    ],
+    "inkscape.org": [
+      "https://creativecommons.org/licenses/by-sa/3.0",
+      "https://creativecommons.org/licenses/by-sa/4.0"
+    ],
+    "invent.kde.org": [
+      "https://creativecommons.org/licenses/by-sa/4.0"
+    ],
+    "journals.plos.org": [
+      "https://creativecommons.org/licenses/by/2.5",
+      "https://creativecommons.org/licenses/by/3.0",
+      "https://creativecommons.org/licenses/by/4.0",
+      "https://creativecommons.org/publicdomain/zero/1.0"
+    ],
+    "kokoelma.kansallisgalleria.fi": [
+      "https://creativecommons.org/publicdomain/zero/1.0"
+    ],
+    "manual.audacityteam.org": [
+      "https://creativecommons.org/licenses/by/3.0"
+    ],
+    "meson.press": [
+      "https://creativecommons.org/licenses/by-sa/4.0"
+    ],
+    "n2t.net": [
+      "https://creativecommons.org/publicdomain/zero/1.0"
+    ],
+    "onlinekatalog.kunsthalle-bremen.de": [
+      "https://creativecommons.org/publicdomain/mark/1.0"
+    ],
+    "pub.raa.se": [
+      "https://creativecommons.org/publicdomain/mark/1.0"
+    ],
+    "sammlungonline.mkg-hamburg.de": [
+      "https://creativecommons.org/publicdomain/zero/1.0"
+    ],
+    "studio.blender.org": [
+      "https://creativecommons.org/licenses/by/4.0"
+    ],
+    "wellcomecollection.org": [
+      "https://creativecommons.org/licenses/by/4.0",
+      "https://creativecommons.org/share-your-work/public-domain/pdm"
+    ],
+    "wiki.freecad.org": [
+      "https://creativecommons.org/licenses/by/3.0"
+    ],
+    "wordpress.org": [
+      "https://creativecommons.org/publicdomain/zero/1.0"
+    ],
+    "www.artic.edu": [
+      "https://creativecommons.org/publicdomain/zero/1.0"
+    ],
+    "www.cedricscherer.com": [
+      "https://creativecommons.org/licenses/by/4.0"
+    ],
+    "www.eff.org": [
+      "https://creativecommons.org/licenses/by/4.0"
+    ],
+    "www.eso.org": [
+      "https://creativecommons.org/licenses/by/4.0"
+    ],
+    "www.loc.gov": [
+      "https://guides.loc.gov/p-and-p-rights-and-restrictions",
+      "https://www.copyright.gov/title17/92chap1.html#105"
+    ],
+    "www.metmuseum.org": [
+      "https://creativecommons.org/publicdomain/zero/1.0"
+    ],
+    "www.mkg-hamburg.de": [
+      "https://creativecommons.org/publicdomain/zero/1.0"
+    ],
+    "www.nb.no": [
+      "https://creativecommons.org/publicdomain/mark/1.0"
+    ],
+    "www.nga.gov": [
+      "https://www.nga.gov/artworks/free-images-and-open-access"
+    ],
+    "www.rijksmuseum.nl": [
+      "https://creativecommons.org/publicdomain/mark/1.0"
+    ]
+  },
+  "publishers": {
+    "studio": "Studio graphics",
+    "editorial": "Editorial",
+    "screens": "Digital design",
+    "interfaces": "Interface details",
+    "lettering": "Lettering",
+    "posters": "Poster archive",
+    "public-print": "Public print",
+    "paper": "Paper goods",
+    "packages": "Brand and packaging",
+    "surfaces": "Surfaces",
+    "textiles": "Textiles",
+    "objects": "Objects",
+    "buildings": "Architecture",
+    "plans": "Plans and drawings",
+    "info": "Information design",
+    "atlas": "Atlas",
+    "field": "Natural history",
+    "prints": "Print room",
+    "works": "Works on paper",
+    "camera": "Photography",
+    "today": "Contemporary photography"
+  },
+  "boards": [
+    {
+      "publisher": "studio",
+      "slug": "digital-rights",
+      "title": "Digital rights",
+      "description": "Graphic identities for privacy, public culture and freedom of expression.",
+      "tags": [
+        "graphic design",
+        "campaigns",
+        "contemporary",
+        "illustration"
+      ],
+      "size": 92,
+      "from": [
+        "eff-digital-rights-campaigns",
+        "edri-european-campaigns",
+        "fsfe-campaign-materials"
+      ]
+    },
+    {
+      "publisher": "studio",
+      "slug": "culture-in-common",
+      "title": "Culture in common",
+      "description": "Visual metaphors for the commons, open knowledge and publishing.",
+      "tags": [
+        "graphic design",
+        "campaigns",
+        "contemporary",
+        "identity"
+      ],
+      "size": 85,
+      "from": [
+        "commons-network",
+        "open-future",
+        "communia-public-domain",
+        "creative-commons-campaigns",
+        "cc-summit-and-anniversary",
+        "ngi-europe",
+        "okfn-open-knowledge-campaigns",
+        "open-culture-systems"
+      ]
+    },
+    {
+      "publisher": "studio",
+      "slug": "festival-identities",
+      "title": "Festival identities",
+      "description": "Programmes, stickers and posters that give an event a voice.",
+      "tags": [
+        "graphic design",
+        "branding",
+        "identity",
+        "contemporary",
+        "poster"
+      ],
+      "size": 84,
+      "from": [
+        "fedora-events",
+        "fedora-event-kit",
+        "38c3-event-identity",
+        "39c3-event-identity",
+        "40c3-event-identity",
+        "ccc-congress-identities",
+        "cccamp-2023-identity"
+      ]
+    },
+    {
+      "publisher": "studio",
+      "slug": "open-identities",
+      "title": "Open identities",
+      "description": "Community projects seen through their marks, release art and print collateral.",
+      "tags": [
+        "graphic design",
+        "branding",
+        "identity",
+        "contemporary"
+      ],
+      "size": 82,
+      "from": [
+        "open-brand-systems",
+        "opensuse-artwork",
+        "fedora-release-art",
+        "godot-design",
+        "open-source-design",
+        "gnome-graphics",
+        "open-stickers-labels"
+      ]
+    },
+    {
+      "publisher": "studio",
+      "slug": "new-posters",
+      "title": "New posters",
+      "description": "Contemporary independent posters, from exhibition graphics to open calls.",
+      "tags": [
+        "graphic design",
+        "poster",
+        "contemporary",
+        "typography"
+      ],
+      "size": 86,
+      "from": [
+        "contemporary-posters",
+        "studio-graphic-design",
+        "posters-2018",
+        "posters-2019",
+        "posters-2020",
+        "posters-2021",
+        "posters-2022",
+        "posters-2023",
+        "posters-2024",
+        "posters-2025",
+        "posters-2026",
+        "wiki-posters",
+        "contemporary-graphic-posters",
+        "independent-graphic-design",
+        "polish-contemporary-posters",
+        "japanese-contemporary-posters",
+        "french-contemporary-posters",
+        "screenprints-and-risographs"
+      ]
+    },
+    {
+      "publisher": "studio",
+      "slug": "exhibition-notices",
+      "title": "Exhibition notices",
+      "description": "How designers frame a single artwork or a whole programme with type.",
+      "tags": [
+        "graphic design",
+        "poster",
+        "contemporary",
+        "exhibitions"
+      ],
+      "size": 86,
+      "from": [
+        "event-exhibition-posters"
+      ]
+    },
+    {
+      "publisher": "studio",
+      "slug": "posters-after-dark",
+      "title": "Posters after dark",
+      "description": "Gig bills, music festival programmes and small stages in print.",
+      "tags": [
+        "graphic design",
+        "music",
+        "poster",
+        "contemporary",
+        "typography"
+      ],
+      "size": 80,
+      "from": [
+        "festival-music-posters",
+        "concert-gig-posters"
+      ]
+    },
+    {
+      "publisher": "studio",
+      "slug": "open-invitations",
+      "title": "Open invitations",
+      "description": "Public invitations for cultural festivals and community events across the world.",
+      "tags": [
+        "graphic design",
+        "poster",
+        "typography",
+        "contemporary",
+        "festivals"
+      ],
+      "size": 85,
+      "from": [
+        "cultural-festival-posters",
+        "global-event-posters"
+      ]
+    },
+    {
+      "publisher": "studio",
+      "slug": "type-specimens",
+      "title": "Type specimens",
+      "description": "Specimen sheets that let the typeface carry the composition.",
+      "tags": [
+        "graphic design",
+        "contemporary",
+        "type",
+        "typography",
+        "font design"
+      ],
+      "size": 78,
+      "from": [
+        "raster-type-samples",
+        "open-foundry-specimens",
+        "blythwood-specimens",
+        "display-typefaces",
+        "1904cc-specimens",
+        "velvetyne-type-specimens",
+        "fragkogiannis-specimens"
+      ]
+    },
+    {
+      "publisher": "editorial",
+      "slug": "independent-editions",
+      "title": "Independent editions",
+      "description": "Magazine spreads and small-run pages from open design collectives.",
+      "tags": [
+        "graphic design",
+        "editorial",
+        "layout",
+        "contemporary",
+        "typography"
+      ],
+      "size": 75,
+      "from": [
+        "libre-graphics-zine",
+        "libre-graphics-magazine",
+        "libre-graphics-magazine-features",
+        "print-riso-zine",
+        "open-source-publishing-osp"
+      ]
+    },
+    {
+      "publisher": "editorial",
+      "slug": "books-on-design",
+      "title": "Books on design",
+      "description": "Contemporary cover systems, from a single typographic gesture to a family of titles.",
+      "tags": [
+        "graphic design",
+        "books",
+        "editorial",
+        "contemporary",
+        "grid"
+      ],
+      "size": 68,
+      "from": [
+        "book-design-meson-press",
+        "visual-arts-journals",
+        "uj-press",
+        "university-of-maribor-press",
+        "liber-citizen-science-working-group",
+        "uct-press",
+        "university-of-groningen-press"
+      ]
+    },
+    {
+      "publisher": "editorial",
+      "slug": "inside-the-book",
+      "title": "Inside the book",
+      "description": "Book illustrations, frontispieces and the decorated pages around them.",
+      "tags": [
+        "graphic design",
+        "cover",
+        "books",
+        "illustration"
+      ],
+      "size": 266,
+      "from": [
+        "covers",
+        "swedish-book-covers",
+        "finnish-book-graphics"
+      ]
+    },
+    {
+      "publisher": "editorial",
+      "slug": "music-on-paper",
+      "title": "Music on paper",
+      "description": "Sheet music covers turn a tune into an illustration, a type treatment or both.",
+      "tags": [
+        "graphic design",
+        "cover",
+        "music",
+        "typography"
+      ],
+      "size": 262,
+      "from": [
+        "sheet-music-covers"
+      ]
+    },
+    {
+      "publisher": "editorial",
+      "slug": "margins-and-endpapers",
+      "title": "Margins and endpapers",
+      "description": "Repeated motifs, decorated corners and the space left for a book to open.",
+      "tags": [
+        "graphic design",
+        "pattern",
+        "books",
+        "editorial"
+      ],
+      "size": 252,
+      "from": [
+        "bookbindings",
+        "endpapers"
+      ]
+    },
+    {
+      "publisher": "screens",
+      "slug": "creative-workspaces",
+      "title": "Creative workspaces",
+      "description": "How image, sound and 3D tools arrange their controls around a canvas.",
+      "tags": [
+        "ui",
+        "interface",
+        "software",
+        "contemporary",
+        "product design"
+      ],
+      "size": 72,
+      "from": [
+        "creative-tools",
+        "cad-3d-tools"
+      ]
+    },
+    {
+      "publisher": "screens",
+      "slug": "everyday-interfaces",
+      "title": "Everyday interfaces",
+      "description": "Desktop windows, mobile patterns and web applications in open software.",
+      "tags": [
+        "ui",
+        "interface",
+        "software",
+        "contemporary",
+        "web design"
+      ],
+      "size": 83,
+      "from": [
+        "open-desktop-apps",
+        "web-product-ui",
+        "wikimedia-design",
+        "wikimedia-mobile",
+        "wireframes-mockups",
+        "open-mobile-apps",
+        "fedora-kde",
+        "gnome-desktop",
+        "zorin-os",
+        "fedora-gnome",
+        "kde-apps",
+        "dashboards",
+        "kde-plasma-5",
+        "kde-plasma-6",
+        "cosmic-desktop",
+        "linux-mint",
+        "linux-mobile"
+      ]
+    },
+    {
+      "publisher": "screens",
+      "slug": "loading-screens",
+      "title": "Loading screens",
+      "description": "Compositions for the moment a creative tool or desktop opens.",
+      "tags": [
+        "graphic design",
+        "digital art",
+        "contemporary",
+        "interface",
+        "illustration"
+      ],
+      "size": 75,
+      "from": [
+        "inkscape-about-screen-contests",
+        "software-splash-art",
+        "kde-plasma-art",
+        "fedora-backgrounds-archive",
+        "blender-art-direction"
+      ]
+    },
+    {
+      "publisher": "screens",
+      "slug": "computational-geometry",
+      "title": "Computational geometry",
+      "description": "Line, symmetry and repetition as building blocks for a visual system.",
+      "tags": [
+        "graphic design",
+        "geometric",
+        "abstract",
+        "contemporary",
+        "op art"
+      ],
+      "size": 96,
+      "from": [
+        "optical-geometric",
+        "algorithmic-geometric",
+        "seamless-patterns"
+      ]
+    },
+    {
+      "publisher": "screens",
+      "slug": "areas-of-colour",
+      "title": "Areas of colour",
+      "description": "Hard edges, vector illustration and experiments with flat planes.",
+      "tags": [
+        "graphic design",
+        "colour",
+        "abstract",
+        "contemporary",
+        "vector"
+      ],
+      "size": 109,
+      "from": [
+        "abstract-contemporary",
+        "flat-vector-design",
+        "color-systems"
+      ]
+    },
+    {
+      "publisher": "screens",
+      "slug": "worlds-on-a-grid",
+      "title": "Worlds on a grid",
+      "description": "How a handful of colours and a visible grid give a scene depth.",
+      "tags": [
+        "graphic design",
+        "pixel art",
+        "contemporary",
+        "illustration",
+        "games"
+      ],
+      "size": 92,
+      "from": [
+        "pixel-art"
+      ]
+    },
+    {
+      "publisher": "screens",
+      "slug": "in-play",
+      "title": "In play",
+      "description": "Game interfaces, illustrated environments and visual cues for the player.",
+      "tags": [
+        "graphic design",
+        "interface",
+        "games",
+        "contemporary",
+        "illustration"
+      ],
+      "size": 102,
+      "from": [
+        "game-interfaces",
+        "game-illustration"
+      ]
+    },
+    {
+      "publisher": "screens",
+      "slug": "desktop-commissions",
+      "title": "Desktop commissions",
+      "description": "Original illustrations and abstract identities for computer desktops.",
+      "tags": [
+        "graphic design",
+        "illustration",
+        "abstract",
+        "contemporary"
+      ],
+      "size": 96,
+      "from": [
+        "abstract-wallpapers",
+        "desktop-illustration",
+        "desktop-identity"
+      ]
+    },
+    {
+      "publisher": "screens",
+      "slug": "geometry-in-motion",
+      "title": "Geometry in motion",
+      "description": "Plots, tessellations and graphic systems drawn with code.",
+      "tags": [
+        "graphic design",
+        "geometry",
+        "contemporary",
+        "algorithmic art",
+        "op art"
+      ],
+      "size": 109,
+      "from": [
+        "algorithmic-art",
+        "geometric-compositions",
+        "plotter-art"
+      ]
+    },
+    {
+      "publisher": "interfaces",
+      "slug": "cards-and-panels",
+      "title": "Cards and panels",
+      "description": "Small compositions that bring together type, depth and a single action.",
+      "tags": [
+        "graphic design",
+        "interface",
+        "ui",
+        "contemporary",
+        "web design"
+      ],
+      "size": 85,
+      "from": [
+        "ui-card"
+      ]
+    },
+    {
+      "publisher": "interfaces",
+      "slug": "form-layouts",
+      "title": "Form layouts",
+      "description": "The rhythm of a label, a field and a way forward.",
+      "tags": [
+        "interface",
+        "ui",
+        "contemporary",
+        "web design",
+        "layout"
+      ],
+      "size": 80,
+      "from": [
+        "ui-form"
+      ]
+    },
+    {
+      "publisher": "interfaces",
+      "slug": "inputs-and-messages",
+      "title": "Inputs and messages",
+      "description": "A closer look at text fields, notifications and other small conversations.",
+      "tags": [
+        "interface",
+        "ui",
+        "contemporary",
+        "web design"
+      ],
+      "size": 75,
+      "from": [
+        "ui-input"
+      ]
+    },
+    {
+      "publisher": "interfaces",
+      "slug": "loading-indicators",
+      "title": "Loading indicators",
+      "description": "A single frame from each loading animation, with the original code linked.",
+      "tags": [
+        "graphic design",
+        "interface",
+        "ui",
+        "contemporary",
+        "motion"
+      ],
+      "size": 72,
+      "from": [
+        "ui-loading"
+      ]
+    },
+    {
+      "publisher": "interfaces",
+      "slug": "calls-to-action",
+      "title": "Calls to action",
+      "description": "Buttons, tooltips and the typography of an invitation.",
+      "tags": [
+        "graphic design",
+        "interface",
+        "ui",
+        "contemporary",
+        "typography"
+      ],
+      "size": 82,
+      "from": [
+        "ui-action"
+      ]
+    },
+    {
+      "publisher": "interfaces",
+      "slug": "switches-and-choices",
+      "title": "Switches and choices",
+      "description": "Control shapes for selecting an option or changing a setting.",
+      "tags": [
+        "interface",
+        "ui",
+        "contemporary",
+        "web design"
+      ],
+      "size": 85,
+      "from": [
+        "ui-switch"
+      ]
+    },
+    {
+      "publisher": "interfaces",
+      "slug": "patterns-in-css",
+      "title": "Patterns in CSS",
+      "description": "Repeating surfaces drawn in the browser with gradients and geometry.",
+      "tags": [
+        "graphic design",
+        "pattern",
+        "interface",
+        "contemporary",
+        "geometric"
+      ],
+      "size": 92,
+      "from": [
+        "ui-pattern"
+      ]
+    },
+    {
+      "publisher": "lettering",
+      "slug": "neon-after-dark",
+      "title": "Neon after dark",
+      "description": "Shop fronts, illuminated script and the bends of tube lettering.",
+      "tags": [
+        "typography",
+        "neon",
+        "signage",
+        "graphic design",
+        "street"
+      ],
+      "size": 198,
+      "from": [
+        "neon-signage"
+      ],
+      "subjects": [
+        "A colorful glowing neon sign on a building",
+        "A street photograph of an illuminated electric sign"
+      ],
+      "subject_min": 0.215,
+      "fit_min": -0.043
+    },
+    {
+      "publisher": "lettering",
+      "slug": "ghost-signs",
+      "title": "Ghost signs",
+      "description": "Painted advertisements wearing back to brick and stone.",
+      "tags": [
+        "typography",
+        "signage",
+        "graphic design",
+        "vernacular"
+      ],
+      "size": 219,
+      "from": [
+        "ghost-signs"
+      ],
+      "subjects": [
+        "A photograph of faded painted advertising on a wall, a ghost sign",
+        "Text and painted letters on the side of an old building"
+      ],
+      "subject_min": 0.217,
+      "fit_min": -0.048
+    },
+    {
+      "publisher": "lettering",
+      "slug": "street-letters",
+      "title": "Street letters",
+      "description": "Type in tile, enamel and stone. A record of local letterforms.",
+      "tags": [
+        "typography",
+        "signage",
+        "graphic design",
+        "street"
+      ],
+      "size": 222,
+      "from": [
+        "enamel-tile-signs"
+      ],
+      "subjects": [
+        "A photograph of street signs and lettering",
+        "A striking typographic sign"
+      ],
+      "subject_min": 0.213,
+      "fit_min": -0.037
+    },
+    {
+      "publisher": "lettering",
+      "slug": "finding-the-way",
+      "title": "Finding the way",
+      "description": "Arrows, pictograms and public lettering for people in motion.",
+      "tags": [
+        "graphic design",
+        "wayfinding",
+        "signage",
+        "typography"
+      ],
+      "size": 196,
+      "from": [
+        "wayfinding"
+      ],
+      "subjects": [
+        "A photograph of signs and wayfinding in a transport station",
+        "A road sign or direction sign"
+      ],
+      "subject_min": 0.217,
+      "fit_min": -0.039
+    },
+    {
+      "publisher": "lettering",
+      "slug": "hand-lettering",
+      "title": "Hand lettering",
+      "description": "Shop signs and signs of the brush in everyday advertising.",
+      "tags": [
+        "graphic design",
+        "type",
+        "signage",
+        "lettering"
+      ],
+      "size": 214,
+      "from": [
+        "painted-signs",
+        "signage"
+      ],
+      "subjects": [
+        "A vintage hand-painted shop sign with script lettering",
+        "An illustrated advertisement with the name of the business in large letters"
+      ],
+      "subject_min": 0.215,
+      "fit_min": -0.028,
+      "avoid": [
+        "A picture of a bird or rooster"
+      ]
+    },
+    {
+      "publisher": "lettering",
+      "slug": "behind-the-letters",
+      "title": "Behind the letters",
+      "description": "Letterpress tools, metal type and the specimens that show what they can do.",
+      "tags": [
+        "typography",
+        "letterpress",
+        "graphic design"
+      ],
+      "size": 200,
+      "from": [
+        "type-specimens"
+      ],
+      "subjects": [
+        "A letterpress and metal typesetting tools",
+        "A type specimen of a typeface, alphabet or letterforms",
+        "Movable type printing blocks"
+      ],
+      "subject_min": 0.208,
+      "fit_min": -0.038
+    },
+    {
+      "publisher": "posters",
+      "slug": "on-the-newsstand",
+      "title": "On the newsstand",
+      "description": "Posters advertising books, journals and publishers. Read the headline from across the street.",
+      "tags": [
+        "graphic design",
+        "poster",
+        "editorial",
+        "typography"
+      ],
+      "size": 258,
+      "from": [
+        "early-posters-press-books"
+      ]
+    },
+    {
+      "publisher": "posters",
+      "slug": "an-invitation-to-look",
+      "title": "An invitation to look",
+      "description": "How exhibitions announced themselves in one sheet of print.",
+      "tags": [
+        "graphic design",
+        "poster",
+        "exhibition",
+        "illustration"
+      ],
+      "size": 242,
+      "from": [
+        "early-posters-exhibitions"
+      ]
+    },
+    {
+      "publisher": "posters",
+      "slug": "posters-across-europe",
+      "title": "Posters across Europe",
+      "description": "European poster art, from restrained flat planes to dense illustrative compositions.",
+      "tags": [
+        "graphic design",
+        "poster",
+        "lithography",
+        "illustration"
+      ],
+      "size": 257,
+      "from": [
+        "early-posters-european-print",
+        "norwegian-posters",
+        "swedish-posters",
+        "finnish-posters-ephemera"
+      ]
+    },
+    {
+      "publisher": "posters",
+      "slug": "theatre-and-cabaret",
+      "title": "Theatre and cabaret",
+      "description": "Performers, marquees and the scale of a name on a bill.",
+      "tags": [
+        "graphic design",
+        "poster",
+        "theatre",
+        "music"
+      ],
+      "size": 244,
+      "from": [
+        "early-posters-theater-cabaret"
+      ]
+    },
+    {
+      "publisher": "posters",
+      "slug": "travel-and-sport",
+      "title": "Travel and sport",
+      "description": "An invitation to move, built out of diagonals, speed and colour.",
+      "tags": [
+        "graphic design",
+        "poster",
+        "travel",
+        "sport"
+      ],
+      "size": 227,
+      "from": [
+        "early-posters-travel-sport"
+      ]
+    },
+    {
+      "publisher": "posters",
+      "slug": "the-object-poster",
+      "title": "The object poster",
+      "description": "A product, its silhouette and the letterforms that sell it.",
+      "tags": [
+        "graphic design",
+        "poster",
+        "sachplakat",
+        "advertising"
+      ],
+      "size": 220,
+      "from": [
+        "early-posters-commerce-craft",
+        "early-posters-sachplakat"
+      ]
+    },
+    {
+      "publisher": "posters",
+      "slug": "art-nouveau-on-the-wall",
+      "title": "Art Nouveau on the wall",
+      "description": "Ornamental lettering and drawn curves in turn-of-the-century posters.",
+      "tags": [
+        "graphic design",
+        "poster",
+        "art nouveau",
+        "illustration"
+      ],
+      "size": 245,
+      "from": [
+        "early-posters-art-nouveau"
+      ]
+    },
+    {
+      "publisher": "public-print",
+      "slug": "wpa-in-colour",
+      "title": "WPA in colour",
+      "description": "Performances, classes and exhibitions announced in economical fields of ink.",
+      "tags": [
+        "graphic design",
+        "wpa",
+        "poster",
+        "screen print"
+      ],
+      "size": 242,
+      "from": [
+        "wpa-culture"
+      ]
+    },
+    {
+      "publisher": "public-print",
+      "slug": "civic-posters",
+      "title": "Civic posters",
+      "description": "Public works, travel and health messages from American poster workshops.",
+      "tags": [
+        "graphic design",
+        "wpa",
+        "poster",
+        "screen print"
+      ],
+      "size": 239,
+      "from": [
+        "wpa-civic",
+        "wpa-travel"
+      ]
+    },
+    {
+      "publisher": "public-print",
+      "slug": "the-art-of-persuasion",
+      "title": "The art of persuasion",
+      "description": "American advertising and artist posters, collected for their use of image and type.",
+      "tags": [
+        "graphic design",
+        "poster",
+        "advertising",
+        "lettering"
+      ],
+      "size": 285,
+      "from": [
+        "advertising-art",
+        "street-posters",
+        "american-posters-print",
+        "american-posters"
+      ],
+      "themes": [
+        "poster",
+        "type",
+        "book",
+        "identity",
+        "packaging",
+        "layout",
+        "illustration",
+        "print",
+        "poster art"
+      ]
+    },
+    {
+      "publisher": "public-print",
+      "slug": "public-appeals",
+      "title": "Public appeals",
+      "description": "Historical fundraising and public service campaigns told through printed pictures.",
+      "tags": [
+        "graphic design",
+        "poster",
+        "history",
+        "advertising"
+      ],
+      "size": 260,
+      "from": [
+        "public-campaigns"
+      ]
+    },
+    {
+      "publisher": "public-print",
+      "slug": "before-the-curtain",
+      "title": "Before the curtain",
+      "description": "Tickets, broadsides, portraits and the graphic life of the stage.",
+      "tags": [
+        "print",
+        "theatre",
+        "photography",
+        "history"
+      ],
+      "size": 266,
+      "from": [
+        "performing-arts"
+      ]
+    },
+    {
+      "publisher": "paper",
+      "slug": "paper-identities",
+      "title": "Paper identities",
+      "description": "Ex libris, engraved marks and printed keepsakes made for a person or a place.",
+      "tags": [
+        "graphic design",
+        "ephemera",
+        "bookplate",
+        "illustration"
+      ],
+      "size": 340,
+      "from": [
+        "paper-identity"
+      ],
+      "subjects": [
+        "A decorative engraved bookplate with lettering and an emblem, ex libris",
+        "A trade card with type and illustration"
+      ],
+      "subject_min": 0.213,
+      "fit_min": -0.054
+    },
+    {
+      "publisher": "paper",
+      "slug": "chance-encounters",
+      "title": "Chance encounters",
+      "description": "Street details and ephemeral pieces where lettering and ornament meet.",
+      "tags": [
+        "graphic design",
+        "ephemera",
+        "typography",
+        "vernacular"
+      ],
+      "size": 245,
+      "from": [
+        "graphic-ephemera"
+      ],
+      "subjects": [
+        "An illustration with elaborate lettering",
+        "A photograph of beautiful typography in the street",
+        "Printed ephemera, ornamental graphics with words"
+      ],
+      "subject_min": 0.207,
+      "fit_min": -0.045
+    },
+    {
+      "publisher": "paper",
+      "slug": "card-sized-illustration",
+      "title": "Card-sized illustration",
+      "description": "Small pictures made in series, each with a border, a caption or a number.",
+      "tags": [
+        "graphic design",
+        "illustration",
+        "cards",
+        "ephemera"
+      ],
+      "size": 275,
+      "from": [
+        "trading-cards",
+        "trade-cards"
+      ]
+    },
+    {
+      "publisher": "paper",
+      "slug": "a-deck-of-cards",
+      "title": "A deck of cards",
+      "description": "Suits, court figures and small graphic systems for play.",
+      "tags": [
+        "graphic design",
+        "playing cards",
+        "illustration"
+      ],
+      "size": 230,
+      "from": [
+        "playing-cards"
+      ],
+      "subjects": [
+        "An illustrated playing card or tarot card",
+        "Printed sheets of playing cards"
+      ],
+      "subject_min": 0.218,
+      "fit_min": -0.028
+    },
+    {
+      "publisher": "paper",
+      "slug": "printing-for-the-everyday",
+      "title": "Printing for the everyday",
+      "description": "Printed pages, small notices and illustration from the applied arts.",
+      "tags": [
+        "graphic design",
+        "ephemera",
+        "print",
+        "illustration"
+      ],
+      "size": 290,
+      "from": [
+        "paper-goods",
+        "american-trade-ephemera",
+        "swedish-ephemera",
+        "mkg-graphic-design",
+        "american-illustration"
+      ]
+    },
+    {
+      "publisher": "paper",
+      "slug": "words-in-print",
+      "title": "Words in print",
+      "description": "Type, initial letters and the arrangement of a printed page.",
+      "tags": [
+        "graphic design",
+        "typography",
+        "books",
+        "layout"
+      ],
+      "size": 240,
+      "from": [
+        "type-on-paper",
+        "manuscript-colour"
+      ],
+      "subjects": [
+        "An illustrated page with typography and a decorative border",
+        "A sheet of lettering or printed type"
+      ],
+      "subject_min": 0.207,
+      "fit_min": -0.043
+    },
+    {
+      "publisher": "paper",
+      "slug": "postal-graphics",
+      "title": "Postal graphics",
+      "description": "Engraving, lettering and illustration at the scale of a stamp.",
+      "tags": [
+        "graphic design",
+        "postage",
+        "ephemera"
+      ],
+      "size": 190,
+      "from": [
+        "postal-graphics"
+      ],
+      "subjects": [
+        "A color postage stamp, postal stationery or a decorated envelope"
+      ],
+      "subject_min": 0.218,
+      "fit_min": -0.038
+    },
+    {
+      "publisher": "packages",
+      "slug": "small-packages",
+      "title": "Small packages",
+      "description": "Tins, packets and containers that wrap a graphic around an object.",
+      "tags": [
+        "packaging",
+        "graphic design",
+        "branding",
+        "labels"
+      ],
+      "size": 232,
+      "from": [
+        "small-packages",
+        "nordic-tins-packaging",
+        "cocoa-coffee-tea-tins",
+        "cosmetic-apothecary-labels",
+        "tobacco-packaging-ephemera",
+        "open-hardware-packaging",
+        "mkg-packaging-vessels"
+      ],
+      "subjects": [
+        "A tin, container or a box with writing or designs on the outside",
+        "Product packaging with a printed label"
+      ],
+      "subject_min": 0.216,
+      "fit_min": -0.038
+    },
+    {
+      "publisher": "packages",
+      "slug": "the-label-collection",
+      "title": "The label collection",
+      "description": "Bottle labels, matchboxes and packaging marks from across Europe.",
+      "tags": [
+        "graphic design",
+        "labels",
+        "branding",
+        "packaging"
+      ],
+      "size": 195,
+      "from": [
+        "dutch-labels-packaging",
+        "nordic-bottle-labels",
+        "nordic-matchboxes-labels",
+        "norwegian-labels",
+        "swedish-labels",
+        "american-product-labels",
+        "labels",
+        "open-beverage-packaging",
+        "mkg-labels-seals"
+      ],
+      "subjects": [
+        "A sheet of lithographed printed labels or advertising",
+        "Printed matchbook or a bottle label with type"
+      ],
+      "subject_min": 0.223,
+      "fit_min": -0.028,
+      "avoid": [
+        "A seamless textile pattern or wallpaper"
+      ]
+    },
+    {
+      "publisher": "packages",
+      "slug": "bottle-silhouettes",
+      "title": "Bottle silhouettes",
+      "description": "What form, glass and the label tell us about a bottle.",
+      "tags": [
+        "packaging",
+        "industrial design",
+        "branding"
+      ],
+      "size": 255,
+      "from": [
+        "bottles-and-labels"
+      ],
+      "subjects": [
+        "A bottle, decanter or flask"
+      ],
+      "subject_min": 0.216,
+      "fit_min": -0.035
+    },
+    {
+      "publisher": "packages",
+      "slug": "a-shop-on-paper",
+      "title": "A shop on paper",
+      "description": "Trade marks, retail graphics and illustrations commissioned to sell.",
+      "tags": [
+        "graphic design",
+        "branding",
+        "advertising"
+      ],
+      "size": 245,
+      "from": [
+        "shop-marks",
+        "commercial-art",
+        "brand-marks-ephemera",
+        "printed-ads"
+      ],
+      "subjects": [
+        "A business advertising trade card or illustrated price list with ornate type",
+        "An advertisement on paper, shop names and lettering"
+      ],
+      "subject_min": 0.219,
+      "fit_min": -0.027,
+      "avoid": [
+        "A landscape, portrait or sketch of an animal"
+      ]
+    },
+    {
+      "publisher": "packages",
+      "slug": "european-commercial-print",
+      "title": "European commercial print",
+      "description": "Printed adverts and catalogues from European collections.",
+      "tags": [
+        "graphic design",
+        "advertising",
+        "editorial"
+      ],
+      "size": 206,
+      "from": [
+        "mkg-advertising-graphics",
+        "dutch-advertising-print",
+        "swedish-advertising",
+        "nordic-advertising-catalogs",
+        "norwegian-advertising"
+      ],
+      "subjects": [
+        "Illustration for a printed advertisement",
+        "A piece of graphic design with text and commercial lettering"
+      ],
+      "subject_min": 0.216,
+      "fit_min": -0.037
+    },
+    {
+      "publisher": "packages",
+      "slug": "on-the-menu",
+      "title": "On the menu",
+      "description": "Restaurant covers, decorative borders and the typography of dining out.",
+      "tags": [
+        "graphic design",
+        "typography",
+        "menus",
+        "hospitality"
+      ],
+      "size": 291,
+      "from": [
+        "menu-covers",
+        "menus-brand-ephemera",
+        "american-menus-hospitality"
+      ],
+      "subjects": [
+        "A decorated cover of a printed menu or wine list",
+        "Illustration and lettering advertising dining, food or hotels"
+      ],
+      "subject_min": 0.213,
+      "fit_min": -0.047
+    },
+    {
+      "publisher": "surfaces",
+      "slug": "the-textile-repeat",
+      "title": "The textile repeat",
+      "description": "Prints, samples and motifs designed to continue beyond the edge of a cloth.",
+      "tags": [
+        "textiles",
+        "pattern",
+        "colour",
+        "surface design"
+      ],
+      "size": 328,
+      "from": [
+        "textile-pattern"
+      ],
+      "subjects": [
+        "A decorative textile sample showing repeated shapes or pattern",
+        "Repeating floral ornament"
+      ],
+      "subject_min": 0.215,
+      "fit_min": -0.047
+    },
+    {
+      "publisher": "surfaces",
+      "slug": "wallpaper-room",
+      "title": "Wallpaper room",
+      "description": "Rhythm, scale and colour on a strip of wall covering.",
+      "tags": [
+        "pattern",
+        "wallpaper",
+        "interior design"
+      ],
+      "size": 316,
+      "from": [
+        "wallpaper"
+      ],
+      "subjects": [
+        "A piece of patterned wallpaper",
+        "Surface design with a repeated pattern"
+      ],
+      "subject_min": 0.21,
+      "fit_min": -0.046
+    },
+    {
+      "publisher": "surfaces",
+      "slug": "borders-and-friezes",
+      "title": "Borders and friezes",
+      "description": "Long ribbons of ornament for the edges of a room.",
+      "tags": [
+        "pattern",
+        "ornament",
+        "wallpaper"
+      ],
+      "size": 294,
+      "from": [
+        "friezes"
+      ],
+      "subjects": [
+        "Ornamental bands or decorative borders",
+        "Decorative floral motifs on a frieze"
+      ],
+      "subject_min": 0.21,
+      "fit_min": -0.046
+    },
+    {
+      "publisher": "surfaces",
+      "slug": "glazed-geometry",
+      "title": "Glazed geometry",
+      "description": "The repeated unit in tiles, vessels and ceramic glazes.",
+      "tags": [
+        "pattern",
+        "ceramics",
+        "tiles"
+      ],
+      "size": 193,
+      "from": [
+        "tile-studies",
+        "ceramic-patterns",
+        "swedish-plates"
+      ],
+      "subjects": [
+        "A decorative glazed ceramic tile or patterned pottery",
+        "A design for a decorative plate"
+      ],
+      "subject_min": 0.212,
+      "fit_min": -0.039
+    },
+    {
+      "publisher": "surfaces",
+      "slug": "in-relief",
+      "title": "In relief",
+      "description": "Carved, cut and printed ornament from pattern books and working drawings.",
+      "tags": [
+        "pattern",
+        "ornament",
+        "drawing"
+      ],
+      "size": 340,
+      "from": [
+        "ornament"
+      ],
+      "subjects": [
+        "Ornament, architectural scrollwork and decoration in a print or drawing",
+        "An engraving of decorative designs for artisans"
+      ],
+      "subject_min": 0.213,
+      "fit_min": -0.046
+    },
+    {
+      "publisher": "textiles",
+      "slug": "cloth-and-colour",
+      "title": "Cloth and colour",
+      "description": "Woven structures, colour changes and the details of a fabric sample.",
+      "tags": [
+        "textiles",
+        "pattern",
+        "colour"
+      ],
+      "size": 338,
+      "from": [
+        "cloth-and-colour",
+        "loom"
+      ],
+      "subjects": [
+        "A close-up photograph of the weave of a colorful piece of textile",
+        "A woven fabric sample"
+      ],
+      "subject_min": 0.216,
+      "fit_min": -0.055
+    },
+    {
+      "publisher": "textiles",
+      "slug": "american-patchwork",
+      "title": "American patchwork",
+      "description": "Pieced colour, quilting and the geometry of bedcovers.",
+      "tags": [
+        "textiles",
+        "pattern",
+        "quilts",
+        "geometric"
+      ],
+      "size": 297,
+      "from": [
+        "american-patchwork"
+      ],
+      "subjects": [
+        "A patchwork quilt or quilted bedspread",
+        "A decorative patterned textile made of geometric shapes"
+      ],
+      "subject_min": 0.214,
+      "fit_min": -0.043
+    },
+    {
+      "publisher": "textiles",
+      "slug": "needle-and-thread",
+      "title": "Needle and thread",
+      "description": "Embroidered surfaces and the changing direction of a stitch.",
+      "tags": [
+        "textiles",
+        "embroidery",
+        "ornament"
+      ],
+      "size": 300,
+      "from": [
+        "needle-and-thread"
+      ],
+      "subjects": [
+        "A piece of embroidery, stitching, lace or needlework"
+      ],
+      "subject_min": 0.211,
+      "fit_min": -0.047
+    },
+    {
+      "publisher": "textiles",
+      "slug": "cut-away",
+      "title": "Cut away",
+      "description": "Lace, cut paper and stencil designs built around negative space.",
+      "tags": [
+        "textiles",
+        "pattern",
+        "stencils"
+      ],
+      "size": 247,
+      "from": [
+        "negative-space",
+        "cut-stencils"
+      ],
+      "subjects": [
+        "Textile pattern, lace or stencil on a plain background",
+        "A cut paper design with pierced patterns"
+      ],
+      "subject_min": 0.215,
+      "fit_min": -0.033,
+      "avoid": [
+        "An architectural drawing of the exterior of a building"
+      ]
+    },
+    {
+      "publisher": "textiles",
+      "slug": "a-change-of-silhouette",
+      "title": "A change of silhouette",
+      "description": "Garments and accessories seen through their cut, proportions and details.",
+      "tags": [
+        "fashion",
+        "textiles",
+        "costume"
+      ],
+      "size": 306,
+      "from": [
+        "silhouettes",
+        "fashion-plates"
+      ],
+      "subjects": [
+        "Fashion design, clothing, a garment or accessory on a white background",
+        "A fashion plate showing a person in costume"
+      ],
+      "subject_min": 0.209,
+      "fit_min": -0.048
+    },
+    {
+      "publisher": "objects",
+      "slug": "glass-and-clay",
+      "title": "Glass and clay",
+      "description": "Light caught in glass, reflected in glaze or absorbed by clay.",
+      "tags": [
+        "ceramics",
+        "glass",
+        "object design"
+      ],
+      "size": 340,
+      "from": [
+        "glass-and-clay"
+      ],
+      "subjects": [
+        "A ceramic object, vase or glass vessel",
+        "A photograph of a single ceramic or glass object"
+      ],
+      "subject_min": 0.207,
+      "fit_min": -0.053
+    },
+    {
+      "publisher": "objects",
+      "slug": "at-the-table",
+      "title": "At the table",
+      "description": "Vessels and utensils designed for pouring, holding and serving.",
+      "tags": [
+        "industrial design",
+        "ceramics",
+        "tableware"
+      ],
+      "size": 308,
+      "from": [
+        "at-the-table"
+      ],
+      "subjects": [
+        "Tableware, dishes, cutlery or other dining utensils",
+        "A glass, cup, jug, bowl or other vessel"
+      ],
+      "subject_min": 0.212,
+      "fit_min": -0.043
+    },
+    {
+      "publisher": "objects",
+      "slug": "precious-metal",
+      "title": "Precious metal",
+      "description": "Clasp, edge and setting in jewellery and small metalwork.",
+      "tags": [
+        "jewellery",
+        "craft",
+        "metal"
+      ],
+      "size": 271,
+      "from": [
+        "jewels-and-metal"
+      ],
+      "subjects": [
+        "A piece of jewellery, intricate metalwork, metal vessel or silverware"
+      ],
+      "subject_min": 0.212,
+      "fit_min": -0.045
+    },
+    {
+      "publisher": "objects",
+      "slug": "functional-forms",
+      "title": "Functional forms",
+      "description": "The shape of a tool, vessel or piece of everyday equipment.",
+      "tags": [
+        "industrial design",
+        "objects",
+        "product design"
+      ],
+      "size": 315,
+      "from": [
+        "functional-objects"
+      ],
+      "subjects": [
+        "An object, a useful tool, utensil or functional product",
+        "Furniture and industrial design"
+      ],
+      "subject_min": 0.206,
+      "fit_min": -0.054
+    },
+    {
+      "publisher": "objects",
+      "slug": "made-in-america",
+      "title": "Made in America",
+      "description": "American craft and material culture seen one object at a time.",
+      "tags": [
+        "objects",
+        "craft",
+        "american design"
+      ],
+      "size": 322,
+      "from": [
+        "american-objects"
+      ]
+    },
+    {
+      "publisher": "objects",
+      "slug": "furniture-details",
+      "title": "Furniture details",
+      "description": "Furniture, models and drawings showing the connection between structure and finish.",
+      "tags": [
+        "furniture",
+        "interior design",
+        "objects"
+      ],
+      "size": 288,
+      "from": [
+        "furniture-design"
+      ],
+      "subjects": [
+        "Drawings of furniture or interior decoration",
+        "Furniture, furnishings, chair, table or cabinet"
+      ],
+      "subject_min": 0.212,
+      "fit_min": -0.043
+    },
+    {
+      "publisher": "objects",
+      "slug": "mechanical-detail",
+      "title": "Mechanical detail",
+      "description": "Mechanisms, devices and the evolution of the machine as an object.",
+      "tags": [
+        "industrial design",
+        "technology",
+        "machines"
+      ],
+      "size": 283,
+      "from": [
+        "machines"
+      ],
+      "subjects": [
+        "A mechanical instrument or machine",
+        "A photograph of a designed tool or product"
+      ],
+      "subject_min": 0.216,
+      "fit_min": -0.038
+    },
+    {
+      "publisher": "buildings",
+      "slug": "new-architecture",
+      "title": "New architecture",
+      "description": "Contemporary buildings seen at street level and from a distance.",
+      "tags": [
+        "architecture",
+        "contemporary",
+        "photography"
+      ],
+      "size": 150,
+      "from": [
+        "contemporary-architecture"
+      ],
+      "subjects": [
+        "A modern building or modern architecture"
+      ],
+      "subject_min": 0.215,
+      "fit_min": -0.039
+    },
+    {
+      "publisher": "buildings",
+      "slug": "concrete-and-shadow",
+      "title": "Concrete and shadow",
+      "description": "Brutalist buildings, heavy volumes and raw surfaces.",
+      "tags": [
+        "architecture",
+        "brutalism",
+        "photography"
+      ],
+      "size": 133,
+      "from": [
+        "brutalism"
+      ],
+      "subjects": [
+        "Brutalist or concrete architecture"
+      ],
+      "subject_min": 0.219,
+      "fit_min": -0.036
+    },
+    {
+      "publisher": "buildings",
+      "slug": "facades-in-rhythm",
+      "title": "Facades in rhythm",
+      "description": "Windows, joints and the repetition of structural bays.",
+      "tags": [
+        "architecture",
+        "facades",
+        "grid",
+        "photography"
+      ],
+      "size": 134,
+      "from": [
+        "facades",
+        "building-studies"
+      ],
+      "subjects": [
+        "Architectural photography of building facades and windows"
+      ],
+      "subject_min": 0.216,
+      "fit_min": -0.039
+    },
+    {
+      "publisher": "buildings",
+      "slug": "inside-the-building",
+      "title": "Inside the building",
+      "description": "Interior spaces and the way light travels through them.",
+      "tags": [
+        "interiors",
+        "architecture",
+        "photography"
+      ],
+      "size": 153,
+      "from": [
+        "interiors"
+      ],
+      "subjects": [
+        "A photograph of the interior of a building",
+        "An interior looking up towards the ceiling and walls"
+      ],
+      "subject_min": 0.212,
+      "fit_min": -0.037
+    },
+    {
+      "publisher": "buildings",
+      "slug": "abstract-architecture",
+      "title": "Abstract architecture",
+      "description": "Close views of structures, shadows and simple areas of colour.",
+      "tags": [
+        "minimalism",
+        "architecture",
+        "abstract",
+        "contemporary"
+      ],
+      "size": 126,
+      "from": [
+        "minimalism",
+        "abstraction"
+      ],
+      "subjects": [
+        "A geometric architectural detail of a building",
+        "A photograph of abstract architecture"
+      ],
+      "subject_min": 0.213,
+      "fit_min": -0.046
+    },
+    {
+      "publisher": "plans",
+      "slug": "the-architects-desk",
+      "title": "The architect’s desk",
+      "description": "Furniture, facades and the plans of imagined spaces in the design archive.",
+      "tags": [
+        "architecture",
+        "drawing",
+        "design"
+      ],
+      "size": 313,
+      "from": [
+        "architects-desk"
+      ],
+      "subjects": [
+        "An architectural drawing of a building",
+        "A sketch of a design for a building or architectural feature"
+      ],
+      "subject_min": 0.211,
+      "fit_min": -0.058
+    },
+    {
+      "publisher": "plans",
+      "slug": "plans-and-elevations",
+      "title": "Plans and elevations",
+      "description": "Buildings, decorative details and the conventions of architectural drawing.",
+      "tags": [
+        "architecture",
+        "drawings",
+        "plans"
+      ],
+      "size": 274,
+      "from": [
+        "blueprints",
+        "architectural-plates"
+      ],
+      "subjects": [
+        "An architectural drawing showing elevations or sections",
+        "A plan drawing of the layout of a building"
+      ],
+      "subject_min": 0.213,
+      "fit_min": -0.049
+    },
+    {
+      "publisher": "plans",
+      "slug": "apartment-plans",
+      "title": "Apartment plans",
+      "description": "How rooms, stairs and entrances fit together in an urban footprint.",
+      "tags": [
+        "architecture",
+        "interior design",
+        "floor plan"
+      ],
+      "size": 238,
+      "from": [
+        "apartment-plans"
+      ],
+      "subjects": [
+        "A drawing showing a floor plan or interior rooms",
+        "A building elevation of a house or apartment"
+      ],
+      "subject_min": 0.212,
+      "fit_min": -0.048
+    },
+    {
+      "publisher": "plans",
+      "slug": "drawing-an-object",
+      "title": "Drawing an object",
+      "description": "Design studies that test the shape of an object before it is made.",
+      "tags": [
+        "drawing",
+        "design",
+        "objects"
+      ],
+      "size": 308,
+      "from": [
+        "drawn-objects"
+      ],
+      "subjects": [
+        "A design sketch, studies on paper of an object",
+        "A technical drawing on paper of the shape of a product or piece of furniture"
+      ],
+      "subject_min": 0.21,
+      "fit_min": -0.043
+    },
+    {
+      "publisher": "plans",
+      "slug": "from-the-workshop",
+      "title": "From the workshop",
+      "description": "Design drawings, printers’ plates and proposals for decorative work.",
+      "tags": [
+        "design",
+        "drawing",
+        "ornament"
+      ],
+      "size": 290,
+      "from": [
+        "design-studies",
+        "printer-studies"
+      ],
+      "subjects": [
+        "An engraving or drawing of ornament or decorative arts",
+        "Designs for interiors, objects or printing"
+      ],
+      "subject_min": 0.212,
+      "fit_min": -0.048
+    },
+    {
+      "publisher": "info",
+      "slug": "reading-a-pattern",
+      "title": "Reading a pattern",
+      "description": "Data turned into visual compositions with scale, repetition and colour.",
+      "tags": [
+        "graphic design",
+        "information design",
+        "contemporary",
+        "data art"
+      ],
+      "size": 115,
+      "from": [
+        "data-art"
+      ]
+    },
+    {
+      "publisher": "info",
+      "slug": "systems-in-colour",
+      "title": "Systems in colour",
+      "description": "Networks, models and processes drawn for a scientific audience.",
+      "tags": [
+        "graphic design",
+        "information design",
+        "contemporary",
+        "diagram"
+      ],
+      "size": 148,
+      "from": [
+        "scientific-diagrams",
+        "plos-editorial-diagrams",
+        "plos-comp-diagrams",
+        "systems-infographics",
+        "featured-diagrams"
+      ]
+    },
+    {
+      "publisher": "info",
+      "slug": "anatomy-of-a-diagram",
+      "title": "Anatomy of a diagram",
+      "description": "How illustrators turn the complexity of living things into a readable figure.",
+      "tags": [
+        "graphic design",
+        "information design",
+        "illustration",
+        "contemporary"
+      ],
+      "size": 140,
+      "from": [
+        "plos-bio-diagrams",
+        "neuroscience-anatomy",
+        "health-infographics"
+      ]
+    },
+    {
+      "publisher": "info",
+      "slug": "graphics-for-science",
+      "title": "Graphics for science",
+      "description": "An editorial angle on scientific subjects, from page composition to colour.",
+      "tags": [
+        "graphic design",
+        "cover",
+        "editorial",
+        "contemporary"
+      ],
+      "size": 116,
+      "from": [
+        "science-visual-covers"
+      ]
+    },
+    {
+      "publisher": "info",
+      "slug": "keys-and-symbols",
+      "title": "Keys and symbols",
+      "description": "Signs, transit lines and pictograms that work at a glance.",
+      "tags": [
+        "graphic design",
+        "wayfinding",
+        "information design",
+        "contemporary"
+      ],
+      "size": 132,
+      "from": [
+        "pictograms",
+        "transit-maps"
+      ]
+    },
+    {
+      "publisher": "info",
+      "slug": "a-view-in-section",
+      "title": "A view in section",
+      "description": "How things fit together, from geology to machines and buildings.",
+      "tags": [
+        "graphic design",
+        "information design",
+        "illustration",
+        "contemporary"
+      ],
+      "size": 156,
+      "from": [
+        "geology-diagrams",
+        "technical-cutaways",
+        "architecture-diagrams"
+      ]
+    },
+    {
+      "publisher": "info",
+      "slug": "seeing-the-numbers",
+      "title": "Seeing the numbers",
+      "description": "Comparisons, maps and charts that give scale to data.",
+      "tags": [
+        "graphic design",
+        "information design",
+        "cartography",
+        "contemporary"
+      ],
+      "size": 177,
+      "from": [
+        "climate-infographics",
+        "data-diagrams",
+        "featured-maps",
+        "space-infographics"
+      ]
+    },
+    {
+      "publisher": "atlas",
+      "slug": "mapping-the-world",
+      "title": "Mapping the world",
+      "description": "Scale, terrain, colour keys and the lettering of place names.",
+      "tags": [
+        "maps",
+        "cartography",
+        "information design"
+      ],
+      "size": 280,
+      "from": [
+        "cartography",
+        "finnish-maps-plans"
+      ],
+      "subjects": [
+        "A detailed map or cartographic drawing"
+      ],
+      "subject_min": 0.219,
+      "fit_min": -0.047
+    },
+    {
+      "publisher": "atlas",
+      "slug": "norway-on-paper",
+      "title": "Norway on paper",
+      "description": "Coastlines and relief in historical maps of Norway.",
+      "tags": [
+        "maps",
+        "cartography",
+        "information design"
+      ],
+      "size": 207,
+      "from": [
+        "norwegian-maps"
+      ]
+    },
+    {
+      "publisher": "atlas",
+      "slug": "explaining-with-lines",
+      "title": "Explaining with lines",
+      "description": "Diagrams, projections and illustrations of how things are arranged.",
+      "tags": [
+        "diagram",
+        "information design",
+        "print"
+      ],
+      "size": 217,
+      "from": [
+        "maps-and-diagrams",
+        "swedish-infographics"
+      ],
+      "subjects": [
+        "An infographic, diagram or plan",
+        "A technical drawing showing a cross-section or a map"
+      ],
+      "subject_min": 0.224,
+      "fit_min": -0.022,
+      "avoid": [
+        "A photograph of a ceramic vessel"
+      ]
+    },
+    {
+      "publisher": "atlas",
+      "slug": "from-above",
+      "title": "From above",
+      "description": "Aerial views of coastlines, water, deltas and reefs.",
+      "tags": [
+        "photography",
+        "landscape",
+        "aerial",
+        "abstract"
+      ],
+      "size": 135,
+      "from": [
+        "earth-coasts",
+        "earth-deltas",
+        "earth-reefs",
+        "earth-salt-flats",
+        "earth-grids"
+      ]
+    },
+    {
+      "publisher": "atlas",
+      "slug": "ice-and-stone",
+      "title": "Ice and stone",
+      "description": "Abstract forms traced by ice, mountains, lava and wind.",
+      "tags": [
+        "photography",
+        "landscape",
+        "aerial",
+        "abstract"
+      ],
+      "size": 170,
+      "from": [
+        "earth-ice",
+        "earth-landforms",
+        "earth-deserts",
+        "earth-mountains",
+        "earth-craters",
+        "earth-volcanoes"
+      ]
+    },
+    {
+      "publisher": "atlas",
+      "slug": "dark-skies",
+      "title": "Dark skies",
+      "description": "Looking at Earth and space through observatories and orbital images.",
+      "tags": [
+        "space",
+        "photography",
+        "science"
+      ],
+      "size": 163,
+      "from": [
+        "earth-night",
+        "observatory",
+        "nasa-space-posters"
+      ],
+      "subjects": [
+        "A picture of outer space, stars or the earth as seen from orbit",
+        "A striking space poster with planets"
+      ],
+      "subject_min": 0.222,
+      "fit_min": -0.031
+    },
+    {
+      "publisher": "field",
+      "slug": "creature-studies",
+      "title": "Creature studies",
+      "description": "Illustrators and printmakers describing the movement, mass and marking of animals.",
+      "tags": [
+        "illustration",
+        "animals",
+        "nature"
+      ],
+      "size": 322,
+      "from": [
+        "creature-studies"
+      ],
+      "subjects": [
+        "An etching or illustration of an animal",
+        "A drawing of an animal, bird, fish or insect"
+      ],
+      "subject_min": 0.211,
+      "fit_min": -0.042
+    },
+    {
+      "publisher": "field",
+      "slug": "birds-in-print",
+      "title": "Birds in print",
+      "description": "Ornithological plates built from feather, branch and silhouette.",
+      "tags": [
+        "illustration",
+        "birds",
+        "nature"
+      ],
+      "size": 260,
+      "from": [
+        "ornithology"
+      ],
+      "subjects": [
+        "A picture or illustration of a bird"
+      ],
+      "subject_min": 0.218,
+      "fit_min": -0.042
+    },
+    {
+      "publisher": "field",
+      "slug": "life-under-water",
+      "title": "Life under water",
+      "description": "Fish scales, fins and the painted colours of natural history.",
+      "tags": [
+        "illustration",
+        "fish",
+        "nature"
+      ],
+      "size": 198,
+      "from": [
+        "fish-in-colour"
+      ],
+      "subjects": [
+        "Scientific illustration of fish or other sea creatures"
+      ],
+      "subject_min": 0.218,
+      "fit_min": -0.039
+    },
+    {
+      "publisher": "field",
+      "slug": "botanical-line",
+      "title": "Botanical line",
+      "description": "Stems, petals and leaves described in ink, engraved line and wash.",
+      "tags": [
+        "illustration",
+        "botanical",
+        "plants"
+      ],
+      "size": 305,
+      "from": [
+        "botanical-ink",
+        "herbarium",
+        "natural-history"
+      ],
+      "subjects": [
+        "An illustration or drawing of a plant, leaf, tree or flower"
+      ],
+      "subject_min": 0.214,
+      "fit_min": -0.045
+    },
+    {
+      "publisher": "field",
+      "slug": "flowers-in-print",
+      "title": "Flowers in print",
+      "description": "The colours and structures of flowers in illustrated books and prints.",
+      "tags": [
+        "illustration",
+        "flowers",
+        "botanical"
+      ],
+      "size": 292,
+      "from": [
+        "flowers-in-print"
+      ],
+      "subjects": [
+        "A botanical picture of flowers"
+      ],
+      "subject_min": 0.218,
+      "fit_min": -0.042
+    },
+    {
+      "publisher": "prints",
+      "slug": "the-city-in-print",
+      "title": "The city in print",
+      "description": "Engraved and etched views of bridges, streets, rooftops and public space.",
+      "tags": [
+        "printmaking",
+        "cities",
+        "etching"
+      ],
+      "size": 356,
+      "from": [
+        "city-in-print",
+        "city-prints"
+      ],
+      "subjects": [
+        "An engraving of a city street, bridge, buildings or houses",
+        "A townscape or city skyline in an old print"
+      ],
+      "subject_min": 0.215,
+      "fit_min": -0.029,
+      "avoid": [
+        "A landscape of empty fields, mountains or trees"
+      ]
+    },
+    {
+      "publisher": "prints",
+      "slug": "ink-landscapes",
+      "title": "Ink landscapes",
+      "description": "Etchings and prints that build distance out of lines and tone.",
+      "tags": [
+        "printmaking",
+        "landscape",
+        "etching"
+      ],
+      "size": 353,
+      "from": [
+        "ink-landscapes"
+      ],
+      "subjects": [
+        "A landscape etching or landscape print",
+        "A view of a landscape scene drawn in ink"
+      ],
+      "subject_min": 0.21,
+      "fit_min": -0.043
+    },
+    {
+      "publisher": "prints",
+      "slug": "print-and-ornament",
+      "title": "Print and ornament",
+      "description": "Ornamental studies, vignettes and illustrated details on paper.",
+      "tags": [
+        "printmaking",
+        "illustration",
+        "ornament"
+      ],
+      "size": 336,
+      "from": [
+        "ornamental-print"
+      ],
+      "subjects": [
+        "An engraving showing intricate decorative motifs and ornament",
+        "An ornate illustrated composition with borders"
+      ],
+      "subject_min": 0.211,
+      "fit_min": -0.043
+    },
+    {
+      "publisher": "works",
+      "slug": "japan-on-paper",
+      "title": "Japan on paper",
+      "description": "Printed colour, brushwork and the space around the figure in Japanese art.",
+      "tags": [
+        "woodblock",
+        "japan",
+        "printmaking"
+      ],
+      "size": 331,
+      "from": [
+        "japan-on-paper"
+      ],
+      "subjects": [
+        "A colorful Japanese woodblock print",
+        "Japanese style ink drawing"
+      ],
+      "subject_min": 0.211,
+      "fit_min": -0.053
+    },
+    {
+      "publisher": "works",
+      "slug": "ink-and-silk",
+      "title": "Ink and silk",
+      "description": "Brush studies, ink painting and painted silk from East Asia.",
+      "tags": [
+        "ink",
+        "painting",
+        "drawing"
+      ],
+      "size": 189,
+      "from": [
+        "ink-and-silk"
+      ],
+      "subjects": [
+        "A traditional ink and brush painting or Chinese scroll"
+      ],
+      "subject_min": 0.211,
+      "fit_min": -0.043
+    },
+    {
+      "publisher": "works",
+      "slug": "nordic-printmakers",
+      "title": "Nordic printmakers",
+      "description": "Linocuts, engravings and drawn marks in northern European graphic art.",
+      "tags": [
+        "printmaking",
+        "nordic",
+        "graphic arts"
+      ],
+      "size": 259,
+      "from": [
+        "finnish-modern-prints",
+        "norwegian-graphic-prints"
+      ]
+    },
+    {
+      "publisher": "works",
+      "slug": "pencil-and-wash",
+      "title": "Pencil and wash",
+      "description": "A line, an area of wash and the white left on a sheet of paper.",
+      "tags": [
+        "drawing",
+        "watercolour",
+        "sketch"
+      ],
+      "size": 368,
+      "from": [
+        "pencil-and-wash"
+      ]
+    },
+    {
+      "publisher": "works",
+      "slug": "printed-colour",
+      "title": "Printed colour",
+      "description": "Overlapping planes of ink and the texture of the printing surface.",
+      "tags": [
+        "printmaking",
+        "colour",
+        "illustration"
+      ],
+      "size": 330,
+      "from": [
+        "flat-colour"
+      ]
+    },
+    {
+      "publisher": "works",
+      "slug": "painted-light",
+      "title": "Painted light",
+      "description": "Paintings and oil studies with an eye on atmosphere and light.",
+      "tags": [
+        "painting",
+        "colour",
+        "art"
+      ],
+      "size": 348,
+      "from": [
+        "painted-light",
+        "still-life"
+      ],
+      "subjects": [
+        "A painting or landscape study in paint",
+        "A colorful still life painting"
+      ],
+      "subject_min": 0.207,
+      "fit_min": -0.057
+    },
+    {
+      "publisher": "camera",
+      "slug": "painted-streets",
+      "title": "Painted streets",
+      "description": "Facades and windows that divide the street into patches of colour.",
+      "tags": [
+        "photography",
+        "colour",
+        "architecture"
+      ],
+      "size": 163,
+      "from": [
+        "color-blocking"
+      ],
+      "subjects": [
+        "A photograph of a colorful building facade or city street"
+      ],
+      "subject_min": 0.214,
+      "fit_min": -0.038
+    },
+    {
+      "publisher": "camera",
+      "slug": "silver-prints",
+      "title": "Silver prints",
+      "description": "Photographic tones from deep black to pale silver in historic photographs.",
+      "tags": [
+        "photography",
+        "black and white",
+        "archive"
+      ],
+      "size": 359,
+      "from": [
+        "silver-prints",
+        "early-colour"
+      ]
+    },
+    {
+      "publisher": "camera",
+      "slug": "the-blue-print",
+      "title": "The blue print",
+      "description": "Objects, plants and buildings traced in Prussian blue.",
+      "tags": [
+        "photography",
+        "cyanotype",
+        "blue"
+      ],
+      "size": 148,
+      "from": [
+        "cyanotypes"
+      ],
+      "subjects": [
+        "A cyanotype print, photographic object in Prussian blue"
+      ],
+      "subject_min": 0.219,
+      "fit_min": -0.038
+    },
+    {
+      "publisher": "camera",
+      "slug": "new-york-in-transition",
+      "title": "New York in transition",
+      "description": "Streets, structures and waterfronts in an evolving city.",
+      "tags": [
+        "photography",
+        "new york",
+        "city"
+      ],
+      "size": 152,
+      "from": [
+        "city-notes"
+      ],
+      "subjects": [
+        "A photograph of a New York City building, skyline, street or bridge"
+      ],
+      "subject_min": 0.216,
+      "fit_min": -0.039,
+      "avoid": [
+        "A scanned photograph next to a color chart and scale"
+      ]
+    },
+    {
+      "publisher": "camera",
+      "slug": "postcards-in-colour",
+      "title": "Postcards in colour",
+      "description": "Landscapes, buildings and distant towns reproduced in tinted colour.",
+      "tags": [
+        "postcards",
+        "travel",
+        "photography",
+        "print"
+      ],
+      "size": 283,
+      "from": [
+        "hand-tinted-postcards"
+      ],
+      "subjects": [
+        "Vintage color postcard photograph of a landscape, park or city",
+        "A colorized photo of an historic building or street"
+      ],
+      "subject_min": 0.212,
+      "fit_min": -0.046
+    },
+    {
+      "publisher": "camera",
+      "slug": "on-the-road",
+      "title": "On the road",
+      "description": "Roads, transport, buildings and signs along the way.",
+      "tags": [
+        "travel",
+        "photography",
+        "street"
+      ],
+      "size": 216,
+      "from": [
+        "roadside"
+      ],
+      "subjects": [
+        "A photograph of a building, sign, vehicle, street or roadside scene"
+      ],
+      "subject_min": 0.213,
+      "fit_min": -0.043
+    },
+    {
+      "publisher": "camera",
+      "slug": "the-age-of-flight",
+      "title": "The age of flight",
+      "description": "Balloons, engines and experiments in the early years of aviation.",
+      "tags": [
+        "aviation",
+        "history",
+        "illustration"
+      ],
+      "size": 189,
+      "from": [
+        "travel-aviation"
+      ],
+      "subjects": [
+        "A picture of a hot air balloon, airship, aircraft or early aviation"
+      ],
+      "subject_min": 0.216,
+      "fit_min": -0.032
+    },
+    {
+      "publisher": "today",
+      "slug": "colour-and-rhythm",
+      "title": "Colour and rhythm",
+      "description": "Repetition, patterns and small details in contemporary photographs.",
+      "tags": [
+        "pattern",
+        "abstract",
+        "photography",
+        "contemporary"
+      ],
+      "size": 204,
+      "from": [
+        "photo-pattern"
+      ],
+      "subjects": [
+        "An abstract photograph of repeated shapes and patterns in rich colors",
+        "A close-up photograph of a striking geometric texture"
+      ],
+      "subject_min": 0.221,
+      "fit_min": -0.023
+    },
+    {
+      "publisher": "today",
+      "slug": "objects-in-focus",
+      "title": "Objects in focus",
+      "description": "A photographer’s eye on objects and the surfaces they sit on.",
+      "tags": [
+        "product design",
+        "objects",
+        "photography",
+        "contemporary"
+      ],
+      "size": 218,
+      "from": [
+        "photo-object"
+      ],
+      "subjects": [
+        "A beautifully styled still life photograph of everyday objects",
+        "A professional product photograph of a single object"
+      ],
+      "subject_min": 0.226,
+      "fit_min": -0.017
+    },
+    {
+      "publisher": "today",
+      "slug": "rooms-and-light",
+      "title": "Rooms and light",
+      "description": "Interior photography, from the colour of a wall to the proportions of a room.",
+      "tags": [
+        "interior design",
+        "photography",
+        "contemporary"
+      ],
+      "size": 201,
+      "from": [
+        "photo-interior"
+      ],
+      "subjects": [
+        "Interior photography of a stylish room in a house or public building",
+        "Beautiful interiors, furniture and lighting"
+      ],
+      "subject_min": 0.223,
+      "fit_min": -0.016
+    },
+    {
+      "publisher": "today",
+      "slug": "designing-for-motion",
+      "title": "Designing for motion",
+      "description": "Transport details, street vehicles and the lines of a moving body.",
+      "tags": [
+        "transport",
+        "industrial design",
+        "photography",
+        "contemporary"
+      ],
+      "size": 208,
+      "from": [
+        "photo-transport"
+      ],
+      "subjects": [
+        "A strikingly composed photograph of a car, train, boat, bicycle or vehicle",
+        "A close-up photograph of the details on a vehicle"
+      ],
+      "subject_min": 0.227,
+      "fit_min": -0.014
+    },
+    {
+      "publisher": "today",
+      "slug": "technology-up-close",
+      "title": "Technology up close",
+      "description": "Physical interfaces, circuitry and the materials of electronic objects.",
+      "tags": [
+        "technology",
+        "industrial design",
+        "photography",
+        "contemporary"
+      ],
+      "size": 207,
+      "from": [
+        "photo-technology"
+      ],
+      "subjects": [
+        "A photograph of electronic devices, computers, or printed circuitry",
+        "A close-up photo of the controls of a machine or a device"
+      ],
+      "subject_min": 0.224,
+      "fit_min": -0.015
+    },
+    {
+      "publisher": "today",
+      "slug": "contemporary-craft",
+      "title": "Contemporary craft",
+      "description": "Hands, tools, materials and finished work in craft photography.",
+      "tags": [
+        "craft",
+        "photography",
+        "contemporary"
+      ],
+      "size": 188,
+      "from": [
+        "photo-craft"
+      ],
+      "subjects": [
+        "A photograph of an artisan making an object",
+        "A close-up of tools or a handmade craft object"
+      ],
+      "subject_min": 0.225,
+      "fit_min": -0.015
+    },
+    {
+      "publisher": "today",
+      "slug": "street-and-structure",
+      "title": "Street and structure",
+      "description": "The shapes cast by buildings and their details.",
+      "tags": [
+        "architecture",
+        "photography",
+        "contemporary"
+      ],
+      "size": 195,
+      "from": [
+        "photo-building"
+      ],
+      "subjects": [
+        "A striking architectural photograph of city buildings and structures"
+      ],
+      "subject_min": 0.219,
+      "fit_min": -0.018
+    },
+    {
+      "publisher": "today",
+      "slug": "light-on-the-table",
+      "title": "Light on the table",
+      "description": "A study in food styling, reflected colour and texture.",
+      "tags": [
+        "food",
+        "styling",
+        "photography",
+        "contemporary"
+      ],
+      "size": 209,
+      "from": [
+        "photo-food"
+      ],
+      "subjects": [
+        "Professional food photography, a beautifully presented plate of food",
+        "A colorful close-up still life of fruit and vegetables"
+      ],
+      "subject_min": 0.225,
+      "fit_min": -0.02
+    },
+    {
+      "publisher": "today",
+      "slug": "fashion-details",
+      "title": "Fashion details",
+      "description": "Colour, texture and the construction of contemporary garments.",
+      "tags": [
+        "fashion",
+        "photography",
+        "contemporary"
+      ],
+      "size": 185,
+      "from": [
+        "photo-fashion"
+      ],
+      "subjects": [
+        "A beautiful contemporary fashion photograph",
+        "A close-up photograph of clothing and textile design"
+      ],
+      "subject_min": 0.224,
+      "fit_min": -0.014
+    },
+    {
+      "publisher": "today",
+      "slug": "fields-of-colour",
+      "title": "Fields of colour",
+      "description": "Natural patterns in sky, water, hills and fields.",
+      "tags": [
+        "landscape",
+        "photography",
+        "contemporary"
+      ],
+      "size": 212,
+      "from": [
+        "photo-field"
+      ],
+      "subjects": [
+        "An abstract landscape photograph with brilliant colors, fields, sky and water"
+      ],
+      "subject_min": 0.222,
+      "fit_min": -0.019
+    }
+  ],
+  "exclude": []
+}

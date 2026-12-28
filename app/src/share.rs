@@ -661,11 +661,7 @@ impl Pour {
         self.feed_color = None;
         self.covers.take();
         self.discover.center();
-        let already_open = self.page == 3;
         self.go(3);
-        if already_open {
-            self.load_discover();
-        }
     }
 }
 

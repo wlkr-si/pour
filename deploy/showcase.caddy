@@ -17,6 +17,11 @@ pour.sh, atelier.pour.sh, mono.pour.sh {
 		host pour.sh
 		path /docs /docs/
 	}
+	@rights {
+		method GET HEAD
+		host pour.sh
+		path /rights /rights/
+	}
 	@chair {
 		method GET HEAD
 		host pour.sh
@@ -35,48 +40,38 @@ pour.sh, atelier.pour.sh, mono.pour.sh {
 	rewrite @home /index.html
 	rewrite @docs /docs/index.html
 	rewrite @discover /discover.html
+	rewrite @rights /docs/rights.html
 	rewrite @chair /docs/chair.html
 	rewrite @flow /docs/first-run.html
 	rewrite @rain /docs/rain.html
 
-	@board {
-		method GET HEAD
-		host atelier.pour.sh mono.pour.sh
-		path_regexp board ^/boards/[a-z0-9-]+/board\.json$
-		file
-	}
-	handle @board {
-		header {
-			Access-Control-Allow-Origin *
-			Cache-Control "public, max-age=0, must-revalidate"
-			X-Content-Type-Options nosniff
-		}
-		file_server
-	}
-
 	@picture {
 		method GET HEAD
-		host atelier.pour.sh mono.pour.sh
-		path_regexp picture ^/(blobs|thumbs|previews)/[a-f0-9]{64}$
+		path_regexp picture ^(/nodes/pour-[a-z0-9-]+)?/(blobs|thumbs|previews)/([a-f0-9]{64})$
 		file {
 			try_files {path}.png {path}.jpg {path}.webp
 		}
 	}
 	handle @picture {
-		@original path /blobs/*
-		header @original Content-Security-Policy "sandbox; default-src 'none'"
-		header {
-			Access-Control-Allow-Origin *
-			Cache-Control "public, max-age=31536000, immutable"
-			X-Content-Type-Options nosniff
+		route {
+			forward_auth {$POUR_ORIGIN} {
+				uri {re.picture.1}/published/{re.picture.3}
+			}
+			@original path /blobs/* /nodes/*/blobs/*
+			header @original Content-Security-Policy "sandbox; default-src 'none'"
+			header {
+				Access-Control-Allow-Origin *
+				Cache-Control "public, max-age=0, must-revalidate"
+				X-Content-Type-Options nosniff
+			}
+			rewrite * {file_match.relative}
+			file_server
 		}
-		rewrite * {file_match.relative}
-		file_server
 	}
 
 	@site {
 		method GET HEAD
-		path /index.html /discover.html /docs/*.html /styles/*.css /scripts/*.js /fonts/*.ttf /fonts/OFL.txt /portfolio/*.webp /portfolio/chair.jpg /portfolio/first-run.jpg /portfolio/rain.jpg /favicon.svg /mark.svg /pour-mark-light.svg /pour-mark-dark.svg /og.png /bedroom.jpg /claim.js /discover.js /node.js /pour.js
+		path /index.html /discover.html /docs/*.html /styles/*.css /scripts/*.js /fonts/*.ttf /fonts/OFL.txt /portfolio/rain-print.webp /portfolio/chair.jpg /portfolio/first-run.jpg /portfolio/rain.jpg /favicon.svg /mark.svg /pour-mark-light.svg /pour-mark-dark.svg /og.png /claim.js /discover.js /node.js /pour.js
 		file
 	}
 	handle @site {

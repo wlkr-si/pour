@@ -155,6 +155,7 @@ struct Pour {
     lightbox: bool,
     original: Option<rune::Pixels>,
     copied: Option<(String, i64)>,
+    expanded_credit: Option<String>,
     similar: Option<String>,
     request_id: u64,
     snap: bool,
@@ -257,6 +258,7 @@ impl Pour {
             lightbox: false,
             original: None,
             copied: None,
+            expanded_credit: None,
             similar: None,
             request_id: 0,
             snap: false,
@@ -283,7 +285,7 @@ impl Pour {
             message: String::new(),
         };
         if page == 3 {
-            app.load_discover();
+            app.start_mix();
         }
         app
     }
@@ -362,7 +364,7 @@ impl Pour {
                             s.message.clear();
                             tx.focus(if s.searching { "search-input".into() } else { format!("tab-{}", TABS[s.page].to_lowercase()) }, false);
                         } else if s.page == 3 && !s.following {
-                            s.load_discover();
+                            s.start_mix();
                         } else {
                             s.message.clear();
                         }
@@ -438,15 +440,14 @@ impl Pour {
     }
 
     fn go(&mut self, page: usize) {
-        let entering_feed = page == 3 && self.page != 3;
         self.go_cached(page);
         if page == 3 && self.following {
             self.feed_color = None;
             self.covers.take();
             self.pictures.recent = !self.demo;
             self.refresh_peers();
-        } else if entering_feed {
-            self.load_discover();
+        } else if page == 3 {
+            self.start_mix();
         }
     }
 

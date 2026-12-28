@@ -31,7 +31,7 @@ pub struct Explorer {
     map: std::cell::RefCell<Option<Map>>,
     pointer: [f32; 2],
     dragged: bool,
-    list: bool,
+    pub(crate) list: bool,
     row: usize,
     offset: f32,
     hovered: Option<Pick>,
@@ -239,6 +239,7 @@ impl Pour {
                 .map(|(b, board)| {
                     let first_follow = !board.following && std::mem::take(&mut unfollowed);
                     let saved = !board.items.is_empty()
+                        && !board.item_count_partial
                         && board.item_count <= board.items.len()
                         && board
                             .items
@@ -284,6 +285,7 @@ impl Pour {
     }
 
     pub fn close_inspector(&mut self, tx: &mut Tx) {
+        self.pictures.report = None;
         self.caption = None;
         self.selection = None;
         tx.focus(std::mem::take(&mut self.inspector_trigger), tx.by_keys());
@@ -294,6 +296,7 @@ impl Pour {
             self.toggle_pick(p);
             return;
         }
+        self.pictures.report = None;
         self.inspector_trigger = trigger;
         self.show_pick(p, tx);
         if self.pictures.active() {
@@ -303,6 +306,7 @@ impl Pour {
 
     fn show_pick(&mut self, p: Pick, tx: &mut Tx) {
         if self.selection != Some(p) {
+            self.pictures.report = None;
             self.caption = None;
         }
         self.selection = Some(p);

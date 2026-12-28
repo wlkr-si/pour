@@ -49,6 +49,7 @@ priv fn validate_local(b: pour.Board) fails { Problem } {
     let media: Map<str,u64> = Map.new()
     for it in b.items {
         check_hash(it.hash)?
+        validate_rights(it)?
         if it.caption.len() > pour.CAPTION_LIMIT { fail refused("Item caption exceeds 2048 bytes") }
         let primary = it.id == pour.short(it.hash)
         if ids.contains(it.id) || (!primary && it.source.is_none()) { fail refused("Duplicate or inconsistent item ID") }

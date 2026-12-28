@@ -9,7 +9,7 @@ for (const image of document.querySelectorAll("#fallback .tile img")) {
   if (image.complete && !image.naturalWidth) image.src = nodePath("thumbs/" + hash)
   else previews.set(hash, image.src)
 }
-const hostedHandle = nodeHome.pathname.match(/^\/nodes\/(atelier|mono)\/$/)?.[1]
+const hostedHandle = nodeHome.pathname.match(/^\/nodes\/(atelier|mono|pour-[a-z0-9-]{1,19})\/$/)?.[1]
 const params = new URLSearchParams(location.search)
 const route = location.pathname.startsWith(nodeHome.pathname) ? location.pathname.slice(nodeHome.pathname.length) : ""
 const slug = route.match(/^b\/([a-z0-9_-]+)(?:\/index\.html|\/)?$/)?.[1] || params.get("board")
@@ -28,7 +28,7 @@ const colorGroups = new Map()
 const filters = {section:"", kind:"", tag:""}
 const itemKind = item => item.styleguide ? "styleguide" : item.kind || "save"
 const itemTags = item => Array.isArray(item.tags) ? item.tags.filter(tag => typeof tag === "string" && tag.trim()) : []
-const itemKeywords = item => [item.section, item.note, item.caption, ...itemTags(item)].join(" ")
+const itemKeywords = item => [item.section, item.note, item.caption, item.author, item.rights?.provider, item.rights?.license, ...itemTags(item)].join(" ")
 function shareURL(board, item) {
   const url = board ? new URL(boardLink(board), nodeHome) : new URL(nodeHome)
   if (validItemId(item?.id)) url.searchParams.set("item", item.id)
@@ -1151,7 +1151,7 @@ function inspect(board, item, step, trigger, fromAddress = false) {
   const camera = item.exif && cameraLine(item.exif)
   if (camera) aside.append(el("p", "meta camera", camera))
   const caption = trimmed(item.caption)
-  if (caption && itemKind(item) === "save") aside.append(itemCaption(caption))
+  if ((caption || item.author || item.rights) && itemKind(item) === "save") aside.append(imageCredit({...item, caption}))
   const controls = el("div", "actions node-save-actions")
   const save = collectionLink("Save", "save-item", "save", board, item)
   if (save) controls.append(save)
@@ -1162,6 +1162,19 @@ function inspect(board, item, step, trigger, fromAddress = false) {
     original.target = "_blank"
     original.rel = "noopener"
     controls.append(original)
+    if (save && item.mime?.startsWith("image/")) {
+      const similar = link(new URL("/discover?like=" + item.hash, registry.origin), "More like this", "node-action")
+      similar.dataset.key = "more-like-this"
+      similar.rel = "noreferrer"
+      controls.append(similar)
+      const report = collectionLink("Report", "report-image", "report", board, item)
+      if (report) {
+        const url = new URL(report.href)
+        url.searchParams.set("hash",item.hash)
+        report.href = url
+        controls.append(report)
+      }
+    }
   }
   aside.append(controls)
   const tags = itemTags(item)
@@ -1628,6 +1641,15 @@ function originalAttribution(item, immediate, direct, forBrief = false) {
   const creator = trimmed(source.handle).replace(/^@/, "").replace(/\s+/g, " ")
   return {url, label:creator ? "Originally by @" + creator : "Original board"}
 }
+function briefCredit(item, prefix) {
+  const rights = publicRights(item.rights)
+  const author = trimmed(item.author).replace(/\s+/g, " ")
+  const credit = [author,rights?.provider,rights?.credit,rights?.changes].filter(Boolean)
+  const lines = []
+  if (credit.length) lines.push(prefix + "Credit: " + JSON.stringify(Array.from(new Set(credit)).join(" · ")))
+  if (rights) lines.push(prefix + rights.license + ": " + rights.license_url)
+  return lines
+}
 function visualBrief(board, selected, selectedStep) {
   const text = value => trimmed(value).replace(/\s+/g, " ")
   const boardTitle = text(board.title) || board.slug
@@ -1650,10 +1672,11 @@ function visualBrief(board, selected, selectedStep) {
       const author = text(item.author)
       lines.push("- Note" + (author ? " by " + author : "") + ": " + (text(item.note) || itemTitle(item)))
     }
-    if (text(item.caption)) lines.push("- Creator’s rationale: " + text(item.caption))
+    if (itemKind(item) !== "note") lines.push(...briefCredit(item, "- "))
+    if (text(item.caption)) lines.push("- Source caption: " + text(item.caption))
     lines.push(linkLine("Save", shareURL(board, item).href))
     const source = http(item.source_url)
-    const direct = publicSource(source)
+    const direct = creditLink(source)
     if (direct) lines.push(linkLine("Original source", direct))
     else if (source && publicSource(new URL(source).origin)) lines.push("- Original source: Open the Original source link on the save.")
     if (typeof item.hash === "string" && /^[a-f0-9]{64}$/.test(item.hash) && itemKind(item) === "save") {
@@ -1701,7 +1724,9 @@ function flowBrief(board, {flow, steps}) {
     for (const text of [step.caption, step.interaction]) {
       if (trimmed(text)) lines.push("   " + text.trim())
     }
-    lines.push("   " + shareURL(board, item).href)
+    lines.push("   " + shareURL(board, item).href, ...briefCredit(item, "   "))
+    const source = creditLink(item.source_url)
+    if (source) lines.push("   Original source: " + source)
   }
   return lines.join("\n") + "\n"
 }

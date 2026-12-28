@@ -154,6 +154,7 @@ priv fn selection_design(b: pour.Board, choices: Vec<Choice>) -> str fails { Pro
         if !it.note.is_empty() { text.push("\n**Note** · ${md_text(it.note)}\n") }
         if !it.author.is_empty() { text.push("\n**Credit** · ${md_text(it.author)}\n") }
         md_link(mut text,"Source",it.source_url)
+        md_rights(mut text,it)
         if it.source is .Some(source) { md_credit(mut text,"From",source) }
         if it.original_source is .Some(original) { md_credit(mut text,"Originally by",original) }
         if it.styleguide is .Some(style) {

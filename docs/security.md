@@ -48,6 +48,14 @@ Static export writes `_headers` with wildcard CORS for manifests, profiles, boar
 
 The [creator Caddy site](../deploy/Caddyfile) returns an empty HTTP 404 for `/api/*` before proxying to `127.0.0.1:4190`. For `/blobs/*` and `/thumbs/*` it sets `Cache-Control: public, max-age=31536000, immutable` on HTTP 200, 206 and 304 responses. The registry Caddy site forwards its own API routes to `127.0.0.1:4191`. The registry application serves those routes without CORS headers.
 
+## Discovery and reports
+
+Personal sorting runs in the browser or local library. Public search terms, filters, the random session key and the selected image hash for similarity travel to the registry. The registry never needs the contents of a private board to rank a page. Saving in the browser uses local storage. Following a site or importing a reference contacts its publisher.
+
+A verified publisher controls the registered node address. This check does not establish authorship or permission to reproduce an image. Keep the work’s source, maker, rights link, required credit and changes with it. Use [the curation guide](curation.md) to review an edition and handle disputes.
+
+The gateway accepts rate-limited JSON notices at `POST /api/reports`. A reporter supplies a public reference and its image hash. Reports can contain personal contact details. Keep `reports/` and `moderation.json` in the private registry directory with restricted access and backups. Only the registry operator with local filesystem access can decide cases. An active hide applies by image hash or normalized source across the index and studio delivery, including cached edge files. Independently hosted nodes and existing downloads remain under their owners’ control.
+
 ## Production registry checklist
 
 - [ ] Install Node 22 or newer and the locked adapter dependencies with `npm ci --prefix engine/clerk --ignore-scripts`. Protect the service environment file with owner-only permissions. Set `CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` for the same instance. Point `CLERK_JWKS_URL` at its HTTPS frontend JWKS endpoint and `POUR_REGISTRY` at the registry’s canonical HTTPS origin. Keep the secret key server-side and session tokens out of logs.

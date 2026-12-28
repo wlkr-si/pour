@@ -210,7 +210,10 @@ impl Pour {
 }
 
 pub fn view(s: &Pour, report: Option<&Report>, k: Theme, now: i64, compact: bool) -> El {
-    let mut body = col().w_full().gap(if compact { 12. } else { 20. });
+    let mut body = col()
+        .w_full()
+        .gap(if compact { 12. } else { 20. })
+        .child(label(concat!("Pour v", env!("CARGO_PKG_VERSION")), "caption", k.soft).key("app-version"));
     let Some(report) = report else {
         return if s.busy {
             body.child(label("Checking the library…", "body", k.soft).role("status"))

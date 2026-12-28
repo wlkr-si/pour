@@ -79,6 +79,16 @@ pub fn parse(argv: Vec<str>) -> Args fails { Problem } {
         if a.word(0) == "annotate" && v.starts_with("--") && v != "--dry-run" && v != "--json" && v != "--clear" {
             fail usage("Supply caption text or --clear")
         }
+        if v.starts_with("--") && v.contains("=") {
+            let key = v.split("=")[0].clone()
+            let free = (a.word(0) == "report" && (key == "--details" || key == "--contact")) ||
+                (a.word(0) == "save" && (key == "--author" || key == "--license" || key == "--credit" || key == "--provider" || key == "--changes"))
+            if free {
+                if a.opts.contains(key) { fail usage("Use $key once") }
+                a.opts.insert(key.clone(),v[key.len()+1..v.len()].clone())
+                continue
+            }
+        }
         match v {
             "--clear" if a.word(0) == "annotate" => a.opts.insert(v.clone(),"true"),
             "--pdf" | "--svg" | "--force" if a.word(0) == "export" => a.opts.insert(v.clone(),"true"),
@@ -106,8 +116,8 @@ pub fn parse(argv: Vec<str>) -> Args fails { Problem } {
                 if a.opts.contains(v) { fail usage("Use $v once") }
                 a.opts.insert(v.clone(),"true")
             },
-            "--items" if a.word(0) == "discover" => {
-                if a.opts.contains(v) { fail usage("Use --items once") }
+            "--items" | "--personal" if a.word(0) == "discover" => {
+                if a.opts.contains(v) { fail usage("Use $v once") }
                 a.opts.insert(v.clone(),"true")
             },
             "--screens" if a.word(0) == "flow" && a.word(1) == "create" => {
@@ -123,6 +133,21 @@ pub fn parse(argv: Vec<str>) -> Args fails { Problem } {
             "--hash" | "--flow" | "--flow-revision" if a.word(0) == "repour" || a.word(0) == "public-flows" => {
                 let value = match v { "--hash" => "HASH", "--flow" => "SLUG", _ => "HEX" }
                 if a.opts.contains(v) || i == argv.len() || argv[i].starts_with("--") { fail usage("Use $v $value once") }
+                a.opts.insert(v.clone(),argv[i].clone())
+                i += 1
+            },
+            "--license" | "--license-url" | "--credit" | "--changes" | "--provider" if a.word(0) == "save" => {
+                if a.opts.contains(v) || i == argv.len() || argv[i].starts_with("--") { fail usage("Use $v VALUE once") }
+                a.opts.insert(v.clone(),argv[i].clone())
+                i += 1
+            },
+            "--reason" | "--details" | "--contact" | "--hash" if a.word(0) == "report" => {
+                if a.opts.contains(v) || i == argv.len() || argv[i].starts_with("--") { fail usage("Use $v VALUE once") }
+                a.opts.insert(v.clone(),argv[i].clone())
+                i += 1
+            },
+            "--seed" | "--like" if a.word(0) == "discover" => {
+                if a.opts.contains(v) || i == argv.len() || argv[i].starts_with("--") { fail usage("Use $v VALUE once") }
                 a.opts.insert(v.clone(),argv[i].clone())
                 i += 1
             },

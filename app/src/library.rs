@@ -41,7 +41,19 @@ impl Source {
 
 #[derive(Default, Clone, Deserialize)]
 #[serde(default)]
+pub struct ImageRights {
+    pub license: String,
+    pub license_url: String,
+    pub credit: String,
+    pub provider: String,
+    pub changes: String,
+}
+
+#[derive(Default, Clone, Deserialize)]
+#[serde(default)]
 pub struct Item {
+    pub rights: Option<ImageRights>,
+    pub rank: Option<usize>,
     pub id: String,
     pub title: String,
     pub kind: String,
@@ -160,6 +172,7 @@ pub struct Flow {
 #[derive(Default, Clone, Deserialize)]
 #[serde(default)]
 pub struct Board {
+    pub verified: bool,
     pub visibility: String,
     pub smart: Option<Smart>,
     pub slug: String,
@@ -171,6 +184,7 @@ pub struct Board {
     pub thumbnails: Vec<String>,
     pub thumbnail_ids: Vec<String>,
     pub item_count: usize,
+    pub item_count_partial: bool,
     pub flow_count: usize,
     pub tags: Vec<String>,
     pub node_url: String,
@@ -441,6 +455,7 @@ pub fn call(socket: &Path, args: &[&str]) -> Result<Value, String> {
 fn exchange(socket: &Path, args: &[&str]) -> Option<Value> {
     let mut stream = UnixStream::connect(socket).ok()?;
     let timeout = Some(Duration::from_secs(match args.first().copied().unwrap_or_default() {
+        "report" => 25,
         "discover" if args.contains(&"--items") => 25,
         "starter-pack" | "public-flows" | "follow" | "repour" | "sync" | "discover" => 300,
         "save" if args.get(1) == Some(&"--from-list") => 300,

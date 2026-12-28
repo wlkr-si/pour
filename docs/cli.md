@@ -53,7 +53,7 @@ Use `board publish SLUG --visibility public --dry-run --json` for a review. Chec
 ## Saving and ingesting
 
 ```text
-pour save FILE_OR_URL [--board SLUG] [--require-private] [--title TEXT] [--tags CSV] [--source-url URL] [--kind styleguide] [--section NAME] [--caption TEXT]
+pour save FILE_OR_URL [--board SLUG] [--require-private] [--title TEXT] [--tags CSV] [--source-url URL] [--author NAME] [--license NAME --license-url URL [--credit TEXT] [--provider NAME] [--changes TEXT]] [--kind styleguide] [--section NAME] [--caption TEXT]
 pour save --from-list FILE [--board SLUG] [--require-private] [--tags CSV] [--section NAME] [--dry-run]
 pour link URL [--board SLUG] [--title TEXT] [--caption TEXT] [--dry-run] --json
 pour note TEXT --board SLUG [--require-private] [--author TEXT] [--tags CSV] [--source-url URL] [--section NAME] [--caption TEXT]
@@ -321,11 +321,14 @@ pour public-flows BOARD_REF [--registry URL] [--handle NAME] [--cache --flow SLU
 pour repour BOARD_OR_ITEM_REF [--into BOARD] [--require-private] [--hash HASH] [--registry URL] [--handle NAME]
 pour repour BOARD_REF --flow SLUG [--flow-revision HEX] --require-private [--into BOARD] [--registry URL] [--handle NAME]
 pour registry serve [--port NUMBER] [--public]
+pour report @HANDLE/BOARD/ITEM --hash HASH --reason copyright|credit|safety|other [--details TEXT] [--contact ADDRESS] [--registry URL] [--dry-run]
+pour registry reports
+pour registry decide ID --action hide|dismiss|restore [--dry-run | --yes]
 pour registry refresh [--all] [--handle NAME] [--registry URL]
 pour claim HANDLE [--node-url URL] [--registry URL]
 pour verify HANDLE [--node-url URL] [--registry URL]
 pour discover [QUERY] [--registry URL] [--color #rrggbb] [--tag TAG] [--kind save|flow|styleguide] [--sort recent|trending] [--cache]
-pour discover --items [QUERY] [--page N [--mood MOOD]] [--registry URL] [--color #rrggbb] [--tag TAG] [--kind save|flow|styleguide] [--sort recent|trending] [--cache]
+pour discover --items [QUERY] [--page N [--mood MOOD] [--seed KEY] [--like HASH | --personal]] [--registry URL] [--color #rrggbb] [--tag TAG] [--kind save|flow|styleguide] [--sort recent|trending] [--cache]
 pour discover --status [--registry URL]
 ```
 
@@ -335,7 +338,13 @@ To export only one already-public local board, add `--board SLUG`. Check the dry
 
 `discover [QUERY]` searches public board listings by creator and board metadata. `pour discover --items "claim a handle" --json` searches public visual saves by indexed text, including titles, captions and tags. Every query term must match the save or its board and creator context. The query goes to the registry. Use `pour search` for your local library, including private saves.
 
-Run `pour discover --items --page 1 --json` to mix public images across boards. Try `--tag bauhaus`, `--color '#b23824'` or `--mood warm` to narrow the selection. Supply an optional query to search the selection. Each page holds up to 100 unique images. Increment `--page` until `page * page_size >= total`. For MCP, call `discover_public` with `page` and optional `query`, `tag`, `color` and `mood`.
+Run `pour discover --items --page 1 --seed blue-paper --json` to mix public images across boards. Try `--tag bauhaus`, `--color '#b23824'` or `--mood warm` with an optional query. Reuse the seed on later pages. Choose a new short lowercase key for a fresh visit. Each page holds up to 100 unique images. Flatten `boards[].items`, sort by ascending `rank` within the page and increment `--page` until `page * page_size >= total`.
+
+Use `--personal` on a paged request to rank each page from this library’s tags, saved work and follows. Omit `--sort` and `--like` for this mode. The registry receives the public filters, query and seed. The local library stays on this device. To explore a particular image, use `pour discover --items --page 1 --like HASH --json` with its full public hash. This sends the selected hash and returns the original separately in `anchor`. MCP `discover_public` accepts `page` and optional `query`, `seed`, `personal`, `like`, `tag`, `color` and `mood`.
+
+Use `pour save FILE --source-url URL --author NAME --license NAME --license-url TERMS --credit TEXT --provider NAME --changes TEXT --json` to record reuse terms on an image. Use a public HTTPS work page and HTTPS terms. Keep the artist distinct from the publisher and describe any adaptations. Review these fields before making the board public.
+
+To flag a specific result, start with `pour report @HANDLE/BOARD/ITEM --hash HASH --reason credit --details 'Original work and requested correction' --dry-run --json`. A preview checks the arguments locally. Sending without `--dry-run` delivers the report, including any optional contact, to the registry operator. Keep the receipt ID. MCP `report_public` supports the same preview through `dry_run`. Only an operator with access to the registry directory can list reports and apply [moderation decisions](curation.md#withdraw-or-restore-a-work).
 
 Item search returns `item_search: true`, matching `boards` and their `items`. Read the containing board’s `handle`, `slug` and `node_url`, and the selected item’s `id` and `hash`. `truncated: true` marks a partial result set. Use the [one-picture workflow](workflows.md#find-and-keep-one-public-picture) to keep just that match.
 

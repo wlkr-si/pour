@@ -886,6 +886,7 @@ priv fn copy_peer(root: str, a: Args, mut b: pour.Board, link: SavedLink, group:
         if flow.is_some() && saved.item.mime != item.mime { fail refused("Flow screen does not match its published type") }
         local_ids.insert(item.id.clone(),saved.item.id.clone())
         b.items[index].original_source = upstream_credit(item,loopback(url))?
+        b.items[index].rights = item.rights.clone()
         changed = true
     }
     if !id.is_empty() && !matched { fail missing("No such remote item") }

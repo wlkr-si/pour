@@ -69,6 +69,25 @@ const readJson = path => JSON.parse(readFileSync(path, "utf8"))
 const boardFile = (home, slug) => join(home, "boards", slug, "board.json")
 const occupied = path => Boolean(lstatSync(path, { throwIfNoEntry:false }))
 
+export function featuredImages(root) {
+  const images = new Map()
+  function record(handle, path, file) {
+    images.set(path, { handle, hash:createHash("sha256").update(readFileSync(file)).digest("hex") })
+  }
+  for (const [handle, library] of Object.entries(libraries)) {
+    for (const { saves } of library.boards) {
+      for (const [file] of saves) {
+        const path = file === "bedroom.jpg" ? "/" + file : "/portfolio/" + file
+        record(handle, path, join(root, "site", path))
+      }
+    }
+  }
+  for (const file of ["below-the-summit.webp", "kanbara.webp", "cranes.webp"]) {
+    record("atelier", "/portfolio/" + file, join(root, "examples/showcase/weather-in-ink", file))
+  }
+  return images
+}
+
 export function command(home) {
   return (...args) => {
     const result = execFileSync(process.env.POUR_BIN, [...args, "--json"], {

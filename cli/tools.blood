@@ -67,7 +67,7 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"search_visual",description:"Find local references by text or a similar item_id. Filter by board, tag or kind (save, note, flow, styleguide), mood or section.",optional:["query","item_id","board","tag","kind","section","mood","sort"] },
         Tool { name:"search_by_color",description:"Find local references closest to all comma-separated hex colors in OkLab.",required:["color"],optional:["board","tag","kind","section","mood","sort"] },
         Tool { name:"get_flow",description:"Read a board's ordered screen IDs, names, captions and interactions.",required:["board","slug"] },
-        Tool { name:"save_item",description:"Save a trusted file path or HTTP(S) URL into a board. Omit board for private Inbox. Use comma-separated tags and optional kind styleguide.",required:["source"],optional:["board","title","caption","source_url","tags","kind","section","dry_run"] },
+        Tool { name:"save_item",description:"Save a trusted file path or HTTP(S) URL into a board. Omit board for private Inbox. Use comma-separated tags and optional kind styleguide.",required:["source"],optional:["board","title","caption","source_url","author","license","license_url","credit","provider","changes","tags","kind","section","dry_run"] },
         Tool { name:"save_link",description:"Save an HTTP(S) URL as a private bookmark without contacting the site. Omit board for private Inbox. Preview with dry_run.",required:["url"],optional:["board","title","caption","dry_run"] },
         Tool { name:"crawl_flow",description:"Capture up to 12 same-origin screens and a merged style guide. Use comma-separated paths for routes.",required:["url","board","flow"],optional:["routes","pages","mobile","dry_run"] },
         Tool { name:"diff_boards",description:"Compare local or cached @handle/board references. Supply out for a 2400px PNG poster in light or dark.",required:["board_a","board_b"],optional:["out","theme","replace","dry_run"] },
@@ -81,7 +81,8 @@ priv fn tools() -> Vec<Tool> {
         Tool { name:"following_status",description:"Read peer sync times, errors and offline media counts." },
         Tool { name:"following_recent",description:"Read recent public visual saves from cached followed boards offline, newest first. Each item includes the creator handle, node URL, board slug and title, and public save with its ID and hash. Check truncated for more matches. To preview keeping a reviewed save, use repour with its trusted direct board item URL, handle, hash, require_private and dry_run.",optional:["limit"] },
         Tool { name:"verify_node",description:"Audit a live node or @handle including public boards, feed, PNG and sampled media.",required:["node"],optional:["registry"] },
-        Tool { name:"discover_public",description:"Browse visual saves on the configured public registry with page 1, or supply a search query. Pages mix boards, with one copy per image and up to 100 saves. Filter by tag, hex color or mood. Read boards[].items, page_size and total. To keep one save, use repour with @handle/board/ID, its hash and require_private.",optional:["query","page","tag","color","mood"] },
+        Tool { name:"report_public",description:"Send a private report about an indexed image to this registry only with explicit user consent. Supply the public @handle/board/item, its SHA-256 and copyright, credit, safety or other as reason. Use dry_run to preview without sending.",required:["ref","hash","reason"],optional:["details","contact","dry_run"] },
+        Tool { name:"discover_public",description:"Browse visual saves on the configured public registry with page 1, or supply a search query. Pages mix boards, with one copy per image and up to 100 saves. Filter by tag, hex color or mood. Use a fresh seed per visit and keep it for subsequent pages. Set personal to rank this page locally from saves and follows. Supply status alone to read the last cached mix offline. Pass like with a public image SHA-256 for visual matches. Read boards[].items, page_size and total. To keep one save, use repour with @handle/board/ID, its hash and require_private.",optional:["query","page","tag","color","mood","seed","like","personal","status"] },
         Tool { name:"public_flows",description:"List the flows on a public @handle/board or direct board URL with handle. Returns ordered steps, media hashes and a revision for each flow.",required:["reference"],optional:["registry","handle"] },
         Tool { name:"repour",description:"Copy a public @handle/board[/item] or board URL into a local board with attribution. Use handle to verify a direct URL. Omit into for private Inbox. For one save, pass hash to verify its identity and return source. For one flow, pass flow and require_private. Pin the revision from public_flows with flow_revision and preview with dry_run. Use flow.local_slug with get_flow after saving.",required:["ref"],optional:["into","registry","handle","hash","flow","flow_revision","require_private","dry_run"] },
         Tool { name:"compile_design_md",description:"Compile DESIGN.md, tokens and references. Pass board as a slug or comma-separated slugs, or set all for non-empty regular boards. For one regular board, pass selection as a JSON string with 1–32 ordered objects, each with one item_id or flow_slug and optional use_for text up to 512 UTF-8 bytes. Preview with dry_run, then use pack.revision as if_revision to guard the save. Set require_private to require a private board. Supply out unless dry_run is true.",optional:["board","all","selection","if_revision","require_private","out","replace","dry_run"] },
@@ -90,7 +91,7 @@ priv fn tools() -> Vec<Tool> {
 }
 
 priv fn boolean_arg(key: str) -> bool {
-    ["clear","public","apply_sections","include_following","dry_run","all","styleguide","headless","mobile","fix","palette","cvd","replace","force","mirror","require_private"].any({ k => k == key })
+    ["clear","public","apply_sections","include_following","dry_run","all","styleguide","headless","mobile","fix","palette","cvd","replace","force","mirror","require_private","personal","status"].any({ k => k == key })
 }
 
 priv fn integer_arg(key: str) -> bool {
@@ -278,9 +279,10 @@ priv fn arguments(tool: Tool, params: std.json.Value) -> pour.engine.Args fails 
         "follow_node" => ["follow",a.get("node")],
         "discover_public" => {
             a.opts.insert("--items","true")
-            if !a.opts.contains("--page") && (!a.opts.contains("--query") || a.opts.contains("--mood") || a.opts.contains("--tag") || a.opts.contains("--color")) { a.opts.insert("--page","1") }
+            if !a.opts.contains("--status") && !a.opts.contains("--page") && (!a.opts.contains("--query") || a.opts.contains("--personal") || a.opts.contains("--mood") || a.opts.contains("--like") || a.opts.contains("--seed") || a.opts.contains("--tag") || a.opts.contains("--color")) { a.opts.insert("--page","1") }
             ["discover",a.opts.remove("--query") ?? ""]
         },
+        "report_public" => ["report",a.opts.remove("--ref") ?? ""],
         "public_flows" => ["public-flows",a.opts.remove("--reference") ?? ""],
         "repour" => ["repour",a.opts.remove("--ref") ?? ""],
         "compile_design_md" => {

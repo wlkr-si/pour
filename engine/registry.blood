@@ -6,6 +6,8 @@ pub struct Listing {
     pub domain_alias: str = ""
     pub handle: str
     @std.Json(omit_empty: true)
+    pub verified: Option<bool> = .None
+    @std.Json(omit_empty: true)
     pub bio: str = ""
     @std.Json(omit_empty: true)
     pub sheets: Option<bool> = .None
@@ -20,6 +22,8 @@ pub struct Listing {
     @std.Json(omit_empty: true)
     pub thumbnail_ids: Vec<str> = []
     pub item_count: u64
+    @std.Json(omit_empty: true)
+    pub item_count_partial: Option<bool> = .None
     pub flow_count: u64
     pub updated_at: u64
     pub repours: u64 = 0
@@ -182,7 +186,7 @@ priv fn query(req: http.Request, name: str) -> str fails { Problem } {
     ""
 }
 
-priv fn discover(dir: str, req: http.Request) -> http.Response needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+priv fn discover(root: str, req: http.Request, edition: Edition) -> http.Response needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
     let hex = query(req,"color")?
     let color = pour.color(hex)
     if !hex.is_empty() && color.is_none() { fail usage("Use #rrggbb") }
@@ -198,49 +202,44 @@ priv fn discover(dir: str, req: http.Request) -> http.Response needs { std.sys.F
     if !mood.is_empty() && (page == 0 || !moods.contains(mood)) {
         fail usage("Supply a page and use warm, cool, light, dark, muted or vivid")
     }
-    let filter = ImageFilter { tag, mood, color, paged:page > 0 }
+    let seed = query(req,"seed")?
+    let like = query(req,"like")?
+    seeded(seed,like,page > 0)?
+    let filter = ImageFilter { tag, mood, color, paged:page > 0,seed,items,kind,query:std.text.ascii_lower_str(raw) }
     let terms = if items && (page == 0 || !raw.is_empty()) { save_terms(raw)? } else { [] }
-    let q = std.text.ascii_lower_str(raw)
     let recent = query(req,"sort")? == "recent"
-    let truncated = false
-    let out: Vec<Listing> = []
-    let counts: Map<str,u64> = Map.new()
-    for d in std.sys.Fs.list(dir)? {
-        if !(d.kind is .File) || !d.name.ends_with(".json") { continue }
-        let acc = account(dir,d.name[0..d.name.len()-5].clone())?
-        if !acc.profile.verified { continue }
-        for key in acc.credits {
-            let n = counts.lookup(key) ?? 0
-            counts.insert(key.clone(),n+1)
-        }
-        for b in acc.profile.boards {
-            if page == 0 && !filter.tag.is_empty() && !b.tags.contains(filter.tag) { continue }
-            if !kind.is_empty() && !b.kinds.contains(kind) { continue }
-            if page == 0 && filter.color is .Some(c) && pour.closest(b.palette,c) > 0.14 { continue }
-            if items {
-                let matches = matching_saves(acc,b,terms,filter,mut truncated)
-                if matches.is_empty() { continue }
-                let listing = b.clone()
-                listing.items = matches
-                out.push(listing)
-            } else if std.text.ascii_lower_str("${b.handle} ${b.domain_alias} ${b.bio} ${b.title} ${b.description} ${std.text.join(b.tags," ")}").contains(q) {
-                out.push(b.clone())
-            }
-        }
-    }
-    for b in mut out { b.repours = counts.lookup("${b.node_url}/${b.slug}") ?? 0 }
-    out.sort_by { x,y =>
-        if !recent && x.repours != y.repours { if x.repours > y.repours { .Less } else { .Greater } }
+    let live = live_accounts("$root/registry",edition)?
+    let hidden = restrictions(root)?
+    let visual = visual_target(root,like,edition.registry,live,hidden)?
+    let result = SearchResult {}
+    collect_boards(edition.registry,true,filter,terms,visual,hidden,mut result)
+    collect_boards(live,false,filter,terms,visual,hidden,mut result)
+    for row in mut result.rows { row.board.repours = result.counts.lookup("${row.board.node_url}/${row.board.slug}") ?? 0 }
+    result.rows.sort_by { l,r =>
+        let x = l.board
+        let y = r.board
+        if l.order != r.order { l.order.cmp(r.order) }
+        else if !recent && x.repours != y.repours { y.repours.cmp(x.repours) }
         else if x.updated_at != y.updated_at { y.updated_at.cmp(x.updated_at) }
         else if x.handle != y.handle { x.handle.cmp(y.handle) }
         else { x.slug.cmp(y.slug) }
     }
-    let body = if items { save_response(move out,page,mut truncated) } else { reply(false,false,"boards",std.json.encode(out)) }
+    let mix = !recent && !filter.seed.is_empty() && filter.query.is_empty() && filter.tag.is_empty() && filter.mood.is_empty() && filter.color.is_none()
+    let body = if items { save_response(mut result,edition.registry,live,page,visual,filter.seed,mix) } else {
+        let out = [row.board.clone() for row in result.rows]
+        reply(false,false,"boards",std.json.encode(out))
+    }
     http.Response.text(200,body).with_content_type("application/json")
 }
 
-priv fn registry_request(root: str, path: str, req: http.Request, limits: std.sync.Mutex<RateBook>, proxy: bool) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
+priv fn registry_request(root: str, path: str, req: http.Request, limits: std.sync.Mutex<RateBook>, proxy: bool, edition: Edition) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
     let dir = "$root/registry"
+    if path == "/api/reports" && req.method() is .Post {
+        if limit(limits,"report",client_key(req,proxy),false) is .Some(response) { return response }
+        if (req.header("Content-Type") ?? "").split(";")[0].trim() != "application/json" { fail usage("Send a JSON report") }
+        let notice = req.json<Notice>() ?? { fail usage("Supply a public image and reason") }
+        return accept_notice(root,notice,edition)?
+    }
     let check = req.method() is .Get && path == "/api/handles/check" && !req.query().is_empty()
     let write = req.method() is .Post && (path == "/api/handles/claim" || path == "/api/handles/verify" || path == "/api/handles/refresh")
     if check || write {
@@ -260,18 +259,18 @@ priv fn registry_request(root: str, path: str, req: http.Request, limits: std.sy
     for name in ["mark.svg","styles/pour.css","styles/fonts.css","pour.js","claim.js","discover.js"] { if path == "/$name" { return asset(name)? } }
     if path.starts_with("/u/") || path.starts_with("/@") {
         let name = if path.starts_with("/@") { path[2..path.len()].clone() } else { path[3..path.len()].clone() }
-        let profile: Option<Account> = try account(dir,name.split("/")[0])
+        let profile: Option<Profile> = try public_profile(dir,name.split("/")[0],edition)
         let html = web("claim.html")?
         let heading = "<title>Claim your handle · Pour</title>"
         let page = if profile is .Some(acc) {
-            let label = "@${acc.profile.handle}"
+            let label = "@${acc.handle}"
             let body = html.replace(heading,"<title>${escape(label)} · Pour</title>")
-            if acc.profile.verified {
+            if acc.verified {
                 let origin = base_url(env("POUR_PUBLIC_ORIGIN")) ?? ""
-                let prefix = "/nodes/${acc.profile.handle}"
-                if !origin.is_empty() && acc.profile.node_url == "$origin$prefix" {
+                let prefix = "/nodes/${acc.handle}"
+                if !origin.is_empty() && acc.node_url == "$origin$prefix" {
                     social(body,Share { origin,prefix,title:label })
-                } else { social(body,Share { origin:acc.profile.node_url.clone(),title:label }) }
+                } else { social(body,Share { origin:acc.node_url.clone(),title:label }) }
             } else {
                 let reserved = body.replace("</head>","  <meta property=\"og:description\" content=\"This profile has been reserved on Pour.\">\n</head>")
                 let origin = base_url(env("POUR_PUBLIC_ORIGIN")) ?? ""
@@ -285,7 +284,7 @@ priv fn registry_request(root: str, path: str, req: http.Request, limits: std.sy
     if path == "/" || path == "/claim" || path == "/claim/" { return asset("claim.html")? }
     if path == "/discover" { return asset("discover.html")? }
     if path == "/api/config" { return http.Response.text(200,"{\"clerk_publishable_key\":${std.json.encode(clerk_key()?)}}").with_content_type("application/json") }
-    if path == "/api/discover" { return discover(dir,req)? }
+    if path == "/api/discover" { return discover(root,req,edition)? }
     if check {
         let name = query(req,"name")?
         let taken = false
@@ -296,13 +295,15 @@ priv fn registry_request(root: str, path: str, req: http.Request, limits: std.sy
         } catch { Problem { message,.. } => message, _ => ? }
         return http.Response.text(200,"{\"handle\":${std.json.encode(name)},\"available\":${reason.is_empty()},\"taken\":$taken,\"reason\":${std.json.encode(reason)}}").with_content_type("application/json").with_header("Cache-Control","no-store")
     }
-    if path.starts_with("/api/handles/") { return http.Response.json(200,account(dir,path[13..path.len()].clone())?.profile) }
+    if path.starts_with("/api/handles/") { return http.Response.json(200,visible_profile(root,path[13..path.len()].clone(),edition)?) }
     fail missing("Unknown registry endpoint")
 }
 
 @derive(std.Json)
 priv struct Feed {
     boards: Vec<Listing>
+    @std.Json(omit_empty: true)
+    item_search: Option<bool> = .None
     registry: str = ""
     @std.Json(omit_empty: true)
     page: Option<u64> = .None
@@ -310,6 +311,12 @@ priv struct Feed {
     page_size: Option<u64> = .None
     @std.Json(omit_empty: true)
     total: Option<u64> = .None
+    @std.Json(omit_empty: true)
+    seed: str = ""
+    @std.Json(omit_empty: true)
+    similarity: str = ""
+    @std.Json(omit_empty: true)
+    anchor: Option<Listing> = .None
 }
 
 priv fn discovery_dir(root: str, handle: str, create: bool) -> str needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
@@ -419,22 +426,30 @@ pub fn discover_command(root: str, a: Args) -> str needs { World } fails { Probl
     let cache = a.opts.contains("--cache")
     let query = a.word(1)
     let paged = a.opts.contains("--page")
+    let personal = a.opts.contains("--personal")
+    if personal && (!paged || !a.get("like").is_empty() || !a.get("sort").is_empty()) { fail usage("Use --personal with a page of images, without --like or --sort") }
     if paged && !items { fail usage("Use --page with discover --items") }
+    let seed = a.get("seed")
+    let like = a.get("like")
+    seeded(seed,like,paged)?
+    if (seed.is_empty() && a.opts.contains("--seed")) || (like.is_empty() && a.opts.contains("--like")) { fail usage("Supply a nonempty seed or public image hash") }
     if !paged && a.opts.contains("--mood") { fail usage("Use --mood with discover --items --page N") }
     if items {
-        let options: Vec<str> = ["--items","--registry","--tag","--color","--kind","--sort","--cache","--page","--mood"]
+        let options: Vec<str> = ["--items","--status","--registry","--tag","--color","--kind","--sort","--cache","--page","--mood","--seed","--like","--personal"]
         if a.words.len() > 2 || query.contains("\0") || a.yes || !a.steps.is_empty() || a.opts.keys_view().any({ key => !options.contains(key) }) {
             fail usage("Use discover --items [QUOTED_QUERY] [--page N] [--cache]")
         }
         if paged { let _ = page_number(a.get("page"))? }
-        if !paged || !query.is_empty() { let _ = save_terms(query)? }
+        if status {
+            if !query.is_empty() || a.opts.keys_view().any({ key => key != "--items" && key != "--registry" && key != "--status" }) { fail usage("Use discover --items --status without filters or --cache") }
+        } else if !paged || !query.is_empty() { let _ = save_terms(query)? }
     }
     let registry = registry_url(a)?
     let local = loopback(registry)
     let until = std.sys.Clock.now()+12_000_000_000
     let path = if items { "/api/discover?items=1&q=" } else if query.is_empty() { "/api/discover?" } else { "/api/discover?q=" }
     if !query.is_empty() { std.enc.push_percent(mut path,query,.Component) }
-    for key in ["tag","color","kind","sort","page","mood"] {
+    for key in ["tag","color","kind","sort","page","mood","seed","like"] {
         let value = a.get(key)
         if value.is_empty() { continue }
         if !path.ends_with("?") { path.push("&") }
@@ -442,9 +457,10 @@ pub fn discover_command(root: str, a: Args) -> str needs { World } fails { Probl
         std.enc.push_percent(mut path,value,.Component)
     }
     let full = path == "/api/discover?"
-    let file = "$root/discover/boards.json"
+    let mix = items && paged && query.is_empty() && like.is_empty() && a.get("page") == "1" && !["--tag","--color","--kind","--sort","--mood"].any({ key => a.opts.contains(key) })
+    let file = if items { "$root/discover/images.json" } else { "$root/discover/boards.json" }
     let data = if status {
-        if cache || !full { fail usage("Use discover --status without filters or --cache") }
+        if cache || (!full && !items) { fail usage("Use discover --status without filters or --cache") }
         let _ = discovery_dir(root,"",false)?
         std.text.from_utf8(disk_bytes(file,16_000_000)?) ?? { fail failed("Invalid discovery cache") }
     } else { node_request(registry,path,true)? }
@@ -457,10 +473,17 @@ pub fn discover_command(root: str, a: Args) -> str needs { World } fails { Probl
     } else { .None }
     let feed = std.json.decode<Feed>(data) ?? { fail failed("Invalid discovery response") }
     if paged {
+        if !seed.is_empty() && feed.seed != seed { fail failed("This registry cannot mix sessions.") }
+        if !like.is_empty() && feed.similarity != "clip" && feed.similarity != "palette-tags" { fail failed("This registry cannot match images.") }
         let expected = page_number(a.get("page"))?
         if feed.page != .Some(expected) || feed.page_size != .Some(SAVE_RESULTS) || feed.total.is_none() {
             fail failed("This registry does not support paging through saves.")
         }
+    }
+    if !like.is_empty() {
+        let .Some(selected) = feed.anchor else { fail failed("Missing original reference") }
+        if selected.items.len() != 1 || selected.items[0].hash != like { fail failed("Incorrect original reference") }
+        feed.boards.push(selected.clone())
     }
     if status && feed.registry != registry { fail missing("No cached boards for this registry") }
     for b in mut feed.boards {
@@ -476,6 +499,7 @@ pub fn discover_command(root: str, a: Args) -> str needs { World } fails { Probl
             for it in matches {
                 if it.kind != "save" || it.id.len() != 16 || !std.enc.is_lower_hex(it.id) || (try check_hash(it.hash)).is_err() { continue }
                 if !ids.insert(it.id.clone()) { continue }
+                if it.rights is .Some(r) && (!rights_link(it.source_url) || !rights_link(r.license_url)) { continue }
                 b.thumbnails.push("${b.node_url}/thumbs/${it.hash}")
                 b.thumbnail_ids.push(it.id.clone())
                 b.items.push(it.clone())
@@ -503,23 +527,37 @@ pub fn discover_command(root: str, a: Args) -> str needs { World } fails { Probl
         }
         b.thumbnails = links
     }
+    if !like.is_empty() {
+        let selected = feed.boards.pop() ?? { fail failed("Missing original reference") }
+        if selected.items.len() != 1 { fail failed("Invalid original reference") }
+        feed.anchor = .Some(selected)
+    }
     if items { feed.boards = [b.clone() for b in feed.boards if !b.items.is_empty()] }
     let changed = false
-    if cache && full {
+    if cache && (full || mix) {
         let _ = discovery_dir(root,"",!a.dry)?
         feed.registry = registry
+        if items { feed.item_search = .Some(true) }
         let snapshot = std.json.encode(feed)
         changed = !present(file,false)? || (std.text.from_utf8(disk_bytes(file,16_000_000) ?? []) ?? "") != snapshot
         if changed && !a.dry { put(file,snapshot)? }
     }
     if cache && cache_listings(root,feed.boards,local,a.dry,until,full)? { changed = true }
+    if personal { personal_order(mut feed.boards,local_interests(root)?)? }
     if items {
+        let privacy = if personal { ",\"personal\":true" } else { "" }
         let limit = if truncated is .Some(value) { ",\"truncated\":$value" } else { "" }
-        let paging = if paged {
+        let session_key = if seed.is_empty() { "" } else { ",\"seed\":${std.json.encode(seed)}" }
+        let similarity = if like.is_empty() { "" } else { ",\"similarity\":${std.json.encode(feed.similarity)},\"anchor\":${std.json.encode(feed.anchor)}" }
+        let paging = if status {
+            let count = 0
+            for row in feed.boards { count += row.items.len() }
+            ",\"offline\":true,\"page\":1,\"page_size\":$SAVE_RESULTS,\"total\":$count"
+        } else if paged {
             let page = page_number(a.get("page"))?
             ",\"page\":$page,\"page_size\":$SAVE_RESULTS,\"total\":${feed.total ?? 0}"
         } else { "" }
-        return "{\"changed\":$changed,\"dry_run\":${a.dry},\"item_search\":true$paging$limit,\"boards\":${std.json.encode(feed.boards)}}"
+        return "{\"changed\":$changed,\"dry_run\":${a.dry},\"item_search\":true$paging$limit$session_key$similarity$privacy,\"boards\":${std.json.encode(feed.boards)}}"
     }
     reply(changed,a.dry,"boards",std.json.encode(feed.boards))
 }
@@ -536,6 +574,7 @@ priv fn refresh_all(root: str, a: Args) -> str needs { World } fails { Problem, 
         let name = d.name[0..d.name.len()-5].clone()
         let acc = account(dir,name) ?? { skipped.push(name.clone()); continue }
         if !acc.profile.verified { continue }
+        if acc.subject == "showcase-$name" && acc.challenge.is_empty() { skipped.push(name.clone()); continue }
         let fields = Claim { handle:name.clone(),node_url:acc.profile.node_url.clone() }
         reindex_account(dir,fields,mut acc,a.dry) ?? { skipped.push(name.clone()); continue }
         refreshed.push(name.clone())

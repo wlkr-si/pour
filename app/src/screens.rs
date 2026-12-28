@@ -322,8 +322,8 @@ pub fn pinboard(s: &Pour, k: Theme, w: f32, h: f32) -> El {
 }
 
 impl Pour {
-    pub fn split_discovery(&self, width: f32) -> bool {
-        !self.demo && !self.following && width < 1280.
+    pub fn split_discovery(&self, _width: f32) -> bool {
+        !self.demo && !self.following
     }
 }
 
@@ -336,8 +336,8 @@ pub fn discover(s: &Pour, k: Theme, width: f32, height: f32, reduced: bool) -> E
                 s.show_following(tx);
             } else {
                 s.following = false;
-                s.load_discover();
-                s.filter_feed(s.feed_color, tx);
+                s.filter_feed(None, tx);
+                s.start_mix();
             }
         }));
     }
@@ -348,9 +348,6 @@ pub fn discover(s: &Pour, k: Theme, width: f32, height: f32, reduced: bool) -> E
     tabs = tabs.child(link(k, "btn-starter-packs", "Starter packs", false, |s, _| s.open_starter("btn-starter-packs")).disabled(s.busy));
     let split = s.split_discovery(width);
     let search = !s.following && !s.demo;
-    if search && !split {
-        tabs = tabs.child(crate::discovery::field(s, k));
-    }
     if !split && !s.pictures.active() && (!s.following || s.demo) {
         tabs = tabs.child(colors(s, k));
     }
@@ -372,7 +369,7 @@ pub fn discover(s: &Pour, k: Theme, width: f32, height: f32, reduced: bool) -> E
     let mut page = col().w_full().h_full().child(tabs);
     let mut available = height - 64.;
     if split {
-        let mut bar = row().h(48.).center_y().w_full().gap(24.).px(g.margin).child(crate::discovery::field(s, k));
+        let mut bar = row().h(48.).center_y().w_full().gap(24.).px(g.margin).child(crate::discovery::field(s, k, width));
         if !s.pictures.active() {
             bar = bar.child(colors(s, k));
         }

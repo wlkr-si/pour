@@ -50,6 +50,7 @@ priv fn md_item(mut text: str, it: pour.Item) fails { Problem } {
     if it.kind != "note" && !it.author.is_empty() { text.push("\nCredit · ${md_text(it.author)}\n") }
     if !it.caption.is_empty() { text.push("\n**Design rationale** · ${md_text(it.caption)}\n") }
     md_link(mut text,"Source",it.source_url)
+    md_rights(mut text,it)
     if it.source is .Some(source) { md_credit(mut text,"From",source) }
     if it.original_source is .Some(original) { md_credit(mut text,"Originally by",original) }
     text.push("\n")

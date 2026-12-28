@@ -70,9 +70,56 @@ function creditLink(value) {
   const address = http(value)
   if (!address) return
   const url = new URL(address)
-  if (/[?#]/.test(address) || !url.hostname.includes(".") || /(?:^|\.)(localhost|local|internal|test)\.?$/.test(url.hostname) ||
+  if (/[?#]/.test(address)) {
+    if (url.protocol !== "https:" || url.port) return
+    const asset = url.hostname === "studio.blender.org" && url.pathname.startsWith("/projects/") && /^\?asset=\d{1,12}$/.test(url.search) && !url.hash
+    const article = url.hostname === "journals.plos.org" && /^\/plos[a-z]+\/article$/.test(url.pathname) &&
+      /^\?id=10\.1371(?:%2f|\/)(?:journal|image)\.[a-z0-9.]{1,80}$/i.test(url.search) && !url.hash
+    const section = ["archive.libregraphicsmag.com","events.ccc.de","fsfe.org","elifesciences.org","creativecommons.org"].includes(url.hostname) &&
+      !url.search && /^#[a-z0-9][a-z0-9_-]{0,180}$/i.test(url.hash)
+    if (!asset && !article && !section) return
+  }
+  if (!url.hostname.includes(".") || /(?:^|\.)(localhost|local|internal|test)\.?$/.test(url.hostname) ||
       /^[\d.]+$/.test(url.hostname) || url.hostname.startsWith("[")) return
   return address
+}
+function publicRights(value) {
+  if (!value || typeof value !== "object") return
+  const field = (key, limit) => typeof value[key] === "string" ? value[key].replace(/\s+/g, " ").trim().slice(0,limit) : ""
+  const license = field("license",120)
+  const address = http(value.license_url)
+  if (!license || !address?.startsWith("https://") || !creditLink(address.split("#")[0])) return
+  return {license, license_url:address, provider:field("provider",512), credit:field("credit",2048), changes:field("changes",512)}
+}
+function imageCredit(item) {
+  const rights = publicRights(item.rights)
+  const result = el("div","image-credit")
+  const caption = item.caption || ""
+  if (caption) result.append(rights ? el("p","rationale",caption) : itemCaption(caption))
+  if (!rights) {
+    if (item.author && !caption.includes(item.author)) result.append(el("p","credit-details",item.author))
+    return result
+  }
+  const info = el("div","credit-details")
+  const credit = item.author && rights.credit === item.author + " (" + rights.license + ")" ? "" : rights.credit
+  const full = credit.length > 280 && !caption.includes(credit)
+  const distinct = new Set([item.author,rights.provider,full ? "" : credit].filter(text => text && !caption.includes(text)))
+  if (distinct.size) info.append(el("p","",Array.from(distinct).join(" · ")))
+  const license = link(rights.license_url,rights.license + " ↗")
+  license.target = "_blank"
+  license.rel = "noopener noreferrer"
+  license.dataset.key = "item-license"
+  info.append(license)
+  if (rights.changes) info.append(" · " + rights.changes)
+  if (full) {
+    const notice = el("details","")
+    const toggle = el("summary","","Full credit")
+    toggle.dataset.key = "expand-credit"
+    notice.append(toggle,el("p","",credit))
+    info.append(notice)
+  }
+  result.append(info)
+  return result
 }
 function profileWebsite(raw) {
   if (typeof raw !== "string" || !/^https?:\/\//i.test(raw) || /[\s\\]/.test(raw)) return
@@ -975,7 +1022,10 @@ window.PourSocial = (() => {
         !Array.isArray(saved.boards) || !saved.boards.every(board => validItem(board?.id) && typeof board.title === "string" &&
           Array.isArray(board.references) && board.references.every(validReference))) throw Error(storageError)
     for (const board of saved.boards) {
-      for (const ref of board.references) Object.assign(ref, sourceFields(ref.source_url, ref.source_on_item))
+      for (const ref of board.references) {
+        Object.assign(ref,sourceFields(ref.source_url,ref.source_on_item))
+        ref.rights = publicRights(ref.rights)
+      }
     }
     return saved
   }
@@ -1119,7 +1169,8 @@ window.PourSocial = (() => {
     return {...ref, kind, title:item.title || id, item_url:sourceLink(ref), hash, width, height, source:credit(item.source),
       thumb_sha256:validHash(item.thumb_sha256) ? item.thumb_sha256 : undefined,
       ...(original ? {original_source:original} : {}),
-      note, author, caption, ...sourceFields(item.source_url), mime:item.mime,
+      note, author, caption, ...sourceFields(item.source_url), mime:item.mime, rights:publicRights(item.rights),
+      tags:Array.isArray(item.tags) ? item.tags.filter(t => typeof t === "string" && t.length <= 80).slice(0,24) : undefined,
       colors:item.styleguide ? colors(Object.values(item.styleguide.colors || {})).slice(0, 8) : undefined}
   }
   function flowCredit(source) {
@@ -1140,7 +1191,7 @@ window.PourSocial = (() => {
       return {item_id:item.id, hash:item.hash, mime:item.mime, thumb_sha256:ref.thumb_sha256,
         width:Number.isSafeInteger(item.width) ? item.width : 0, height:Number.isSafeInteger(item.height) ? item.height : 0,
         title:text(item.title) || item.id, screen_name, caption, interaction, author:text(ref.author) || undefined,
-        item_caption:ref.caption !== caption ? ref.caption : undefined,
+        item_caption:ref.caption !== caption ? ref.caption : undefined, rights:ref.rights,
         source:flowCredit(ref.source), original_source:flowCredit(ref.original_source),
         source_url:ref.source_url?.length <= 2048 ? ref.source_url : undefined, source_on_item:ref.source_on_item}
     })

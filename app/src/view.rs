@@ -1024,6 +1024,16 @@ fn brief(s: &Pour, p: Pick) -> String {
         }
         lines.push(reference);
     }
+    if !item.author.is_empty() {
+        lines.push(format!("Creator: {}", item.author));
+    }
+    if let Some(rights) = &item.rights {
+        lines.extend(
+            [rights.credit.clone(), rights.provider.clone(), format!("{} · {}", rights.license, rights.license_url), rights.changes.clone()]
+                .into_iter()
+                .filter(|v| !v.is_empty()),
+        );
+    }
     if !item.source_url.is_empty() {
         lines.push(format!("Source: {}", item.source_url));
     }
@@ -1094,7 +1104,29 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, h: f32, now: i64) -> El {
         .scroll(ScrollSpec::default())
         .child(head)
         .child(preview);
-    let mut contents = col().w(inner).pt(12.).gap(if pinboard { 8. } else { 16. }).child(curate::caption(s, k, p, inner));
+    let mut contents = col().w(inner).pt(12.).gap(if pinboard {
+        8.
+    } else if p.remote {
+        10.
+    } else {
+        16.
+    });
+    let public_image = p.remote && board.listed && !s.demo && item.hash.len() == 64 && item.id.len() == 16;
+    let disabled = s.busy || s.transfer.is_some() || (board.listed && s.offline);
+    if p.remote {
+        let saved = s.already_saved(p.b, p.i);
+        let name = if saved { "Saved" } else { "Repour" };
+        let mut buttons = row()
+            .w(inner)
+            .center_y()
+            .gap(18.)
+            .child(button(k, "repour-item", name, !saved, move |s, _| s.repour(p.b, Some(p.i))).disabled(saved || disabled));
+        if public_image {
+            buttons = buttons.child(link(k, "discover-more-like", "More like this", true, move |s, tx| s.related_pictures(p, tx)).disabled(disabled));
+        }
+        contents = contents.child(buttons);
+    }
+    contents = contents.child(curate::caption(s, k, p, inner));
     if pinboard && let Some([x, y]) = s.pin_origin(p) {
         contents = contents.child(label(format!("X {} · Y {}", x + 0., y + 0.), "body", k.ink).key("pin-coordinates"));
     }
@@ -1160,7 +1192,58 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, h: f32, now: i64) -> El {
         contents = contents.child(cover());
     }
     if !board.owner.is_empty() {
-        contents = contents.child(label(format!("@{}", board.owner), "body", k.soft));
+        let verified = if board.verified { " · Verified site" } else { "" };
+        let follow = p.remote && !board.following && !s.network.iter().any(|b| b.following && b.owner == board.owner && b.node_url == board.node_url);
+        let mut publisher = row()
+            .w(inner)
+            .center_y()
+            .gap(10.)
+            .justify_between()
+            .child(label(format!("@{}{verified}", board.owner), "body", k.soft).key("inspector-publisher").min_w(0.).shrink().wrap());
+        if follow {
+            publisher = publisher.child(link(k, "follow-creator", "Follow", true, move |s, _| s.follow(p.b)).disabled(disabled));
+        }
+        contents = contents.child(publisher);
+    }
+    if !item.author.is_empty() && !item.caption.contains(&item.author) {
+        contents = contents.child(label(&item.author, "body", k.ink).key("image-maker").max_w(inner).wrap());
+    }
+    if let Some(rights) = &item.rights {
+        let mut block = col().w(inner).gap(5.);
+        let mut seen = vec![&item.author];
+        for (key, line) in [("image-credit", &rights.credit), ("image-provider", &rights.provider), ("image-changes", &rights.changes)] {
+            let repeats_license = !item.author.is_empty() && line == &format!("{} ({})", item.author, rights.license);
+            if !line.is_empty() && !repeats_license && !seen.contains(&line) && !item.caption.contains(line) {
+                if key == "image-credit" && line.chars().count() > 280 {
+                    let reference = item.hash.clone();
+                    let expanded = s.expanded_credit.as_ref() == Some(&reference);
+                    let title = if expanded { "Hide full credit" } else { "Show full credit" };
+                    block = block.child(
+                        link(k, "expand-credit", title, true, move |s, _| {
+                            s.expanded_credit = if expanded { None } else { Some(reference.clone()) };
+                        })
+                        .justify_start(),
+                    );
+                    if !expanded {
+                        continue;
+                    }
+                }
+                block = block.child(label(line, "caption", k.soft).key(key).max_w(inner).wrap());
+                seen.push(line);
+            }
+        }
+        let url = rights.license_url.clone();
+        let name = if copied("copy-license") { "Copied" } else { &rights.license };
+        contents = contents.child(
+            block.child(
+                link(k, "copy-license", name, true, move |s, tx| s.copy("copy-license", url.clone(), tx))
+                    .justify_start()
+                    .label(format!("Copy license link · {}", rights.license)),
+            ),
+        );
+    }
+    if public_image && !s.offline {
+        contents = contents.child(crate::discovery::report::controls(s, k, p, inner));
     }
     if !item.palette.is_empty() {
         let count = item.palette.len().min(shared("palette", "swatches") as usize);
@@ -1219,26 +1302,15 @@ fn drawer(s: &Pour, k: Theme, p: Pick, w: f32, h: f32, now: i64) -> El {
         contents = contents.child(value("Size", format!("{} × {} px", item.width, item.height)));
     }
     let mut actions = row().w_full().gap(24.).center_y();
-    if p.remote {
-        let disabled = s.busy || s.transfer.is_some() || (board.listed && s.offline && !s.pictures.active());
-        let saved = s.already_saved(p.b, p.i);
-        let name = if saved { "Saved" } else { "Repour" };
-        let mut buttons =
-            row().center_y().gap(20.).child(button(k, "repour-item", name, !saved, move |s, _| s.repour(p.b, Some(p.i))).disabled(saved || disabled));
-        if !board.following && !s.network.iter().any(|b| b.following && b.owner == board.owner && b.node_url == board.node_url) {
-            buttons = buttons.child(link(k, "follow-creator", "Follow", true, move |s, _| s.follow(p.b)).disabled(disabled));
-        }
-        contents = contents.child(buttons);
-        if !s.demo && board.has_public_flows() {
-            contents = contents.child(
-                link(k, "inspect-board-flows", "View board flows", true, move |s, _| s.open_public_flow(p.b, "inspect-board-flows"))
-                    .justify_start()
-                    .disabled(disabled),
-            );
-        }
+    if p.remote && !s.demo && board.has_public_flows() {
+        contents = contents.child(
+            link(k, "inspect-board-flows", "View board flows", true, move |s, _| s.open_public_flow(p.b, "inspect-board-flows"))
+                .justify_start()
+                .disabled(disabled),
+        );
     }
     actions = actions
-        .child(link(k, "btn-similar", "Find similar", true, move |s, tx| {
+        .child(link(k, "btn-similar", if p.remote { "In my library" } else { "Find similar" }, true, move |s, tx| {
             s.find_similar(p);
             tx.scroll_to_instant("wall-scroll", 0., 0.);
         }))

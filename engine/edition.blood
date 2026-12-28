@@ -1,0 +1,98 @@
+namespace pour.engine
+
+@derive(std.Json)
+priv struct Catalogue {
+    publishers: Vec<str>
+}
+
+priv struct Edition {
+    registry: Vec<Account> = []
+    published: Vec<pour.Board> = []
+    sources: Map<str,Vec<str>> = Map.new()
+    works: Set<str> = Set.new()
+    edition_root: str = ""
+}
+
+priv fn studio_record(record: Account, name: str, origin: str) -> bool {
+    let url = record.profile.node_url
+    let subdomain = (name == "mono" || name == "atelier") && url == "https://$name.pour.sh"
+    record.subject == "showcase-$name" && record.challenge.is_empty() && record.profile.verified &&
+        record.profile.handle == name && (subdomain || url == "$origin/nodes/$name")
+}
+
+priv fn open_edition(root: str, registry: bool) -> Edition needs { std.sys.Env, std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let base = env("POUR_EDITION_ROOT")
+    let result = Edition {}
+    if base.is_empty() { return result }
+    let path = "$base/registry/edition.json"
+    if !present(path,false)? { fail refused("Missing published edition") }
+    let catalogue = std.json.decode<Catalogue>(read(path)?) ?? { fail refused("Invalid published edition") }
+    let origin = base_url(env("POUR_PUBLIC_ORIGIN"))?
+    let names: Vec<str> = ["mono","atelier"]
+    for name in catalogue.publishers {
+        if !name.starts_with("pour-") || handle_name(name)? != name || names.contains(name) { fail refused("Invalid studio publisher") }
+        names.push(name.clone())
+    }
+    if registry && root == "$base/registry" {
+        for name in names {
+            let record = account("$root/registry",name)?
+            if !studio_record(record,name,origin) { fail refused("Not a studio edition") }
+            result.registry.push(record)
+        }
+    } else if !registry {
+        let config = config(root)?
+        if !names.contains(config.handle) || root != "$base/nodes/${config.handle}" { fail refused("Expected a published studio node") }
+        let record = account("$base/registry/registry",config.handle)?
+        if !studio_record(record,config.handle,origin) || config.node_url != peer_origin(record.profile.node_url)? { fail refused("Studio origin changed") }
+        let list = public_boards(root)?
+        for b in list {
+            if !record.profile.boards.any({ row => row.slug == b.slug }) { continue }
+            for it in b.items {
+                if it.kind != "save" { continue }
+                let key = work_key(it.source_url)
+                let keys: Vec<str> = result.sources.get(it.hash) ?? []
+                if !keys.contains(key) { keys.push(key.clone()) }
+                result.sources.insert(it.hash.clone(),std.mem.take(mut keys))
+                if !key.is_empty() { let _ = result.works.insert(key) }
+            }
+            result.published.push(b.clone())
+        }
+    } else { fail refused("Wrong edition library") }
+    result.edition_root = base
+    result
+}
+
+priv fn public_profile(dir: str, name: str, edition: Edition) -> Profile needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let key = handle_name(name)?
+    for record in edition.registry { if record.profile.handle == key { return record.profile.clone() } }
+    account(dir,key)?.profile
+}
+
+priv fn live_accounts(dir: str, edition: Edition) -> Vec<Account> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let accounts: Vec<Account> = []
+    for d in std.sys.Fs.list(dir)? {
+        if !(d.kind is .File) || !d.name.ends_with(".json") { continue }
+        let name = d.name[0..d.name.len()-5].clone()
+        if edition.registry.any({ record => record.profile.handle == name }) { continue }
+        let record = account(dir,name)?
+        if record.profile.verified { accounts.push(record) }
+    }
+    accounts
+}
+
+priv fn serve_catalogue(root: str, path: str, req: http.Request, port: u64, edition: Edition) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
+    for name in ASSETS { if path == "/$name" { return asset(name)? } }
+    if edition.edition_root.is_empty() { return serve_node(root,path,req,port,public_boards(root)?)? }
+    let hidden = restrictions("${edition.edition_root}/registry")?
+    if path.starts_with("/published/") {
+        let hash = path[11..path.len()]
+        let .Some(keys) = edition.sources.get_view(hash) else { fail missing("Unavailable image") }
+        if hidden.hashes.contains(hash) || keys.any({ key => hidden.sources.contains(key) }) { fail missing("Unavailable image") }
+        return http.Response.text(200,"").with_header("Cache-Control","no-store")
+    }
+    if !hidden.active.any({ d => edition.sources.contains(d.hash) || edition.works.contains(d.source_key) }) {
+        return serve_node(root,path,req,port,edition.published)?
+    }
+    let list = visible_boards(edition.published,hidden)
+    serve_node(root,path,req,port,list)?
+}

@@ -58,7 +58,7 @@ pub fn caption(s: &Pour, k: Theme, p: Pick, width: f32) -> El {
                 tx.scroll_into_view("save-caption");
             }
         });
-        block = block.child(heading.child(opener));
+        block = block.child(if s.can_annotate(p) { heading.child(opener) } else { heading });
         if !saved.is_empty() {
             block = block.child(label(saved, "body", k.soft).key("inspector-caption").wrap().max_w(width));
         }

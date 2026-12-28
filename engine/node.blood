@@ -189,6 +189,14 @@ priv fn gallery_notes(b: pour.Board, root: str) -> str {
         }
         if !it.author.is_empty() { html.push("<p>${escape(it.author)}</p>") }
         if !it.caption.is_empty() { html.push("<p>${escape(it.caption)}</p>") }
+        if it.rights is .Some(r) {
+            if !r.provider.is_empty() && !it.caption.contains(r.provider) { html.push("<p>${escape(r.provider)}</p>") }
+            if !r.credit.is_empty() { html.push("<p>${escape(r.credit)}</p>") }
+            if rights_link(r.license_url) {
+                html.push("<p><a href=\"${escape(r.license_url)}\" rel=\"license noreferrer\" data-key=\"license-$i\">${escape(r.license)}</a></p>")
+            } else { html.push("<p>${escape(r.license)}</p>") }
+            if !r.changes.is_empty() { html.push("<p>${escape(r.changes)}</p>") }
+        }
         if it.kind == "save" { html.push("<a href=\"${root}blobs/${it.hash}\" data-key=\"original-$i\">Full size ↗</a>") }
         html.push(gallery_link(it.source_url,"original-source-$i",false))
         if it.source is .Some(src) { html.push(gallery_credit(src,"From","source-board-$i")) }
@@ -437,9 +445,12 @@ priv fn public_read(move response: http.Response) -> http.Response {
     response.with_header("Access-Control-Allow-Origin","*")
 }
 
-priv fn serve_node(root: str, path: str, req: http.Request, port: u64) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
-    for name in ASSETS { if path == "/$name" { return asset(name)? } }
-    let list = public_boards(root)?
+priv fn serve_node(root: str, path: str, req: http.Request, port: u64, list: Vec<pour.Board>) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
+    if path.starts_with("/published/") {
+        let hash = path[11..path.len()]
+        if !list.any({ b => b.items.any({ it => it.kind == "save" && it.hash == hash }) }) { fail missing("Unavailable image") }
+        return http.Response.text(200,"").with_header("Cache-Control","no-store")
+    }
     let m = manifest(root,list)?
     m.sheets = .Some(true)
     if path == "/feed.xml" { return public_read(http.Response.text(200,atom_feed(m,list)).with_content_type("application/atom+xml; charset=utf-8")) }
@@ -491,18 +502,18 @@ priv fn serve_node(root: str, path: str, req: http.Request, port: u64) -> http.R
     fail missing("No public resource at this address")
 }
 
-priv fn handle_request(root: str, req: http.Request, public: bool, registry: bool, limits: std.sync.Mutex<RateBook>, port: u64) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
+priv fn handle_request(root: str, req: http.Request, public: bool, registry: bool, limits: std.sync.Mutex<RateBook>, port: u64, edition: Edition) -> http.Response needs { World } fails { Problem, std.sys.IoError } {
     let path = std.text.from_utf8_slice(req.path()) ?? { fail usage("Invalid path") }
-    if registry { return registry_request(root,path,req,limits,!public && env("POUR_TRUST_PROXY") == "1")? }
+    if registry { return registry_request(root,path,req,limits,!public && env("POUR_TRUST_PROXY") == "1",edition)? }
     if path.starts_with("/api/") {
         if public { fail missing("Unknown endpoint") }
         return clipper_request(root,path,req)?
     }
     if !(req.method() is .Get) { fail missing("Unknown endpoint") }
-    serve_node(root,path,req,port)?
+    serve_catalogue(root,path,req,port,edition)?
 }
 
-priv layer Site(move root: str, public: bool, registry: bool, move limits: std.sync.Mutex<RateBook>, port: u64): http.App needs { World } {
+priv layer Site(move root: str, public: bool, registry: bool, move limits: std.sync.Mutex<RateBook>, port: u64, move edition: Edition): http.App needs { World } {
     fn routes(mut router: http.RouterBuilder) fails { http.RouteConflict } {
         router.add(.Get,"/",0)?
         router.add(.Get,"/*path",1)?
@@ -510,7 +521,7 @@ priv layer Site(move root: str, public: bool, registry: bool, move limits: std.s
         router.add(.Options,"/*path",3)?
     }
     fn handle(mut req: http.Request) -> http.Response {
-        let response = try { handle_request(root,req,public,registry,limits,port)? } catch {
+        let response = try { handle_request(root,req,public,registry,limits,port,edition)? } catch {
             Problem { code, message, .. } => http.Response.json(match code { "not-found" => 404, "usage" => 400, "refused" => 403, "unauthorized" => 401, "taken" => 409, "rate-limited" => 429, _ => 500 },Problem { code, message }),
             std.sys.IoError { .. } => http.Response.error_json(500,"failed","Cannot read resource"),
         }
@@ -537,12 +548,14 @@ pub fn serve(root: str, a: Args) -> str needs { World } fails { Problem, std.sys
     } else { let _ = config(root)? }
     let info = reply(true,a.dry,"port","$port")
     if a.dry { return info }
-    if !public && !registry { let _ = token(root)? }
+    let edition = open_edition(root,registry)?
+    let read_only = public || (!registry && !edition.edition_root.is_empty())
+    if !read_only && !registry { let _ = token(root)? }
     let listener = http.listen_on(addr,port.to_u16()) ?? { fail refused("Cannot listen on requested port") }
     defer std.sys.Net.close_quiet(move listener)
     std.sys.Stdio.write_out("$info\n")?
     let limits = std.sync.Mutex.new<RateBook>(RateBook { entries:std.SecureMap.new<str,Bucket>()? })
-    provide { Site(root.clone(),public,registry,move limits,port) } {
+    provide { Site(root.clone(),read_only,registry,move limits,port,move edition) } {
         let config = http.Config {
             max_body: if registry { 16384 } else { 32_000_000 },
             read_progress_ms: 10_000,
