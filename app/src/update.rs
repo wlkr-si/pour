@@ -207,6 +207,7 @@ impl Pour {
             return;
         }
         tx.instant();
+        u.menu.clear();
         if u.cancelled {
             match status.phase.as_str() {
                 "ready" => u.send(&json!({"op": "cancel"})),
@@ -344,7 +345,21 @@ impl Pour {
         self.updates.restart = Some(front);
         self.updates.retry_at = 0;
         self.updates.status.phase = "waiting".into();
-        tx.wake_at_unix(tx.unix_ms() + 1);
+        tx.instant();
+        let handle = self.handle.clone();
+        std::thread::spawn(move || {
+            loop {
+                let (send, receive) = mpsc::channel();
+                handle.update(move |s, tx| {
+                    s.poll_updates(tx);
+                    let _ = send.send(s.updates.restart.is_some() || s.updates.leaving);
+                });
+                if receive.recv_timeout(Duration::from_secs(30)) != Ok(true) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        });
     }
 
     fn cancel_update(&mut self) {

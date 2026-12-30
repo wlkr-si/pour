@@ -202,6 +202,10 @@ pub fn window_command(base: str, a: Args) -> str needs { World } fails { Problem
     if a.dry { return reply(true,true,"command",std.json.encode(a.word(0))) }
     if a.word(0) == "shot" { return offscreen(root,a)? }
     let open = online(socket)
+    if open && op != "close" {
+        let _ = rpc(socket,"input","{\"events\":[{\"type\":\"pointer-leave\"}]}") ?? std.json.Value.Null
+        std.time.sleep(std.time.millis(60))
+    }
     if op == "close" {
         if open {
             let _ = rpc(socket,"quit","{\"confirm\":true}")?
