@@ -64,7 +64,7 @@ trap 'rm -rf "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
 if [ -z "$bin" ]; then
   bin="$stage/pour"
-  (cd "$root" && BLOOD_JOBS="${POUR_JOBS:-4}" blood build pour.cli.main --opt 3 -o "$bin")
+  (cd "$root" && BLOOD_TOOLCHAIN="${BLOOD_TOOLCHAIN:-0.0.21}" BLOOD_JOBS="${POUR_JOBS:-4}" blood build pour.cli.main --opt 3 -o "$bin")
 fi
 [ -f "$bin" ] && [ -x "$bin" ] || fail 'Set POUR_BIN to an executable file.'
 if [ -z "$version" ]; then
@@ -142,6 +142,7 @@ with (stage / name).open("wb") as output:
                     entry.mode = 0o755 if path in {
                         "bin/pour", "bin/pour-window",
                         "Pour.app/Contents/MacOS/Pour", "Pour.app/Contents/Helpers/pour",
+                        "Pour.app/Contents/Helpers/pour-update",
                     } else 0o644
                     with files[path].open("rb") as source:
                         entry.size = files[path].stat().st_size

@@ -39,6 +39,7 @@ enum Command {
     Duplicates,
     Diff,
     Health,
+    Updates,
     Activity,
     Trash,
     Starter,
@@ -149,6 +150,7 @@ impl Pour {
         add("cmd-dedupe".into(), "Find duplicates", "Library", Command::Duplicates);
         add("cmd-diff".into(), "Diff two boards", "Library", Command::Diff);
         add("cmd-doctor".into(), "Library health", "Maintenance", Command::Health);
+        add("cmd-updates".into(), "Check for updates", &format!("Pour {}", self.updates.note()), Command::Updates);
         add("cmd-trash".into(), "Trash", "Restore boards and saves", Command::Trash);
         add("cmd-activity".into(), "Activity history", "Library", Command::Activity);
         add("cmd-new-note".into(), "New note", "Create", Command::New(Dialog::Note));
@@ -266,6 +268,12 @@ impl Pour {
             Command::Duplicates => self.open_duplicates(&palette.trigger),
             Command::Diff => self.open_diff(&palette.trigger),
             Command::Health => self.open_health(&palette.trigger),
+            Command::Updates => {
+                self.open_updates(&palette.trigger);
+                if matches!(self.updates.phase(), "idle" | "current" | "error") {
+                    self.check_updates();
+                }
+            }
             Command::Activity => self.open_activity(&palette.trigger),
             Command::Trash => self.open_trash(&palette.trigger),
             Command::Starter => self.open_starter(&palette.trigger),

@@ -33,6 +33,7 @@ check_scripts() {
   for file in tools/check tools/bundle tools/install tools/release-archive tools/demo-network tools/bench; do
     /bin/bash -n "$file"
   done
+  python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' tools/release
   sh -n deploy/install.sh
   sh -n deploy/entrypoint.sh
 
@@ -53,11 +54,15 @@ esac
 
 export PATH="$HOME/.cargo/bin:$PATH"
 export BLOOD_JOBS="${POUR_JOBS:-4}"
+export BLOOD_TOOLCHAIN=${BLOOD_TOOLCHAIN:-0.0.21}
 blood check
 blood lint core engine cli
 mkdir -p build
 blood build pour.cli.main --opt 3 -o build/pour
 build/pour skill | cmp - skills/pour/SKILL.md
+if [ "${1:-}" != "--core" ] && [ "$(uname -s)" = Darwin ]; then
+  (cd update && export BLOOD_TOOLCHAIN=0.0.26 && blood check && blood lint && blood build pour.update.main --opt 2 -o ../build/pour-update)
+fi
 if [ "${1:-}" != "--core" ] && [ -f app/Cargo.toml ]; then
   (cd app && cargo fmt --check && cargo clippy -j "${POUR_JOBS:-4}" -- -D warnings)
 fi

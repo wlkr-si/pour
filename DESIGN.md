@@ -176,6 +176,8 @@ Use the Monolith P once, beside the name on its baseline and clear of the pictur
 
 **Actions and focus.** Fill only the main action. Change flat fills or text colour on hover and press. Enlarge touch targets on phones and coarse pointers. Give keyboard focus and selected pictures the same offset ink ring. Give fields a secondary underline. Thicken it on focus or error, using ink for focus and danger for errors. Return focus to the opener when a layer closes.
 
+**Version and updates.** Keep the version in the header as a caption before the actions. Use secondary text at rest and ink when an update needs a decision. In narrow windows shorten it to the number or the next action. Let it grow into the empty space on its left so nothing else moves. Put the decision in the Updates drawer, with one filled action at a time.
+
 **Motion.** Fade pictures in as they load and keep the masonry layout still. With reduced motion, replace travel with short fades.
 
 **Studio footer.** Keep the footer below the fold on every web page, even when the collection is empty. Centre Pour above the secondary line “©2026 [WLKR.SI](https://wlkr.si) · [GitHub](https://github.com/wlkr-si/pour) · [X](https://x.com/wlkrsi)”. Omit the footer from the desktop app.

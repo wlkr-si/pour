@@ -1,0 +1,320 @@
+namespace pour.update
+
+@derive(std.Json)
+priv struct Request {
+    op: str = ""
+    pid: u64 = 0
+    page: str = "wall"
+    front: bool = false
+    healthy: bool = true
+}
+
+priv struct Task {
+    attended: bool
+    pid: u64 = 0
+    page: str = "wall"
+    front: bool = false
+    healthy: bool = true
+    from: str = ""
+}
+
+priv linear struct Locks {
+    library: Option<std.os.Fd>
+    follow: Option<std.os.Fd>
+}
+
+priv fn grab(path: str) -> Option<std.os.Fd> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !exists(path) { return .None }
+    let fd = std.sys.Fs.open(path, .ReadNonBlockNoFollow)?
+    errdefer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.lock(fd, .ExclusiveNonBlocking)?
+    .Some(fd)
+}
+
+priv fn drop(move fd: Option<std.os.Fd>) needs { std.sys.Fs } {
+    if move fd is .Some(open) { std.sys.Fs.close_quiet(move open) }
+}
+
+priv fn acquire(root: str) -> Option<Locks> needs { std.sys.Fs } {
+    try {
+        let library = grab("$root/.lock")?
+        errdefer drop(move library)
+        let follow = grab("$root/run/follow.lock")?
+        .Some(Locks { library, follow })
+    } catch {
+        std.sys.IoError { .. } => .None
+    }
+}
+
+priv fn unlock(move locks: Locks) needs { std.sys.Fs } {
+    let Locks { library, follow } = move locks
+    drop(move library)
+    drop(move follow)
+}
+
+@derive(std.Json)
+priv struct Service {
+    version: str = ""
+    running: bool = false
+    changed: bool = false
+    pid: u64 = 0
+    ready: bool = false
+}
+
+priv fn pause(ms: u64) needs { std.sys.Clock } { std.time.sleep(std.time.Duration { ns: (ms * 1000000).to_i64() }) }
+
+priv fn alive(pid: u64) -> bool needs { std.sys.Process } { pid > 0 && (try std.sys.Process.kill(pid, 0)).is_ok() }
+
+priv fn processes(bundle: str) -> Vec<str> needs { std.sys.Process } {
+    let out = tool("/usr/sbin/lsof", ["-nP", "-t", "--", "$bundle/Contents/MacOS/Pour", "$bundle/Contents/Helpers/pour"], 20)
+    if out is .Some(o) { [line.trim() for line in o.stdout.lines() if !line.trim().is_empty()] } else { ["unknown"] }
+}
+
+priv fn arguments(line: str) -> str {
+    let at = line.find("Helpers/pour ") ?? line.find("bin/pour ") ?? return ""
+    let start = line.find_from(" ", at) ?? return ""
+    line[start + 1..line.len()].trim()
+}
+
+priv fn serving(words: str) -> bool {
+    let op = words.split(" ")[0]
+    op == "daemon" || op == "mcp" || op == "serve" || words.starts_with("registry serve")
+}
+
+priv fn survey(bundle: str, window: u64, mut servers: Vec<str>) -> str needs { std.sys.Process } {
+    for pid in processes(bundle) {
+        if pid == "unknown" { return "Couldn’t check what Pour is doing. Try again." }
+        if pid == "$window" { continue }
+        let row = tool("/bin/ps", ["-ww", "-o", "command=", "-p", pid.clone()], 5)
+        let .Some(out) = row else { return "Couldn’t check what Pour is doing. Try again." }
+        let line = out.stdout.trim()
+        if line.is_empty() { continue }
+        if line.contains("Contents/MacOS/Pour") {
+            return if line.contains("--realtime") { "Waiting for a Pour picture to finish." } else { "Close the other Pour window to continue." }
+        }
+        let words = arguments(line)
+        let op = words.split(" ")[0]
+        if op == "update" { continue }
+        if !serving(words) { return if op.is_empty() { "Waiting for Pour to finish." } else { "Waiting for pour $op to finish." } }
+        if op != "daemon" { servers.push("pour $op (${pid})") }
+    }
+    ""
+}
+
+priv const SAVING: str = "Waiting for your library to finish saving."
+
+priv fn blockers(root: str, place: Place, window: u64) -> str needs { std.sys.Process, std.sys.Fs } {
+    let held = acquire(root)
+    let .Some(locks) = move held else { return SAVING }
+    unlock(move locks)
+    let servers: Vec<str> = []
+    survey(place.bundle, window, mut servers)
+}
+
+priv fn claim(root: str, place: Place, mut wait: str) -> Option<Locks> needs { std.sys.Process, std.sys.Fs } {
+    wait = blockers(root, place, 0)
+    if !wait.is_empty() { return .None }
+    let held = acquire(root)
+    if held.is_none() { wait = SAVING }
+    held
+}
+
+priv fn read_request(mut pending: std.bytes.Bytes) -> Request needs { std.sys.Stdio } {
+    let cancel = Request { op: "cancel" }
+    loop {
+        let text = pending.to_str() ?? return cancel
+        if (try text.find("\n")) is .Ok(end) {
+            pending = std.bytes.Bytes.new()
+            pending.push_str(text[end + 1..text.len()])
+            return std.json.decode<Request>(text[0..end]) ?? cancel
+        }
+        let n = std.sys.Stdio.read_in(mut pending) ?? 0
+        if n == 0 || pending.len() > 65536 { return cancel }
+    }
+}
+
+priv fn attend(root: str, place: Place, shown: View, mut task: Task) -> Option<Locks>
+    needs { std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Stdio }
+{
+    let pending = std.bytes.Bytes.new()
+    loop {
+        let request = read_request(mut pending)
+        if request.op != "apply" { return .None }
+        let wait = blockers(root, place, request.pid)
+        if wait.is_empty() {
+            pause(release.IDLE_GAP_NS / 1000000)
+            wait = blockers(root, place, request.pid)
+        }
+        if wait.is_empty() {
+            task.pid = request.pid
+            task.page = request.page.clone()
+            task.front = request.front
+            task.healthy = request.healthy
+            let held = acquire(root)
+            if move held is .Some(locks) { return .Some(locks) }
+            wait = SAVING
+        }
+        let deferred = view(place, load(root), "waiting", .ReadyToRestart { version: shown.available.clone() })
+        deferred.available = shown.available.clone()
+        deferred.sha256 = shown.sha256.clone()
+        deferred.notes_url = shown.notes_url.clone()
+        deferred.message = wait
+        emit(deferred)
+    }
+}
+
+priv fn cli(root: str, bundle: str, args: Vec<str>, seconds: u64) -> Option<Service> needs { std.sys.Process } {
+    let words: Vec<str> = ["POUR_HOME=$root", "RUNE_OPEN_INACTIVE=1", "$bundle/Contents/Helpers/pour"]
+    words.append_move(args.clone())
+    words.push("--json")
+    let out = tool("/usr/bin/env", words, seconds)
+    if !passed(out) { return .None }
+    let .Some(done) = out else { return .None }
+    (try std.json.decode<Service>(done.stdout.trim())).ok()
+}
+
+priv fn after(seconds: u64) -> u64 needs { std.sys.Clock } { std.sys.Clock.now() + seconds * 1000000000 }
+
+priv fn before(deadline: u64) -> bool needs { std.sys.Clock } { std.sys.Clock.now() < deadline }
+
+priv fn halt(root: str, bundle: str) -> bool needs { std.sys.Process, std.sys.Clock } {
+    let deadline = after(90)
+    while before(deadline) {
+        if cli(root, bundle, ["stop"], 40).is_some() && cli(root, bundle, ["stop"], 40) is .Some(quiet) && !quiet.changed { return true }
+        pause(1000)
+    }
+    false
+}
+
+priv fn reopen(root: str, bundle: str, task: Task) -> bool needs { std.sys.Process, std.sys.Env } {
+    let args: Vec<str> = ["-n"]
+    if !task.front { args.push("-g") }
+    args.push(bundle.clone())
+    args.push("--env")
+    args.push("POUR_HOME=$root")
+    for name in ["POUR_UPDATE_URL", "POUR_REGISTRY", "HOMEBREW_PREFIX"] {
+        let value = std.sys.Env.var(name) ?? ""
+        if value.is_empty() { continue }
+        args.push("--env")
+        args.push("$name=$value")
+    }
+    args.push("--args")
+    args.push("--page")
+    args.push(task.page.clone())
+    passed(tool("/usr/bin/open", args, 30))
+}
+
+priv fn started(root: str, bundle: str, version: str, task: Task, service: bool) -> bool
+    needs { std.sys.Process, std.sys.Clock, std.sys.Env }
+{
+    if task.attended {
+        if !reopen(root, bundle, task) { return false }
+        let deadline = after(45)
+        while before(deadline) {
+            pause(500)
+            if cli(root, bundle, ["update", "status"], 5) is .Some(live) && live.version == version && live.pid > 0 && live.pid != task.pid
+                && (live.ready || !task.healthy) { return true }
+        }
+        return false
+    }
+    if cli(root, bundle, ["version"], 10) is .Some(now) && now.version == version {
+        if !service { return true }
+        if cli(root, bundle, ["start"], 20).is_none() { return false }
+        return cli(root, bundle, ["status"], 20) is .Some(live) && live.running && live.version == version
+    }
+    false
+}
+
+priv struct Pair {
+    previous: str
+    old: str
+    new: str
+}
+
+priv fn restore(root: str, place: Place, pair: Pair, folder_path: str, task: Task, service: bool, relaunch: bool) -> bool
+    needs { std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.FsSys, std.os.Libc, release.Darwin }
+{
+    let cfg = config(place.version) ?? return false
+    if mark(pair.previous) != pair.old || plist(pair.previous, "CFBundleShortVersionString") != place.version || !signed(cfg, pair.previous) { return false }
+    if mark(place.bundle) != pair.new { return false }
+    if relaunch && task.attended {
+        for pid in processes(place.bundle) {
+            let row = tool("/bin/ps", ["-ww", "-o", "command=", "-p", pid.clone()], 5)
+            if row is .Some(o) && o.stdout.contains("Contents/MacOS/Pour") { let _ = tool("/bin/kill", ["-TERM", pid.clone()], 5) }
+        }
+        pause(1500)
+    }
+    if relaunch { let _ = halt(root, place.bundle) }
+    if mark(place.bundle) != pair.new || (try release.Darwin.exchange(pair.previous, place.bundle, 2)).is_err() { return false }
+    if mark(place.bundle) != pair.old { return false }
+    if mark(pair.previous) == pair.new { let _ = tool("/bin/rm", ["-rf", "--", folder_path.clone()], 30) }
+    if relaunch && service { let _ = cli(root, place.bundle, ["start"], 20) }
+    true
+}
+
+priv fn replace(root: str, place: Place, move stage: release.StagedBundle, move locks: Locks, shown: View, task: Task) -> u8
+    needs { std.sys.Fs, std.sys.FsSys, std.sys.Env, std.sys.Process, std.sys.Clock, std.os.Libc, std.sys.Stdio, release.Darwin }
+{
+    let saved = load(root)
+    let version = stage.version()
+    let digest = stage.sha256()
+    let folder_path = stage.stage_dir()
+    let previous = "$folder_path/Pour.app"
+    let pair = Pair { previous: previous.clone(), old: task.from.clone(), new: mark(previous) }
+    let intact = mark(place.bundle) == pair.old && plist(place.bundle, "CFBundleShortVersionString") == place.version
+    let result: Result<release.Promotion, release.Fault> = if intact { try release.apply_if(mut stage, true) } else { .Err(release.Fault.Stale) }
+    unlock(move locks)
+    let problem: Option<release.Fault> = match result {
+        .Ok(.Applied) => .None,
+        .Ok(.RolledBack { cause }) => .Some(cause),
+        .Ok(.Deferred) => .Some(.Stale),
+        .Err(e) => .Some(e),
+    }
+    if problem is .Some(fault) {
+        let clean = (try release.discard(move stage)).is_ok()
+        saved.outcome = Outcome { state: "failed", from: place.version.clone(), to: version, message: sentence(fault), kept: if clean { "" } else { folder_path } }
+        let _ = store(root, saved)
+        emit(failure(place, saved, saved.outcome.message))
+        return 1
+    }
+    let applied = shown.clone()
+    applied.phase = "applied"
+    applied.note = "Restarting…"
+    applied.action = ""
+    if task.attended { emit(applied) }
+    let deadline = after(1800)
+    while alive(task.pid) && before(deadline) { pause(200) }
+    let closed = !alive(task.pid)
+    let servers: Vec<str> = []
+    let _ = survey(previous, task.pid, mut servers)
+    let service = if cli(root, previous, ["status"], 20) is .Some(now) { now.running } else { true }
+    if closed && halt(root, previous) && started(root, place.bundle, version, task, service) {
+        saved = load(root)
+        saved.installed = Installed { version: version.clone(), sha256: digest }
+        saved.outcome = Outcome { state: "updated", from: place.version.clone(), to: version.clone(), restart: servers }
+        if (try release.discard(move stage)).is_err() {
+            saved.outcome.kept = folder_path
+            saved.outcome.message = "The earlier copy is still on disk."
+        }
+        let _ = store(root, saved)
+        if !task.attended {
+            let now = Place { bundle: place.bundle.clone(), version, method: place.method.clone(), mark: pair.new.clone() }
+            let state: release.Status = .UpToDate
+            emit(view(now, saved, "updated", state))
+        }
+        return 0
+    }
+    let restored = restore(root, place, pair, folder_path, task, service, closed)
+    saved = load(root)
+    saved.outcome = Outcome {
+        state: if restored { "restored" } else { "recovery" }, from: place.version.clone(), to: version.clone(),
+        message: if restored && !closed { "The Pour window stayed open, so ${place.version} is still installed." } else if restored { "Pour $version didn’t start, so ${place.version} is back." } else { "Pour $version didn’t start. The earlier copy was kept." },
+        kept: if restored { "" } else { folder_path },
+    }
+    let _ = store(root, saved)
+    if task.attended && restored && closed { let _ = reopen(root, place.bundle, task) }
+    if !task.attended { emit(failure(place, saved, saved.outcome.message)) }
+    std.sys.Process.exit(1)
+    let _ = try release.discard(move stage)
+    1
+}

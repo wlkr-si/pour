@@ -38,6 +38,7 @@ mod studio;
 mod taste;
 mod taxonomy;
 mod trash;
+mod update;
 mod view;
 use library::Board;
 use rune::{App, AppHandle, AppSpec, Key, KeyEvent, TextEdit, Titlebar, Tx};
@@ -180,6 +181,7 @@ struct Pour {
     feed_color: Option<&'static str>,
     busy: bool,
     message: String,
+    updates: update::Updates,
 }
 
 impl Pour {
@@ -283,6 +285,7 @@ impl Pour {
             feed_color: None,
             busy: false,
             message: String::new(),
+            updates: Default::default(),
         };
         if page == 3 {
             app.start_mix();
@@ -1328,6 +1331,9 @@ fn shortcuts(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn keys(s: &mut Pour, e: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.updates.applying() {
+        return true;
+    }
     match e.key {
         Key::Command('w') => tx.close_window(),
         _ if s.startup_error.is_some() => return false,
@@ -1441,11 +1447,18 @@ fn main() {
             s.pictures.flows.request.set_waker(waker.clone());
             s.pictures.request.set_waker(waker);
         }),
-        poll: Some(|s, now, tx| s.poll_pictures(tx) || s.finish_transfer(tx) || s.poll_promotion(tx) || gallery::poll(s, now, tx)),
+        poll: Some(|s, now, tx| {
+            s.poll_updates(tx) || s.poll_pictures(tx) || s.finish_transfer(tx) || s.poll_promotion(tx) || gallery::poll(s, now, tx)
+        }),
         scenes: &[("wall", |s| s.go(0)), ("pinboard", |s| s.go(1)), ("flows", |s| s.go(2)), ("discover", |s| s.go(3))],
         ..AppSpec::without_init("Pour", (1280., 800.), view::view)
     };
     let app = App::new(spec).on_key_capture(shortcuts).args(args).titlebar(Titlebar::new(brand::shared("header", "height"))).open_inactive();
     let handle = app.handle();
-    app.init(move || Pour::new(handle, socket, page, scene, managed)).run();
+    app.init(move || {
+        let mut state = Pour::new(handle, socket, page, scene, managed);
+        state.start_updates(managed);
+        state
+    })
+    .run();
 }

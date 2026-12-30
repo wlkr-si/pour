@@ -1,0 +1,164 @@
+namespace pour.update
+
+priv struct Found {
+    shown: View
+    config: Option<release.Config> = .None
+    download: Option<release.Download> = .None
+}
+
+priv fn sentence(f: release.Fault) -> str {
+    match f {
+        .Download => "Couldn’t reach the update server. Try again when you’re online.",
+        .StaleFeed | .Regression | .WrongTarget | .Malformed | .Digest => "The update feed didn’t pass its checks. Nothing was changed.",
+        .Signature | .BundleId | .Version => "The download isn’t the signed Pour release. Nothing was changed.",
+        .Stale | .Swap => "Pour changed on disk while the update was waiting. Nothing was replaced.",
+        .Size | .Path | .Link | .Archive => "The download is damaged. Nothing was changed.",
+        _ => "${f.message()}. Nothing was changed.",
+    }
+}
+
+priv fn newer(candidate: str, running: str) -> bool {
+    let a = candidate.split("-")[0].split(".")
+    let b = running.split("-")[0].split(".")
+    if a.len() != 3 || b.len() != 3 { return false }
+    for i in 0..3 {
+        let left = std.num.parse_u64(a[i]) ?? return false
+        let right = std.num.parse_u64(b[i]) ?? return false
+        if left != right { return left > right }
+    }
+    false
+}
+
+priv fn inspect(root: str, place: Place) -> Found
+    needs { std.sys.Fs, std.sys.FsSys, std.sys.Env, std.sys.Process, std.sys.Random, std.os.Libc }
+{
+    let saved = load(root)
+    if place.bundle.is_empty() { return Found { shown: failure(place, saved, "Updates work in the installed Mac app.") } }
+    if !prepare(root) { return Found { shown: failure(place, saved, "Check access to your library folder.") } }
+    if saved.bucket >= 100 {
+        let bytes = std.sys.Random.bytes(2) ?? []
+        saved.bucket = if bytes.len() == 2 { (bytes[0].to_u64() * 256 + bytes[1].to_u64()) % 100 } else { 0 }
+    }
+    try {
+        let cfg = config(place.version)?
+        let feed = if place.method == "installer" { "unknown" } else { place.method.clone() }
+        let install = cfg.install(feed, saved.bucket.to_u8())
+        if saved.installed.version == place.version && release.is_sha256(saved.installed.sha256) {
+            install.sha256 = .Some(saved.installed.sha256.clone())
+        }
+        let offer = updates.check(cfg, install, folder(root), saved.receipt)?
+        saved.receipt = .Some(offer.receipt.clone())
+        let _ = store(root, saved)
+        let state = release.Status.from_decision(offer.decision)
+        let shown = view(place, saved, "current", state)
+        let found = Found { shown, config: .Some(cfg) }
+        match offer.decision {
+            .Install { download, .. } => {
+                found.shown.phase = "available"
+                found.shown.available = download.version()
+                found.shown.sha256 = download.target().sha256
+                found.shown.notes_url = "https://github.com/wlkr-si/pour/releases/tag/v${download.version()}"
+                found.download = .Some(download.clone())
+            }
+            .Notify { version, .. } if !newer(version, place.version) => {
+                found.shown = view(place, saved, "current", .UpToDate)
+            }
+            .Notify { version, command, notes_url, .. } => {
+                found.shown.phase = "notify"
+                found.shown.available = version.clone()
+                found.shown.note = "$version available"
+                found.shown.command = if place.method == "installer" { INSTALLER } else { command ?? "" }
+                found.shown.notes_url = notes_url ?? ""
+            }
+            _ => (),
+        }
+        found
+    } catch {
+        release.Fault.Regression => Found { shown: view(place, saved, "current", .UpToDate) },
+        e => Found { shown: failure(place, saved, sentence(e)) },
+    }
+}
+
+priv fn update(root: str, place: Place, version: str, digest: str, attended: bool) -> u8
+    needs { std.sys.Fs, std.sys.FsSys, std.sys.Env, std.sys.Process, std.sys.Random, std.sys.Clock, std.os.Libc, std.sys.Stdio, release.Darwin }
+{
+    let found = inspect(root, place)
+    let saved = load(root)
+    let .Some(download) = found.download else {
+        emit(found.shown)
+        return if found.shown.phase == "error" { 1 } else { 0 }
+    }
+    let .Some(cfg) = found.config else { return 1 }
+    if attended && (download.version() != version || download.target().sha256 != digest) {
+        found.shown.message = "A different update arrived. Review it before continuing."
+        emit(found.shown)
+        return 0
+    }
+    let working = view(place, saved, "downloading", .Downloading { bytes: 0, total: download.target().size })
+    working.available = download.version()
+    working.sha256 = download.target().sha256
+    working.notes_url = found.shown.notes_url.clone()
+    emit(working)
+    let stage = release.download_and_stage(cfg, download, place.bundle, folder(root)) catch {
+        e => {
+            emit(failure(place, saved, sentence(e)))
+            return 1
+        }
+    }
+    working.phase = "ready"
+    working.note = updates.note(.ReadyToRestart { version: stage.version() }, place.version)
+    working.action = "Restart"
+    working.menu = updates.menu(.ReadyToRestart { version: stage.version() })
+    emit(working)
+    let task = Task { attended, from: place.mark.clone() }
+    let wait = ""
+    let held = if attended { attend(root, place, working, mut task) } else { claim(root, place, mut wait) }
+    let .Some(locks) = move held else {
+        let clean = (try release.discard(move stage)).is_ok()
+        if !attended { found.shown.phase = "busy" }
+        found.shown.message = if clean { wait } else { "Couldn’t remove the downloaded copy." }
+        emit(found.shown)
+        return if attended && clean { 0 } else if attended { 1 } else { 4 }
+    }
+    replace(root, place, move stage, move locks, working, task)
+}
+
+priv fn command(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.FsSys, std.sys.Env, std.sys.Process, std.sys.Random, std.sys.Clock, std.os.Libc, std.sys.Stdio, release.Darwin }
+{
+    std.sys.Process.ignore_sigpipe()
+    let root = home()
+    let place = locate()
+    let op = args.get_cloned(0) ?? ""
+    if op == "status" && args.len() == 1 {
+        let state: release.Status = .Idle
+        emit(view(place, load(root), "idle", state))
+        return 0
+    }
+    if op == "check" && args.len() == 1 {
+        let shown = inspect(root, place).shown
+        emit(shown)
+        return if shown.phase == "error" { 1 } else { 0 }
+    }
+    if op == "auto" && args.len() == 2 && (args[1] == "on" || args[1] == "off") {
+        let saved = load(root)
+        saved.automatic = args[1] == "on"
+        if !prepare(root) || !store(root, saved) {
+            emit(failure(place, saved, "Couldn’t save the setting."))
+            return 1
+        }
+        let state: release.Status = .Idle
+        emit(view(place, saved, "idle", state))
+        return 0
+    }
+    if op == "stage" && args.len() == 3 { return update(root, place, args[1], args[2], true) }
+    if op == "install" && args.len() == 1 { return update(root, place, "", "", false) }
+    std.sys.Stdio.eprintln("Use status, check, auto on|off, stage VERSION SHA256 or install")
+    2
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.FsSys, std.sys.Host, release.DarwinSys, release.SystemDarwin, std.os.Libc, std.os.Argv } {
+        command(std.os.args())
+    }
+}

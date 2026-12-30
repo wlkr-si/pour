@@ -1,0 +1,77 @@
+namespace pour.update
+
+@derive(std.Json)
+priv struct Installed {
+    version: str = ""
+    sha256: str = ""
+}
+
+@derive(std.Json)
+priv struct Outcome {
+    state: str = ""
+    from: str = ""
+    to: str = ""
+    message: str = ""
+    kept: str = ""
+    restart: Vec<str> = []
+}
+
+@derive(std.Json)
+priv struct Saved {
+    automatic: bool = true
+    bucket: u64 = 100
+    receipt: Option<updates.Receipt> = .None
+    installed: Installed = Installed {}
+    outcome: Outcome = Outcome {}
+}
+
+@derive(std.Json)
+priv struct View {
+    version: str
+    method: str
+    automatic: bool
+    phase: str
+    note: str
+    action: str
+    menu: str
+    available: str = ""
+    sha256: str = ""
+    message: str = ""
+    command: str = ""
+    notes_url: str = ""
+    outcome: Outcome = Outcome {}
+}
+
+priv fn folder(root: str) -> str { "$root/run/update" }
+
+priv fn load(root: str) -> Saved needs { std.sys.Fs } {
+    let raw = std.sys.Fs.read_text("${folder(root)}/state.json") ?? return Saved {}
+    std.json.decode<Saved>(raw) ?? Saved {}
+}
+
+priv fn store(root: str, saved: Saved) -> bool needs { std.sys.Fs } {
+    (try std.sys.Fs.write_atomic("${folder(root)}/state.json", std.json.encode(saved))).is_ok()
+}
+
+priv fn prepare(root: str) -> bool needs { std.sys.Process, std.sys.Fs } {
+    if !root.starts_with("/") || root == "/" { return false }
+    if !passed(tool("/bin/mkdir", ["-p", "-m", "700", folder(root)], 5)) { return false }
+    let meta = std.sys.Fs.lstat(folder(root)) ?? return false
+    meta.kind is .Dir
+}
+
+priv fn view(place: Place, saved: Saved, phase: str, state: release.Status) -> View {
+    View {
+        version: place.version.clone(), method: place.method.clone(), automatic: saved.automatic, phase: phase.clone(),
+        note: updates.note(state, place.version), action: updates.action(state), menu: updates.menu(state), outcome: saved.outcome.clone(),
+    }
+}
+
+priv fn failure(place: Place, saved: Saved, message: str) -> View {
+    let out = view(place, saved, "error", .Error(release.UpdateError.new(.Io, message)))
+    out.message = message.clone()
+    out.note = "Update stopped"
+    out
+}
+
+priv fn emit(v: View) needs { std.sys.Stdio } { std.sys.Stdio.write_out("${std.json.encode(v)}\n") ?? () }

@@ -40,6 +40,7 @@
 
 - [Architecture](architecture.md) traces the path from the [pure Blood core](architecture.md#blood-core) and [engine](architecture.md#blood-engine) to the [CLI, MCP, Rune app and nine served web assets](architecture.md#clients-and-assets). It also explains the library files and how local and public clients access them.
 - [Benchmarks](benchmarks.md) gives measured CLI and Rune results with workloads, build revisions and reproduction steps.
+- [Releasing](releasing.md) covers signing, packaging and the Mac update feed. [Mac updater](../update/README.md) explains how an update runs.
 - [Contributing](../CONTRIBUTING.md) covers toolchains, repository conventions and verification.
 - [Design system](../DESIGN.md) defines interface tokens, themes, typography and components.
 - [Brand and interface](brand.md) describes the Monolith P, typography and layouts across the gallery, flow strip, inspector and profile.

@@ -1,0 +1,96 @@
+namespace pour.update
+
+priv const INSTALLER: str = "curl -fsSL https://pour.sh/install | sh"
+
+priv struct Place {
+    bundle: str = ""
+    version: str = ""
+    method: str = "unknown"
+    mark: str = ""
+}
+
+priv fn mark(path: str) -> str needs { std.sys.FsSys } {
+    let st = std.sys.zero_stat()
+    if (try std.sys.FsSys.lstat(path, mut st)).is_err() { return "" }
+    "${std.sys.stat_dev(st)}:${std.sys.stat_ino(st)}"
+}
+
+priv fn home() -> str needs { std.sys.Env } {
+    let path = std.sys.Env.var("POUR_HOME") ?? ""
+    if path.is_empty() { "${std.sys.Env.var("HOME") ?? ""}/.pour" } else { path }
+}
+
+priv fn tool(program: str, args: Vec<str>, seconds: u64) -> Option<std.sys.Output> needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    cmd.timeout_ns = seconds * 1000000000
+    (try std.sys.Process.run_status(cmd)).ok()
+}
+
+priv fn passed(out: Option<std.sys.Output>) -> bool {
+    if out is .Some(o) { !o.timed_out && o.status is .Code { code: 0 } } else { false }
+}
+
+priv fn exists(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.lstat(path)).is_ok() }
+
+priv fn plist(bundle: str, key: str) -> str needs { std.sys.Process } {
+    let out = tool("/usr/bin/plutil", ["-extract", key.clone(), "raw", "-expect", "string", "-n", "-o", "-", "--", "$bundle/Contents/Info.plist"], 5)
+    if out is .Some(o) && o.status is .Code { code: 0 } { o.stdout.trim() } else { "" }
+}
+
+priv fn homebrew(bundle: str) -> bool needs { std.sys.Fs, std.sys.Env } {
+    if bundle.contains("/Caskroom/") || bundle.contains("/Cellar/") { return true }
+    let roots: Vec<str> = ["/opt/homebrew", "/usr/local"]
+    let prefix = std.sys.Env.var("HOMEBREW_PREFIX") ?? ""
+    if prefix.starts_with("/") { roots.push(prefix) }
+    for root in roots {
+        let cask = "$root/Caskroom/pour"
+        let entries = std.sys.Fs.list(cask) ?? continue
+        let linked = false
+        for entry in entries {
+            let link = "$cask/${entry.name}/Pour.app"
+            if !exists(link) { continue }
+            linked = true
+            if (std.sys.Fs.resolve(link) ?? "") == bundle { return true }
+        }
+        if !linked && bundle.ends_with("/Applications/Pour.app") { return true }
+    }
+    false
+}
+
+priv fn config(version: str) -> release.Config needs { std.sys.Env } fails { release.Fault } {
+    let cfg = updates.config("pour", "stable", version)?
+    let local = std.sys.Env.var("POUR_UPDATE_URL") ?? ""
+    if local.starts_with("http://127.0.0.1:") {
+        cfg.base_url = local
+        cfg.allow_insecure_loopback = true
+    }
+    cfg
+}
+
+priv fn signed(cfg: release.Config, bundle: str) -> bool needs { std.sys.Process } {
+    let rule = cfg.signing.requirement()
+    passed(tool("/usr/bin/codesign", ["--verify", "--deep", "--strict", "--all-architectures", "-R", "=$rule", bundle.clone()], 60))
+}
+
+priv fn locate() -> Place needs { std.sys.Fs, std.sys.FsSys, std.sys.Env, std.sys.Process } {
+    let place = Place {}
+    let program = std.sys.Fs.resolve(std.sys.Process.self_path() ?? "") ?? return place
+    let tail = "/Contents/Helpers/pour-update"
+    if !program.ends_with("/Pour.app$tail") { return place }
+    place.bundle = program[0..program.len() - tail.len()].clone()
+    place.mark = mark(place.bundle)
+    place.version = plist(place.bundle, "CFBundleShortVersionString")
+    if homebrew(place.bundle) { place.method = "brew"; return place }
+    let parent = std.path.parent(place.bundle) ?? return place
+    if exists("$parent/bin/pour") && exists("$parent/skills/pour") {
+        place.method = "installer"
+        return place
+    }
+    let cfg = config(place.version) ?? return place
+    let id = plist(place.bundle, "CFBundleIdentifier")
+    let direct = plist(place.bundle, "PourDistribution") == "direct"
+    let writable = passed(tool("/bin/test", ["-w", parent], 5)) && passed(tool("/bin/test", ["-O", place.bundle.clone()], 5))
+    if direct && updates.eligible(cfg, id, place.bundle, writable) && signed(cfg, place.bundle) { place.method = "direct" }
+    place
+}

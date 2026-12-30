@@ -111,6 +111,9 @@ fn bar(s: &Pour, k: Theme, cx: &Cx<Pour>, g: Grid) -> El {
             tabs = tabs.child(link(k, format!("tab-{}", name.to_lowercase()), name, n == s.page, move |s, _| s.go(n)).role("tab"));
         }
         left = left.child(tabs);
+        if !s.scene && w >= 800. {
+            right = right.child(crate::update::version(s, k, w >= 1060.));
+        }
         if !s.scene && w >= 1220. {
             right = right.child(
                 action("refresh-library", "Refresh library", Pour::retry_library)
@@ -1402,7 +1405,10 @@ fn lightbox(s: &Pour, k: Theme, p: Pick, width: f32, height: f32) -> El {
 pub fn view(s: &Pour, cx: &mut Cx<Pour>) -> El {
     let k = Theme::new(s.dark.unwrap_or_else(|| cx.system_dark()));
     cx.focus_ring(shared("stroke", "focus"), shared("stroke", "focusOffset"), k.focus);
-    let root = workspace(s, k, cx);
+    let mut root = workspace(s, k, cx);
+    if s.updates.applying() {
+        root = root.child(crate::update::installing(s, k));
+    }
     if let Some(audit) = &s.audit { root.child(crate::audit::view(s, audit, k, cx.window_width(), cx.window_height())) } else { root }
 }
 
@@ -1421,19 +1427,27 @@ fn workspace(s: &Pour, k: Theme, cx: &Cx<Pour>) -> El {
         } else {
             "Try again"
         };
+        if let Some(studio @ crate::studio::Studio::Updates) = &s.studio {
+            return root.child(crate::studio::view(s, studio, k, cx));
+        }
         return root
             .center()
             .gap(16.)
             .child(logo(k))
             .child(label(if restart { "Finish updating Pour" } else { "Couldn’t open your library" }, "title", k.ink))
             .child(label(error, "body", k.soft).key("library-error").role("alert").max_w((w - 64.).min(448.)).wrap())
-            .child(button(k, if restart { "restart-service" } else { "retry-library" }, action, true, Pour::retry_library).disabled(s.busy));
+            .child(button(k, if restart { "restart-service" } else { "retry-library" }, action, true, Pour::retry_library).disabled(s.busy))
+            .child(link(k, "library-updates", "Check for updates", false, |s, _| {
+                s.open_updates("library-updates");
+                s.check_updates();
+            }));
     }
     if let Some(studio) = &s.studio
         && !matches!(
             studio,
             crate::studio::Studio::Activity(_)
                 | crate::studio::Studio::Health(_)
+                | crate::studio::Studio::Updates
                 | crate::studio::Studio::Profile(_)
                 | crate::studio::Studio::Starter(_)
                 | crate::studio::Studio::Trash(_)

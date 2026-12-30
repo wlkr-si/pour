@@ -1,0 +1,113 @@
+namespace pour.engine
+
+@derive(std.Json)
+priv struct UpdateOutcome {
+    state: str = ""
+    from: str = ""
+    to: str = ""
+    message: str = ""
+    kept: str = ""
+    restart: Vec<str> = []
+}
+
+@derive(std.Json)
+priv struct UpdateView {
+    version: str = ""
+    method: str = "unknown"
+    automatic: bool = false
+    phase: str = "idle"
+    note: str = ""
+    action: str = ""
+    available: str = ""
+    sha256: str = ""
+    message: str = ""
+    command: str = ""
+    notes_url: str = ""
+    outcome: UpdateOutcome = UpdateOutcome {}
+    window: bool = false
+    pid: u64 = 0
+    ready: bool = false
+    changed: bool = false
+    dry_run: bool = false
+}
+
+@derive(std.Json)
+priv struct UpdateRequest {
+    op: str
+    value: bool = false
+}
+
+priv fn update_socket(socket: str, op: str, value: bool) -> UpdateView needs { World } fails { Problem, std.sys.IoError } {
+    let raw = exchange(socket,std.json.encode(UpdateRequest { op:op.clone(),value }))?
+    std.json.decode<UpdateView>(raw) ?? { fail failed("Couldn’t read the update status") }
+}
+
+priv fn update_window(socket: str, op: str, a: Args) -> UpdateView needs { World } fails { Problem, std.sys.IoError } {
+    let before = update_socket(socket,"status",false)?
+    if op == "status" || (a.dry && op != "install") { before.dry_run = a.dry; return before }
+    let action = if op == "install" && (a.dry || before.phase != "available") { "check" } else { op.clone() }
+    let view = if op == "install" && before.phase == "ready" { before.clone() } else { update_socket(socket,action,a.word(2) == "on")? }
+    let ready = action == "install" || op != "install"
+    for _n in 0..2400u64 {
+        if view.phase == "available" && !ready && !a.dry {
+            view = update_socket(socket,"install",false)?
+            ready = true
+        }
+        if view.phase != "checking" && view.phase != "downloading" && !(op == "restart" && view.phase == "applying") { break }
+        std.time.sleep(std.time.millis(250))
+        let next: Option<UpdateView> = try update_socket(socket,"status",false)
+        if next is .Some(fresh) { view = fresh.clone() } else {
+            if op != "restart" { fail failed("The Pour window closed. Open it and try again.") }
+            view.phase = "applying"
+        }
+        if op == "restart" && view.pid != before.pid && view.pid > 0 { break }
+    }
+    view.changed = std.json.encode(before) != std.json.encode(view)
+    view.dry_run = a.dry
+    view
+}
+
+priv fn update_helper(root: str, args: Vec<str>) -> UpdateView needs { World } fails { Problem, std.sys.IoError } {
+    let program = std.sys.Fs.resolve(std.sys.Process.self_path()?)?
+    let helper = std.path.join(std.path.parent(program) ?? ".","pour-update")
+    if !std.sys.Fs.exists(helper)? {
+        if args[0] == "status" { return UpdateView { version:pour.VERSION,note:pour.VERSION } }
+        fail refused("Updates work in the installed Mac app. On Linux, run the installer again.")
+    }
+    let words: Vec<str> = ["POUR_HOME=$root",helper]
+    words.append_move(args.clone())
+    let out = std.sys.Process.run_status(std.sys.Command { program:"/usr/bin/env",args:words,cwd:"",stdout:.Capture,stderr:.Null,timeout_ns:900_000_000_000 })?
+    let lines = out.stdout.trim().split("\n")
+    std.json.decode<UpdateView>(lines[lines.len()-1]) ?? { fail failed("The updater stopped. Try again.") }
+}
+
+pub fn update_command(base: str, a: Args) -> str needs { World } fails { Problem, std.sys.IoError } {
+    let op = if a.words.len() < 2 { "status" } else { a.word(1) }
+    let choice = op == "auto" && a.words.len() == 3 && (a.word(2) == "on" || a.word(2) == "off")
+    let plain = a.words.len() < 3 && ["status","check","install","restart","cancel"].any({ v => v == op })
+    if (!choice && !plain) || !a.opts.is_empty() || !a.steps.is_empty() || a.yes { fail usage("Use update [status | check | install | restart | cancel | auto on|off]") }
+    let root = if std.sys.Fs.exists(base)? { std.sys.Fs.resolve(base)? } else { base.clone() }
+    if !root.starts_with("/") { fail usage("Set POUR_HOME to an absolute path") }
+    let socket = "$root/run/update.sock"
+    let live = online(socket)
+    let view = if live { update_window(socket,op,a)? } else {
+        if op == "restart" || op == "cancel" {
+            if op == "restart" && !a.dry { fail refused("No update is waiting. Run pour update install to download and apply one.") }
+            let idle = update_helper(root,["status"])?
+            idle.dry_run = a.dry
+            idle
+        } else {
+            let args: Vec<str> = if op == "install" && a.dry { ["check"] } else if choice && a.dry { ["status"] } else { [op.clone()] }
+            if choice && !a.dry { args.push(a.word(2)) }
+            let result = update_helper(root,args)?
+            result.changed = result.phase == "updated" || (choice && !a.dry)
+            result.dry_run = a.dry
+            result
+        }
+    }
+    view.window = live
+    if op == "restart" && !a.dry && !["waiting","applying","idle"].any({ v => v == view.phase }) { fail refused("No update is ready. Run pour update install first.") }
+    if view.phase == "error" { fail failed(view.message) }
+    if view.phase == "busy" { fail Problem { code:"busy",message:view.message } }
+    std.json.encode(view)
+}

@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+import argparse
+import hashlib
+import json
+import os
+import plistlib
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+version = re.search(r'pub const VERSION: str = "([^"]+)"', (root / "core/lib.blood").read_text())[1]
+tag = "v" + version
+team = "QP9SJRTA44"
+mac = "Pour-macOS-arm64.zip"
+archives = [f"pour-{tag}-linux-x86_64.tar.gz", f"pour-{tag}-macos-arm64.tar.gz"]
+names = {"MacOS/Pour": "si.wlkr.pour", "Helpers/pour": "si.wlkr.pour.command", "Helpers/pour-update": "si.wlkr.pour.update"}
+secrets = {"ASC_KEY_PATH", "ASC_KEY_ID", "ASC_ISSUER_ID"}
+public = {key: value for key, value in os.environ.items() if key not in secrets}
+public["PATH"] = f"{Path.home()}/.cargo/bin:{public['PATH']}"
+
+
+def require(good, message):
+    if not good:
+        sys.exit("release: " + message)
+
+
+def run(*args, **options):
+    options.setdefault("env", public)
+    return subprocess.run([str(arg) for arg in args], check=True, cwd=options.pop("cwd", root), **options)
+
+
+def read(*args):
+    return run(*args, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout.strip()
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def committed():
+    require(not read("git", "status", "--porcelain"), "Commit or set aside local changes first.")
+    return read("git", "rev-parse", "HEAD")
+
+
+def versions():
+    cargo = re.search(r'^version = "([^"]+)"', (root / "app/Cargo.toml").read_text(), re.M)[1]
+    require(cargo == version, f"The app says {cargo} and the CLI says {version}.")
+    require(f"**{version}**" in (root / "README.md").read_text(), f"Put {version} in README.md.")
+
+
+def inspect(app):
+    run("codesign", "--verify", "--deep", "--strict", app)
+    contents = app / "Contents"
+    info = plistlib.loads((contents / "Info.plist").read_bytes())
+    require(info["CFBundleIdentifier"] == "si.wlkr.pour" and info["CFBundleShortVersionString"] == version
+            and info.get("PourDistribution") == "direct", "Unexpected app metadata.")
+    for name, identifier in names.items():
+        path = contents / name
+        signature = read("codesign", "-dvvv", path)
+        lines = signature.splitlines()
+        require("Identifier=" + identifier in lines and "TeamIdentifier=" + team in lines
+                and "Authority=Developer ID Application:" in signature and "Timestamp=" in signature
+                and "runtime" in signature, f"Check the signature on {name}.")
+        require(read("lipo", "-archs", path) == "arm64", f"{name} isn’t an Apple silicon build.")
+        require(re.search(r"\bminos 15\.0\b", read("xcrun", "vtool", "-show-build", path)), f"{name} needs a macOS 15 target.")
+        require(str(Path.home()).encode() not in path.read_bytes(), f"{name} contains a home path.")
+    require(digest(contents / "MacOS/Pour") != digest(contents / "Helpers/pour"), "The bundle has no Rune window.")
+    helper = json.loads(read(contents / "Helpers/pour", "version", "--json"))
+    require(helper["version"] == version, "The app and its CLI have different versions.")
+
+
+def assess(app):
+    inspect(app)
+    run("xcrun", "stapler", "validate", app)
+    run("spctl", "--assess", "--type", "execute", "--verbose=2", app)
+
+
+def credentials():
+    if os.environ.get("NOTARY_PROFILE"):
+        return ["--keychain-profile", os.environ["NOTARY_PROFILE"]]
+    require(all(os.environ.get(key) for key in secrets), "Set NOTARY_PROFILE or the three ASC key variables.")
+    return ["--key", os.environ["ASC_KEY_PATH"], "--key-id", os.environ["ASC_KEY_ID"], "--issuer", os.environ["ASC_ISSUER_ID"]]
+
+
+def notarize(app, work):
+    options = [*credentials(), "--output-format", "json"]
+    submitted, receipt = work / "submission.json", work / "receipt.json"
+    if not submitted.exists():
+        upload = work / "upload.zip"
+        run("ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", app, upload)
+        reply = run("xcrun", "notarytool", "submit", upload, *options, "--no-progress", stdout=subprocess.PIPE, timeout=900).stdout
+        submitted.write_bytes(reply)
+    job = json.loads(submitted.read_text())["id"]
+    print("Waiting for Apple", job, flush=True)
+    if not receipt.exists():
+        receipt.write_bytes(run("xcrun", "notarytool", "wait", job, *options, "--timeout", "30m", stdout=subprocess.PIPE).stdout)
+    require(json.loads(receipt.read_text())["status"] == "Accepted", f"Read the Apple log for {job}.")
+    run("xcrun", "stapler", "staple", app)
+
+
+def build(out):
+    commit = committed()
+    versions()
+    identity = os.environ.get("POUR_SIGN_IDENTITY")
+    require(identity, "Set POUR_SIGN_IDENTITY to the Developer ID Application fingerprint.")
+    credentials()
+    out.mkdir(parents=True, exist_ok=True)
+    work = out / f".work-{version}"
+    work.mkdir(mode=0o700, exist_ok=True)
+    marker = work / "commit"
+    require(not marker.exists() or marker.read_text() == commit, "Use a new output folder for a different commit.")
+    marker.write_text(commit)
+    app = work / "Pour.app"
+    if not app.exists():
+        jobs = os.environ.get("POUR_JOBS", "4")
+        window = os.environ.get("POUR_WINDOW_BIN")
+        if not window:
+            home = str(Path.home())
+            flags = f"--remap-path-prefix={home}=/build"
+            run("cargo", "build", "--release", "--locked", "-j", jobs, cwd=root / "app",
+                env={**public, "RUSTFLAGS": flags, "MACOSX_DEPLOYMENT_TARGET": "15.0"})
+            target = Path(os.environ.get("CARGO_TARGET_DIR", root / "app/target"))
+            window = target / "release/Pour"
+        run("blood", "build", "pour.cli.main", "--opt", "3", "-o", work / "pour",
+            env={**public, "BLOOD_TOOLCHAIN": "0.0.21", "BLOOD_JOBS": jobs})
+        run("tools/bundle", env={**public, "POUR_BUILD_DIR": str(work), "POUR_WINDOW_BIN": str(window), "POUR_DISTRIBUTION": "direct"})
+    inspect(app)
+    notarize(app, work)
+    assess(app)
+    run("ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", app, out / mac)
+    run("tools/release-archive", "--version", tag, "--out", out, env={**public, "POUR_SIGNED_APP": str(app)})
+    if (out / archives[0]).exists():
+        checksums(out)
+    print(f"Built {tag} from {commit[:7]} in {out}")
+
+
+def checksums(out):
+    files = [out / name for name in (mac, *archives)]
+    missing = [path.name for path in files if not path.is_file()]
+    require(not missing, "Add " + ", ".join(missing) + " before publishing.")
+    (out / "SHA256SUMS.txt").write_text("".join(f"{digest(path)}  {path.name}\n" for path in files))
+
+
+def verify(out):
+    checksums(out)
+    with tempfile.TemporaryDirectory() as folder:
+        work = Path(folder)
+        run("ditto", "-x", "-k", out / mac, work / "zip")
+        (work / "tar").mkdir()
+        run("tar", "-xzf", out / archives[1], "-C", work / "tar")
+        copies = [work / "zip/Pour.app", work / "tar/Pour.app"]
+        for app in copies:
+            assess(app)
+        listing = [{str(path.relative_to(app)): digest(path) for path in app.rglob("*") if path.is_file()} for app in copies]
+        require(listing[0] == listing[1], "The two Mac downloads contain different apps.")
+        linux = subprocess.run(["tar", "-xzOf", out / archives[0], "bin/pour"], check=True, stdout=subprocess.PIPE).stdout
+        require(linux[:4] == b"\x7fELF" and version.encode() in linux, "Check the Linux CLI version.")
+    print((out / "SHA256SUMS.txt").read_text(), end="")
+
+
+def publish(out, notes, dry):
+    commit = committed()
+    require((out / f".work-{version}/commit").read_text() == commit, "Publish the same commit you built.")
+    run("git", "fetch", "--quiet", "origin", "main")
+    require(read("git", "rev-parse", "origin/main") == commit, "Push this commit to main first.")
+    require(notes.is_file(), f"Write the release notes in {notes}.")
+    title = notes.read_text().splitlines()[0].removeprefix("## ").strip()
+    verify(out)
+    if dry:
+        print(f"Would publish {tag} · {title}")
+        return
+    found = subprocess.run(["gh", "release", "view", tag, "--json", "isDraft"], cwd=root, capture_output=True, text=True)
+    if found.returncode:
+        run("gh", "release", "create", tag, "--draft", "--target", commit, "--title", f"Pour {version} · {title}", "--notes-file", notes,
+            *(out / name for name in (mac, *archives, "SHA256SUMS.txt")))
+    release = json.loads(read("gh", "release", "view", tag, "--json", "assets,isDraft,targetCommitish"))
+    remote = {asset["name"]: asset.get("digest") for asset in release["assets"]}
+    for name in (mac, *archives, "SHA256SUMS.txt"):
+        require(remote.get(name) == "sha256:" + digest(out / name), f"GitHub has a different {name}.")
+    if release["isDraft"]:
+        run("gh", "release", "edit", tag, "--draft=false", "--latest")
+    feed(tag)
+
+
+def feed(name):
+    operator = Path(os.environ.get("WLKR_RELEASE", root.parent / "release/wlkr-release"))
+    if not operator.is_file():
+        print(f"GitHub has {name}. Studio maintainers: set WLKR_RELEASE and run tools/release feed.")
+        return
+    for args in (["publish", "pour", "--tag", name, "--dry-run"], ["publish", "pour", "--tag", name], ["verify", "pour"]):
+        run(operator, *args, "--json", cwd=operator.parent)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Build, check and publish Pour for Mac, Linux and the update feed.")
+    parser.add_argument("action", choices=["build", "verify", "publish", "feed"])
+    parser.add_argument("--out", type=Path, default=root / "build/release")
+    parser.add_argument("--notes", type=Path, default=root / f"docs/releases/{version}.md")
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args()
+    out = args.out.resolve()
+    if args.action == "build":
+        build(out)
+    elif args.action == "verify":
+        verify(out)
+    elif args.action == "publish":
+        publish(out, args.notes.resolve(), args.dry_run)
+    else:
+        feed(tag)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except subprocess.CalledProcessError as error:
+        sys.exit(f"release: {Path(error.cmd[0]).name} stopped with exit code {error.returncode}.")

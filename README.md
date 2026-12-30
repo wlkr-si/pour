@@ -10,7 +10,7 @@ Search [Van Gogh chair](https://pour.sh/discover?q=Van%20Gogh%20chair) in Discov
 
 Choose **New mix** to see a different wall. Try [Swiss](https://pour.sh/discover?tag=swiss), [Bauhaus](https://pour.sh/discover?tag=bauhaus) or [graphic design](https://pour.sh/discover?tag=graphic%20design). Open a picture and choose **More like this** to find related images. Saves and follows help sort the wall on your device. The studio’s references link back to their sources. See [credits and reporting](https://pour.sh/rights) or [how the studio curates Discover](docs/curation.md).
 
-On an Apple silicon Mac running macOS 15 or later, unzip Pour, move it to Applications, and open it. Drop images on the Wall to review and save them to a private board. Choose **New flow** after saving to start with the screens in review order. The library works offline without an account. **Discover** lets you review and keep public flows, pictures and boards with their source credits.
+On an Apple silicon Mac running macOS 15 or later, unzip Pour, move it to Applications, and open it. Drop images on the Wall to review and save them to a private board. Choose **New flow** after saving to start with the screens in review order. Later versions arrive inside the app. Click the version number in the header or choose **Pour → Check for Updates…**, then **Update** and **Restart Pour**. The library works offline without an account. **Discover** lets you review and keep public flows, pictures and boards with their source credits.
 
 To keep a page address, choose **Save a link** on the empty Mac Wall or **+ Save → Link**. Paste the address, pick **Inbox** or another private board and choose **Save link**. The bookmark works offline. To save what the page shows, use [Clipper capture](docs/clipper.md).
 
@@ -37,7 +37,7 @@ Open a published board or picture and choose **Share** to copy the link or a bri
 
 ## Use the command line
 
-The [installer](https://pour.sh/install) checks the release archive against its checksum. The Mac archive includes the Rune app. An x86-64 Linux command-line archive is available for self-hosting.
+The [installer](https://pour.sh/install) checks the release archive against its checksum. The Mac archive includes the Rune app. Run the installer again to update a copy it installed. An x86-64 Linux command-line archive is available for self-hosting.
 
 ```sh
 curl -fsSL https://pour.sh/install | sh
@@ -58,9 +58,9 @@ To bookmark a page without fetching it, use `pour link "https://example.org/refe
 
 ## Build and verify
 
-The current version is **0.9.0**. Run `pour version --json` or open **Library health** in the Mac app to see which version you have.
+The current version is **0.10.0**. Run `pour version --json` or look in the header of the Mac app to see which version you have. `pour update check --json` looks for a newer one.
 
-The [Blood](https://github.com/anomalyco/blood) 0.0.21 engine stores your library in plain folders with a rebuildable SQLite index. [Rune](https://github.com/anomalyco/rune) draws the Mac window. [Psychoscript](https://github.com/anomalyco/psychoscript) runs optional recipes. See [Contributing](CONTRIBUTING.md) for prerequisites.
+The [Blood](https://github.com/anomalyco/blood) 0.0.21 engine stores your library in plain folders with a rebuildable SQLite index. A small [Blood 0.0.26 helper](update/README.md) updates the Mac app. [Rune](https://github.com/anomalyco/rune) draws the Mac window. [Psychoscript](https://github.com/anomalyco/psychoscript) runs optional recipes. See [Contributing](CONTRIBUTING.md) for prerequisites.
 
 ```sh
 POUR_JOBS=4 ./tools/check
@@ -68,4 +68,4 @@ POUR_JOBS=4 ./tools/check
 
 For the engine alone, run `POUR_JOBS=4 ./tools/check --core`. With Node.js 22 or newer, run `./tools/check --scripts` to check the web and deployment scripts. The [network demo](tools/demo-network) uses temporary libraries, a real registry and creator sites.
 
-[Manual](docs/README.md) · [Clipper](docs/clipper.md) · [Open Pour Protocol](docs/protocol.md) · [Project decisions](wiki/index.md) · [MIT license](LICENSE)
+[Manual](docs/README.md) · [Clipper](docs/clipper.md) · [Open Pour Protocol](docs/protocol.md) · [Releasing](docs/releasing.md) · [Project decisions](wiki/index.md) · [MIT license](LICENSE)

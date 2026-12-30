@@ -240,7 +240,7 @@ Each archive contains `bin/pour`, `web/`, `recipes/`, the capture and Clerk adap
 
 The script writes `pour-<version>-<host>.tar.gz` and generates `SHA256SUMS.txt` from archives for that version already in the output directory. Collect the other platform archives in the final host's output directory before packaging there. Upload the archives for the platforms built from this release and the combined manifest to one [GitHub release](https://github.com/wlkr-si/pour/releases). Set `POUR_RELEASE_URL` to an HTTPS mirror or a loopback HTTP origin to exercise the installer with another release directory.
 
-On macOS, use `POUR_SIGNED_APP=/path/to/Pour.app tools/release-archive --version vX.Y.Z` to package the already signed and stapled app. The version must match both the app and helper. The archive links `bin/pour` to that helper so window commands find Rune. Package the same app as `Pour-macOS-arm64.zip` with `ditto -c -k --keepParent --sequesterRsrc`, include its checksum in the final manifest, and verify the extracted app before publication. The web download at `/download/mac` resolves to this asset on the latest release.
+Studio releases use [`tools/release`](releasing.md), which signs and notarizes the Mac app and packages it with this script. The web download at `/download/mac` resolves to this asset on the latest release.
 
 For an isolated web deployment, `PORT` selects the gateway listener. `POUR_INTERNAL_PORT` selects the first of three consecutive loopback ports for the registry and two showcase sites, starting at 4191 by default. Choose a separate data directory and unused ports when rehearsing an upgrade.
 

@@ -4,7 +4,8 @@ Start with the [manual](docs/README.md) and [architecture](docs/architecture.md)
 
 ## Set up the checkout
 
-- Install [Blood 0.0.21](https://github.com/anomalyco/blood) and Clang 16 or newer for the core, engine and CLI. The first build fetches the pinned Blood packages.
+- Install [Blood 0.0.21](https://github.com/anomalyco/blood) and Clang 16 or newer for the core, engine and CLI. The first build fetches the pinned Blood packages. The tools set `BLOOD_TOOLCHAIN` to this version because newer Blood launchers refuse an older pin by default.
+- Install Blood 0.0.26 on a Mac for the [updater](update/README.md).
 - Install Rust and Cargo, including `rustfmt` and `clippy`, for the Rune desktop app in [`app/`](app/Cargo.toml).
 - Install Node.js 22 or newer for script checks and the optional capture and Clerk adapters. Headless capture also needs Chrome or Chromium. See [self-hosting](docs/self-hosting.md) for adapter setup.
 - Have Bash, Python 3, `jq` and `curl` available for the demo network. The benchmark also uses Python's SQLite and zlib modules.

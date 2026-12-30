@@ -12,7 +12,9 @@ if [ "$#" -ne 0 ]; then
 fi
 
 cd "$(dirname "$0")/.."
+export BLOOD_TOOLCHAIN=${BLOOD_TOOLCHAIN:-0.0.21}
 build=${POUR_BUILD_DIR:-build}
+window=${POUR_WINDOW_BIN:-app/target/release/Pour}
 mkdir -p "$build"
 stage=$(mktemp -d "$build/.bundle.XXXXXXXX")
 cleanup() {
@@ -32,8 +34,20 @@ if [ ! -x "$build/pour" ]; then
   fi
   mv -f "$stage/pour" "$build/pour"
 fi
+if [ "${POUR_DISTRIBUTION:-}" = direct ] && { "$core" || [ ! -x "$window" ] || cmp -s "$window" "$build/pour"; }; then
+  printf 'A direct release needs the Rune window at %s.\n' "$window" >&2
+  exit 1
+fi
+updater=false
+if ! "$core" && [ "$(uname -s)" = Darwin ]; then
+  updater=true
+  if [ ! -x "$build/pour-update" ]; then
+    case "$stage" in /*) output="$stage" ;; *) output="$PWD/$stage" ;; esac
+    (cd update && BLOOD_TOOLCHAIN=0.0.26 BLOOD_JOBS="${POUR_JOBS:-4}" blood build pour.update.main --opt 2 -o "$output/pour-update")
+    mv -f "$stage/pour-update" "$build/pour-update"
+  fi
+fi
 
-window=${POUR_WINDOW_BIN:-app/target/release/Pour}
 copy_assets() {
   local destination=$1
   mkdir -p "$destination/engine/clerk"
@@ -62,6 +76,11 @@ case "$(uname -s)" in
     contents="$app/Contents"
     mkdir -p "$contents/MacOS" "$contents/Helpers" "$contents/Resources"
     install -m 755 "$build/pour" "$contents/Helpers/pour"
+    if "$updater"; then
+      install -m 755 "$build/pour-update" "$contents/Helpers/pour-update"
+      install -m 644 update/vendor/release/LICENSE "$contents/Resources/LICENSE.release"
+      install -m 644 update/vendor/release/LICENSE.spaceman "$contents/Resources/LICENSE.spaceman"
+    fi
     copy_assets "$contents/Resources"
     ln -s Resources/web "$contents/web"
     ln -s Resources/engine "$contents/engine"
@@ -75,6 +94,10 @@ case "$(uname -s)" in
     fi
     version=$(sed -n 's/^version = "\([0-9][0-9.]*\)"/\1/p' app/Cargo.toml)
     version=${version:-0.1.0}
+    if ! "$contents/Helpers/pour" version --json | grep -Fq "\"version\":\"$version\""; then
+      printf 'The CLI in %s is a different version from the app. Rebuild it as %s.\n' "$build" "$version" >&2
+      exit 1
+    fi
     cat > "$contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">
@@ -98,6 +121,9 @@ case "$(uname -s)" in
 </dict>
 </plist>
 PLIST
+    if [ "${POUR_DISTRIBUTION:-}" = direct ]; then
+      plutil -insert PourDistribution -string direct "$contents/Info.plist"
+    fi
     plutil -lint -s "$contents/Info.plist"
     identity=${POUR_SIGN_IDENTITY:-}
     stamp=--timestamp
@@ -115,14 +141,15 @@ PLIST
     fi
     sign() {
       local team
-      codesign --force --options runtime "$stamp" --sign "$identity" --identifier "$2" "$1"
+      codesign ${POUR_SIGN_KEYCHAIN:+--keychain "$POUR_SIGN_KEYCHAIN"} --force --options runtime "$stamp" --sign "$identity" --identifier "$2" "$1"
       team=$(codesign -dv "$1" 2>&1 | sed -n 's/^TeamIdentifier=\([A-Z0-9]\{10\}\)$/\1/p')
       if [ -n "$team" ]; then
-        codesign --force --options runtime "$stamp" --sign "$identity" --identifier "$2" \
+        codesign ${POUR_SIGN_KEYCHAIN:+--keychain "$POUR_SIGN_KEYCHAIN"} --force --options runtime "$stamp" --sign "$identity" --identifier "$2" \
           --requirements "=designated => identifier \"$2\" and anchor apple generic and certificate leaf[subject.OU] = \"$team\"" "$1"
       fi
     }
     sign "$contents/Helpers/pour" si.wlkr.pour.command
+    if "$updater"; then sign "$contents/Helpers/pour-update" si.wlkr.pour.update; fi
     sign "$app" si.wlkr.pour
     codesign --verify --strict --deep "$app"
     ;;

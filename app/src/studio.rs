@@ -1,7 +1,7 @@
 use crate::{
     Pour, activity, board,
     brand::*,
-    cluster, color, diff, digest, duplicates, font, health, palette, profile, sample, snapshots, starter, taste, taxonomy, trash,
+    cluster, color, diff, digest, duplicates, font, health, palette, profile, sample, snapshots, starter, taste, taxonomy, trash, update,
     view::{link, notice},
 };
 use rune::{El, Tx, col, row};
@@ -12,6 +12,7 @@ pub enum Studio {
     Diff(diff::Comparison),
     Health(Option<health::Report>),
     Activity(activity::Timeline),
+    Updates,
     Trash(trash::Bin),
     Profile(Box<profile::Editor>),
     Board(Box<board::Editor>),
@@ -148,6 +149,7 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
         Studio::Diff(_) => ("diff", "Diff two boards"),
         Studio::Health(_) => ("doctor", "Library health"),
         Studio::Activity(_) => ("activity", "Activity history"),
+        Studio::Updates => ("updates", "Updates"),
         Studio::Snapshots(_) => ("snapshots", "Snapshots"),
         Studio::Taxonomy(_) => ("taxonomy", "Manage tags & sections"),
         Studio::Palette(_) => ("palette", "Palette studio"),
@@ -182,7 +184,7 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
     } else {
         close.autofocus()
     };
-    if matches!(studio, Studio::Health(_) | Studio::Activity(_)) {
+    if matches!(studio, Studio::Health(_) | Studio::Activity(_) | Studio::Updates) {
         let width = w.min(408.);
         panel = panel
             .absolute(w - width, 64.)
@@ -199,6 +201,7 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
                 .child(health::view(s, report.as_ref(), k, now, h < 752.))
                 .child(link(k, "doctor-activity", "View activity", true, |s, _| s.open_activity(&s.layer_trigger.clone())).disabled(s.busy)),
             Studio::Activity(t) => panel.child(activity::view(s, t, k, width - 48., h - 144.)),
+            Studio::Updates => panel.scroll(rune::ScrollSpec::default()).child(update::view(s, k, now)),
             _ => unreachable!(),
         };
     }
@@ -261,7 +264,9 @@ pub fn view(s: &Pour, studio: &Studio, k: Theme, cx: &rune::Cx<Pour>) -> El {
         Studio::Color(c) => color::view(s, c, k, width, h - 128., now),
         Studio::Palette(p) => palette::view(s, p, k, width, h - 128., now),
         Studio::Snapshots(t) => snapshots::view(s, t, k, width, h - 128.),
-        Studio::Activity(_) | Studio::Health(_) | Studio::Profile(_) | Studio::Board(_) | Studio::Starter(_) | Studio::Trash(_) => unreachable!(),
+        Studio::Activity(_) | Studio::Health(_) | Studio::Updates | Studio::Profile(_) | Studio::Board(_) | Studio::Starter(_) | Studio::Trash(_) => {
+            unreachable!()
+        }
     };
     panel = panel.child(body);
     if !s.busy && !s.message.is_empty() {

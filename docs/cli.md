@@ -429,6 +429,32 @@ To save the reviewed brief, repeat the selection with `--out DIRECTORY` in place
 
 Use a new or empty directory. `DESIGN.md` links to the original files in `media/`, including flow screens. Originals retain any embedded metadata. The brief and `references.json` include the use instructions. Keep the export private and review its contents before sharing. Repeating an identical export returns `changed: false`. Use a new directory for different contents, even with `--replace`.
 
+## Updates
+
+```text
+pour update
+pour update check
+pour update install [--dry-run]
+pour update restart
+pour update cancel
+pour update auto on|off
+```
+
+These commands work with the signed Mac app. `pour update` reads the current status without a connection. `check` reads the public feed at [wlkr.si/release/pour](https://wlkr.si/release/pour/desktop/stable.json). With the window open, `install` downloads and verifies the update and returns `phase: "ready"`. `restart` applies it once Pour is idle and opens the new version. `cancel` stops a download or discards a ready update. With the window closed, `install` completes the update and returns `phase: "updated"`. It restarts the local service if it was running.
+
+| `phase` | Meaning |
+| --- | --- |
+| `idle`, `current` | Not checked yet, or no newer version. |
+| `checking`, `downloading` | Work in progress. |
+| `available` | `available` holds the new version. Pour can install it. |
+| `notify` | This copy is managed elsewhere. Read `command` or `notes_url`. |
+| `ready`, `waiting`, `applying` | Downloaded, waiting for Pour to become idle, or restarting. `message` names what Pour is waiting for. |
+| `updated` | Installed with the window closed. |
+
+`method` is `direct` for the notarized app from the ZIP in a folder you can write to. Only a direct copy replaces itself. `brew` updates come from Homebrew, `installer` updates from `curl -fsSL https://pour.sh/install | sh`, and `unknown` covers every other copy. `outcome` records the last attempt, including `restored` when a new version didn’t start and the earlier one came back. `outcome.restart` lists MCP servers and nodes still running the earlier version. Downloads and state live in `$POUR_HOME/run/update/`.
+
+`install` returns `busy` with exit code 4 while another Pour command or a save is running. `restart` returns `refused` when no update is ready.
+
 ## Desktop window
 
 ```text
@@ -602,6 +628,7 @@ The history, harmony, cluster, related, stats, facets, color inspection, image s
 | `POUR_CHROMIUM` | Overrides the Chromium or Chrome executable used for headless capture. |
 | `POUR_JOBS` | Sets build parallelism for repository tooling. `tools/check` defaults to four jobs and forwards the value to Blood and Cargo Clippy. |
 | `RUNE_OPEN_INACTIVE` | The Pour launcher sets it to `1` so the Rune window opens inactive. |
+| `POUR_UPDATE_URL` | Selects a loopback release feed such as `http://127.0.0.1:8791/release` for a rehearsal. Other addresses are ignored. Every signature and version check still applies. |
 | `POUR_APP` | Selects a custom Rune app executable for `window show` and `shot`. |
 | `POUR_WEB` | Selects the web asset directory for serving or static export. |
 | `POUR_CAPTURE_ADAPTER` | Selects the capture adapter script. The default is the installed `engine/capture.mjs`. |
